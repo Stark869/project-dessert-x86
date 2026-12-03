@@ -1142,6 +1142,64 @@ dessert_tablet_mode_config() {
   log "hook: tablet mode helper queued ($_tm_why; rotation=$_tm_rot keyboard=$_tm_kbd pointer=$_tm_ptr external_keyboard=$_tm_ext override_forced_orient=${ROTATION_OVERRIDE:-0})"
 }
 
+# Desktop PCs (issue 105): Google's desktop framework (DesktopDeviceStatePolicy in desktop-services.jar) takes the lid state from
+# InputManager's SW_LID. With no input device that has the switch, the state is unknown, and InputManager reports that as closed
+# ("DesktopDeviceStateProvider: Receive updated lidOpen: false"). With a monitor connected Android then treats the PC as a laptop
+# folded shut and turns off the composer's display 0 (the first connected monitor, reported as "Built-in Screen"): one monitor
+# stays black, and after a hot-plug the next one takes its place. A uinput device that has SW_LID, created by Android's own
+# uinput command (/system/bin/uinput) at "on boot", before system_server asks, reports the lid open (a new switch reads 0 = open).
+# VIRTUAL_LID=auto (default: only without a built-in panel connector (eDP, LVDS, DSI) and without a lid switch), 1 always, 0 never.
+# The device description goes to /dev/dessert-virtual-lid.json (stage0's /dev moves into Android); log logs/boot-N/virtual-lid.txt.
+dessert_virtual_lid_config() {
+  DESSERT_VIRTUAL_LID_START=
+  DESSERT_VIRTUAL_LID_SERVICE=
+  _vl_sys=${SYSFS:-/sys}
+  _vl_input=${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}
+  _vl_json=${DESSERT_VIRTUAL_LID_JSON:-/dev/dessert-virtual-lid.json}
+  case "${VIRTUAL_LID:-auto}" in
+    0) log "hook: virtual lid off (VIRTUAL_LID=0)"; return 0 ;;
+    1) _vl_why="VIRTUAL_LID=1" ;;
+    auto)
+      _vl_conn=0
+      for _vl_c in "$_vl_sys"/class/drm/card*-*; do
+        [ -e "$_vl_c" ] || continue
+        case "${_vl_c##*/}" in
+          card*-eDP-*|card*-LVDS-*|card*-DSI-*) return 0 ;;
+          card*-Writeback-*) ;;
+          *) _vl_conn=$((_vl_conn + 1)) ;;
+        esac
+      done
+      if [ "$_vl_conn" = 0 ]; then
+        log "hook: virtual lid: no display connectors found, skipped"
+        return 0
+      fi
+      # "B: SW=" is a hex bitmap; SW_LID is bit 0, so an odd last digit means the device has a lid switch.
+      if grep -q -i '^B: SW=.*[13579bdf]$' "$_vl_input" 2>/dev/null; then
+        return 0
+      fi
+      _vl_why="no built-in panel connector, no lid switch" ;;
+    *) log "hook: VIRTUAL_LID='$VIRTUAL_LID' ignored (auto, 1 or 0)"; return 0 ;;
+  esac
+  if [ ! -f "${DESSERT_NEW_ROOT:-/new}/system/bin/uinput" ]; then
+    log "hook: virtual lid: /system/bin/uinput missing, skipped"
+    return 0
+  fi
+  # EV_SW = 5, SW_LID = 0 (numbers rather than labels; the command accepts both).
+  if ! echo '{"id":1,"command":"register","name":"dessert virtual lid","vid":6353,"pid":1,"bus":"host","configuration":[{"type":"UI_SET_EVBIT","data":[5]},{"type":"UI_SET_SWBIT","data":[0]}]}' > "$_vl_json"; then
+    log "hook: virtual lid: cannot write $_vl_json, skipped"
+    return 0
+  fi
+  chmod 0644 "$_vl_json" 2>/dev/null
+  DESSERT_VIRTUAL_LID_START="    start dessert_virtual_lid"
+  # The pipe stays open (sleep), so uinput keeps the device until shutdown.
+  DESSERT_VIRTUAL_LID_SERVICE="service dessert_virtual_lid /system/bin/sh -c \"(cat /dev/dessert-virtual-lid.json; exec sleep 2147483647) | /system/bin/uinput - > /postinstall/dessert/logs/boot-$N/virtual-lid.txt 2>&1\"
+    user root
+    group root input
+    seclabel u:r:shell:s0
+    disabled"
+  log "hook: virtual lid switch (open) queued: $_vl_why"
+}
+
 # System updater (usb/sysupdate.sh, docs/system-update.md). Two optional parts of dessert.rc:
 #  - while an update is being tried (dessert/update/state says phase=trying): mark that Android was reached (stage0 then never rolls a new
 #    Google build back on its own, /data may be upgraded) and, a minute after boot_completed, record the boot as good (update/boot-ok).
@@ -1455,6 +1513,8 @@ fi
   DESSERT_TABLET_MODE_START=
   DESSERT_TABLET_MODE_SERVICE=
   DESSERT_ROTATION_OVERRIDE_PROP=
+  DESSERT_VIRTUAL_LID_START=
+  DESSERT_VIRTUAL_LID_SERVICE=
   DESSERT_CAMERA_CAPTURE_START=
   DESSERT_CAMERA_CAPTURE_SENSOR=${CAMERA_CAPTURE_SENSOR:-ov5675}
   if [ "${CAMERA_CAPTURE_PROBE:-0}" = 1 ] && [ "${FROM:-}" = stick ] &&
@@ -1508,6 +1568,7 @@ fi
     log "hook: phone hub settings service queued (phonehub-fix.txt)"
   fi
   dessert_tablet_mode_config
+  dessert_virtual_lid_config
   dessert_sysupdate_rc
   dessert_thermal_hal_select
   dessert_gps_select
@@ -1671,6 +1732,8 @@ service dessert_sensor_trial /system/bin/sh /postinstall/dessert/sensor_trial_di
 
 $DESSERT_TABLET_MODE_SERVICE
 
+$DESSERT_VIRTUAL_LID_SERVICE
+
 $DESSERT_SYSUPDATE_RC
 
 $DESSERT_APPS_RC
@@ -1718,6 +1781,7 @@ $DESSERT_IPTS_IDC_START
 on boot
     setprop persist.zygote.zygote_next.start_on_boot false
     start dessert_nativezygote
+$DESSERT_VIRTUAL_LID_START
 on property:sys.boot_completed=1
 $DESSERT_DRM_DEBUG_STOP
 $DESSERT_KVM_TRACE_STOP
@@ -2144,7 +2208,8 @@ HWC_PRIMARY=; HWC_EXTERNAL=
 case "${DISPLAY_PRIMARY:-}" in
   '') ;;
   *[!A-Za-z0-9,_-]*) log "hook: DISPLAY_PRIMARY='$DISPLAY_PRIMARY' ignored (connector names such as DP-1 or HDMI-A-1, comma-separated)" ;;
-  *) HWC_PRIMARY=$DISPLAY_PRIMARY; DROP="$DROP|^vendor.hwc.drm.internal_display_names=" ;;
+  *) HWC_PRIMARY=$DISPLAY_PRIMARY; DROP="$DROP|^vendor.hwc.drm.internal_display_names="
+     log "hook: vendor.hwc.drm.internal_display_names=$HWC_PRIMARY (DISPLAY_PRIMARY)" ;;
 esac
 case "${DISPLAY_EXTERNAL:-}" in
   '') ;;
@@ -2152,6 +2217,7 @@ case "${DISPLAY_EXTERNAL:-}" in
   0) HWC_EXTERNAL=false; DROP="$DROP|^vendor.hwc.drm.enable_external_displays=" ;;
   *) log "hook: DISPLAY_EXTERNAL='$DISPLAY_EXTERNAL' ignored (1 or 0)" ;;
 esac
+[ -n "$HWC_EXTERNAL" ] && log "hook: vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL (DISPLAY_EXTERNAL)"
 { grep -v -E "$DROP" /new/vendor/build.prop
   [ -n "$HWC_PRIMARY" ] && echo "vendor.hwc.drm.internal_display_names=$HWC_PRIMARY"
   [ -n "$HWC_EXTERNAL" ] && echo "vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL"
