@@ -1,12 +1,12 @@
 /*
- * gbos-linuxd: the Linux containers of gbOS86, from CapivaOS's pc-containerd (LineageOS for PCs, Apache-2.0).
+ * dessert-linuxd: the Linux containers of Project Dessert x86, from CapivaOS's pc-containerd (LineageOS for PCs, Apache-2.0).
  * Clients talk to it over a Unix socket with the JSON lines of PROTOCOL.md; each connection is served by its
  * own process.
  *
- *   gbos-linuxd [--client-package PKG]... [--compositor-package PKG]
- *                                                    serve on init's socket (/dev/socket/gbos-linuxd); trust
+ *   dessert-linuxd [--client-package PKG]... [--compositor-package PKG]
+ *                                                    serve on init's socket (/dev/socket/dessert-linuxd); trust
  *                                                    root, the system uid and these packages' apps (ids.h)
- *   gbos-linuxd --socket PATH --root DIR [--rootless]
+ *   dessert-linuxd --socket PATH --root DIR [--rootless]
  *                                                    serve on PATH with DIR/{linux,media,wayland,cgroup} in
  *                                                    place of /data/linux, ... (host trials; README)
  */
@@ -188,11 +188,11 @@ static int serve(int listener, struct server *s)
 	}
 }
 
-/* init creates and binds /dev/socket/gbos-linuxd (hook.sh's service); listening is the service's job.
+/* init creates and binds /dev/socket/dessert-linuxd (hook.sh's service); listening is the service's job.
  * init publishes it with every non-alphanumeric character of the name as "_". */
 static int open_init_socket(void)
 {
-	const char *env = getenv("ANDROID_SOCKET_gbos_linuxd");
+	const char *env = getenv("ANDROID_SOCKET_dessert_linuxd");
 	int fd = env ? atoi(env) : -1;
 	return fd >= 0 && !listen(fd, 8) ? fd : -1;
 }
@@ -245,7 +245,7 @@ int main(int argc, char **argv)
 	const struct sys_env *env = linux_sys_env();
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!strcmp(argv[i], "--client-package") && add_client_package(argv[i + 1])) {
-			fprintf(stderr, "gbos-linuxd: more than %d client packages\n", CLIENT_PACKAGES_MAX);
+			fprintf(stderr, "dessert-linuxd: more than %d client packages\n", CLIENT_PACKAGES_MAX);
 			return 2;
 		}
 		if (!strcmp(argv[i], "--compositor-package"))
@@ -257,7 +257,7 @@ int main(int argc, char **argv)
 	}
 	int listener = path ? open_path_socket(path) : open_init_socket();
 	if (listener < 0) {
-		fprintf(stderr, "gbos-linuxd: no socket (%s)\n", strerror(errno));
+		fprintf(stderr, "dessert-linuxd: no socket (%s)\n", strerror(errno));
 		return 1;
 	}
 	signal(SIGPIPE, SIG_IGN);

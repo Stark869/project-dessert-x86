@@ -298,31 +298,31 @@ static int gpu_instance_and_devices(const char *via, VkPhysicalDevice *devices, 
  */
 #include <sys/system_properties.h>
 
-struct gbos_hw_module;
-struct gbos_hw_device {
+struct dessert_hw_module;
+struct dessert_hw_device {
 	uint32_t tag, version;
-	struct gbos_hw_module *module;
+	struct dessert_hw_module *module;
 	uint64_t reserved[12];
-	int (*close)(struct gbos_hw_device *device);
+	int (*close)(struct dessert_hw_device *device);
 };
-struct gbos_hw_module_methods {
-	int (*open)(const struct gbos_hw_module *module, const char *id, struct gbos_hw_device **device);
+struct dessert_hw_module_methods {
+	int (*open)(const struct dessert_hw_module *module, const char *id, struct dessert_hw_device **device);
 };
-struct gbos_hw_module {
+struct dessert_hw_module {
 	uint32_t tag;
 	uint16_t module_api_version, hal_api_version;
 	const char *id, *name, *author;
-	struct gbos_hw_module_methods *methods;
+	struct dessert_hw_module_methods *methods;
 	void *dso;
 	uint64_t reserved[32 - 7];
 };
-struct gbos_hwvulkan_device {
-	struct gbos_hw_device common;
+struct dessert_hwvulkan_device {
+	struct dessert_hw_device common;
 	PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties;
 	PFN_vkCreateInstance CreateInstance;
 	PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
 };
-#define GBOS_HWVULKAN_DEVICE_0 "vk0"
+#define DESSERT_HWVULKAN_DEVICE_0 "vk0"
 
 static int gpu_open_vendor_driver(void)
 {
@@ -336,18 +336,18 @@ static int gpu_open_vendor_driver(void)
 		fprintf(stderr, "gpu: vendor driver: dlopen %s: %s\n", path, dlerror());
 		return -1;
 	}
-	struct gbos_hw_module *module = dlsym(dso, "HMI");
-	struct gbos_hw_device *device = NULL;
+	struct dessert_hw_module *module = dlsym(dso, "HMI");
+	struct dessert_hw_device *device = NULL;
 	if (!module || !module->methods || !module->methods->open) {
 		fprintf(stderr, "gpu: vendor driver: %s has no hardware module (HMI)\n", path);
 		return -1;
 	}
-	int err = module->methods->open(module, GBOS_HWVULKAN_DEVICE_0, &device);
+	int err = module->methods->open(module, DESSERT_HWVULKAN_DEVICE_0, &device);
 	if (err || !device) {
 		fprintf(stderr, "gpu: vendor driver: open(vk0) failed (%d)\n", err);
 		return -1;
 	}
-	vkGetInstanceProcAddr = ((struct gbos_hwvulkan_device *)device)->GetInstanceProcAddr;
+	vkGetInstanceProcAddr = ((struct dessert_hwvulkan_device *)device)->GetInstanceProcAddr;
 	printf("gpu: using the vendor driver directly (%s)\n", path);
 	return 0;
 }

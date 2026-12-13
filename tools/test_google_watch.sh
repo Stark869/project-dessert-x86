@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests of the Updater app's Google release watch (updater-app/src/org/gbos86/updater/core/GoogleWatch.java): fingerprint parsing,
+# Tests of the Updater app's Google release watch (updater-app/src/org/dessert86/updater/core/GoogleWatch.java): fingerprint parsing,
 # the check-in request (must equal tools/ota_check.py's byte for byte), the check-in answer, Google's recovery catalog, and reading
 # an OTA package's metadata from its zip. Runs on the PC with a JDK and python3; no network.
 #   sh tools/test_google_watch.sh      prints GOOGLE_WATCH_TEST_PASS
@@ -37,9 +37,9 @@ with zipfile.ZipFile(os.path.join(t, 'ota.zip'), 'w') as z:
 PY
 
 mkdir -p "$T/cls"
-javac -encoding UTF-8 --release 8 -Xlint:-options -d "$T/cls" "$ROOT"/updater-app/src/org/gbos86/updater/core/*.java \
-  "$ROOT/updater-app/test/org/gbos86/updater/core/GoogleWatchTest.java" || die "javac"
-java -cp "$T/cls" org.gbos86.updater.core.GoogleWatchTest "$T" > "$T/java.log" 2>&1; R=$?
+javac -encoding UTF-8 --release 8 -Xlint:-options -d "$T/cls" "$ROOT"/updater-app/src/org/dessert86/updater/core/*.java \
+  "$ROOT/updater-app/test/org/dessert86/updater/core/GoogleWatchTest.java" || die "javac"
+java -cp "$T/cls" org.dessert86.updater.core.GoogleWatchTest "$T" > "$T/java.log" 2>&1; R=$?
 cat "$T/java.log"
 [ $R = 0 ] && grep -qx GOOGLE_WATCH_JAVA_PASS "$T/java.log" || exit 1
 echo GOOGLE_WATCH_TEST_PASS

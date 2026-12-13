@@ -38,11 +38,11 @@ B: PROP=2
 B: EV=1b
 EOF
 
-GBOS_TABLET_MODE_LIB=1
-GBOS_INPUT_DEVICES=$T/devices
-GBOS_TABLET_STATE_DIR=$T/state
-GBOS_TABLET_RUN_DIR=$T/run
-GBOS_SYSFS_ROOT=$T/sys
+DESSERT_TABLET_MODE_LIB=1
+DESSERT_INPUT_DEVICES=$T/devices
+DESSERT_TABLET_STATE_DIR=$T/state
+DESSERT_TABLET_RUN_DIR=$T/run
+DESSERT_SYSFS_ROOT=$T/sys
 mkdir -p "$T/state" "$T/run" "$T/sys/bus/serio/devices/serio0" "$T/sys/bus/serio/drivers/atkbd"
 . "$ROOT/usb/tablet_mode.sh"
 TM_OUT=$T/tablet-mode.txt TM_ROTATION=1 TM_KEYBOARD=ime
@@ -94,9 +94,9 @@ GETEVENT_BITS=0008
 [ "$(tm_tablet_state /dev/input/event9)" = 0 ] || fail "bare bits 0008 not parsed as laptop"
 GETEVENT_BITS=000a
 [ "$(tm_tablet_state /dev/input/event9)" = 1 ] || fail "bare bits 000a not parsed as tablet"
-GBOS_INPUT_DEVICES=$T/none TM_INPUT_DEVICES=$T/none
+DESSERT_INPUT_DEVICES=$T/none TM_INPUT_DEVICES=$T/none
 [ -z "$(tm_tablet_device)" ] || fail "device found without /proc/bus/input/devices"
-TM_INPUT_DEVICES=$T/devices GBOS_INPUT_DEVICES=$T/devices
+TM_INPUT_DEVICES=$T/devices DESSERT_INPUT_DEVICES=$T/devices
 
 # Rotation: re-applied only when LaptopController has reset it, and logged.
 echo default > "$T/rotation"
@@ -420,119 +420,119 @@ printf 'Dell Inc.\n' > "$T/sys/class/dmi/id/sys_vendor"
 printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
 printf '32\n' > "$T/sys/class/dmi/id/chassis_type"
 MODOPTS=
-[ "$(gbos_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "intel_hid option not written"
+[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "intel_hid option not written"
 TABLET_SWITCH=1
-[ "$(gbos_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=1' ] || fail "TABLET_SWITCH=1 ignored"
+[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=1' ] || fail "TABLET_SWITCH=1 ignored"
 TABLET_SWITCH=0
-[ -z "$(gbos_tablet_switch_opts 2>/dev/null)" ] || fail "TABLET_SWITCH=0 still wrote an option"
+[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "TABLET_SWITCH=0 still wrote an option"
 TABLET_SWITCH=bogus
-[ "$(gbos_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "unknown TABLET_SWITCH not defaulted"
+[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "unknown TABLET_SWITCH not defaulted"
 unset TABLET_SWITCH
 MODOPTS="xe.enable_psr=0 intel_hid.enable_sw_tablet_mode=1"
-[ -z "$(gbos_tablet_switch_opts 2>/dev/null)" ] || fail "MODOPTS override not respected"
+[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "MODOPTS override not respected"
 MODOPTS=
 printf 'Latitude 7320\n' > "$T/sys/class/dmi/id/product_name"
-[ -z "$(gbos_tablet_switch_opts 2>/dev/null)" ] || fail "option written on another laptop"
+[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "option written on another laptop"
 printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
-# gbos_modopts writes it before its MODOPTS early return.
-sed -n '/^gbos_modopts() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$T/modopts.sh"
-awk '/gbos_tablet_switch_opts >>/ { t = NR } /\[ -n "\$MODOPTS" \] \|\|/ { m = NR } END { exit !(t && m && t < m) }' "$T/modopts.sh" ||
-  fail "gbos_modopts does not write the tablet switch option before MODOPTS"
+# dessert_modopts writes it before its MODOPTS early return.
+sed -n '/^dessert_modopts() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$T/modopts.sh"
+awk '/dessert_tablet_switch_opts >>/ { t = NR } /\[ -n "\$MODOPTS" \] \|\|/ { m = NR } END { exit !(t && m && t < m) }' "$T/modopts.sh" ||
+  fail "dessert_modopts does not write the tablet switch option before MODOPTS"
 
 mkdir -p "$T/sys/class/input/input21/capabilities" "$T/sys/module/intel_hid/parameters" "$T/sys/bus/acpi/devices/INTC1051:00"
 echo 'Intel HID switches' > "$T/sys/class/input/input21/name"
 echo 21 > "$T/sys/class/input/input21/capabilities/ev"
 echo 2 > "$T/sys/class/input/input21/capabilities/sw"
 echo 2 > "$T/sys/module/intel_hid/parameters/enable_sw_tablet_mode"
-GBOS_PROC_MODULES=$T/modules; : > "$T/modules"
+DESSERT_PROC_MODULES=$T/modules; : > "$T/modules"
 dmesg() { echo '[   15.3] intel-hid INTC1051:00: platform supports switches'; }
-gbos_report_input > "$T/input-report" 2>&1
+dessert_report_input > "$T/input-report" 2>&1
 grep -q 'chassis_type=32 intel_hid enable_sw_tablet_mode=2 intel_vbtn=not loaded' "$T/input-report" || fail "tablet switch summary missing"
 grep -q '^input21 Intel HID switches: ev=21 sw=2$' "$T/input-report" || fail "input capabilities missing"
 grep -q '^serio0 i8042 KBD port driver= bind_mode=auto$' "$T/input-report" || fail "serio report missing"
 grep -q 'ACPI: INTC1051:00' "$T/input-report" || fail "ACPI ids missing"
 grep -q 'platform supports switches' "$T/input-report" || fail "intel_hid dmesg missing"
 grep -q 'N: Name="Intel HID switches"' "$T/input-report" || fail "/proc/bus/input/devices missing"
-grep -q '^    gbos_report_input$' "$ROOT/usb/hwdetect.sh" || fail "gbos_hw_report does not call gbos_report_input"
+grep -q '^    dessert_report_input$' "$ROOT/usb/hwdetect.sh" || fail "dessert_hw_report does not call dessert_report_input"
 unset -f dmesg
 
 # ---- usb/hook.sh service wiring -------------------------------------------------------------------------------------
-sed -n '/^gbos_tablet_capable() {/,/^}/p; /^gbos_tablet_mode_config() {/,/^}/p' "$ROOT/usb/hook.sh" > "$T/hook-tablet.sh"
-grep -q '^gbos_tablet_capable() {' "$T/hook-tablet.sh" || fail "gbos_tablet_capable missing"
-grep -q '^gbos_tablet_mode_config() {' "$T/hook-tablet.sh" || fail "gbos_tablet_mode_config missing"
+sed -n '/^dessert_tablet_capable() {/,/^}/p; /^dessert_tablet_mode_config() {/,/^}/p' "$ROOT/usb/hook.sh" > "$T/hook-tablet.sh"
+grep -q '^dessert_tablet_capable() {' "$T/hook-tablet.sh" || fail "dessert_tablet_capable missing"
+grep -q '^dessert_tablet_mode_config() {' "$T/hook-tablet.sh" || fail "dessert_tablet_mode_config missing"
 . "$T/hook-tablet.sh"
-SYSFS=$T/sys G=$T/gbos N=7
+SYSFS=$T/sys G=$T/dessert N=7
 mkdir -p "$G"; : > "$G/tablet_mode.sh"
-GBOS_SENSOR_ROTATION_POLICY_SELECTED=1
-gbos_tablet_mode_config
-[ "$GBOS_TABLET_MODE_START" = '    start gbos_tablet_mode' ] || fail "helper not started"
-case "$GBOS_TABLET_MODE_SERVICE" in
-  'service gbos_tablet_mode /system/bin/sh /postinstall/gbos/tablet_mode.sh /postinstall/gbos/logs/boot-7/tablet-mode.txt 1 ime unbind desktop'*'seclabel u:r:shell:s0'*oneshot*disabled) ;;
-  *) fail "unexpected service: $GBOS_TABLET_MODE_SERVICE" ;;
+DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
+dessert_tablet_mode_config
+[ "$DESSERT_TABLET_MODE_START" = '    start dessert_tablet_mode' ] || fail "helper not started"
+case "$DESSERT_TABLET_MODE_SERVICE" in
+  'service dessert_tablet_mode /system/bin/sh /postinstall/dessert/tablet_mode.sh /postinstall/dessert/logs/boot-7/tablet-mode.txt 1 ime unbind desktop'*'seclabel u:r:shell:s0'*oneshot*disabled) ;;
+  *) fail "unexpected service: $DESSERT_TABLET_MODE_SERVICE" ;;
 esac
-[ -z "$GBOS_ROTATION_OVERRIDE_PROP" ] || fail "override prop set by default"
+[ -z "$DESSERT_ROTATION_OVERRIDE_PROP" ] || fail "override prop set by default"
 ROTATION_OVERRIDE=1 TABLET_KEYBOARD=unbind
-gbos_tablet_mode_config
-[ "$GBOS_ROTATION_OVERRIDE_PROP" = '    setprop config.override_forced_orient true' ] || fail "ROTATION_OVERRIDE=1 ignored"
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "TABLET_KEYBOARD=unbind ignored" ;; esac
-TABLET_EXT_KEYBOARD=0; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind 0'*) ;; *) fail "TABLET_EXT_KEYBOARD=0 ignored" ;; esac
-TABLET_EXT_KEYBOARD=bogus; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "unknown TABLET_EXT_KEYBOARD not defaulted" ;; esac
+dessert_tablet_mode_config
+[ "$DESSERT_ROTATION_OVERRIDE_PROP" = '    setprop config.override_forced_orient true' ] || fail "ROTATION_OVERRIDE=1 ignored"
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "TABLET_KEYBOARD=unbind ignored" ;; esac
+TABLET_EXT_KEYBOARD=0; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind 0'*) ;; *) fail "TABLET_EXT_KEYBOARD=0 ignored" ;; esac
+TABLET_EXT_KEYBOARD=bogus; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "unknown TABLET_EXT_KEYBOARD not defaulted" ;; esac
 unset TABLET_EXT_KEYBOARD
-GBOS_SENSOR_ROTATION_POLICY_SELECTED=0
-gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 unbind unbind desktop'*) ;; *) fail "rotation enforced without the rotation trial" ;; esac
-[ -z "$GBOS_ROTATION_OVERRIDE_PROP" ] || fail "override prop set without the rotation trial"
+DESSERT_SENSOR_ROTATION_POLICY_SELECTED=0
+dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 unbind unbind desktop'*) ;; *) fail "rotation enforced without the rotation trial" ;; esac
+[ -z "$DESSERT_ROTATION_OVERRIDE_PROP" ] || fail "override prop set without the rotation trial"
 unset ROTATION_OVERRIDE TABLET_KEYBOARD
 TABLET_MODE=0
-gbos_tablet_mode_config
-[ -z "$GBOS_TABLET_MODE_START$GBOS_TABLET_MODE_SERVICE" ] || fail "TABLET_MODE=0 still starts the helper"
+dessert_tablet_mode_config
+[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "TABLET_MODE=0 still starts the helper"
 unset TABLET_MODE
-[ "$(gbos_tablet_capable "$T/sys")" = "Latitude 7320 Detachable" ] || fail "Latitude not named as the reason"
+[ "$(dessert_tablet_capable "$T/sys")" = "Latitude 7320 Detachable" ] || fail "Latitude not named as the reason"
 # ThinkPad X380 Yoga: a convertible (chassis type 31), thinkpad_acpi's tablet switch. Rotation stays off (no trial there).
 printf 'LENOVO\n' > "$T/sys/class/dmi/id/sys_vendor"
 printf '20LH0024GE\n' > "$T/sys/class/dmi/id/product_name"
 printf '31\n' > "$T/sys/class/dmi/id/chassis_type"
-gbos_tablet_mode_config
-[ "$GBOS_TABLET_MODE_START" = '    start gbos_tablet_mode' ] || fail "helper not started on a convertible"
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "convertible: unexpected service: $GBOS_TABLET_MODE_SERVICE" ;; esac
-TABLET_POINTER=0; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "TABLET_POINTER=0 ignored" ;; esac
-TABLET_POINTER=bogus; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "unknown TABLET_POINTER not defaulted" ;; esac
+dessert_tablet_mode_config
+[ "$DESSERT_TABLET_MODE_START" = '    start dessert_tablet_mode' ] || fail "helper not started on a convertible"
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "convertible: unexpected service: $DESSERT_TABLET_MODE_SERVICE" ;; esac
+TABLET_POINTER=0; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "TABLET_POINTER=0 ignored" ;; esac
+TABLET_POINTER=bogus; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "unknown TABLET_POINTER not defaulted" ;; esac
 unset TABLET_POINTER
-[ "$(gbos_tablet_capable "$T/sys")" = "chassis type 31" ] || fail "chassis type not named as the reason"
+[ "$(dessert_tablet_capable "$T/sys")" = "chassis type 31" ] || fail "chassis type not named as the reason"
 # A plain notebook (chassis type 10) that still reports SW_TABLET_MODE (sw=a: SW_TABLET_MODE + SW_RFKILL_ALL).
 printf '10\n' > "$T/sys/class/dmi/id/chassis_type"
 rm -rf "$T/sys/class/input"; mkdir -p "$T/sys/class/input/input14/capabilities" "$T/sys/class/input/input2/capabilities"
 echo 'ThinkPad Extra Buttons' > "$T/sys/class/input/input14/name"; echo a > "$T/sys/class/input/input14/capabilities/sw"
 echo 'Lid Switch' > "$T/sys/class/input/input2/name"; echo 1 > "$T/sys/class/input/input2/capabilities/sw"
-gbos_tablet_mode_config
-[ -n "$GBOS_TABLET_MODE_START" ] || fail "helper not started with a SW_TABLET_MODE device"
+dessert_tablet_mode_config
+[ -n "$DESSERT_TABLET_MODE_START" ] || fail "helper not started with a SW_TABLET_MODE device"
 # Found only through the switch: the touchpad stays on by default (firmware may report tablet mode by mistake).
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: pointer not off by default: $GBOS_TABLET_MODE_SERVICE" ;; esac
-TABLET_POINTER=unbind; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "switch-only notebook: TABLET_POINTER=unbind ignored" ;; esac
-TABLET_POINTER=bogus; gbos_tablet_mode_config
-case "$GBOS_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: unknown TABLET_POINTER not defaulted to 0" ;; esac
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: pointer not off by default: $DESSERT_TABLET_MODE_SERVICE" ;; esac
+TABLET_POINTER=unbind; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "switch-only notebook: TABLET_POINTER=unbind ignored" ;; esac
+TABLET_POINTER=bogus; dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: unknown TABLET_POINTER not defaulted to 0" ;; esac
 unset TABLET_POINTER
-[ "$(gbos_tablet_capable "$T/sys")" = "SW_TABLET_MODE on ThinkPad Extra Buttons" ] || fail "switch not named as the reason"
+[ "$(dessert_tablet_capable "$T/sys")" = "SW_TABLET_MODE on ThinkPad Extra Buttons" ] || fail "switch not named as the reason"
 # Multi-word bitmap: only the last word holds bit 1.
 echo '2 0' > "$T/sys/class/input/input14/capabilities/sw"
-gbos_tablet_mode_config
-[ -z "$GBOS_TABLET_MODE_START$GBOS_TABLET_MODE_SERVICE" ] || fail "bit 1 of a higher word read as SW_TABLET_MODE"
+dessert_tablet_mode_config
+[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "bit 1 of a higher word read as SW_TABLET_MODE"
 # A plain notebook with only a lid switch: no helper.
 rm -rf "$T/sys/class/input/input14"
-gbos_tablet_mode_config
-[ -z "$GBOS_TABLET_MODE_START$GBOS_TABLET_MODE_SERVICE" ] || fail "helper started on a plain laptop"
-if gbos_tablet_capable "$T/sys" > /dev/null; then fail "plain laptop reported as tablet-capable"; fi
+dessert_tablet_mode_config
+[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "helper started on a plain laptop"
+if dessert_tablet_capable "$T/sys" > /dev/null; then fail "plain laptop reported as tablet-capable"; fi
 
-grep -q '^\$GBOS_TABLET_MODE_SERVICE$' "$ROOT/usb/hook.sh" || fail "service not in gbos.rc"
-grep -q '^\$GBOS_TABLET_MODE_START$' "$ROOT/usb/hook.sh" || fail "start not in gbos.rc"
-grep -q '^\$GBOS_ROTATION_OVERRIDE_PROP$' "$ROOT/usb/hook.sh" || fail "override prop not in gbos.rc"
-grep -q '^  gbos_tablet_mode_config$' "$ROOT/usb/hook.sh" || fail "gbos_tablet_mode_config not called"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_gbos86_image.sh; do
+grep -q '^\$DESSERT_TABLET_MODE_SERVICE$' "$ROOT/usb/hook.sh" || fail "service not in dessert.rc"
+grep -q '^\$DESSERT_TABLET_MODE_START$' "$ROOT/usb/hook.sh" || fail "start not in dessert.rc"
+grep -q '^\$DESSERT_ROTATION_OVERRIDE_PROP$' "$ROOT/usb/hook.sh" || fail "override prop not in dessert.rc"
+grep -q '^  dessert_tablet_mode_config$' "$ROOT/usb/hook.sh" || fail "dessert_tablet_mode_config not called"
+for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh; do
   grep -q 'tablet_mode\.sh' "$ROOT/$f" || fail "$f does not ship tablet_mode.sh"
 done
 sh -n "$ROOT/usb/tablet_mode.sh"

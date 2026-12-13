@@ -1,8 +1,8 @@
-// Feeds Intel's IPU6 camera HAL (libcamhal, with the Windows tuning) into the gbOS libcamera plugin
+// Feeds Intel's IPU6 camera HAL (libcamhal, with the Windows tuning) into the Dessert libcamera plugin
 // over the frame channel (kernel/ipu6-channel.h), in place of the ipu6-loopback bridge. Runs inside
 // the small Linux root on the laptop (tools/ipu6hal/make_root.sh), started by ipu6hal-camera.sh.
 //
-// Listens on "\0gbos-camera:<CHANNEL>" at once (the plugin registers a camera only while its
+// Listens on "\0dessert-camera:<CHANNEL>" at once (the plugin registers a camera only while its
 // channel exists). Streams only while a client is connected: on connect it opens the camera,
 // configures the session's streams and starts them; IDLE_S seconds after the client leaves it
 // stops and closes the camera (0 = never). A frame that does not come within 5 s ends the process
@@ -49,7 +49,7 @@
 //
 // Prints "bridge active: ..." once it listens (the startup script waits for that line).
 //
-// Built in gbos-ipu6hal (tools/ipu6hal/build_pack.sh does it):
+// Built in dessert-ipu6hal (tools/ipu6hal/build_pack.sh does it):
 //   g++ -O2 -Wall -I/kernel -I/out/prefix/include/libcamhal/api -I/out/prefix/include/libcamhal/utils
 //     -I/out/prefix/include/libcamhal/linux -o /out/ipu6hal_feeder /tool/ipu6hal_feeder.cpp
 //     -L/out/prefix/lib -lcamhal -Wl,--allow-shlib-undefined
@@ -162,7 +162,7 @@ static int channel_open(Channel& c, const char* name) {
     c.still_offset = IPU6_CHANNEL_HEADER_BYTES + IPU6_CHANNEL_SLOTS * c.slot_bytes;
     c.still_bytes = g_still_kind != STILL_NONE ? page((size_t)g_still.w * g_still.h * 3 / 2) : 0;
     c.map_bytes = c.still_offset + c.still_bytes;
-    c.memfd = memfd_create("gbos-camera-frames", MFD_CLOEXEC);
+    c.memfd = memfd_create("dessert-camera-frames", MFD_CLOEXEC);
     if (c.memfd < 0 || ftruncate(c.memfd, (off_t)c.map_bytes)) { perror("frame channel: memfd"); return -1; }
     void* m = mmap(NULL, c.map_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, c.memfd, 0);
     if (m == MAP_FAILED) { perror("frame channel: mmap"); return -1; }

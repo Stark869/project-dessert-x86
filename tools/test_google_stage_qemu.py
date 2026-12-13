@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """test_google_stage_qemu.py: the direct install from Google end to end on real data, as root under our kernel in QEMU, with no test
-shortcuts (SYSUPDATE_TEST unset): a GBOSSYS (FAT32) holding an installed set of Google build 16833189 with google-ota.pub, and the
+shortcuts (SYSUPDATE_TEST unset): a DESSERTSYS (FAT32) holding an installed set of Google build 16833189 with google-ota.pub, and the
 super.img the app makes from Google's real 16833189 -> 17068098 delta (build/ota/e2e/new: byte-identical, tools/test_google_delta.sh).
 
   1. google-stage (the app's request): Google's signature, every partition, the port check through real loop/erofs mounts, the copy
-     to GBOSSYS -> a local bundle in update.inbox
+     to DESSERTSYS -> a local bundle in update.inbox
   2. boot (stage0): su_verify_local again, the switch, trying (local=1)
   3. the next boot sees boot_completed in the tried boot's kmsg.log: committed; info/audit say local=google, nothing modified
-  4. a second stage whose super.img is changed on GBOSSYS after staging is refused at boot, the installed set untouched
+  4. a second stage whose super.img is changed on DESSERTSYS after staging is refused at boot, the installed set untouched
 
     tools/test_google_stage_qemu.py [--kernel usb/out/BOOTX64.EFI]   -> GOOGLE_STAGE_QEMU_PASS
 
-Needs docker (gbos-qemu), build/ota (the real delta package and e2e/new/super.img) and about 9 GB free in build/ (sparse disks,
+Needs docker (dessert-qemu), build/ota (the real delta package and e2e/new/super.img) and about 9 GB free in build/ (sparse disks,
 deleted afterwards). Nothing here goes into git.
 """
 import argparse, hashlib, importlib.util, os, pathlib, shutil, struct, subprocess, sys, zipfile
@@ -28,7 +28,7 @@ GETPROP = '''#!/bin/sh
 # Android's getprop as 16833189 answers it (the VM has no Android)
 case "$1" in
   ro.build.version.release) echo 17;; ro.build.id) echo CL3B.260622.286.R2;; ro.build.date.utc) echo 1793825785;;
-  ro.gbos.software_rendering) echo 0;; *) echo;;
+  ro.dessert.software_rendering) echo 0;; *) echo;;
 esac
 '''
 INIT = r'''#!/bin/busybox sh
@@ -39,15 +39,15 @@ mount -t proc p /proc; mount -t sysfs s /sys; mount -t tmpfs t /tmp; mdev -s
 for i in $(seq 1 100); do mdev -s; [ -b /dev/nvme2n1 ] && break; sleep 0.1; done
 for i in $(seq 0 15); do [ -b /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
 dev() { for d in /sys/block/nvme*n1; do [ "$(tr -d ' ' < $d/device/serial)" = "$1" ] && echo /dev/${d##*/}; done; }
-SUP=$(dev SUPER); SYS=$(dev GBOSSYS); DAT=$(dev DATA)
-{ mkdosfs -n GBOSSYS $SYS && mount -t vfat $SYS /p && mkdosfs -n DATA $DAT && mount -t vfat $DAT /data; } >/dev/null 2>&1 || echo SETUP_FAIL
-mkdir -p /p/gbos /data/app && cp -r /g/. /p/gbos/ && cp /k/BOOTX64.EFI /efi/EFI/BOOT/ && cp /new/super.layout /new/google.proof /data/app/ || echo SETUP_FAIL
+SUP=$(dev SUPER); SYS=$(dev DESSERTSYS); DAT=$(dev DATA)
+{ mkdosfs -n DESSERTSYS $SYS && mount -t vfat $SYS /p && mkdosfs -n DATA $DAT && mount -t vfat $DAT /data; } >/dev/null 2>&1 || echo SETUP_FAIL
+mkdir -p /p/dessert /data/app && cp -r /g/. /p/dessert/ && cp /k/BOOTX64.EFI /efi/EFI/BOOT/ && cp /new/super.layout /new/google.proof /data/app/ || echo SETUP_FAIL
 dd if=$SUP of=/data/app/super.img bs=4M 2>/dev/null || echo SETUP_FAIL
 echo "SRC_SIZE $(stat -c %s /data/app/super.img) $(cat /sys/block/${SUP#/dev/}/size) $(grep -E ' /p | /data ' /proc/mounts | cut -d' ' -f1-3 | tr '\n' ' ')"
 echo "SRC_SHA $(sha256sum /data/app/super.img | cut -c1-64)"
-G=/p/gbos
+G=/p/dessert
 echo "SNAP0 $(cd $G && find . -type f ! -path './logs/*' | sort | xargs sha256sum | sha256sum | cut -c1-16)"
-SU_BB=/bin/busybox sh $G/sysupdate.sh google-stage /data/app/super.img /data/app/super.layout /data/app/google.proof --gbos $G --seq 202612110000 > /tmp/o 2>&1
+SU_BB=/bin/busybox sh $G/sysupdate.sh google-stage /data/app/super.img /data/app/super.layout /data/app/google.proof --dessert $G --seq 202612110000 > /tmp/o 2>&1
 echo "GS_RC $?"; sed 's/^/GS| /' /tmp/o | tail -n 6
 echo "INBOX $(ls $G/update.inbox | tr '\n' ' ')"
 echo "LOOPS1 $(losetup -a | wc -l) $(grep -c erofs /proc/mounts)"
@@ -65,9 +65,9 @@ echo "INFO $(sh $G/sysupdate.sh info $G | grep -E '^(local|google_build|seq)=' |
 echo "AUDIT $(sh $G/sysupdate.sh audit $G | grep -E '^(local|modified|changed|missing|added)' | tr '\n' ' ')"
 echo "LOOPS2 $(losetup -a | wc -l) $(grep -c erofs /proc/mounts)"
 echo "SNAP1 $(cd $G && find . -type f ! -path './logs/*' ! -path './update/*' ! -path './update.*' | sort | xargs sha256sum | sha256sum | cut -c1-16)"
-# 4. stage again (a newer seq, same build), then change super.img's vendor_a on GBOSSYS before the restart
+# 4. stage again (a newer seq, same build), then change super.img's vendor_a on DESSERTSYS before the restart
 cp $G/system.manifest /tmp/m1
-SU_BB=/bin/busybox sh $G/sysupdate.sh google-stage /data/app/super.img /data/app/super.layout /data/app/google.proof --gbos $G --seq 202612120000 > /tmp/o 2>&1
+SU_BB=/bin/busybox sh $G/sysupdate.sh google-stage /data/app/super.img /data/app/super.layout /data/app/google.proof --dessert $G --seq 202612120000 > /tmp/o 2>&1
 echo "GS2_RC $?"
 L=$(ls -d $G/update.inbox/*-local)
 printf X | dd of=$L/files/super.img bs=1 seek=$((2224128 * 512 + 4096 * 7 + 5)) conv=notrunc 2>/dev/null
@@ -98,7 +98,7 @@ def payload_metadata(pkg):
 
 def manifest(files, kernel):
     """An installed system.manifest (not signature-checked on the laptop: the bundle that installed it was)."""
-    lines = ['gbos86-system-set 1', 'seq 100', 'commit ' + '1' * 40, 'google_build 16833189', 'google_fingerprint ' + OLD_FP,
+    lines = ['dessert86-system-set 1', 'seq 100', 'commit ' + '1' * 40, 'google_build 16833189', 'google_fingerprint ' + OLD_FP,
              'created 2026-12-01T00:00:00Z']
     dirs = sorted({p.rsplit('/', 1)[0] for p in files if '/' in p})
     lines += ['d ' + d for d in dirs]
@@ -149,11 +149,11 @@ def main():
             with open(W / name, 'wb') as f: f.truncate(size)
         kvm = os.access('/dev/kvm', os.R_OK | os.W_OK)
         cmd = ['docker', 'run', '--rm', '--network', 'none'] + (['--device', '/dev/kvm'] if kvm else []) + [
-               '-v', '%s:/q' % W, '-v', '%s:/s:ro' % new, 'gbos-qemu', 'qemu-system-x86_64'] + (['-enable-kvm', '-cpu', 'host'] if kvm else ['-cpu', 'max']) + [
+               '-v', '%s:/q' % W, '-v', '%s:/s:ro' % new, 'dessert-qemu', 'qemu-system-x86_64'] + (['-enable-kvm', '-cpu', 'host'] if kvm else ['-cpu', 'max']) + [
                '-machine', 'q35', '-m', '2048', '-smp', '2', '-nographic', '-no-reboot', '-nic', 'none',
                '-kernel', '/q/kernel.efi', '-initrd', '/q/rd.cpio',
                '-drive', 'file=/s/super.img,if=none,id=d0,format=raw,readonly=on', '-device', 'nvme,drive=d0,serial=SUPER',
-               '-drive', 'file=/q/sys.img,if=none,id=d1,format=raw,cache=unsafe', '-device', 'nvme,drive=d1,serial=GBOSSYS',
+               '-drive', 'file=/q/sys.img,if=none,id=d1,format=raw,cache=unsafe', '-device', 'nvme,drive=d1,serial=DESSERTSYS',
                '-drive', 'file=/q/data.img,if=none,id=d2,format=raw,cache=unsafe', '-device', 'nvme,drive=d2,serial=DATA',
                '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=3 rdinit=/init']
         out = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=3600).stdout.replace('\r', '')
@@ -170,9 +170,9 @@ def main():
             print('%s %s%s' % ('ok  ' if ok else 'FAIL', what, '' if ok else ': ' + str(detail)))
             failed += 0 if ok else 1
         want = 'f49706750cdf0f94'
-        check('setup (FAT32 GBOSSYS and data, the app\'s super.img)', 'SETUP_FAIL' not in out and v.get('SRC_SHA', '').startswith(want), v.get('SRC_SHA'))
+        check('setup (FAT32 DESSERTSYS and data, the app\'s super.img)', 'SETUP_FAIL' not in out and v.get('SRC_SHA', '').startswith(want), v.get('SRC_SHA'))
         check('google-stage: Google\'s signature, partitions, port check through mounts -> a local bundle', v.get('GS_RC') == '0'
-              and v.get('INBOX', '').strip() == 'gbos86-update-202612110000-local', '%s %s' % (v.get('GS_RC'), v.get('INBOX')))
+              and v.get('INBOX', '').strip() == 'dessert86-update-202612110000-local', '%s %s' % (v.get('GS_RC'), v.get('INBOX')))
         check('google-stage releases its loop devices and mounts', v.get('LOOPS1') == '0 0', v.get('LOOPS1'))
         check('boot: checked again and switched in, trying a local set of build 17068098', v.get('BOOT1_RC') == '0'
               and 'phase=trying' in v.get('STATE1', '') and 'local=1' in v.get('STATE1', '') and 'google_new=17068098' in v.get('STATE1', ''), v.get('STATE1'))
@@ -182,7 +182,7 @@ def main():
         check('info: local=google, build 17068098', 'local=google' in v.get('INFO', '') and 'google_build=17068098' in v.get('INFO', ''), v.get('INFO'))
         check('audit: local=google, nothing modified', 'local=google' in v.get('AUDIT', '') and 'modified=no' in v.get('AUDIT', ''), v.get('AUDIT'))
         check('boot releases its loop devices and mounts', v.get('LOOPS2') == '0 0', v.get('LOOPS2'))
-        check('a super.img changed on GBOSSYS after staging: refused at boot, nothing changed', v.get('GS2_RC') == '0'
+        check('a super.img changed on DESSERTSYS after staging: refused at boot, nothing changed', v.get('GS2_RC') == '0'
               and v.get('BOOT3_RC') == '0 none same' and 'vendor_a in super.img is not the one Google signed' in v.get('STATUS3', ''),
               '%s / %s / %s' % (v.get('GS2_RC'), v.get('BOOT3_RC'), v.get('STATUS3')))
         print('GOOGLE_STAGE_QEMU_PASS' if not failed else '%d FAILED' % failed)

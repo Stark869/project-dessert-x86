@@ -11,7 +11,7 @@
 
 #include "zones.h"
 
-using namespace gbos_thermal;
+using namespace dessert_thermal;
 
 static int failures = 0;
 #define CHECK(c)                                                         \
@@ -36,7 +36,7 @@ static const Zone* Find(const std::vector<Zone>& v, const char* name) {
 }
 
 int main(int argc, char** argv) {
-    char tmpl[] = "/tmp/gbos-thermal-test-XXXXXX";
+    char tmpl[] = "/tmp/dessert-thermal-test-XXXXXX";
     root = argc > 1 ? argv[1] : mkdtemp(tmpl);
 
     // 1. No /sys/class/thermal at all, and an empty one: empty lists, no crash.

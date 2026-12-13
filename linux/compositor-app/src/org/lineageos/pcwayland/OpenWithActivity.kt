@@ -17,8 +17,8 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import org.gbos86.ui.M3
-import org.gbos86.ui.M3Theme
+import org.dessert86.ui.M3
+import org.dessert86.ui.M3Theme
 import android.widget.Toast
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.OpenWith
@@ -43,7 +43,7 @@ class OpenWithActivity : Activity() {
         choose(catalog, handlers, uri)
     }
 
-    /** gbOS86: an MD3 dialog (the Updater's surfaces and corners) listing the apps with their icons and containers. */
+    /** Project Dessert x86: an MD3 dialog (the Updater's surfaces and corners) listing the apps with their icons and containers. */
     private fun choose(catalog: AppCatalog, handlers: List<AppShortcut>, uri: Uri) {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetch the firmware gbOS86 ships for generic Intel gen6+ laptops from kernel.org's linux-firmware and trim it
+# Fetch the firmware Project Dessert x86 ships for generic Intel gen6+ laptops from kernel.org's linux-firmware and trim it
 # to the chips the kernel #31 drivers cover. Output: usb/firmware/ (merged; existing files are kept).
 #   tools/fetch_firmware.sh [WORKDIR]      (WORKDIR defaults to a temp dir; the clone is ~1.5 GB, the result ~100 MB)
 set -e

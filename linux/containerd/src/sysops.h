@@ -10,7 +10,7 @@
 struct sys_env {
 	const char *data_root;     /* /data/linux */
 	const char *media_root;    /* /data/media */
-	const char *wayland_root;  /* /data/misc/gbos-wayland */
+	const char *wayland_root;  /* /data/misc/dessert-wayland */
 	const char *cgroup_root;   /* /sys/fs/cgroup */
 	const char *proc;          /* /proc */
 	const char *dev;           /* /dev */
@@ -18,7 +18,7 @@ struct sys_env {
 	/* Host trials as a normal user (README, "Host trials"): only container id 0 is mapped, to the
 	 * daemon's own uid, and nothing needs root. */
 	int is_rootless;
-	const char *x11_bundle;    /* gbOS86: /data/linux/x11-bundle (linux_check.sh unpacks it): X11 and dbus for distros without them */
+	const char *x11_bundle;    /* Project Dessert x86: /data/linux/x11-bundle (linux_check.sh unpacks it): X11 and dbus for distros without them */
 	const char *external_root; /* /mnt/media_rw: where vold mounts USB sticks and SD cards; NULL: no external storage */
 	const char *sys;           /* /sys: the USB devices and block disks that can be shared; NULL: none */
 	const char *tzdata;        /* Android's time zones (bionic's tzdata); NULL: none */

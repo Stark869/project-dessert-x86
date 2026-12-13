@@ -22,7 +22,7 @@ mount() {
 VENDOR_ROOT="$W/new"
 EXPECTED_MODULES_DIR="$W/new/vendor_dlkm/lib/modules"
 MOUNTS_FILE="$W/mounts"
-gbos_mask_vendor_modules
+dessert_mask_vendor_modules
 
 grep -q "^tmpfs $W/new/vendor_dlkm/lib/modules tmpfs " "$MOUNTS_FILE"
 case "$LOG" in

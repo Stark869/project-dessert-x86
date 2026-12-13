@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build soft_gk inside the gbos-kbuild image (Android clang, no NDK): links against the image's
+# Build soft_gk inside the dessert-kbuild image (Android clang, no NDK): links against the image's
 # own libraries in libs/ (system/lib64, plus libc/libdl from the runtime APEX).
 set -e
 C=/build/inputs/clang-r584948c

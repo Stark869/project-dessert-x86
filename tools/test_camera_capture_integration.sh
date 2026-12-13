@@ -17,24 +17,24 @@ if "$TMP/helper" "$TMP/no-media" invalid > "$TMP/output" 2>&1; then
 fi
 grep -q '^usage:' "$TMP/output"
 sh -n "$ROOT/usb/hook.sh" "$ROOT/usb/installer/bin/camera-capture-diag.sh"
-sed -n '/^  GBOS_CAMERA_CAPTURE_START=$/,/^  fi$/p' "$ROOT/usb/hook.sh" > "$TMP/gate"
+sed -n '/^  DESSERT_CAMERA_CAPTURE_START=$/,/^  fi$/p' "$ROOT/usb/hook.sh" > "$TMP/gate"
 test -s "$TMP/gate"
 for setting in 0 1; do
     for from in stick nvme; do
         CAMERA_CAPTURE_PROBE=$setting FROM=$from
         . "$TMP/gate"
         if [ "$setting" = 1 ] && [ "$from" = stick ]; then
-            test "$GBOS_CAMERA_CAPTURE_START" = '    start gbos_camera_capture'
+            test "$DESSERT_CAMERA_CAPTURE_START" = '    start dessert_camera_capture'
         else
-            test -z "$GBOS_CAMERA_CAPTURE_START"
+            test -z "$DESSERT_CAMERA_CAPTURE_START"
         fi
     done
     CAMERA_CAPTURE_PROBE=1 FROM=stick CAMERA_CAPTURE_SENSOR=invalid
     . "$TMP/gate"
-    test -z "$GBOS_CAMERA_CAPTURE_START"
+    test -z "$DESSERT_CAMERA_CAPTURE_START"
     CAMERA_CAPTURE_SENSOR=ov8856
     . "$TMP/gate"
-    test "$GBOS_CAMERA_CAPTURE_START" = '    start gbos_camera_capture'
+    test "$DESSERT_CAMERA_CAPTURE_START" = '    start dessert_camera_capture'
 done
-grep -q 'for d in .*installer' "$ROOT/tools/make_gbos86_image.sh"
+grep -q 'for d in .*installer' "$ROOT/tools/make_dessert86_image.sh"
 echo CAMERA_CAPTURE_INTEGRATION_TEST_PASS

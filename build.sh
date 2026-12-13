@@ -1,23 +1,23 @@
 #!/bin/sh
-# gbOS86: one-command build.
+# Project Dessert x86: one-command build.
 #   ./build.sh                     -> interactive menu (auto-tailored for this device, standard, looper, or dualboot)
-#   ./build.sh --auto              -> dist/gbOS86-looper-YYYYMMDD.img (auto-detected host hardware profile, MODE=boot)
-#   ./build.sh --standard          -> dist/gbOS86-YYYYMMDD.img (live USB installer, MODE=ask)
-#   ./build.sh --looper            -> dist/gbOS86-looper-YYYYMMDD.img (persistent /data, MODE=boot)
+#   ./build.sh --auto              -> dist/Dessert86-looper-YYYYMMDD.img (auto-detected host hardware profile, MODE=boot)
+#   ./build.sh --standard          -> dist/Dessert86-YYYYMMDD.img (live USB installer, MODE=ask)
+#   ./build.sh --looper            -> dist/Dessert86-looper-YYYYMMDD.img (persistent /data, MODE=boot)
 #   ./build.sh --looper --data-size 32   (default 8: /data grows to fill the stick at its first boot)
 #   ./build.sh --dualboot --target /dev/sda -> install directly to disk alongside existing Windows/Linux
 #   ./build.sh -y                  don't ask before downloading (uses standard if not specified)
 #   ./build.sh --dry-run           show what would be downloaded and built, change nothing
-#   GBOS_SENSOR_BUILD_INPUTS=... GBOS_SENSOR_BUILD_CLANG=... ./build.sh  (default: build/sensor-hal-inputs/INPUTS if present)
+#   DESSERT_SENSOR_BUILD_INPUTS=... DESSERT_SENSOR_BUILD_CLANG=... ./build.sh  (default: build/sensor-hal-inputs/INPUTS if present)
 #                                  also build the experimental Latitude 7320 Sensors sub-HAL
 #
 # What it does (each step is skipped when its result already exists, so re-running is cheap and resumable):
 #   1. Google's OS: downloads Google's public Googlebook recovery image (7.7 GB) and extracts only the six partitions
-#      gbOS86 needs (about 8 GB, streamed, so the 19 GB disk image inside is never written to disk).
+#      Project Dessert x86 needs (about 8 GB, streamed, so the 19 GB disk image inside is never written to disk).
 #   2. busybox (Debian busybox-static, ~1 MB) via docker.
 #   3. Kernel modules (14 MB), firmware (70 MB) and the SwiftShader software Vulkan driver (AMD GPUs; 6 MB) built from this
 #      repo's sources, from the GitHub release.
-#   4. Assembles the flashable image with tools/make_gbos86_image.sh (the kernel, patched libraries and installer
+#   4. Assembles the flashable image with tools/make_dessert86_image.sh (the kernel, patched libraries and installer
 #      tools are already in this repository).
 # Needs: macOS or Linux, docker (running), python3, curl, tar, xz, ~35 GB free disk.
 set -e
@@ -80,11 +80,11 @@ if [ -z "$BUILD_TYPE" ]; then
     BUILD_TYPE="standard"
     AUTO_TAILOR=0
   else
-    printf '\n================ gbOS86 Host Hardware Profile ================\n'
+    printf '\n================ Project Dessert x86 Host Hardware Profile ================\n'
     printf '  Device Model:  %s\n' "${DETECTED_DEVICE_MODEL:-Unknown Device}"
     printf '  CPU:           %s\n' "${DETECTED_CPU_NAME:-Unknown CPU}"
     if [ "$DETECTED_CPU_AVX2" = 1 ]; then
-      printf '  CPU Features:  AVX=yes, AVX2=yes (Compatible with gbOS86)\n'
+      printf '  CPU Features:  AVX=yes, AVX2=yes (Compatible with Project Dessert x86)\n'
     elif [ "$DETECTED_CPU_AVX" = 1 ]; then
       printf '  CPU Features:  AVX=yes, AVX2=NO [WARNING: AVX2 missing; init will panic]\n'
     else
@@ -161,10 +161,10 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/linuxkid473/gbos-x86/releases/download/v40   # r5 = the module tree of kernel #42 (release v40: tag to be created, upload build/dl/$MODS)
-MODS=gbos86-modules-6.18.21-gbos-whl-r5.tar.xz;            MODS_SHA=67b1b97f64efc2017df685357adc1299e96b047963e3a22a3c20bd87f002db46
-REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35
-FW=gbos86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/v40   # r5 = the module tree of kernel #42 (release v40: tag to be created, upload build/dl/$MODS)
+MODS=dessert86-modules-6.18.21-dessert-whl-r5.tar.xz;            MODS_SHA=67b1b97f64efc2017df685357adc1299e96b047963e3a22a3c20bd87f002db46
+REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/v35
+FW=dessert86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.
 # The kernel only accepts a manager APK with the official signing certificate, so the release APK is used, not a Play Store copy.
 REL_KSU=https://github.com/tiann/KernelSU/releases/download/v3.3.1
@@ -172,8 +172,8 @@ KSU_APK=KernelSU_v3.3.1_32680-release.apk;                  KSU_APK_SHA=b4a059ac
 KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=5324a1e8f2f3c74dc69624c4cd973fb9bc1d5da3614a2f2e694583f73bd13cbd
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
-REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
-SWR=gbos86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
+REL_SWR=https://github.com/Stark869/project-dessert-x86/releases/download/v38
+SWR=dessert86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
 # The Google build comes from lapis/BUILD (one place to change when moving to a new build: see porting.md)
 . lapis/BUILD; GOOGLE=$URL
 PARTS="system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a"
@@ -182,8 +182,8 @@ say() { printf '\n== %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 # The module tree has to be the one built with usb/out/BOOTX64.EFI: its directory is named after the kernel's release (usb/hwdetect.sh binds
-# gbos/modules/lib/modules/$(uname -r)) and a tree from another build is rejected by the kernel (module signature, symbol CRCs).
-KREL=$(grep -a -m1 -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-gbos-whl+\{0,1\} (' usb/out/BOOTX64.EFI 2>/dev/null | sed 's/ ($//')
+# dessert/modules/lib/modules/$(uname -r)) and a tree from another build is rejected by the kernel (module signature, symbol CRCs).
+KREL=$(grep -a -m1 -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-dessert-whl+\{0,1\} (' usb/out/BOOTX64.EFI 2>/dev/null | sed 's/ ($//')
 have_mods() {
   [ -n "$KREL" ] && {
     [ -f "usb/modules/lib/modules/$KREL/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko" ] || \
@@ -242,22 +242,22 @@ if [ -z "$NEED" ]; then say "everything is already downloaded"; else
 fi
 # Latitude 7320 sensor sub-HAL (accelerometer, gyroscope, light sensor: auto-rotation and adaptive brightness).
 # Its prepared inputs (NDK sysroot, VNDK/multi-HAL headers, vendor libs; HANDOFF 2026-11-17) stay in the ignored
-# build/sensor-hal-inputs/; they are used by default when present. GBOS_SENSOR_BUILD_INPUTS= (empty) skips it.
-if [ -z "${GBOS_SENSOR_BUILD_INPUTS+set}" ] && [ -d build/sensor-hal-inputs/INPUTS/ndk ]; then
-  GBOS_SENSOR_BUILD_INPUTS=$PWD/build/sensor-hal-inputs/INPUTS
+# build/sensor-hal-inputs/; they are used by default when present. DESSERT_SENSOR_BUILD_INPUTS= (empty) skips it.
+if [ -z "${DESSERT_SENSOR_BUILD_INPUTS+set}" ] && [ -d build/sensor-hal-inputs/INPUTS/ndk ]; then
+  DESSERT_SENSOR_BUILD_INPUTS=$PWD/build/sensor-hal-inputs/INPUTS
 fi
-if [ -n "${GBOS_SENSOR_BUILD_INPUTS:-}" ]; then
+if [ -n "${DESSERT_SENSOR_BUILD_INPUTS:-}" ]; then
   echo "Experimental Sensors sub-HAL: will build; boot hook selects it only on the exact Latitude 7320 DMI."
 else
-  echo "Experimental Sensors sub-HAL: not included (set GBOS_SENSOR_BUILD_INPUTS to the prepared compact build inputs)."
+  echo "Experimental Sensors sub-HAL: not included (set DESSERT_SENSOR_BUILD_INPUTS to the prepared compact build inputs)."
 fi
 echo "Goodix fingerprint HAL: will build from the local Android image and be enabled only for USB 27c6:6384 (set FINGERPRINT=0 to opt out at boot)."
 # Latitude 7320 cameras (IPU6 bridge, DMI-gated, so other laptops are unaffected): on in images built here.
-# usb/gbos.cfg keeps CAMERA_BRIDGE=0; GBOS_IPU6_CAMERA_BRIDGE=0 ./build.sh builds without it.
-GBOS_IPU6_CAMERA_BRIDGE=${GBOS_IPU6_CAMERA_BRIDGE:-1}
-if [ "$GBOS_IPU6_CAMERA_BRIDGE" = 1 ]; then
-  echo "Latitude 7320 cameras: on (GBOS_IPU6_CAMERA_BRIDGE=0 to leave them off); calibration $( [ -d usb/camera ] && echo "from usb/camera/" || echo "missing (generic colour; copy gbos/camera/ from a working stick into usb/camera/)")."
-else echo "Latitude 7320 cameras: off (GBOS_IPU6_CAMERA_BRIDGE=0)."; fi
+# usb/dessert.cfg keeps CAMERA_BRIDGE=0; DESSERT_IPU6_CAMERA_BRIDGE=0 ./build.sh builds without it.
+DESSERT_IPU6_CAMERA_BRIDGE=${DESSERT_IPU6_CAMERA_BRIDGE:-1}
+if [ "$DESSERT_IPU6_CAMERA_BRIDGE" = 1 ]; then
+  echo "Latitude 7320 cameras: on (DESSERT_IPU6_CAMERA_BRIDGE=0 to leave them off); calibration $( [ -d usb/camera ] && echo "from usb/camera/" || echo "missing (generic colour; copy dessert/camera/ from a working stick into usb/camera/)")."
+else echo "Latitude 7320 cameras: off (DESSERT_IPU6_CAMERA_BRIDGE=0)."; fi
 
 FREE_KB=$(df -k . | awk 'NR==2{print $4}'); [ "$FREE_KB" -gt 36000000 ] || printf '\nWARNING: only %d GB free here; about 35 GB are needed.\n' $((FREE_KB / 1000000))
 [ $DRY = 1 ] && { echo "(dry run: nothing changed)"; exit 0; }
@@ -281,7 +281,7 @@ if ! have_parts; then
   python3 tools/fetch_google_parts.py lapis/recovery.zip lapis/parts $PARTS || die "extracting the partitions from lapis/recovery.zip failed"
   if ! sh tools/pin_parts.sh lapis/parts --check; then
     rm -rf lapis/parts; rm -f lapis/recovery.zip
-    die "Google's recovery image does not hold the partitions this version of gbOS86 was made for (lapis/parts.sha256): deleted it; run again, and report it if it happens again"
+    die "Google's recovery image does not hold the partitions this version of Project Dessert x86 was made for (lapis/parts.sha256): deleted it; run again, and report it if it happens again"
   fi
   [ "${KEEP_ZIP:-0}" = 1 ] || rm -f lapis/recovery.zip
 else say "1/4 Google's OS image: already extracted"; fi
@@ -317,10 +317,10 @@ if ! have_ksu; then
 else say "    KernelSU manager + ksud: present"; fi
 
 SENSOR_PAYLOAD=
-if [ -n "${GBOS_SENSOR_BUILD_INPUTS:-}" ]; then
+if [ -n "${DESSERT_SENSOR_BUILD_INPUTS:-}" ]; then
   say "Building experimental Latitude 7320 Sensors sub-HAL"
   SENSOR_PAYLOAD="$PWD/build/sensor-experimental/android.hardware.sensors@2.1-trogdor-subhal.so"
-  sh sensors/trogdor/image_payload.sh build-docker "$GBOS_SENSOR_BUILD_INPUTS" "$SENSOR_PAYLOAD" "${GBOS_SENSOR_BUILD_CLANG:-}"
+  sh sensors/trogdor/image_payload.sh build-docker "$DESSERT_SENSOR_BUILD_INPUTS" "$SENSOR_PAYLOAD" "${DESSERT_SENSOR_BUILD_CLANG:-}"
 fi
 
 say "Building Goodix 27c6:6384 fingerprint HAL"
@@ -328,16 +328,16 @@ sh fingerprint/build_image.sh lapis/parts
 
 if [ "$BUILD_TYPE" = "dualboot" ]; then
   [ -n "$TARGET_DISK" ] || die "Target disk required for dualboot. Pass --target /dev/sdX"
-  say "4/4 installing gbOS86 in dual-boot mode onto $TARGET_DISK"
+  say "4/4 installing Project Dessert x86 in dual-boot mode onto $TARGET_DISK"
   [ $DRY -eq 1 ] && EXTRA_FLAGS="$EXTRA_FLAGS --dry-run"
   [ "$AUTO_TAILOR" = 1 ] && EXTRA_FLAGS="$EXTRA_FLAGS --auto"
   [ "$(uname -s)" = Linux ] || die "--dualboot partitions a disk with Linux tools (sgdisk, lsblk): run it from Linux"
-  sudo env GBOS_IPU6_CAMERA_BRIDGE="$GBOS_IPU6_CAMERA_BRIDGE" GBOS_SENSOR_PAYLOAD="$SENSOR_PAYLOAD" sh tools/install_dualboot.sh --target "$TARGET_DISK" --data-size "${DATA_GB:-64}G" $EXTRA_FLAGS
+  sudo env DESSERT_IPU6_CAMERA_BRIDGE="$DESSERT_IPU6_CAMERA_BRIDGE" DESSERT_SENSOR_PAYLOAD="$SENSOR_PAYLOAD" sh tools/install_dualboot.sh --target "$TARGET_DISK" --data-size "${DATA_GB:-64}G" $EXTRA_FLAGS
 else
   say "4/4 building the image ($BUILD_TYPE)"
   MAKE_FLAGS="--type $BUILD_TYPE --data-size ${DATA_GB:-8}"
   [ "$AUTO_TAILOR" = 1 ] && MAKE_FLAGS="$MAKE_FLAGS --auto"
-  GBOS_IPU6_CAMERA_BRIDGE="$GBOS_IPU6_CAMERA_BRIDGE" GBOS_SENSOR_PAYLOAD="$SENSOR_PAYLOAD" sh tools/make_gbos86_image.sh $MAKE_FLAGS
+  DESSERT_IPU6_CAMERA_BRIDGE="$DESSERT_IPU6_CAMERA_BRIDGE" DESSERT_SENSOR_PAYLOAD="$SENSOR_PAYLOAD" sh tools/make_dessert86_image.sh $MAKE_FLAGS
   echo
   echo "Done. Flash the .img in dist/ to a USB stick or target drive (balenaEtcher, Rufus, or dd), then boot it."
 fi

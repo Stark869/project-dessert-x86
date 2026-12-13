@@ -1,4 +1,4 @@
-// Plays the gbOS libcamera plugin's side of the frame channel (kernel/libcamera-gbos/gbos_ipu6.cpp)
+// Plays the Dessert libcamera plugin's side of the frame channel (kernel/libcamera-dessert/dessert_ipu6.cpp)
 // against ipu6hal_feeder with the stub HAL (stub_camhal.cpp):
 //   channel_client CHANNEL N                      v1 client (the plugins before 2026-11-29): YUYV
 //   channel_client CHANNEL N v2 W H SW SH         v2 client: request for streams up to WxH and a

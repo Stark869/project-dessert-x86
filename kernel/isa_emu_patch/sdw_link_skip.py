@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""soundwire_intel: a parameter to leave BIOS-enabled but unpopulated SoundWire links powered off. Run in gbos-kbuild:
+"""soundwire_intel: a parameter to leave BIOS-enabled but unpopulated SoundWire links powered off. Run in dessert-kbuild:
     python3 kernel/isa_emu_patch/sdw_link_skip.py [KERNEL_SRC]        (default /build/src)
 Only soundwire-intel.ko changes (no kernel image change). Idempotent; an anchor that is not found exactly once aborts without
 touching the file.
@@ -42,10 +42,10 @@ edit(AUX,
      'MODULE_PARM_DESC(sdw_mclk_divider, "SoundWire Intel mclk divider");\n',
      'MODULE_PARM_DESC(sdw_mclk_divider, "SoundWire Intel mclk divider");\n'
      '\n'
-     '/* gbOS: links the BIOS enables but nothing is fitted on (Latitude 7320 Detachable link 2), see sdw_link_skip.py */\n'
-     'static int gbos_link_skip_mask;\n'
-     'module_param_named(sdw_link_skip_mask, gbos_link_skip_mask, int, 0444);\n'
-     'MODULE_PARM_DESC(sdw_link_skip_mask, "gbOS: links to leave powered off (one bit per link, 0 = none)");\n',
+     '/* Dessert: links the BIOS enables but nothing is fitted on (Latitude 7320 Detachable link 2), see sdw_link_skip.py */\n'
+     'static int dessert_link_skip_mask;\n'
+     'module_param_named(sdw_link_skip_mask, dessert_link_skip_mask, int, 0444);\n'
+     'MODULE_PARM_DESC(sdw_link_skip_mask, "Dessert: links to leave powered off (one bit per link, 0 = none)");\n',
      'sdw_link_skip_mask parameter')
 
 edit(AUX,
@@ -54,9 +54,9 @@ edit(AUX,
      '\tif (quirk_mask & SDW_INTEL_QUIRK_MASK_BUS_DISABLE)\n'
      '\t\tprop->hw_disabled = true;\n'
      '\n'
-     '\tif (gbos_link_skip_mask & BIT(bus->link_id)) {\n'
+     '\tif (dessert_link_skip_mask & BIT(bus->link_id)) {\n'
      '\t\tprop->hw_disabled = true;\n'
-     '\t\tdev_info(bus->dev, "gbos: link %d left powered off (sdw_link_skip_mask=%#x)\\n",\n'
-     '\t\t\t bus->link_id, gbos_link_skip_mask);\n'
+     '\t\tdev_info(bus->dev, "dessert: link %d left powered off (sdw_link_skip_mask=%#x)\\n",\n'
+     '\t\t\t bus->link_id, dessert_link_skip_mask);\n'
      '\t}\n',
      'sdw_link_skip_mask marks the link hw_disabled')

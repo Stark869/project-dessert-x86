@@ -84,7 +84,7 @@ Server::Server(Scene& scene, ServerConfig config)
     registerDecorations(*this);
     outputs_ = std::make_unique<Outputs>(*this);
     seat_ = std::make_unique<Seat>(*this);
-    // gbOS86: only when EGL can import (the presenter passes no formats without createFromHandle): with an
+    // Project Dessert x86: only when EGL can import (the presenter passes no formats without createFromHandle): with an
     // unusable global Mesa fails instead of using wl_shm.
     if (!config_.eglFormats.empty()) dmabuf_ = std::make_unique<Dmabuf>(*this);
     activation_ = std::make_unique<Activation>(*this);

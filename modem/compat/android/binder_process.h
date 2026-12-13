@@ -1,4 +1,4 @@
-// gbOS86: the platform-only libbinder_ndk thread-pool calls (see binder_manager.h here).
+// Project Dessert x86: the platform-only libbinder_ndk thread-pool calls (see binder_manager.h here).
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

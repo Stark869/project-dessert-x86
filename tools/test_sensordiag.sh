@@ -63,11 +63,11 @@ grep -q 'SKIP: configuration unavailable or unreadable:' "$W/sensors.txt"
 
 rm "$W/dev/iio:device2"
 ln -s /dev/zero "$W/dev/iio:device2"
-echo SENSOR_EVENT_PROBE=0 > "$W/gbos.cfg"
+echo SENSOR_EVENT_PROBE=0 > "$W/dessert.cfg"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/disabled.txt"
+  SENSORDIAG_CFG="$W/dessert.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/disabled.txt"
 grep -q 'SKIP: SENSOR_EVENT_PROBE=1 not set' "$W/disabled.txt"
-echo SENSOR_EVENT_PROBE=1 > "$W/gbos.cfg"
+echo SENSOR_EVENT_PROBE=1 > "$W/dessert.cfg"
 for axis in x y z; do
   echo 0 > "$D/scan_elements/in_accel_${axis}_en"
   echo 'le:s32/32>>0' > "$D/scan_elements/in_accel_${axis}_type"
@@ -79,7 +79,7 @@ echo 0 > "$D/scan_elements/in_timestamp_en"
 echo 3 > "$D/scan_elements/in_timestamp_index"
 echo 'le:s64/64>>0' > "$D/scan_elements/in_timestamp_type"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/probe.txt"
+  SENSORDIAG_CFG="$W/dessert.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/probe.txt"
 grep -q 'IIO controls restored' "$W/probe.txt"
 grep -q 'After sample: realtime=' "$W/probe.txt"
 grep -q '24 bytes' "$W/probe.txt"
@@ -88,9 +88,9 @@ for f in "$D/buffer/enable" "$D"/scan_elements/*_en; do
   [ "$(cat "$f")" = 0 ] || { echo "control not restored: $f" >&2; exit 1; }
 done
 
-echo SENSOR_MOTION_PROBE=1 > "$W/gbos.cfg"
+echo SENSOR_MOTION_PROBE=1 > "$W/dessert.cfg"
 GETEVENT_PID_FILE="$W/input-pid" SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
   sh "$ROOT/usb/sensordiag.sh" "$W/motion.txt"
 grep -q 'Motion pose trace starts in 0s' "$W/motion.txt"
 [ "$(grep -c '^MOTION_PHASE [1-6]/6 start ' "$W/motion.txt")" = 6 ]
@@ -113,9 +113,9 @@ for f in "$D/buffer/enable" "$D"/scan_elements/*_en; do
   [ "$(cat "$f")" = 0 ] || { echo "motion-probe control not restored: $f" >&2; exit 1; }
 done
 rm -f "$W/input-pid"
-printf 'SENSOR_MOTION_PROBE=1\nSENSOR_CONTINUOUS_PROBE=1\n' > "$W/gbos.cfg"
+printf 'SENSOR_MOTION_PROBE=1\nSENSOR_CONTINUOUS_PROBE=1\n' > "$W/dessert.cfg"
 GETEVENT_PID_FILE="$W/input-pid" SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_CONTINUOUS_SECONDS=1 SENSORDIAG_CONTINUOUS_MAX_SCANS=3 \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_CONTINUOUS_SECONDS=1 SENSORDIAG_CONTINUOUS_MAX_SCANS=3 \
   sh "$ROOT/usb/sensordiag.sh" "$W/continuous.txt"
 grep -q 'MOTION_CONTINUOUS start realtime=' "$W/continuous.txt"
 grep -q 'MOTION_CONTINUOUS sampling settings before enabling scan channels:' "$W/continuous.txt"
@@ -135,22 +135,22 @@ for f in "$D/buffer/enable" "$D"/scan_elements/*_en; do
   [ "$(cat "$f")" = 0 ] || { echo "continuous-probe control not restored: $f" >&2; exit 1; }
 done
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_CONTINUOUS_SECONDS=bad \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_CONTINUOUS_SECONDS=bad \
   sh "$ROOT/usb/sensordiag.sh" "$W/continuous-invalid.txt"
 grep -q 'ERROR: invalid continuous trace limits' "$W/continuous-invalid.txt"
 grep -q 'IIO controls restored' "$W/continuous-invalid.txt"
 rm "$W/dev/iio:device2"
 ln -s /dev/null "$W/dev/iio:device2"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_CONTINUOUS_SECONDS=1 SENSORDIAG_CONTINUOUS_MAX_SCANS=3 \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_CONTINUOUS_SECONDS=1 SENSORDIAG_CONTINUOUS_MAX_SCANS=3 \
   sh "$ROOT/usb/sensordiag.sh" "$W/continuous-empty.txt"
 grep -q 'ERROR: incomplete continuous IIO scans (0 bytes)' "$W/continuous-empty.txt"
 grep -q 'IIO controls restored' "$W/continuous-empty.txt"
 rm "$W/dev/iio:device2"
 ln -s /dev/zero "$W/dev/iio:device2"
-echo SENSOR_MOTION_PROBE=1 > "$W/gbos.cfg"
+echo SENSOR_MOTION_PROBE=1 > "$W/dessert.cfg"
 FAIL_INPUT=1 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
   sh "$ROOT/usb/sensordiag.sh" "$W/input-failed.txt"
 grep -q 'ERROR: getevent exited early (status 2)' "$W/input-failed.txt"
 grep -q 'WARNING: no volume-up or space keypress marker captured' "$W/input-failed.txt"
@@ -158,7 +158,7 @@ grep -q 'IIO controls restored' "$W/input-failed.txt"
 rm "$W/dev/iio:device2"
 ln -s /dev/null "$W/dev/iio:device2"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
+  SENSORDIAG_CFG="$W/dessert.cfg" SENSORDIAG_MOTION_DELAY_SECONDS=0 SENSORDIAG_MOTION_PHASE_SECONDS=0 \
   sh "$ROOT/usb/sensordiag.sh" "$W/motion-empty.txt"
 grep -q 'ERROR: incomplete IIO scans in phase 1 (0 bytes)' "$W/motion-empty.txt"
 grep -q 'IIO controls restored' "$W/motion-empty.txt"
@@ -167,18 +167,18 @@ for f in "$D/buffer/enable" "$D"/scan_elements/*_en; do
 done
 rm "$W/dev/iio:device2"
 ln -s /dev/zero "$W/dev/iio:device2"
-echo SENSOR_EVENT_PROBE=1 > "$W/gbos.cfg"
+echo SENSOR_EVENT_PROBE=1 > "$W/dessert.cfg"
 
 echo 1 > "$D/buffer/enable"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/busy.txt"
+  SENSORDIAG_CFG="$W/dessert.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/busy.txt"
 grep -q 'SKIP: IIO buffer is active' "$W/busy.txt"
 [ "$(cat "$D/buffer/enable")" = 1 ]
 echo 0 > "$D/buffer/enable"
 rm "$W/dev/iio:device2"
 ln -s /dev/null "$W/dev/iio:device2"
 SENSORDIAG_IIO_SYSFS="$W/iio" SENSORDIAG_DEV_DIR="$W/dev" SENSORDIAG_HID_SYSFS="$W/hid" \
-  SENSORDIAG_CFG="$W/gbos.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/empty.txt"
+  SENSORDIAG_CFG="$W/dessert.cfg" sh "$ROOT/usb/sensordiag.sh" "$W/empty.txt"
 grep -q 'ERROR: incomplete IIO sample (0 of 24 bytes)' "$W/empty.txt"
 grep -q 'IIO controls restored' "$W/empty.txt"
 for f in "$D/buffer/enable" "$D"/scan_elements/*_en; do

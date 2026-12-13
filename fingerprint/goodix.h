@@ -4,8 +4,8 @@
  * sequences are adapted from libfprint's goodixmoc driver (v1.94.9).
  * No storage-reset or firmware-update command is implemented.
  */
-#ifndef GBOS_GOODIX_H
-#define GBOS_GOODIX_H
+#ifndef DESSERT_GOODIX_H
+#define DESSERT_GOODIX_H
 
 #include "goodix_proto.h"
 
@@ -947,10 +947,10 @@ static inline int goodix_delete_check(struct goodix *s, const struct goodix_temp
  *               length prefix and the record without its last two bytes)
  *   listed      the length prefix and the record exactly as the sensor listed it
  *   re-encoded  the length prefix and the whole record rebuilt from tid and uid, if it differs from the listed one
- * libfprint never sends the last two, so they go out only while every stored template is gbos_fp's (named
- * GBOS-): a firmware that took an odd payload as a wildcard must not cost Windows Hello its prints. After every
+ * libfprint never sends the last two, so they go out only while every stored template is dessert_fp's (named
+ * DSRT-): a firmware that took an odd payload as a wildcard must not cost Windows Hello its prints. After every
  * attempt the whole list is compared with the one from before; if any other template went missing, no delete
- * is sent again until gbos_fp restarts (s->delete_blocked).
+ * is sent again until dessert_fp restarts (s->delete_blocked).
  * Returns GOODIX_OK (gone, nothing else lost), GOODIX_FAILED (*fail: the last delete status, or GOODIX_FAILED
  * if the sensor reported success but still lists it, another template was lost, or deletes are blocked) or a
  * negative errno.
@@ -962,7 +962,7 @@ static inline int goodix_delete_template(struct goodix *s, const struct goodix_t
 	struct goodix_template before[GOODIX_MAX_TEMPLATES];
 	size_t fid_len = 0, nbefore = 0;
 	int nforms = 0, status = GOODIX_FAILED, r;
-	bool encoded, others_gbos = true, gone, listed_now = false;
+	bool encoded, others_dessert = true, gone, listed_now = false;
 
 	if (!t->uid_len)
 		return -EINVAL;
@@ -976,24 +976,24 @@ static inline int goodix_delete_template(struct goodix *s, const struct goodix_t
 	for (size_t i = 0; i < nbefore; i++) {
 		if (goodix_same_template(&before[i], t))
 			listed_now = true;
-		else if (before[i].uid_len < 5 || memcmp(before[i].uid, "GBOS-", 5) != 0)
-			others_gbos = false;
+		else if (before[i].uid_len < 5 || memcmp(before[i].uid, "DSRT-", 5) != 0)
+			others_dessert = false;
 	}
 	if (!listed_now)
 		return GOODIX_OK;
 	encoded = goodix_encode_finger_id(fid, sizeof(fid), &fid_len, t->tid, t->uid) == 0;
 	if (encoded)
 		forms[nforms++] = (struct goodix_delete_form){ fid, fid_len - 2, "libfprint" };
-	if (others_gbos && t->raw_len) {
+	if (others_dessert && t->raw_len) {
 		listed[0] = (uint8_t)t->raw_len;
 		listed[1] = (uint8_t)(t->raw_len >> 8);
 		memcpy(listed + 2, t->raw, t->raw_len);
 		forms[nforms++] = (struct goodix_delete_form){ listed, t->raw_len + 2, "listed" };
 	}
-	if (others_gbos && encoded && !(t->raw_len == fid_len - 2 && memcmp(t->raw, fid + 2, t->raw_len) == 0))
+	if (others_dessert && encoded && !(t->raw_len == fid_len - 2 && memcmp(t->raw, fid + 2, t->raw_len) == 0))
 		forms[nforms++] = (struct goodix_delete_form){ fid, fid_len, "re-encoded" };
-	if (!others_gbos)
-		GOODIX_LOGI("delete %s: the sensor holds templates not named GBOS-, so only libfprint's payload is sent",
+	if (!others_dessert)
+		GOODIX_LOGI("delete %s: the sensor holds templates not named DSRT-, so only libfprint's payload is sent",
 			    t->uid);
 	for (int i = 0; i < nforms; i++) {
 		r = goodix_delete_payload(s, forms[i].payload, forms[i].len);
@@ -1009,7 +1009,7 @@ static inline int goodix_delete_template(struct goodix *s, const struct goodix_t
 			if (r > 0) {
 				s->delete_blocked = true;
 				GOODIX_LOGE("delete %s (%s record) removed %d other template(s): no more deletes until "
-					    "gbos_fp restarts", t->uid, forms[i].form, r);
+					    "dessert_fp restarts", t->uid, forms[i].form, r);
 				*fail = GOODIX_FAILED;
 				return GOODIX_FAILED;
 			}

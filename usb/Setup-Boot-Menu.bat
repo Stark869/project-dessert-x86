@@ -1,13 +1,13 @@
 @echo off
 :: Setup-Boot-Menu.bat
-:: Sets up the startup menu of a gbOS86 + Windows dual boot. Run it as Administrator in Windows.
+:: Sets up the startup menu of a Project Dessert x86 + Windows dual boot. Run it as Administrator in Windows.
 ::
-:: Windows Boot Manager (the blue menu) cannot start the gbOS86 kernel (Status 0xc000007b), so the menu is rEFInd:
+:: Windows Boot Manager (the blue menu) cannot start the Project Dessert x86 kernel (Status 0xc000007b), so the menu is rEFInd:
 ::  1. copies the refind folder next to this file to \EFI\refind\ on the EFI partition (an existing refind.conf
 ::     is kept, so your own changes survive),
-::  2. UEFI boot entries: "rEFInd" first in the startup order, and "Googlebook OS (gbOS86)" -> \EFI\gbos86\BOOTX64.EFI
+::  2. UEFI boot entries: "rEFInd" first in the startup order, and "Googlebook OS (Project Dessert x86)" -> \EFI\dessert86\BOOTX64.EFI
 ::     for F12 (created if missing),
-::  3. removes the gbOS86 items earlier versions put in the Windows blue menu (they never worked), so Windows
+::  3. removes the Project Dessert x86 items earlier versions put in the Windows blue menu (they never worked), so Windows
 ::     starts straight away when picked in rEFInd.
 :: Running it again is harmless (e.g. after a Windows update put Windows Boot Manager first again).
 :: Undo: run "bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst" as Administrator (Windows first again).
@@ -22,7 +22,7 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-set "GBOS_DIR=%~dp0"
+set "DESSERT_DIR=%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText('%~f0'); iex $s.Substring($s.IndexOf('#'+'PS-START'))"
 set RC=%errorlevel%
 echo.
@@ -31,8 +31,8 @@ exit /b %RC%
 
 #PS-START
 $ErrorActionPreference = 'Stop'
-$gbLabel = 'Googlebook OS (gbOS86)'
-$kernel  = '\EFI\gbos86\BOOTX64.EFI'
+$gbLabel = 'Googlebook OS (Project Dessert x86)'
+$kernel  = '\EFI\dessert86\BOOTX64.EFI'
 $rfLabel = 'rEFInd'
 $refind  = '\EFI\refind\refind_x64.efi'
 $bootmgr = '{9dea862c-5cdd-4e70-acc1-f32b344d4795}'
@@ -121,15 +121,15 @@ function Set-BootEntry($label, $path, $esp, $sector) {
     return $n
 }
 
-if ($env:GBOS_BOOTMENU_TEST) { return }
+if ($env:DESSERT_BOOTMENU_TEST) { return }
 
 Write-Host ''
-Write-Host 'Setting up the rEFInd startup menu (Windows + gbOS86)...'
+Write-Host 'Setting up the rEFInd startup menu (Windows + Project Dessert x86)...'
 
 # 1. Copy rEFInd to the EFI partition Windows started from (mountvol /S).
-$src = Join-Path $env:GBOS_DIR 'refind'
+$src = Join-Path $env:DESSERT_DIR 'refind'
 if (-not (Test-Path -LiteralPath (Join-Path $src 'refind_x64.efi'))) {
-    Write-Host "FAILED: the refind folder (with refind_x64.efi) must be next to this file in $env:GBOS_DIR"; exit 1
+    Write-Host "FAILED: the refind folder (with refind_x64.efi) must be next to this file in $env:DESSERT_DIR"; exit 1
 }
 $letter = [char[]](90..68) | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
 if (-not $letter) { Write-Host 'FAILED: no free drive letter to open the EFI partition.'; exit 1 }
@@ -146,12 +146,12 @@ try {
     if (Test-Path -LiteralPath "$dst\refind.conf") { Write-Host 'Kept the existing \EFI\refind\refind.conf' }
     else { Copy-Item -LiteralPath (Join-Path $src 'refind.conf') -Destination $dst; Write-Host 'Copied rEFInd to \EFI\refind\' }
     # Left over from an earlier attempt at the blue menu.
-    Remove-Item -LiteralPath "${letter}:\EFI\gbos86\gbos86ldr.efi" -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath "${letter}:\EFI\dessert86\dessert86ldr.efi" -Force -ErrorAction SilentlyContinue
 } finally {
     & mountvol.exe "${letter}:" /D | Out-Null
 }
 
-# 2. UEFI boot entries: rEFInd first, gbOS86 present (F12).
+# 2. UEFI boot entries: rEFInd first, Project Dessert x86 present (F12).
 if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
 $espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 $esps = @(Get-Partition | Where-Object { $_.GptType -eq $espType })
@@ -175,14 +175,14 @@ for ($i = 0; $i -lt $order.Count; $i++) { [BitConverter]::GetBytes($order[$i]).C
 [GbUefi]::Set('BootOrder', $b)
 Write-Host ('Startup order: rEFInd (Boot{0:X4}) first' -f $rfNum)
 
-# 3. Take gbOS86 out of the Windows blue menu (it fails there): copied {bootmgr} entries and firmware entries.
+# 3. Take Project Dessert x86 out of the Windows blue menu (it fails there): copied {bootmgr} entries and firmware entries.
 foreach ($e in Get-Entries 'BOOTMGR') {
     if ($e.Id -ne $bootmgr -and $e.Text.Contains($gbLabel)) {
         & bcdedit.exe /delete $e.Id | Out-Null
         if ($LASTEXITCODE -eq 0) { Write-Host "Removed the old Windows menu entry $($e.Id)" }
     }
 }
-# Anything else in the blue menu that is not a Windows loader goes too (it showed gbOS86 under its own GUID once
+# Anything else in the blue menu that is not a Windows loader goes too (it showed Project Dessert x86 under its own GUID once
 # the named entries were gone). With only Windows left, Windows starts without showing the blue menu.
 $winIds = @(Get-Entries 'OSLOADER' | ForEach-Object { $_.Id })
 $mgrText = (Get-Entries 'BOOTMGR' | Where-Object { $_.Id -eq $bootmgr } | Select-Object -First 1).Text
@@ -201,7 +201,7 @@ foreach ($g in $shown) {
 }
 
 Write-Host ''
-Write-Host 'Done. At power-on rEFInd now shows Windows and Googlebook OS (gbOS86); Windows starts after 5 seconds.'
+Write-Host 'Done. At power-on rEFInd now shows Windows and Googlebook OS (Project Dessert x86); Windows starts after 5 seconds.'
 Write-Host 'Change the menu in \EFI\refind\refind.conf on the EFI partition (kept when this file runs again).'
 Write-Host 'Undo (Windows first again): bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst'
 exit 0

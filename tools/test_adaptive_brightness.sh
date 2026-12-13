@@ -7,7 +7,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
-APK=$ROOT/usb/display/gbos-latitude7320-brightness.apk
+APK=$ROOT/usb/display/dessert-latitude7320-brightness.apk
 DDC=$ROOT/usb/display/latitude7320_display_port_0.xml
 VALUES=$ROOT/sensors/trogdor/brightness-policy/res/values/config.xml
 RRO=$ROOT/tools/build_static_rro.py
@@ -23,8 +23,8 @@ spec = importlib.util.spec_from_file_location('rro', sys.argv[1]); rro = importl
 spec.loader.exec_module(rro)
 z = zipfile.ZipFile(sys.argv[2])
 m, r = z.read('AndroidManifest.xml'), z.read('resources.arsc')
-assert m == rro.build_manifest('android.overlay.gbos.latitude7320.brightness', 'android', 101)
-for s in ('android.overlay.gbos.latitude7320.brightness', 'targetPackage', 'isStatic', 'priority'):
+assert m == rro.build_manifest('android.overlay.dessert.latitude7320.brightness', 'android', 101)
+for s in ('android.overlay.dessert.latitude7320.brightness', 'targetPackage', 'isStatic', 'priority'):
     assert s.encode('utf-16-le') in m, s
 assert b'config_automatic_brightness_available' in r
 # the one entry: bool, Res_value type INT_BOOLEAN (0x12), data 0xffffffff (true)
@@ -44,15 +44,15 @@ python3 -I - "$RRO" "$VALUES" "$T/unsigned.apk" <<'EOF'
 import sys, importlib.util
 spec = importlib.util.spec_from_file_location('rro', sys.argv[1]); rro = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rro)
-entries = [('AndroidManifest.xml', rro.build_manifest('android.overlay.gbos.latitude7320.brightness', 'android', 101)),
-           ('resources.arsc', rro.build_arsc('android.overlay.gbos.latitude7320.brightness', rro.load_values(sys.argv[2])))]
+entries = [('AndroidManifest.xml', rro.build_manifest('android.overlay.dessert.latitude7320.brightness', 'android', 101)),
+           ('resources.arsc', rro.build_arsc('android.overlay.dessert.latitude7320.brightness', rro.load_values(sys.argv[2])))]
 a, cd, eocd = rro.build_zip(entries)
 open(sys.argv[3], 'wb').write(a + cd + eocd)
 EOF
 ! sh "$ROOT/tools/build_brightness_overlay.sh" --check "$T/unsigned.apk" > "$T/out" || fail "unsigned APK verified"
 grep -q 'unsigned APK' "$T/out" || fail "unsigned APK: $(cat "$T/out")"
 sed 's/>true</>false</' "$VALUES" > "$T/false.xml"
-python3 -I "$RRO" build --package android.overlay.gbos.latitude7320.brightness --priority 101 --values "$T/false.xml" \
+python3 -I "$RRO" build --package android.overlay.dessert.latitude7320.brightness --priority 101 --values "$T/false.xml" \
   "$T/false.apk" > /dev/null
 python3 -I "$RRO" verify "$T/false.apk" > /dev/null || fail "a validly signed APK did not verify"
 ! sh "$ROOT/tools/build_brightness_overlay.sh" --check "$T/false.apk" > "$T/out" || fail "APK with the flag false accepted"
@@ -94,66 +94,66 @@ for bad in 's#<first>0</first>#<first>5</first>#' 's#<second>0.48</second>#<seco
 done
 
 # ---- hook.sh staging -----------------------------------------------------------------------------------------------
-awk '/^gbos_enable_latitude7320_brightness\(\) \{/ { copy=1 } copy { print } copy && /^}/ { exit }' \
+awk '/^dessert_enable_latitude7320_brightness\(\) \{/ { copy=1 } copy { print } copy && /^}/ { exit }' \
   "$ROOT/usb/hook.sh" > "$T/function.sh"
-[ -s "$T/function.sh" ] || fail "hook.sh has no gbos_enable_latitude7320_brightness"
+[ -s "$T/function.sh" ] || fail "hook.sh has no dessert_enable_latitude7320_brightness"
 . "$T/function.sh"
-sensors_line=$(grep -n '^gbos_enable_latitude7320_sensors$' "$ROOT/usb/hook.sh" | cut -d: -f1)
-bright_line=$(grep -n '^gbos_enable_latitude7320_brightness$' "$ROOT/usb/hook.sh" | cut -d: -f1)
+sensors_line=$(grep -n '^dessert_enable_latitude7320_sensors$' "$ROOT/usb/hook.sh" | cut -d: -f1)
+bright_line=$(grep -n '^dessert_enable_latitude7320_brightness$' "$ROOT/usb/hook.sh" | cut -d: -f1)
 [ -n "$sensors_line" ] && [ -n "$bright_line" ] && [ "$bright_line" -gt "$sensors_line" ] ||
   fail "hook.sh must call the brightness step after the sensor HAL step"
 grep -Eq 'for d in [^;]* display( [a-z0-9_]+)*; do' "$ROOT/tools/deploy_stick.sh" || fail "deploy_stick.sh does not copy display/"
-grep -Eq 'for d in [^;]* display( [a-z0-9_]+)*; do cp -R' "$ROOT/tools/make_gbos86_image.sh" || fail "make_gbos86_image.sh does not copy display/"
+grep -Eq 'for d in [^;]* display( [a-z0-9_]+)*; do cp -R' "$ROOT/tools/make_dessert86_image.sh" || fail "make_dessert86_image.sh does not copy display/"
 grep -Eq '^for d in sensors camera thermal display( [a-z0-9_]+)*; do' "$ROOT/usb/install.sh" || fail "install.sh does not copy display/"
-grep -q '^ADAPTIVE_BRIGHTNESS=1$' "$ROOT/usb/gbos.cfg" || fail "gbos.cfg does not document ADAPTIVE_BRIGHTNESS"
+grep -q '^ADAPTIVE_BRIGHTNESS=1$' "$ROOT/usb/dessert.cfg" || fail "dessert.cfg does not document ADAPTIVE_BRIGHTNESS"
 
 log() { printf '%s\n' "$*" >> "$T/log"; }
 setup() {
-  rm -rf "$T/root" "$T/gbos" "$T/log"
-  mkdir -p "$T/root/vendor/overlay" "$T/root/vendor/etc/displayconfig" "$T/gbos/display"
+  rm -rf "$T/root" "$T/dessert" "$T/log"
+  mkdir -p "$T/root/vendor/overlay" "$T/root/vendor/etc/displayconfig" "$T/dessert/display"
   printf 'google vendor overlay\n' > "$T/root/vendor/overlay/framework-res__lapis__auto_generated_rro_vendor.apk"
   printf 'google port 1\n' > "$T/root/vendor/etc/displayconfig/display_port_1.xml"
-  cp "$APK" "$DDC" "$T/gbos/display/"
-  NEWROOT=$T/root G=$T/gbos GBOS_SENSOR_HAL_SELECTED=1
+  cp "$APK" "$DDC" "$T/dessert/display/"
+  NEWROOT=$T/root G=$T/dessert DESSERT_SENSOR_HAL_SELECTED=1
   unset ADAPTIVE_BRIGHTNESS
 }
-OVL=$T/root/vendor/overlay/gbos-latitude7320-brightness.apk
+OVL=$T/root/vendor/overlay/dessert-latitude7320-brightness.apk
 PORT0=$T/root/vendor/etc/displayconfig/display_port_0.xml
 
 setup
-gbos_enable_latitude7320_brightness
-[ "$GBOS_BRIGHTNESS_SELECTED" = 1 ] || fail "not selected"
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 1 ] || fail "not selected"
 cmp "$APK" "$OVL" && cmp "$DDC" "$PORT0" || fail "files not staged"
 [ "$(ls -l "$OVL" | cut -c1-10)" = -rw-r--r-- ] && [ "$(ls -l "$PORT0" | cut -c1-10)" = -rw-r--r-- ] || fail "mode not 0644"
 [ -z "$(find "$T/root" -name '*.part')" ] || fail "partial files left"
 grep -q 'adaptive brightness enabled (overlay' "$T/log" || fail "no enabled log line"
-gbos_enable_latitude7320_brightness   # second run (hook re-run): same result
-[ "$GBOS_BRIGHTNESS_SELECTED" = 1 ] && cmp "$APK" "$OVL" && cmp "$DDC" "$PORT0" || fail "second run"
+dessert_enable_latitude7320_brightness   # second run (hook re-run): same result
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 1 ] && cmp "$APK" "$OVL" && cmp "$DDC" "$PORT0" || fail "second run"
 
 # negative controls: switched off, no sensor HAL (other laptops), missing payload
 setup; ADAPTIVE_BRIGHTNESS=0
-gbos_enable_latitude7320_brightness
-[ "$GBOS_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "ADAPTIVE_BRIGHTNESS=0 staged files"
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "ADAPTIVE_BRIGHTNESS=0 staged files"
 grep -q 'disabled (ADAPTIVE_BRIGHTNESS=0)' "$T/log" || fail "no disabled log line"
-setup; GBOS_SENSOR_HAL_SELECTED=0
-gbos_enable_latitude7320_brightness
-[ "$GBOS_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "staged without the sensor HAL"
-setup; rm "$T/gbos/display/gbos-latitude7320-brightness.apk"
-gbos_enable_latitude7320_brightness
-[ "$GBOS_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$PORT0" ] || fail "staged without the APK"
+setup; DESSERT_SENSOR_HAL_SELECTED=0
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "staged without the sensor HAL"
+setup; rm "$T/dessert/display/dessert-latitude7320-brightness.apk"
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$PORT0" ] || fail "staged without the APK"
 grep -q 'adaptive brightness unavailable (missing' "$T/log" || fail "no missing-payload log line"
 
 # Google's own display_port_0.xml is never replaced; the overlay still goes in.
 setup; printf 'google port 0\n' > "$PORT0"
-gbos_enable_latitude7320_brightness
-[ "$GBOS_BRIGHTNESS_SELECTED" = 1 ] && cmp "$APK" "$OVL" || fail "overlay missing next to Google's port 0 config"
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 1 ] && cmp "$APK" "$OVL" || fail "overlay missing next to Google's port 0 config"
 [ "$(cat "$PORT0")" = 'google port 0' ] || fail "Google's display_port_0.xml replaced"
 grep -q "Google's own display_port_0.xml kept" "$T/log" || fail "no kept log line"
 
 # Read-only vendor (no overlay): fails, leaves nothing behind.
 setup; rm -rf "$T/root/vendor/overlay"; printf 'not a directory\n' > "$T/root/vendor/overlay"
-if gbos_enable_latitude7320_brightness 2> /dev/null; then fail "accepted an unwritable /vendor/overlay"; fi
-[ "$GBOS_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$PORT0" ] || fail "partial staging"
+if dessert_enable_latitude7320_brightness 2> /dev/null; then fail "accepted an unwritable /vendor/overlay"; fi
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$PORT0" ] || fail "partial staging"
 grep -q 'adaptive brightness NOT enabled' "$T/log" || fail "no failure log line"
 
 echo "ADAPTIVE_BRIGHTNESS_TEST_PASS"

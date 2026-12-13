@@ -33,7 +33,7 @@ static long long sim_slept_ns;		/* CLOCK_BOOTTIME - CLOCK_MONOTONIC as the HAL s
 #undef ioctl
 #define FP_LOGI(...) sim_log(__VA_ARGS__)
 #define FP_LOGW(...) sim_log(__VA_ARGS__)
-#include "gbos_fp_policy.h"
+#include "dessert_fp_policy.h"
 
 #define PKT_MAX (GOODIX_HEADER_SIZE + GOODIX_MAX_PAYLOAD + GOODIX_CRC_SIZE)
 
@@ -284,7 +284,7 @@ static void respond(uint8_t cmd0, uint8_t cmd1, const uint8_t *in, size_t in_len
 			struct stored ghost;
 
 			memset(&ghost, 0, sizeof(ghost));
-			snprintf(ghost.t.uid, sizeof(ghost.t.uid), "GBOS-cccccccc-u10-00000077");
+			snprintf(ghost.t.uid, sizeof(ghost.t.uid), "DSRT-cccccccc-u10-00000077");
 			assert(goodix_encode_finger_id(ghost.rec, sizeof(ghost.rec), &ghost.rec_len, ghost.t.tid,
 						       ghost.t.uid) == 0);
 			r[0] = sim.dup_status;
@@ -430,21 +430,21 @@ static void test_names(void)
 	struct fp_name p;
 
 	assert(fp_name_format(n, true, "0123abcd", 10, 0x7fffffff) > 0);
-	assert(strcmp(n, "GBOS-L-0123abcd-u10-7fffffff") == 0);
+	assert(strcmp(n, "DSRT-L-0123abcd-u10-7fffffff") == 0);
 	assert(fp_name_parse(n, &p) && p.live && p.user == 10 && p.id == 0x7fffffff &&
 	       strcmp(p.instance, "0123abcd") == 0);
 	/* names stay within 32 bytes: a live name has room for a 6-digit Android user id */
 	assert(fp_name_format(n, true, "0123abcd", 999999, 0xffffffff) == 32);
 	assert(fp_name_format(n, true, "0123abcd", 1000000, 0xffffffff) < 0);
-	assert(fp_name_format(n, false, "0123abcd", 0, 1) > 0 && strcmp(n, "GBOS-0123abcd-u0-00000001") == 0);
+	assert(fp_name_format(n, false, "0123abcd", 0, 1) > 0 && strcmp(n, "DSRT-0123abcd-u0-00000001") == 0);
 	assert(fp_name_parse(n, &p) && !p.live && p.user == 0 && p.id == 1);
 	assert(fp_name_format(n, false, "0123abcd", -1, 1) < 0);
 
 	static const char *const not_ours[] = {
-		"", "GBOS", "GBOS-", "GBOS-0123ABCD-u0-00000001", "GBOS-0123abcd-u00-00000001",
-		"GBOS-0123abcd-u0-0000001", "GBOS-0123abcd-u0-000000011", "GBOS-0123abcd-0-00000001",
-		"GBOS-L0123abcd-u0-00000001", "GBOS-X-0123abcd-u0-00000001", "gbos-0123abcd-u0-00000001",
-		"FP1-20261117-7-3F2A9B11-user", "GBOS-0123abcd-u-00000001",
+		"", "DESSERT", "DSRT-", "DSRT-0123ABCD-u0-00000001", "DSRT-0123abcd-u00-00000001",
+		"DSRT-0123abcd-u0-0000001", "DSRT-0123abcd-u0-000000011", "DSRT-0123abcd-0-00000001",
+		"DSRT-L0123abcd-u0-00000001", "DSRT-X-0123abcd-u0-00000001", "dessert-0123abcd-u0-00000001",
+		"FP1-20261117-7-3F2A9B11-user", "DSRT-0123abcd-u-00000001",
 	};
 	for (size_t i = 0; i < sizeof(not_ours) / sizeof(not_ours[0]); i++)
 		assert(!fp_name_parse(not_ours[i], &p));
@@ -458,55 +458,55 @@ static void test_policy(void)
 	struct fp_policy p;
 
 	/* live boot, no install */
-	assert(fp_classify(&live, "GBOS-L-aaaaaaaa-u10-00000011") == FP_KEEP_ENROLLED);
-	assert(fp_classify(&live, "GBOS-L-aaaaaaaa-u10-00000012") == FP_DELETE_UNKNOWN);
-	assert(fp_classify(&live, "GBOS-L-aaaaaaaa-u0-00000012") == FP_KEEP_OTHER_USER);
-	assert(fp_classify(&live, "GBOS-L-cccccccc-u10-00000011") == FP_DELETE_OLD_LIVE);
-	assert(fp_classify(&live, "GBOS-cccccccc-u10-2ab7f1c0") == FP_DELETE_ORPHAN);	/* boot-10 */
-	assert(fp_classify(&live, "FP1-20261117-7-3F2A9B11-user") == FP_KEEP_NOT_GBOS);
-	assert(fp_classify(&live, "") == FP_KEEP_NOT_GBOS);
+	assert(fp_classify(&live, "DSRT-L-aaaaaaaa-u10-00000011") == FP_KEEP_ENROLLED);
+	assert(fp_classify(&live, "DSRT-L-aaaaaaaa-u10-00000012") == FP_DELETE_UNKNOWN);
+	assert(fp_classify(&live, "DSRT-L-aaaaaaaa-u0-00000012") == FP_KEEP_OTHER_USER);
+	assert(fp_classify(&live, "DSRT-L-cccccccc-u10-00000011") == FP_DELETE_OLD_LIVE);
+	assert(fp_classify(&live, "DSRT-cccccccc-u10-2ab7f1c0") == FP_DELETE_ORPHAN);	/* boot-10 */
+	assert(fp_classify(&live, "FP1-20261117-7-3F2A9B11-user") == FP_KEEP_NOT_DESSERT);
+	assert(fp_classify(&live, "") == FP_KEEP_NOT_DESSERT);
 	/* the same names on a live boot when an install exists: keep the old-style one */
 	p = live;
 	p.no_install = false;
-	assert(fp_classify(&p, "GBOS-cccccccc-u10-2ab7f1c0") == FP_KEEP_OTHER_SYSTEM);
-	assert(fp_classify(&p, "GBOS-L-cccccccc-u10-00000011") == FP_DELETE_OLD_LIVE);
+	assert(fp_classify(&p, "DSRT-cccccccc-u10-2ab7f1c0") == FP_KEEP_OTHER_SYSTEM);
+	assert(fp_classify(&p, "DSRT-L-cccccccc-u10-00000011") == FP_DELETE_OLD_LIVE);
 
 	/* install (persistent /data): never touch what Android may still reference */
-	assert(fp_classify(&install, "GBOS-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
-	assert(fp_classify(&install, "GBOS-bbbbbbbb-u0-00000011") == FP_KEEP_OTHER_USER);
-	assert(fp_classify(&install, "GBOS-cccccccc-u10-00000011") == FP_KEEP_OTHER_SYSTEM);
-	assert(fp_classify(&install, "GBOS-bbbbbbbb-u10-00000012") == FP_DELETE_UNKNOWN);
+	assert(fp_classify(&install, "DSRT-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
+	assert(fp_classify(&install, "DSRT-bbbbbbbb-u0-00000011") == FP_KEEP_OTHER_USER);
+	assert(fp_classify(&install, "DSRT-cccccccc-u10-00000011") == FP_KEEP_OTHER_SYSTEM);
+	assert(fp_classify(&install, "DSRT-bbbbbbbb-u10-00000012") == FP_DELETE_UNKNOWN);
 	p = install;
 	p.no_install = true;	/* never set on a persistent /data, but even so: */
-	assert(fp_classify(&p, "GBOS-cccccccc-u10-00000011") == FP_KEEP_OTHER_SYSTEM);
+	assert(fp_classify(&p, "DSRT-cccccccc-u10-00000011") == FP_KEEP_OTHER_SYSTEM);
 	/* a state file that could not be read completely: no guessing */
 	p = install;
 	p.ids_trusted = false;
-	assert(fp_classify(&p, "GBOS-bbbbbbbb-u10-00000012") == FP_KEEP_UNTRUSTED);
-	assert(fp_classify(&p, "GBOS-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
+	assert(fp_classify(&p, "DSRT-bbbbbbbb-u10-00000012") == FP_KEEP_UNTRUSTED);
+	assert(fp_classify(&p, "DSRT-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
 	/* a live name with this instance but a persistent /data is not this /data's */
-	assert(fp_classify(&install, "GBOS-L-bbbbbbbb-u10-00000011") == FP_DELETE_OLD_LIVE);
+	assert(fp_classify(&install, "DSRT-L-bbbbbbbb-u10-00000011") == FP_DELETE_OLD_LIVE);
 
 	/* the install's own /data (--installed, statfs persistent, instance stable): the only persistent
 	 * /data on the machine, so another persistent instance's /data is gone */
 	p = install;
 	p.installed = true;
-	assert(fp_classify(&p, "GBOS-1c2ac773-u10-5cfb789b") == FP_DELETE_REPLACED);	/* 2026-11-18 */
-	assert(fp_classify(&p, "GBOS-cccccccc-u0-00000011") == FP_DELETE_REPLACED);
-	assert(fp_classify(&p, "GBOS-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
-	assert(fp_classify(&p, "GBOS-bbbbbbbb-u0-00000011") == FP_KEEP_OTHER_USER);
-	assert(fp_classify(&p, "GBOS-bbbbbbbb-u10-00000012") == FP_DELETE_UNKNOWN);
-	assert(fp_classify(&p, "FP1-20261117-7-3F2A9B11-user") == FP_KEEP_NOT_GBOS);
+	assert(fp_classify(&p, "DSRT-1c2ac773-u10-5cfb789b") == FP_DELETE_REPLACED);	/* 2026-11-18 */
+	assert(fp_classify(&p, "DSRT-cccccccc-u0-00000011") == FP_DELETE_REPLACED);
+	assert(fp_classify(&p, "DSRT-bbbbbbbb-u10-00000011") == FP_KEEP_ENROLLED);
+	assert(fp_classify(&p, "DSRT-bbbbbbbb-u0-00000011") == FP_KEEP_OTHER_USER);
+	assert(fp_classify(&p, "DSRT-bbbbbbbb-u10-00000012") == FP_DELETE_UNKNOWN);
+	assert(fp_classify(&p, "FP1-20261117-7-3F2A9B11-user") == FP_KEEP_NOT_DESSERT);
 	/* an id Android still lists keeps its template even under another instance (lost instance file) */
-	assert(fp_classify(&p, "GBOS-cccccccc-u10-00000011") == FP_KEEP_ENROLLED);
+	assert(fp_classify(&p, "DSRT-cccccccc-u10-00000011") == FP_KEEP_ENROLLED);
 	p.ids_trusted = false;
-	assert(fp_classify(&p, "GBOS-cccccccc-u10-00000033") == FP_KEEP_UNTRUSTED);
-	assert(fp_classify(&p, "GBOS-cccccccc-u0-00000033") == FP_DELETE_REPLACED);
+	assert(fp_classify(&p, "DSRT-cccccccc-u10-00000033") == FP_KEEP_UNTRUSTED);
+	assert(fp_classify(&p, "DSRT-cccccccc-u0-00000033") == FP_DELETE_REPLACED);
 	/* never on tmpfs, whatever the flag says */
 	p = live;
 	p.no_install = false;
 	p.installed = true;
-	assert(fp_classify(&p, "GBOS-cccccccc-u10-2ab7f1c0") == FP_KEEP_OTHER_SYSTEM);
+	assert(fp_classify(&p, "DSRT-cccccccc-u10-2ab7f1c0") == FP_KEEP_OTHER_SYSTEM);
 }
 
 /* ---- against the simulated sensor ---- */
@@ -519,16 +519,16 @@ static void test_reconcile_live(void)
 	int deleted, failed, fail = 0;
 
 	sim_reset();
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);		/* 2026-11-17's live boot, old name */
-	store("GBOS-L-dddddddd-u10-00000005", 2);	/* an earlier live boot */
-	store("GBOS-L-aaaaaaaa-u10-00000011", 3);	/* enrolled now */
-	store("GBOS-L-aaaaaaaa-u10-00000099", 4);	/* this boot's, Android does not know it */
-	store("GBOS-L-aaaaaaaa-u0-00000099", 5);	/* another user */
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);		/* 2026-11-17's live boot, old name */
+	store("DSRT-L-dddddddd-u10-00000005", 2);	/* an earlier live boot */
+	store("DSRT-L-aaaaaaaa-u10-00000011", 3);	/* enrolled now */
+	store("DSRT-L-aaaaaaaa-u10-00000099", 4);	/* this boot's, Android does not know it */
+	store("DSRT-L-aaaaaaaa-u0-00000099", 5);	/* another user */
 	store("FP1-20261117-7-3F2A9B11-user", 6);	/* another OS */
 	open_dev(&s);
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK);
 	assert(deleted == 3 && failed == 0 && sim.n == 3);
-	assert(find("GBOS-L-aaaaaaaa-u10-00000011") >= 0 && find("GBOS-L-aaaaaaaa-u0-00000099") >= 0 &&
+	assert(find("DSRT-L-aaaaaaaa-u10-00000011") >= 0 && find("DSRT-L-aaaaaaaa-u0-00000099") >= 0 &&
 	       find("FP1-20261117-7-3F2A9B11-user") >= 0);
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK && deleted == 0);
 	goodix_close(&s);
@@ -542,23 +542,23 @@ static void test_reconcile_install(void)
 	int deleted, failed, fail = 0;
 
 	sim_reset();
-	store("GBOS-bbbbbbbb-u10-00000011", 1);
-	store("GBOS-bbbbbbbb-u10-00000022", 2);
-	store("GBOS-cccccccc-u10-00000033", 3);		/* another install, or a pre-GBOS-L live boot */
-	store("GBOS-L-dddddddd-u10-00000005", 4);
+	store("DSRT-bbbbbbbb-u10-00000011", 1);
+	store("DSRT-bbbbbbbb-u10-00000022", 2);
+	store("DSRT-cccccccc-u10-00000033", 3);		/* another install, or a pre-DSRT-L live boot */
+	store("DSRT-L-dddddddd-u10-00000005", 4);
 	open_dev(&s);
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK);
-	assert(deleted == 1 && sim.n == 3 && find("GBOS-L-dddddddd-u10-00000005") < 0);
+	assert(deleted == 1 && sim.n == 3 && find("DSRT-L-dddddddd-u10-00000005") < 0);
 
 	/* the same sensor seen as the install's own /data: the other instance's template goes */
 	p.installed = true;
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK);
-	assert(deleted == 1 && sim.n == 2 && find("GBOS-cccccccc-u10-00000033") < 0);
+	assert(deleted == 1 && sim.n == 2 && find("DSRT-cccccccc-u10-00000033") < 0);
 	assert(logged("not this install's"));
 	p.installed = false;
 
 	/* state unreadable: this system's templates all stay, even ones Android may not know */
-	store("GBOS-bbbbbbbb-u10-00000044", 5);
+	store("DSRT-bbbbbbbb-u10-00000044", 5);
 	p.ids_trusted = false;
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK);
 	assert(deleted == 0 && sim.n == 3);
@@ -575,22 +575,22 @@ static void test_install_stale_template(void)
 
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-bbbbbbbb-u10-00000042", NULL, &fail, &dup, &restarted) == GOODIX_OK);
-	assert(restarted == 1 && sim.n == 1 && find("GBOS-bbbbbbbb-u10-00000042") >= 0);
+	assert(fp_enroll(&s, &p, "DSRT-bbbbbbbb-u10-00000042", NULL, &fail, &dup, &restarted) == GOODIX_OK);
+	assert(restarted == 1 && sim.n == 1 && find("DSRT-bbbbbbbb-u10-00000042") >= 0);
 
 	goodix_close(&s);
 
 	/* without --installed the same template blocks that finger */
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	sim.finger = 1;
 	p.installed = false;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-bbbbbbbb-u10-00000042", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
+	assert(fp_enroll(&s, &p, "DSRT-bbbbbbbb-u10-00000042", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
 	assert(sim.n == 1 && logged("kept, so not enrolled here"));
 	goodix_close(&s);
 }
@@ -611,30 +611,30 @@ static void test_boot10_stale_template(void)
 
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	sim.finger = 1;
 	open_dev(&s);
 
 	/* the old HAL's behaviour: fails, every time */
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
-	assert(fail == 2 && strcmp(dup.uid, "GBOS-cccccccc-u10-2ab7f1c0") == 0);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
+	assert(fail == 2 && strcmp(dup.uid, "DSRT-cccccccc-u10-2ab7f1c0") == 0);
 	assert(!sim.shield && sim.n == 1);
-	assert(logged("check-duplicate: status 0x02, finger matches stored template GBOS-cccccccc-u10-2ab7f1c0"));
+	assert(logged("check-duplicate: status 0x02, finger matches stored template DSRT-cccccccc-u10-2ab7f1c0"));
 
 	/* if the cleanup could not run before: the duplicate is deleted and the next attempt works */
 	assert(fp_on_duplicate(&s, &p, &dup, fail));
 	assert(sim.n == 0 && logged("deleted it (no longer listed)"));
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
-	assert(find("GBOS-L-aaaaaaaa-u10-00000042") >= 0 && !sim.shield);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
+	assert(find("DSRT-L-aaaaaaaa-u10-00000042") >= 0 && !sim.shield);
 
 	/* the normal path: the session's cleanup removes it first, so the first attempt works */
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	sim.finger = 1;
 	open_dev(&s);
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK && deleted == 1);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
 	assert(sim.n == 1);
 	goodix_close(&s);
 }
@@ -653,21 +653,21 @@ static void test_duplicate_kept(void)
 	store("FP1-20261117-7-3F2A9B11-user", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
 	assert(!fp_on_duplicate(&s, &p, &dup, fail) && sim.n == 1);
-	assert(logged("not created by gbOS86"));
+	assert(logged("not created by Project Dessert x86"));
 
 	/* the same finger enrolled twice for this user */
 	sim.db[0].finger = 0;
-	store("GBOS-L-aaaaaaaa-u10-00000011", 1);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
+	store("DSRT-L-aaaaaaaa-u10-00000011", 1);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
 	assert(!fp_on_duplicate(&s, &p, &dup, fail) && sim.n == 2);
 	assert(logged("already enrolled for this user"));
 
 	/* an old-style template while an install exists */
 	sim.db[1].finger = 0;
-	store("GBOS-cccccccc-u10-00000033", 1);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
+	store("DSRT-cccccccc-u10-00000033", 1);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_DUPLICATE);
 	assert(!fp_on_duplicate(&s, &p, &dup, fail) && sim.n == 3);
 
 	/* a duplicate without a readable record */
@@ -685,7 +685,7 @@ static void test_commit_refused(void)
 	sim_reset();
 	sim.commit_status = 0x83;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_FAILED);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_FAILED);
 	assert(fail == 0x83 && !sim.shield && logged("commit: status 0x83"));
 	goodix_close(&s);
 }
@@ -705,21 +705,21 @@ static void test_cancel_in_ack_wait(void)
 	sim.cancel_cmd = GOODIX_CMD_FINGER_MODE;
 	sim.cancel_at = 0;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
 	assert(sim.shield && sim.laten == 2);
 	assert(goodix_settle(&s) == 0);
 	assert(!sim.shield && sim.stale_sent == 2 && sim.qn == 0 && !goodix_cancel_requested(&s));
 	assert(logged("discarding stale packet"));
 	goodix_close(&s);
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == GOODIX_OK);
 	goodix_close(&s);
 
 	/* without the settle, the next open still reads past the late packets */
 	sim_reset();
 	sim.cancel_cmd = GOODIX_CMD_FINGER_MODE;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
 	goodix_close(&s);
 	open_dev(&s);
 	assert(sim.stale_sent == 2 && sim.qn == 0);
@@ -737,7 +737,7 @@ static void test_cancel_in_response_wait(void)
 	sim.cancel_cmd = GOODIX_CMD_FINGER_MODE;
 	sim.cancel_at = 1;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
 	assert(sim.shield && sim.laten == 1);
 	assert(goodix_settle(&s) == 0 && !sim.shield && sim.stale_sent == 1);
 	goodix_close(&s);
@@ -747,7 +747,7 @@ static void test_cancel_in_response_wait(void)
 	sim.cancel_cmd = GOODIX_CMD_CAPTURE;
 	sim.cancel_at = 1;
 	open_dev(&s);
-	assert(enroll(&s, "GBOS-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
+	assert(enroll(&s, "DSRT-L-aaaaaaaa-u10-00000042", &fail, &dup) == -ECANCELED);
 	assert(goodix_settle(&s) == 0 && !sim.shield);
 	goodix_close(&s);
 }
@@ -770,29 +770,29 @@ static void test_delete_verified(void)
 	/* firmware that matches tid and uid */
 	sim_reset();
 	sim.delete_mode = DELETE_TID_UID;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	open_dev(&s);
 	/* libfprint's short payload loses the uid's last byte, so this firmware answers 0x9c; the listed record works */
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.n == 0 && sim.deletes == 2);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.n == 0 && sim.deletes == 2);
 	assert(logged("(a7:00, libfprint record, 96 bytes, type 01, finger 01): status 0x9c"));
 	assert(logged("(a7:00, listed record, 98 bytes, type 01, finger 01): status 0x00"));
 	assert(sim.deletes_04 == 0);
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_NORECORD);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_NORECORD);
 	goodix_close(&s);
 
 	/* firmware that matches the tid: libfprint's payload, the first one sent, deletes it */
 	sim_reset();
 	sim.delete_mode = DELETE_TID;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
-	store("GBOS-dddddddd-u10-00000001", 2);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-dddddddd-u10-00000001", 2);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.deletes == 1);
-	assert(sim.n == 1 && find("GBOS-dddddddd-u10-00000001") == 0);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.deletes == 1);
+	assert(sim.n == 1 && find("DSRT-dddddddd-u10-00000001") == 0);
 	goodix_close(&s);
 
 	/* boot-12: a7:04 is acknowledged with 0x00 and the template stays, on every firmware model */
 	sim_reset();
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	open_dev(&s);
 	{
 		uint8_t old[GOODIX_MAX_UID + 72];
@@ -804,7 +804,7 @@ static void test_delete_verified(void)
 		assert(goodix_command(&s, GOODIX_CMD_DELETE, 0x04, old, old_len, false, &response) == 0);
 		assert(response.result == GOODIX_SUCCESS && sim.n == 1 && sim.deletes_04 == 1);
 	}
-	assert(goodix_delete(&s, "GBOS-1c2ac773-u10-5cfb789b", &fail) == GOODIX_OK && sim.n == 0);
+	assert(goodix_delete(&s, "DSRT-1c2ac773-u10-5cfb789b", &fail) == GOODIX_OK && sim.n == 0);
 	assert(sim.deletes_04 == 1);
 	goodix_close(&s);
 
@@ -813,35 +813,35 @@ static void test_delete_verified(void)
 	sim_reset();
 	sim.account_id = true;
 	sim.delete_mode = DELETE_EXACT;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	open_dev(&s);
 	assert(goodix_list_templates(&s, listed, &count, &fail) == GOODIX_OK && count == 1);
 	assert(goodix_encode_finger_id(fid, sizeof(fid), &fid_len, listed[0].tid, listed[0].uid) == 0);
 	assert(goodix_delete_payload(&s, fid, fid_len) == GOODIX_NO_RECORD && sim.n == 1);
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.n == 0);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_OK && sim.n == 0);
 	goodix_close(&s);
 
 	/* acknowledged but kept: reported as a failure, all three payloads tried */
 	sim_reset();
 	sim.account_id = true;
 	sim.delete_mode = DELETE_IGNORED;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_FAILED);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_FAILED);
 	assert(fail == GOODIX_FAILED && sim.n == 1 && sim.deletes == 3 && sim.deletes_04 == 0);
-	assert(logged("delete GBOS-cccccccc-u10-2ab7f1c0: still listed after status 0x00"));
+	assert(logged("delete DSRT-cccccccc-u10-2ab7f1c0: still listed after status 0x00"));
 	assert(logged("(a7:00, re-encoded record"));
 	/* and the session cleanup counts it as failed, so op_enroll tries again */
 	assert(fp_reconcile(&s, &p, &deleted, &failed, &fail) == GOODIX_OK && deleted == 0 && failed == 1);
-	assert(logged("sensor template GBOS-cccccccc-u10-2ab7f1c0: from an earlier live boot"));
+	assert(logged("sensor template DSRT-cccccccc-u10-2ab7f1c0: from an earlier live boot"));
 	goodix_close(&s);
 
 	/* "no such record" for a listed template is not a deletion either */
 	sim_reset();
 	sim.delete_mode = DELETE_NO_RECORD;
-	store("GBOS-cccccccc-u10-2ab7f1c0", 1);
+	store("DSRT-cccccccc-u10-2ab7f1c0", 1);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_FAILED);
+	assert(goodix_delete(&s, "DSRT-cccccccc-u10-2ab7f1c0", &fail) == GOODIX_FAILED);
 	assert(fail == GOODIX_NO_RECORD && sim.n == 1 && sim.deletes == 2);	/* libfprint, listed (= re-encoded) */
 	goodix_close(&s);
 }
@@ -855,21 +855,21 @@ static void test_delete_collateral(void)
 	struct goodix s;
 	int fail;
 
-	/* only gbos_fp's templates: the listed record wipes both; detected, reported, deletes blocked */
+	/* only dessert_fp's templates: the listed record wipes both; detected, reported, deletes blocked */
 	sim_reset();
 	sim.delete_mode = DELETE_WILDCARD;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
-	store("GBOS-L-956073cf-u10-13b9e5e2", 2);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-L-956073cf-u10-13b9e5e2", 2);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-1c2ac773-u10-5cfb789b", &fail) == GOODIX_FAILED && fail == GOODIX_FAILED);
+	assert(goodix_delete(&s, "DSRT-1c2ac773-u10-5cfb789b", &fail) == GOODIX_FAILED && fail == GOODIX_FAILED);
 	assert(sim.n == 0 && sim.deletes == 2 && s.delete_blocked);
-	assert(logged("delete GBOS-1c2ac773-u10-5cfb789b also removed GBOS-L-956073cf-u10-13b9e5e2 from the sensor"));
-	assert(logged("(listed record) removed 1 other template(s): no more deletes until gbos_fp restarts"));
+	assert(logged("delete DSRT-1c2ac773-u10-5cfb789b also removed DSRT-L-956073cf-u10-13b9e5e2 from the sensor"));
+	assert(logged("(listed record) removed 1 other template(s): no more deletes until dessert_fp restarts"));
 	/* blocked: nothing is sent, even for a template the firmware still lists, and across close and open */
-	store("GBOS-L-956073cf-u10-00000001", 3);
+	store("DSRT-L-956073cf-u10-00000001", 3);
 	goodix_close(&s);
 	assert(goodix_open(&s) == 0);
-	assert(goodix_delete(&s, "GBOS-L-956073cf-u10-00000001", &fail) == GOODIX_FAILED);
+	assert(goodix_delete(&s, "DSRT-L-956073cf-u10-00000001", &fail) == GOODIX_FAILED);
 	assert(sim.deletes == 2 && sim.n == 1 && logged("not sent: an earlier delete removed other templates"));
 	goodix_close(&s);
 
@@ -877,20 +877,20 @@ static void test_delete_collateral(void)
 	goodix_init(&s);
 	sim_reset();
 	sim.delete_mode = DELETE_WILDCARD;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	store("FP1-20261117-7-3F2A9B11-user", 2);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-1c2ac773-u10-5cfb789b", &fail) == GOODIX_FAILED);
+	assert(goodix_delete(&s, "DSRT-1c2ac773-u10-5cfb789b", &fail) == GOODIX_FAILED);
 	assert(sim.deletes == 1 && sim.n == 2 && find("FP1-20261117-7-3F2A9B11-user") >= 0 && !s.delete_blocked);
-	assert(logged("holds templates not named GBOS-, so only libfprint's payload is sent"));
+	assert(logged("holds templates not named DSRT-, so only libfprint's payload is sent"));
 	goodix_close(&s);
 
 	/* and with a working firmware, libfprint's payload removes the target and leaves Windows' print */
 	sim_reset();
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	store("FP1-20261117-7-3F2A9B11-user", 2);
 	open_dev(&s);
-	assert(goodix_delete(&s, "GBOS-1c2ac773-u10-5cfb789b", &fail) == GOODIX_OK);
+	assert(goodix_delete(&s, "DSRT-1c2ac773-u10-5cfb789b", &fail) == GOODIX_OK);
 	assert(sim.deletes == 1 && sim.n == 1 && find("FP1-20261117-7-3F2A9B11-user") == 0);
 	goodix_close(&s);
 }
@@ -901,28 +901,28 @@ static void test_delete_collateral(void)
  */
 static void test_identify_touches(void)
 {
-	static const char *const mine[] = { "GBOS-L-aaaaaaaa-u10-00000011", "GBOS-L-aaaaaaaa-u10-00000022" };
+	static const char *const mine[] = { "DSRT-L-aaaaaaaa-u10-00000011", "DSRT-L-aaaaaaaa-u10-00000022" };
 	char matched[GOODIX_MAX_UID + 1];
 	struct goodix s;
 	int fail;
 
 	/* the enrolled finger, one touch: captured for verification, matched, logged with its score */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000011", 1);
-	store("GBOS-L-aaaaaaaa-u10-00000022", 3);
+	store("DSRT-L-aaaaaaaa-u10-00000011", 1);
+	store("DSRT-L-aaaaaaaa-u10-00000022", 3);
 	sim.touches[0] = 3;
 	sim.ntouches = 1;
 	open_dev(&s);
 	assert(goodix_identify(&s, mine, 2, NULL, matched, &fail) == GOODIX_OK);
-	assert(strcmp(matched, "GBOS-L-aaaaaaaa-u10-00000022") == 0 && sim.capture_mode == 1);
+	assert(strcmp(matched, "DSRT-L-aaaaaaaa-u10-00000022") == 0 && sim.capture_mode == 1);
 	assert(logged("identify: capture quality 255, coverage 255"));
-	assert(logged("identify: status 0x00, score 1200, study 0, template GBOS-L-aaaaaaaa-u10-00000022"));
+	assert(logged("identify: status 0x00, score 1200, study 0, template DSRT-L-aaaaaaaa-u10-00000022"));
 	assert(!sim.shield);
 	goodix_close(&s);
 
 	/* a wrong finger, then the right one: the no-match waits for the lift, the next attempt is the new touch */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000011", 1);
+	store("DSRT-L-aaaaaaaa-u10-00000011", 1);
 	sim.touches[0] = 2;
 	sim.touches[1] = 1;
 	sim.ntouches = 2;
@@ -935,7 +935,7 @@ static void test_identify_touches(void)
 
 	/* one touch of a wrong finger is one failure: the next attempt waits for a new touch (here: cancelled) */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000011", 1);
+	store("DSRT-L-aaaaaaaa-u10-00000011", 1);
 	sim.touches[0] = 2;
 	sim.ntouches = 1;
 	open_dev(&s);
@@ -946,7 +946,7 @@ static void test_identify_touches(void)
 
 	/* an unusable image: retried after the lift, not identified, not a failure */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000011", 1);
+	store("DSRT-L-aaaaaaaa-u10-00000011", 1);
 	sim.touches[0] = 1;
 	sim.touches[1] = 1;
 	sim.ntouches = 2;
@@ -959,12 +959,12 @@ static void test_identify_touches(void)
 
 	/* another user's template matched: a no-match here, and said so */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u0-00000033", 1);
+	store("DSRT-L-aaaaaaaa-u0-00000033", 1);
 	sim.touches[0] = 1;
 	sim.ntouches = 1;
 	open_dev(&s);
 	assert(goodix_identify(&s, mine, 2, NULL, matched, &fail) == GOODIX_NOMATCH);
-	assert(logged("template GBOS-L-aaaaaaaa-u0-00000033 (not one of this user's)") && sim.finger_on == 0);
+	assert(logged("template DSRT-L-aaaaaaaa-u0-00000033 (not one of this user's)") && sim.finger_on == 0);
 	goodix_close(&s);
 }
 
@@ -1049,13 +1049,13 @@ static void test_open_after_wake(void)
  */
 static void test_sleep_during_capture(void)
 {
-	static const char *const mine[] = { "GBOS-L-aaaaaaaa-u10-00000022" };
+	static const char *const mine[] = { "DSRT-L-aaaaaaaa-u10-00000022" };
 	char matched[GOODIX_MAX_UID + 1];
 	struct goodix s;
 	int fail = 0;
 
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000022", 3);
+	store("DSRT-L-aaaaaaaa-u10-00000022", 3);
 	sim.touches[0] = 3;
 	sim.ntouches = 1;
 	sim.next_touch = 1;		/* no touch yet: the capture waits */
@@ -1067,12 +1067,12 @@ static void test_sleep_during_capture(void)
 	assert(logged("reopening it in 600 ms") && logged("answered after the reopen"));
 	sim.next_touch = 0;		/* the touch after the wake */
 	assert(goodix_identify(&s, mine, 1, NULL, matched, &fail) == GOODIX_OK);
-	assert(strcmp(matched, "GBOS-L-aaaaaaaa-u10-00000022") == 0);
+	assert(strcmp(matched, "DSRT-L-aaaaaaaa-u10-00000022") == 0);
 	goodix_close(&s);
 
 	/* no sleep: a wait that only times out keeps waiting (here the framework cancels it) */
 	sim_reset();
-	store("GBOS-L-aaaaaaaa-u10-00000022", 3);
+	store("DSRT-L-aaaaaaaa-u10-00000022", 3);
 	sim.ntouches = 1;
 	sim.next_touch = 1;
 	open_dev(&s);
@@ -1093,11 +1093,11 @@ static void test_boot11_restart(void)
 	sim.account_id = true;
 	sim.delete_mode = DELETE_EXACT;
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_OK);
-	assert(restarted == 1 && sim.n == 1 && find("GBOS-L-5f0bf067-u10-4c4a2bc2") >= 0);
+	assert(fp_enroll(&s, &p, "DSRT-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_OK);
+	assert(restarted == 1 && sim.n == 1 && find("DSRT-L-5f0bf067-u10-4c4a2bc2") >= 0);
 	assert(logged("enrollment restarts: touch the sensor again"));
 	goodix_close(&s);
 
@@ -1105,10 +1105,10 @@ static void test_boot11_restart(void)
 	sim_reset();
 	sim.delete_mode = DELETE_IGNORED;
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
+	assert(fp_enroll(&s, &p, "DSRT-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
 	assert(restarted == 0 && fail == 2 && sim.n == 1 && logged("deleting it failed"));
 	goodix_close(&s);
 
@@ -1117,28 +1117,28 @@ static void test_boot11_restart(void)
 	sim.ghost_dup = true;
 	sim.dup_status = 2;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
+	assert(fp_enroll(&s, &p, "DSRT-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
 	assert(restarted == 0 && sim.deletes == 0 && logged("template list does not contain it"));
 	goodix_close(&s);
 
 	/* two stale copies of the finger: two restarts; a third gives up */
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
-	store("GBOS-L-0badcafe-u10-00000001", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-L-0badcafe-u10-00000001", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_OK);
+	assert(fp_enroll(&s, &p, "DSRT-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_OK);
 	assert(restarted == 2 && sim.n == 1);
 	goodix_close(&s);
 	sim_reset();
 	sim.dup_status = 2;
-	store("GBOS-1c2ac773-u10-5cfb789b", 1);
-	store("GBOS-L-0badcafe-u10-00000001", 1);
-	store("GBOS-L-0badcafe-u10-00000002", 1);
+	store("DSRT-1c2ac773-u10-5cfb789b", 1);
+	store("DSRT-L-0badcafe-u10-00000001", 1);
+	store("DSRT-L-0badcafe-u10-00000002", 1);
 	sim.finger = 1;
 	open_dev(&s);
-	assert(fp_enroll(&s, &p, "GBOS-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
+	assert(fp_enroll(&s, &p, "DSRT-L-5f0bf067-u10-4c4a2bc2", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
 	assert(restarted == 2 && sim.n == 0 && logged("giving up"));	/* the third is deleted too: the next attempt works */
 	goodix_close(&s);
 }

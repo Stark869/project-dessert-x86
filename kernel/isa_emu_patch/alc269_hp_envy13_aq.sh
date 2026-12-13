@@ -41,7 +41,7 @@ sub("""	[ALC285_FIXUP_HP_SPECTRE_X360] = {
 		.type = HDA_FIXUP_FUNC,
 		.v.func = alc285_fixup_hp_spectre_x360,
 	},
-	/* gbos: HP ENVY 13-aq0xxx, kernel/isa_emu_patch/alc269_hp_envy13_aq.sh */
+	/* dessert: HP ENVY 13-aq0xxx, kernel/isa_emu_patch/alc269_hp_envy13_aq.sh */
 	[ALC285_FIXUP_HP_ENVY13_AQ] = {
 		.type = HDA_FIXUP_FUNC,
 		.v.func = alc285_fixup_hp_spectre_x360,

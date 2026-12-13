@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fetch_google_parts.py RECOVERY.zip OUTDIR [NAME ...]
 
-Pull the Android logical partitions gbOS86 needs (default: system_a vendor_a product_a system_ext_a system_dlkm_a
+Pull the Android logical partitions Project Dessert x86 needs (default: system_a vendor_a product_a system_ext_a system_dlkm_a
 vendor_dlkm_a) out of Google's recovery.zip WITHOUT unpacking its 19 GB raw disk image: the zip entry is decompressed as
 a stream, the GPT and the liblp (super) metadata are read from the first ~0.8 GB, and only the byte ranges of the
 wanted partitions are written, to OUTDIR/NAME.img. Peak extra disk use is just the partitions (~8 GB). Stops reading as

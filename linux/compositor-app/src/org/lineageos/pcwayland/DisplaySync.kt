@@ -33,7 +33,7 @@ class DisplaySync(private val context: Context) : DisplayManager.DisplayListener
 
     // The whole set every time: a topology change moves displays that did not change themselves.
     private fun pushAll() {
-        val places = GbosPlatform.displayPlaces(manager)
+        val places = DessertPlatform.displayPlaces(manager)
         val displays = manager.displays.filter { it.state != Display.STATE_OFF }
         displays.forEach { display ->
             val metrics = DisplayMetrics()

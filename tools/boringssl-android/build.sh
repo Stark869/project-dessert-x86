@@ -14,7 +14,7 @@
 # BORINGSSL_ANDROID_SYSTEM, BORINGSSL_FIPS with the shared-library module (fips_shared.lds + inject_hash), -Bsymbolic,
 # no C++ runtime. Only the target CPU differs: x86-64-v3 (Haswell/Excavator: AVX2, BMI2, FMA, MOVBE) + AES-NI + PCLMUL.
 #
-# Downloads (once, into the docker volume gbos-swsr, shared with tools/radv-android): Android NDK r30 (~739 MB, dl.google.com),
+# Downloads (once, into the docker volume dessert-swsr, shared with tools/radv-android): Android NDK r30 (~739 MB, dl.google.com),
 # AOSP platform/external/boringssl at $BORINGSSL_TAG (~290 MB shallow clone, android.googlesource.com), googletest v1.17.0
 # (~5 MB, github.com, for crypto_test only), the Go toolchain go.mod asks for (~70 MB, go.dev) and BoringSSL's Go modules.
 set -e
@@ -27,14 +27,14 @@ OUT=${1:-$HERE/../../build/boringssl}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 BORINGSSL_COMMIT=${BORINGSSL_COMMIT-e2da59b2d9e85f20a87d4b9116bc4a3de3525603}
 BORINGSSL_TAG=${BORINGSSL_TAG:-android-17.0.0_r2}
 Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=:z
-docker build --platform linux/amd64 -q -t gbos-sslbuild - <<'DOCKERFILE' >/dev/null
+docker build --platform linux/amd64 -q -t dessert-sslbuild - <<'DOCKERFILE' >/dev/null
 FROM --platform=linux/amd64 debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates unzip git ninja-build cmake golang-go perl \
     python3 binutils file >/dev/null && rm -rf /var/lib/apt/lists/*
 WORKDIR /w
 DOCKERFILE
-docker volume create gbos-swsr >/dev/null
-docker run --rm --platform linux/amd64 -e TAG="$BORINGSSL_TAG" -e COMMIT="$BORINGSSL_COMMIT" -v gbos-swsr:/w -v "$OUT":/out$Z gbos-sslbuild sh -ec '
+docker volume create dessert-swsr >/dev/null
+docker run --rm --platform linux/amd64 -e TAG="$BORINGSSL_TAG" -e COMMIT="$BORINGSSL_COMMIT" -v dessert-swsr:/w -v "$OUT":/out$Z dessert-sslbuild sh -ec '
   cd /w
   NDK=/w/android-ndk-r30
   if [ ! -d $NDK ]; then

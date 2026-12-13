@@ -11,7 +11,7 @@ tools/swiftshader-android/qemu/run.py), bind-mounts libcrypto.so over /system/li
 exactly like early_patch.sh does, then under Google's bootstrap linker64 in a chroot runs
   1. Google's /system/bin/boringssl_self_test64 (init reboots the machine unless it exits 0: FIPS mode + module integrity hash),
   2. BoringSSL's own crypto_test (every algorithm against its known-answer vectors).
-Prints BORINGSSL_QEMU_PASS and exits 0 when both pass. QEMU runs in docker (image gbos-qemu, built here); /dev/kvm is used when present.
+Prints BORINGSSL_QEMU_PASS and exits 0 when both pass. QEMU runs in docker (image dessert-qemu, built here); /dev/kvm is used when present.
 """
 import argparse, os, pathlib, subprocess, sys, tempfile
 here = pathlib.Path(__file__).resolve().parent
@@ -87,13 +87,13 @@ with tempfile.TemporaryDirectory() as t:
         with tarfile.open(b / 'testdata.tar') as tf:
             tf.extractall(os.path.join(t, 't', 'src'), filter='data')
     (out / 'rd.cpio').write_bytes(pack(t, extra=files))
-subprocess.run(['docker', 'build', '-q', '-t', 'gbos-qemu', '-'], input=b'FROM debian:trixie-slim\nRUN apt-get update -qq && '
+subprocess.run(['docker', 'build', '-q', '-t', 'dessert-qemu', '-'], input=b'FROM debian:trixie-slim\nRUN apt-get update -qq && '
                b'apt-get install -y -qq --no-install-recommends qemu-system-x86 >/dev/null && rm -rf /var/lib/apt/lists/*\n',
                check=True, stdout=subprocess.DEVNULL)
 parts = pathlib.Path(a.parts).resolve()
 kvm = a.accel == 'kvm' or (a.accel == 'auto' and os.path.exists('/dev/kvm'))
 cmd = ['docker', 'run', '--rm'] + (['--device', '/dev/kvm'] if kvm else []) + [
-       '-v', f'{parts}:/parts:ro', '-v', f'{out}:/o', '-v', f'{pathlib.Path(a.kernel).resolve()}:/kernel:ro', 'gbos-qemu',
+       '-v', f'{parts}:/parts:ro', '-v', f'{out}:/o', '-v', f'{pathlib.Path(a.kernel).resolve()}:/kernel:ro', 'dessert-qemu',
        'qemu-system-x86_64', '-machine', 'q35' + (',accel=kvm' if kvm else ''), '-cpu', a.cpu, '-m', a.mem, '-smp', '4',
        '-nographic', '-no-reboot', '-nic', 'none', '-kernel', '/kernel', '-initrd', '/o/rd.cpio',
        '-append', 'console=ttyS0 8250.nr_uarts=1 loglevel=4 panic=-1 rdinit=/init' + (' noisaemu' if a.noisaemu else '')]

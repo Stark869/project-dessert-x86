@@ -1,7 +1,7 @@
 #!/bin/sh
-# Incremental kernel build (gbos-kbuild, -v gbos-ksrc:/build -v <repo>/kernel:/k): turn the given CONFIG symbols on as
+# Incremental kernel build (dessert-kbuild, -v dessert-ksrc:/build -v <repo>/kernel:/k): turn the given CONFIG symbols on as
 # modules, rebuild only what changed, install every module into /build/modroot_syms (stripped, depmod'ed).
-#   docker run --rm -v gbos-ksrc:/build -v $PWD/kernel:/k:ro gbos-kbuild sh /k/isa_emu_patch/build_syms.sh SYM1 SYM2 ...
+#   docker run --rm -v dessert-ksrc:/build -v $PWD/kernel:/k:ro dessert-kbuild sh /k/isa_emu_patch/build_syms.sh SYM1 SYM2 ...
 # Also put the symbols into configure_whl.py GENERIC so a from-scratch build_generic.sh gets them. bzImage is relinked
 # (IKCONFIG embeds the config), but only the new .ko files matter. The previous .config is kept as .config.prev.
 set -e

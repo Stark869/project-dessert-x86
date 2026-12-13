@@ -377,36 +377,36 @@ replace_once(
 insert_once(
     ov5675,
     "static int ov5675_start_streaming(struct ov5675 *ov5675)\n",
-    """/* gbos: Windows driver values for the Latitude 7320 Detachable's RGB-IR OV5678 module */
-static bool gbos_windows_isp;
-module_param(gbos_windows_isp, bool, 0644);
-MODULE_PARM_DESC(gbos_windows_isp,
+    """/* dessert: Windows driver values for the Latitude 7320 Detachable's RGB-IR OV5678 module */
+static bool dessert_windows_isp;
+module_param(dessert_windows_isp, bool, 0644);
+MODULE_PARM_DESC(dessert_windows_isp,
 \t\t "Latitude 7320 OVTI5678 only: write the Windows driver's 0x5000/0x3d8c/0x3d8d values at stream start");
 
-static const struct ov5675_reg gbos_ov5678_windows_regs[] = {
+static const struct ov5675_reg dessert_ov5678_windows_regs[] = {
 \t{0x5000, 0x71},
 \t{0x3d8c, 0x71},
 \t{0x3d8d, 0xe7},
 };
 
-static bool ov5675_is_gbos_7320_front(struct device *dev)
+static bool ov5675_is_dessert_7320_front(struct device *dev)
 {
 \treturn dmi_match(DMI_SYS_VENDOR, "Dell Inc.") &&
 \t       dmi_match(DMI_PRODUCT_NAME, "Latitude 7320 Detachable") &&
 \t       !strcmp(dev_name(dev), "i2c-OVTI5678:00");
 }
 
-static int ov5675_gbos_7320_regs(struct ov5675 *ov5675)
+static int ov5675_dessert_7320_regs(struct ov5675 *ov5675)
 {
 \tconst struct ov5675_reg_list list = {
-\t\t.num_of_regs = ARRAY_SIZE(gbos_ov5678_windows_regs),
-\t\t.regs = gbos_ov5678_windows_regs,
+\t\t.num_of_regs = ARRAY_SIZE(dessert_ov5678_windows_regs),
+\t\t.regs = dessert_ov5678_windows_regs,
 \t};
-\tbool windows = READ_ONCE(gbos_windows_isp);
+\tbool windows = READ_ONCE(dessert_windows_isp);
 \tu32 isp, otp_hi, otp_lo;
 \tint ret;
 
-\tif (!ov5675_is_gbos_7320_front(ov5675->dev))
+\tif (!ov5675_is_dessert_7320_front(ov5675->dev))
 \t\treturn 0;
 \tif (windows) {
 \t\tret = ov5675_write_reg_list(ov5675, &list);
@@ -417,13 +417,13 @@ static int ov5675_gbos_7320_regs(struct ov5675 *ov5675)
 \t    !ov5675_read_reg(ov5675, 0x3d8c, OV5675_REG_VALUE_08BIT, &otp_hi) &&
 \t    !ov5675_read_reg(ov5675, 0x3d8d, OV5675_REG_VALUE_08BIT, &otp_lo))
 \t\tdev_info(ov5675->dev,
-\t\t\t "gbos: Windows ISP values %s: 0x5000=0x%02x 0x3d8c=0x%02x 0x3d8d=0x%02x\\n",
+\t\t\t "dessert: Windows ISP values %s: 0x5000=0x%02x 0x3d8c=0x%02x 0x3d8d=0x%02x\\n",
 \t\t\t windows ? "on" : "off", isp, otp_hi, otp_lo);
 \treturn 0;
 }
 
 """,
-    "gbos_windows_isp",
+    "dessert_windows_isp",
 )
 replace_function_once(
     ov5675,
@@ -437,13 +437,13 @@ replace_function_once(
 \t\treturn ret;
 \t}
 
-\tret = ov5675_gbos_7320_regs(ov5675);
+\tret = ov5675_dessert_7320_regs(ov5675);
 \tif (ret) {
-\t\tdev_err(ov5675->dev, "gbos: failed to set Windows ISP values");
+\t\tdev_err(ov5675->dev, "dessert: failed to set Windows ISP values");
 \t\treturn ret;
 \t}
 """,
-    "gbos 7320 Windows ISP values",
+    "dessert 7320 Windows ISP values",
 )
 
 ov8856 = ROOT / "drivers/media/i2c/ov8856.c"
@@ -451,7 +451,7 @@ insert_once(
     ov8856,
     "static int ov8856_power_on(struct device *dev)\n",
     """/* Keep ACPI power sequencing limited to this reported 7320 device. */
-static bool ov8856_is_gbos_7320_device(struct device *dev)
+static bool ov8856_is_dessert_7320_device(struct device *dev)
 {
 \treturn dmi_match(DMI_SYS_VENDOR, "Dell Inc.") &&
 \t       dmi_match(DMI_PRODUCT_NAME, "Latitude 7320 Detachable") &&
@@ -459,7 +459,7 @@ static bool ov8856_is_gbos_7320_device(struct device *dev)
 }
 
 """,
-    "ov8856_is_gbos_7320_device",
+    "ov8856_is_dessert_7320_device",
 )
 replace_function_once(
     ov8856,
@@ -468,11 +468,11 @@ replace_function_once(
     """\tif (is_acpi_node(dev_fwnode(dev)))
 \t\treturn 0;""",
     """\tif (is_acpi_node(dev_fwnode(dev)) &&
-\t    !ov8856_is_gbos_7320_device(dev))
+\t    !ov8856_is_dessert_7320_device(dev))
 \t\treturn 0;
 
 """,
-    "gbos 7320 OV8856 ACPI power on",
+    "dessert 7320 OV8856 ACPI power on",
 )
 replace_function_once(
     ov8856,
@@ -481,17 +481,17 @@ replace_function_once(
     """\tif (is_acpi_node(dev_fwnode(dev)))
 \t\treturn 0;""",
     """\tif (is_acpi_node(dev_fwnode(dev)) &&
-\t    !ov8856_is_gbos_7320_device(dev))
+\t    !ov8856_is_dessert_7320_device(dev))
 \t\treturn 0;""",
-    "gbos 7320 OV8856 ACPI power off",
+    "dessert 7320 OV8856 ACPI power off",
 )
 replace_function_once(
     ov8856,
     "static int ov8856_get_hwcfg(",
     "static int ov8856_",
     "\tif (!is_acpi_node(fwnode)) {",
-    "\tif (!is_acpi_node(fwnode) || ov8856_is_gbos_7320_device(dev)) {",
-    "gbos 7320 OV8856 ACPI resources",
+    "\tif (!is_acpi_node(fwnode) || ov8856_is_dessert_7320_device(dev)) {",
+    "dessert 7320 OV8856 ACPI resources",
 )
 replace_once(
     ov8856,
@@ -618,7 +618,7 @@ for sensor_path, device_name in (
     insert_once(
         sensor_path,
         clock_get,
-        f"""\t/* gbos: wait for IPU bridge endpoint before acquiring resources */
+        f"""\t/* dessert: wait for IPU bridge endpoint before acquiring resources */
 \tif (dmi_match(DMI_SYS_VENDOR, "Dell Inc.") &&
 \t    dmi_match(DMI_PRODUCT_NAME, "Latitude 7320 Detachable") &&
 \t    !strcmp(dev_name(dev), "{device_name}")) {{
@@ -630,7 +630,7 @@ for sensor_path, device_name in (
 \t}}
 
 """,
-        "gbos: wait for IPU bridge endpoint",
+        "dessert: wait for IPU bridge endpoint",
     )
 
 replace_once(

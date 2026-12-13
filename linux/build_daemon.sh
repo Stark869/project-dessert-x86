@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build gbos-linuxd (linux/containerd, from CapivaOS's pc-containerd) for the laptop: x86_64 Android 33, NDK clang,
-# zstd 1.5.7 built in statically (Google's image has no libzstd for vendor binaries). Output: usb/linux/gbos-linuxd.
+# Build dessert-linuxd (linux/containerd, from CapivaOS's pc-containerd) for the laptop: x86_64 Android 33, NDK clang,
+# zstd 1.5.7 built in statically (Google's image has no libzstd for vendor binaries). Output: usb/linux/dessert-linuxd.
 #
 #   linux/build_daemon.sh            build
 #   linux/build_daemon.sh --test     also run the host tests (gcc, the host's libzstd-dev)
@@ -15,7 +15,7 @@ DEPS=${CAPIVA_DEPS:-$(cd "$ROOT/../../.." 2>/dev/null && pwd)/build/capiva-deps}
 [ -d "$DEPS" ] || DEPS=$ROOT/build/capiva-deps
 ZSTD_TGZ=$DEPS/dl/zstd-1.5.7.tar.gz
 ZSTD_SHA=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
-OUT=$ROOT/usb/linux/gbos-linuxd
+OUT=$ROOT/usb/linux/dessert-linuxd
 
 NDK=${ANDROID_NDK:-$(ls -d "$HOME"/Android/Sdk/ndk/* 2>/dev/null | sort -V | tail -n 1)}
 BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin

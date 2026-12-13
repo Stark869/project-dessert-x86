@@ -9,8 +9,8 @@
 #
 # Needs no device libraries: Mesa's `android-stub` option links against stub liblog/libcutils/libhardware/libnativewindow/libsync (their
 # real versions on the device are used at run time); only the AOSP headers are needed, which tools/swiftshader-android/build.sh
-# already fetched into the docker volume gbos-swsr (run that once first, or let this script fetch them: same pinned commits).
-# Downloads (once, into the docker volume gbos-swsr): Android NDK r30 (~739 MB, dl.google.com), Mesa main b888682c (~400 MB, gitlab.freedesktop.org),
+# already fetched into the docker volume dessert-swsr (run that once first, or let this script fetch them: same pinned commits).
+# Downloads (once, into the docker volume dessert-swsr): Android NDK r30 (~739 MB, dl.google.com), Mesa main b888682c (~400 MB, gitlab.freedesktop.org),
 # libdrm 2.4.133 (~10 MB), meson wraps for expat/zlib (a few MB, wrapdb.mesonbuild.com).
 # No LLVM: RADV compiles shaders with its own ACO compiler.
 set -e
@@ -18,7 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 VK=${VK:-amd}
 case $VK in amd) NAME=radv; LIB=libvulkan_radeon.so;; intel_hasvk) NAME=hasvk; LIB=libvulkan_intel_hasvk.so;; *) echo "VK=amd or intel_hasvk"; exit 2;; esac
 OUT=${1:-$HERE/../../build/$NAME}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-docker build --platform linux/amd64 -q -t gbos-radvbuild - <<'DOCKERFILE' >/dev/null
+docker build --platform linux/amd64 -q -t dessert-radvbuild - <<'DOCKERFILE' >/dev/null
 FROM --platform=linux/amd64 debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates unzip git ninja-build meson pkgconf bison flex \
     python3 python3-mako python3-yaml python3-packaging python3-ply glslang-tools xz-utils make file binutils build-essential cmake >/dev/null && rm -rf /var/lib/apt/lists/*
@@ -27,8 +27,8 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends llvm-19
     libllvmspirvlib-19-dev spirv-tools libdrm-dev zlib1g-dev libexpat1-dev libzstd-dev >/dev/null && rm -rf /var/lib/apt/lists/*
 WORKDIR /w
 DOCKERFILE
-docker volume create gbos-swsr >/dev/null
-docker run --rm --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -e VK=$VK -e NAME=$NAME -e LIB=$LIB -v gbos-swsr:/w -v "$HERE":/h:ro -v "$OUT":/out gbos-radvbuild sh -ec '
+docker volume create dessert-swsr >/dev/null
+docker run --rm --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -e VK=$VK -e NAME=$NAME -e LIB=$LIB -v dessert-swsr:/w -v "$HERE":/h:ro -v "$OUT":/out dessert-radvbuild sh -ec '
   cd /w
   NDK=/w/android-ndk-r30
   if [ ! -d $NDK ]; then

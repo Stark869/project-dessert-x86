@@ -8,7 +8,7 @@
 # Run: sh tools/test_audio_config.sh   (needs python3 for the XML check)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-GEN=$ROOT/usb/audio/gen_config.sh; TPL=$ROOT/usb/audio/gbos-hda-pch; DEFX=$ROOT/usb/audio/audio_default.xml
+GEN=$ROOT/usb/audio/gen_config.sh; TPL=$ROOT/usb/audio/dessert-hda-pch; DEFX=$ROOT/usb/audio/audio_default.xml
 W=$(mktemp -d "${TMPDIR:-/tmp}/audiotest.XXXXXX"); trap 'rm -rf "$W"' EXIT
 fail=0; n=0
 ok()  { n=$((n+1)); echo "ok   $*"; }
@@ -116,17 +116,17 @@ gen() { # gen TREE NAME CID CNAME -> $W/out-NAME
   unset ASOUND INPUTS; cat "$W/msg-$1"; }
 
 # ---- 1. legacy PCH: identical to the template -------------------------------------------------------------------------------
-gen pch gbos-gen PCH "HDA Intel PCH" >/dev/null
-O=$W/out-pch/gbos-gen
+gen pch dessert-gen PCH "HDA Intel PCH" >/dev/null
+O=$W/out-pch/dessert-gen
 cmp -s "$O/audio_config.xml" "$TPL/audio_config.xml" && ok "PCH layout: audio_config.xml identical to the template" || bad "PCH: audio_config.xml differs from the template"
 cmp -s "$O/volume_curves.xml" "$TPL/volume_curves.xml" && ok "PCH: volume_curves.xml identical" || bad "PCH: volume_curves.xml differs"
 
 # ---- 2. SOF-HDA ENVY 13-aq -------------------------------------------------------------------------------------------------
-gen sof gbos-gen sofhdadsp sof-hda-dsp
-O=$W/out-sof/gbos-gen; C=$O/audio_config.xml
+gen sof dessert-gen sofhdadsp sof-hda-dsp
+O=$W/out-sof/dessert-gen; C=$O/audio_config.xml
 wellformed "$C" "$O/mixer_paths.xml" "$O/volume_curves.xml" "$W/out-sof/audio_default.xml"
 chk "sof: soundcard id"            "$W/out-sof/audio_default.xml" "<soundcard>sofhdadsp</soundcard>"
-chk "sof: config dir"              "$W/out-sof/audio_default.xml" "<audio-config-dir>gbos-gen</audio-config-dir>"
+chk "sof: config dir"              "$W/out-sof/audio_default.xml" "<audio-config-dir>dessert-gen</audio-config-dir>"
 chk "sof: SoundCardName"           "$C" "<SoundCardName>hw:sofhdadsp</SoundCardName>"
 python3 - "$C" > "$W/sof.py.out" 2>&1 <<'EOF'
 import sys, xml.etree.ElementTree as E
@@ -170,8 +170,8 @@ chk "sof: mixer keeps Speaker switch"   "$O/mixer_paths.xml" 'name="Speaker Play
 chk "sof: mixer jack mic switch"        "$O/mixer_paths.xml" 'name="Mic Capture Switch"'
 
 # ---- 3. legacy card with another id -----------------------------------------------------------------------------------------
-gen generic gbos-gen Generic "HD-Audio Generic" >/dev/null
-C=$W/out-generic/gbos-gen/audio_config.xml
+gen generic dessert-gen Generic "HD-Audio Generic" >/dev/null
+C=$W/out-generic/dessert-gen/audio_config.xml
 wellformed "$C"
 chk "generic: playback pcm 0"  "$C" "<PlaybackPCM>hw:Generic,0</PlaybackPCM>"
 chk "generic: internal mic = analog capture 0 (no DMIC)" "$C" "<CapturePCM>hw:Generic,0</CapturePCM>"
@@ -197,17 +197,17 @@ cat > $D/input <<'EOF'
 N: Name="HD-Audio Generic HDMI/DP,pcm=3"
 N: Name="HD-Audio Generic Front Headphone"
 EOF
-gen acer gbos-gen Generic_1 "HD-Audio Generic" >/dev/null
-C=$W/out-acer/gbos-gen/audio_config.xml
+gen acer dessert-gen Generic_1 "HD-Audio Generic" >/dev/null
+C=$W/out-acer/dessert-gen/audio_config.xml
 wellformed "$C"
 chk "acer: playback on card Generic_1" "$C" "<PlaybackPCM>hw:Generic_1,0</PlaybackPCM>"
 chk "acer: headphone jack = Front Headphone" "$C" "<JackDev>HD-Audio Generic Front Headphone</JackDev>"
 nochk "acer: no jack device that does not exist" "$C" "Headphone Mic</JackDev>"
-chk "acer: volumes set" "$W/out-acer/gbos-gen/mixer_paths.xml" 'name="Speaker Playback Volume" value="87 87"'
+chk "acer: volumes set" "$W/out-acer/dessert-gen/mixer_paths.xml" 'name="Speaker Playback Volume" value="87 87"'
 
 # ---- 4. SOF, combo jack, one HDMI, only DMIC16kHz ---------------------------------------------------------------------------
-gen sofcombo gbos-gen sofrt5682 sof-rt5682 >/dev/null
-C=$W/out-sofcombo/gbos-gen/audio_config.xml
+gen sofcombo dessert-gen sofrt5682 sof-rt5682 >/dev/null
+C=$W/out-sofcombo/dessert-gen/audio_config.xml
 wellformed "$C"
 chk "combo: headphone jack"    "$C" "<JackDev>sof-rt5682 Headset Jack</JackDev>"
 chk "combo: internal mic = DMIC16kHz pcm 7" "$C" "<CapturePCM>hw:sofrt5682,7</CapturePCM>"
@@ -216,8 +216,8 @@ nochk "combo: HDMI2 dropped"   "$C" "<HDMI2>"
 nochk "combo: HDMI3 dropped"   "$C" "<HDMI3>"
 
 # ---- 5. unreadable layout: template numbers, only card id/name substituted -------------------------------------------------
-gen nopcm gbos-gen Weird "Weird card" >/dev/null
-C=$W/out-nopcm/gbos-gen/audio_config.xml
+gen nopcm dessert-gen Weird "Weird card" >/dev/null
+C=$W/out-nopcm/dessert-gen/audio_config.xml
 wellformed "$C"
 chk "nopcm: falls back to template pcm 3" "$C" "<PlaybackPCM>hw:Weird,3</PlaybackPCM>"
 chk "nopcm: name substituted"             "$C" "<JackDev>Weird card Headphone Mic</JackDev>"
@@ -243,8 +243,8 @@ cat > $D/input <<'EOF'
 N: Name="sof-soundwire Headset Jack"
 N: Name="sof-soundwire HDMI/DP,pcm=5"
 EOF
-gen sdw gbos-gen sofsoundwire sof-soundwire >/dev/null
-C=$W/out-sdw/gbos-gen/audio_config.xml
+gen sdw dessert-gen sofsoundwire sof-soundwire >/dev/null
+C=$W/out-sdw/dessert-gen/audio_config.xml
 wellformed "$C"
 python3 - "$C" > "$W/sdw.py.out" 2>&1 <<'EOF'
 import sys, xml.etree.ElementTree as E
@@ -284,8 +284,8 @@ cat > $D/pcm <<'EOF'
 EOF
 cat > $D/input <<'EOF'
 EOF
-gen latitude7320 gbos-gen sofsoundwire sof-soundwire >/dev/null
-C=$W/out-latitude7320/gbos-gen/audio_config.xml
+gen latitude7320 dessert-gen sofsoundwire sof-soundwire >/dev/null
+C=$W/out-latitude7320/dessert-gen/audio_config.xml
 wellformed "$C"
 python3 - "$C" > "$W/latitude7320.py.out" 2>&1 <<'EOF'
 import sys, xml.etree.ElementTree as E
@@ -330,8 +330,8 @@ N: Name="sof-hda-dsp HDMI/DP,pcm=3"
 N: Name="sof-hda-dsp HDMI/DP,pcm=4"
 N: Name="sof-hda-dsp HDMI/DP,pcm=5"
 EOF
-gen sofmtl gbos-gen sofhdadsp sof-hda-dsp >/dev/null
-C=$W/out-sofmtl/gbos-gen/audio_config.xml
+gen sofmtl dessert-gen sofhdadsp sof-hda-dsp >/dev/null
+C=$W/out-sofmtl/dessert-gen/audio_config.xml
 wellformed "$C"
 chk "mtl: speaker on the analog PCM 0 (the TAS2781 amps hang off the codec's speaker pin)" "$C" "<PlaybackPCM>hw:sofhdadsp,0</PlaybackPCM>"
 chk "mtl: internal mic = 'DMIC Raw' pcm 6" "$C" "<CapturePCM>hw:sofhdadsp,6</CapturePCM>"
@@ -343,19 +343,19 @@ nochk "mtl: no leftover PCH" "$C" "PCH"
 
 # ---- 6. hook.sh: card id PCH still takes the static files, and generation is guarded -------------------------------------
 H=$ROOT/usb/hook.sh
-chk "hook: PCH uses the shipped config"   "$H" 'ASRC=$G/audio/gbos-hda-pch; ADEF=$G/audio/audio_default.xml'
+chk "hook: PCH uses the shipped config"   "$H" 'ASRC=$G/audio/dessert-hda-pch; ADEF=$G/audio/audio_default.xml'
 chk "hook: generation only for non-PCH"   "$H" 'if [ -n "$CID" ] && [ "$CID" != PCH ]; then'
 chk "hook: no-card path leaves vendor audio configuration untouched" "$H" 'hook: no ALSA card; leaving vendor audio configuration untouched'
 chk "hook: calls the generator"           "$H" 'sh $G/audio/gen_config.sh'
 chk "hook: clears stale sound nodes after HDA re-probe" "$H" 'rm -f /dev/snd/*'
 chk "hook: rebuilds sound nodes from sysfs after HDA re-probe" "$H" 'for _snd in /sys/class/sound/*; do'
 chk "hook: creates sound nodes with sysfs device numbers" "$H" 'mknod -m 0660 "/dev/snd/$_snd_name" c "$_snd_major" "$_snd_minor"'
-nochk "hook: no temporary early audio diagnostic service" "$H" 'gbos_audiodiag_early'
-nochk "hook: no temporary early audio diagnostic trigger" "$H" 'start gbos_audiodiag_early'
+nochk "hook: no temporary early audio diagnostic service" "$H" 'dessert_audiodiag_early'
+nochk "hook: no temporary early audio diagnostic trigger" "$H" 'start dessert_audiodiag_early'
 chk "hook: Surface mixer_paths only on the Surface (DMI), not on every sofsoundwire card" "$H" "grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name"
 chk "hook: Latitude 7320 mixer path requires matching card, model, and board" "$H" "grep -qi '0TNW0H' /sys/class/dmi/id/board_name"
-chk "hook: Latitude 7320 mixer path is installed only for its SoundWire card" "$H" 'cp $G/audio/mixer_paths_latitude_7320.xml /tmp/gbos-audio/$AC/mixer_paths.xml'
-chk "hook: Latitude 7320 audio config is installed with its mixer path" "$H" 'cp $G/audio/audio_config_latitude_7320.xml /tmp/gbos-audio/$AC/audio_config.xml'
+chk "hook: Latitude 7320 mixer path is installed only for its SoundWire card" "$H" 'cp $G/audio/mixer_paths_latitude_7320.xml /tmp/dessert-audio/$AC/mixer_paths.xml'
+chk "hook: Latitude 7320 audio config is installed with its mixer path" "$H" 'cp $G/audio/audio_config_latitude_7320.xml /tmp/dessert-audio/$AC/audio_config.xml'
 chk "hook: generated config is copied into the tmpfs" "$H" 'cp -r $ASRC/. $A/$AC/'
 nochk "hook: no bind mount of the initramfs /tmp config" "$H" 'mount --bind $ASRC $A/$AC'
 sh -n "$H" && sh -n "$GEN" && ok "sh -n hook.sh gen_config.sh" || bad "syntax"
@@ -418,7 +418,7 @@ cat > "$D/a11y/bin/amixer" <<'EOF'
 printf 'fake amixer: %s (config=%s, config_dir=%s)\n' "$*" "$ALSA_CONFIG_PATH" "$ALSA_CONFIG_DIR"
 EOF
 chmod +x "$D/a11y/lib/ld-musl-x86_64.so.1" "$D/a11y/bin/amixer"
-GBOS_AUDIO_DIAG_ROOT=$D sh "$M" test
+DESSERT_AUDIO_DIAG_ROOT=$D sh "$M" test
 grep -q '(using bundled amixer)' "$D/logs/boot-test/mixer.txt" \
   && grep -q 'fake amixer: -D hw:0 contents' "$D/logs/boot-test/mixer.txt" \
   && grep -q "$D/a11y/share/alsa/alsa.conf" "$D/logs/boot-test/mixer.txt" \
@@ -440,7 +440,7 @@ mkcards() { # dir; then "id|name|codec,codec" per card, in order
   done
 }
 selcheck() { # name expected_id dir
-  got=$(ASOUND=$3 gbos_audio_card | sed -n 's/^ *[0-9]* \[\([^] ]*\) *\].*/\1/p')
+  got=$(ASOUND=$3 dessert_audio_card | sed -n 's/^ *[0-9]* \[\([^] ]*\) *\].*/\1/p')
   [ "$got" = "$2" ] && ok "card: $1 -> $got" || bad "card: $1: wanted $2, got '$got'"
 }
 mkcards $W/a1 "Generic|HD-Audio Generic|ATI_R6xx_HDMI" "Generic_1|HD-Audio Generic|Realtek_ALC255"
@@ -498,16 +498,16 @@ python3 "$ROOT/tools/gen_speaker_dsp.py" > /dev/null && git -C "$ROOT" diff --qu
   || bad "usb/audio/dsp differs from tools/gen_speaker_dsp.py (run it and commit)"
 sed -n '/^# --- speaker profile/,/^# --- end speaker profile ---/p' "$ROOT/usb/hook.sh" > "$W/sp.sh"; . "$W/sp.sh"
 SPD=$W/spcard; mkdir -p "$SPD"; LAT="Latitude 7320 Detachable"
-r=$(gbos_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "$LAT"); cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/latitude_7320_balanced.ini" && [ "$r" = "speaker profile balanced (latitude_7320_balanced.ini)" ] \
+r=$(dessert_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "$LAT"); cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/latitude_7320_balanced.ini" && [ "$r" = "speaker profile balanced (latitude_7320_balanced.ini)" ] \
   && ok "speaker profile auto on the 7320: balanced" || bad "7320 auto: $r"
-gbos_speaker_dsp bass "$ROOT/usb/audio" "$SPD" "$LAT" >/dev/null; cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/latitude_7320_bass.ini" && ok "speaker profile bass on the 7320" || bad "7320 bass"
-r=$(gbos_speaker_dsp flat "$ROOT/usb/audio" "$SPD" "$LAT"); [ ! -e "$SPD/dsp.ini" ] && [ "$r" = "speaker profile flat (no dsp.ini)" ] && ok "speaker profile flat: no dsp.ini" || bad "flat: $r"
-r=$(gbos_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "HP EliteBook 840"); [ ! -e "$SPD/dsp.ini" ] && [ -z "$r" ] && ok "other laptops, auto: nothing, nothing logged" || bad "other auto: $r"
-echo keep > "$SPD/dsp.ini"; r=$(gbos_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "Surface Laptop, 7th Edition"); [ "$(cat "$SPD/dsp.ini")" = keep ] && ok "Surface, auto: its own dsp.ini kept" || bad "surface keep: $r"
-gbos_speaker_dsp vocal "$ROOT/usb/audio" "$SPD" "Surface Laptop, 7th Edition" >/dev/null; cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/dsp_vocal.ini" && ok "Surface, vocal: its dsp_vocal.ini" || bad "surface vocal"
-rm -f "$SPD/dsp.ini"; r=$(gbos_speaker_dsp loud "$ROOT/usb/audio" "$SPD" "$LAT"); [ ! -e "$SPD/dsp.ini" ] && case "$r" in *unknown*) true ;; *) false ;; esac && ok "unknown profile: nothing changed, logged" || bad "unknown: $r"
-r=$(gbos_speaker_dsp balanced "$ROOT/usb/audio" "$SPD" "HP EliteBook 840"); [ ! -e "$SPD/dsp.ini" ] && case "$r" in *"none for this laptop"*) true ;; *) false ;; esac && ok "a profile on a laptop without profiles: nothing" || bad "no profiles: $r"
-grep -q 'SPMSG=$(gbos_speaker_dsp "${SPEAKER_PROFILE:-auto}" $G/audio /tmp/gbos-audio/$AC ' "$ROOT/usb/hook.sh" && ok "hook.sh: speaker profile into the generated card dir" || bad "hook.sh: speaker profile call"
+dessert_speaker_dsp bass "$ROOT/usb/audio" "$SPD" "$LAT" >/dev/null; cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/latitude_7320_bass.ini" && ok "speaker profile bass on the 7320" || bad "7320 bass"
+r=$(dessert_speaker_dsp flat "$ROOT/usb/audio" "$SPD" "$LAT"); [ ! -e "$SPD/dsp.ini" ] && [ "$r" = "speaker profile flat (no dsp.ini)" ] && ok "speaker profile flat: no dsp.ini" || bad "flat: $r"
+r=$(dessert_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "HP EliteBook 840"); [ ! -e "$SPD/dsp.ini" ] && [ -z "$r" ] && ok "other laptops, auto: nothing, nothing logged" || bad "other auto: $r"
+echo keep > "$SPD/dsp.ini"; r=$(dessert_speaker_dsp auto "$ROOT/usb/audio" "$SPD" "Surface Laptop, 7th Edition"); [ "$(cat "$SPD/dsp.ini")" = keep ] && ok "Surface, auto: its own dsp.ini kept" || bad "surface keep: $r"
+dessert_speaker_dsp vocal "$ROOT/usb/audio" "$SPD" "Surface Laptop, 7th Edition" >/dev/null; cmp -s "$SPD/dsp.ini" "$ROOT/usb/audio/dsp/dsp_vocal.ini" && ok "Surface, vocal: its dsp_vocal.ini" || bad "surface vocal"
+rm -f "$SPD/dsp.ini"; r=$(dessert_speaker_dsp loud "$ROOT/usb/audio" "$SPD" "$LAT"); [ ! -e "$SPD/dsp.ini" ] && case "$r" in *unknown*) true ;; *) false ;; esac && ok "unknown profile: nothing changed, logged" || bad "unknown: $r"
+r=$(dessert_speaker_dsp balanced "$ROOT/usb/audio" "$SPD" "HP EliteBook 840"); [ ! -e "$SPD/dsp.ini" ] && case "$r" in *"none for this laptop"*) true ;; *) false ;; esac && ok "a profile on a laptop without profiles: nothing" || bad "no profiles: $r"
+grep -q 'SPMSG=$(dessert_speaker_dsp "${SPEAKER_PROFILE:-auto}" $G/audio /tmp/dessert-audio/$AC ' "$ROOT/usb/hook.sh" && ok "hook.sh: speaker profile into the generated card dir" || bad "hook.sh: speaker profile call"
 
 echo "$n checks, $fail failed"
 [ $fail = 0 ] && echo AUDIO_CONFIG_TEST_PASS

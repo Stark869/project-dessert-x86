@@ -1,17 +1,17 @@
-# gbos-x86 (gbOS86)
+# project-dessert-x86 (Project Dessert x86)
 
-<p align="center"><img src="docs/demo.gif" alt="gbOS86 running on a Dell Latitude 5300" height="420">&nbsp;&nbsp;<img src="docs/screenshot-dell-latitude-5300.jpg" alt="Googlebook OS on a Dell Latitude 5300" height="420"></p>
-<p align="center"><b>Googlebook OS on a Dell Latitude 5300.</b> Full 43 s demo: <a href="https://gbos86.com/static/demo.mp4">gbos86.com/static/demo.mp4</a></p>
+<p align="center"><img src="docs/demo.gif" alt="Project Dessert x86 running on a Dell Latitude 5300" height="420">&nbsp;&nbsp;<img src="docs/screenshot-dell-latitude-5300.jpg" alt="Googlebook OS on a Dell Latitude 5300" height="420"></p>
+<p align="center"><b>Googlebook OS on a Dell Latitude 5300.</b> Full 43 s demo: <a href="https://TODO-DOMAIN/static/demo.mp4">TODO-DOMAIN/static/demo.mp4</a></p>
 
 Google's **Googlebook OS** (the `lapis` Android desktop build) running on an ordinary laptop: a
 **Dell Latitude 5300** (Intel i5-8365U "Whiskey Lake", UHD 620, 16 GB). It boots from a USB stick or
 from the internal NVMe/eMMC, reaches the desktop, and runs Play Store apps.
 
-**Website and community:** https://gbos86.com (guides, hardware list, forum) | Discord: https://discord.gg/h9AD9fSnDT
+**Website and community:** https://TODO-DOMAIN (guides, hardware list, forum) | Discord: https://discord.gg/h9AD9fSnDT
 
 > `usb/patched/` and `usb/libkm_compat.so` are modified copies of Google's proprietary libraries, included
 > because the build needs them; Google's terms apply to them. The OS images themselves are not in the repo (they are
-> GBs and Google's); you rebuild them from Google's official recovery download. gbOS86 is an independent project, not
+> GBs and Google's); you rebuild them from Google's official recovery download. Project Dessert x86 is an independent project, not
 > affiliated with or endorsed by Google.
 
 ## Try it: build and flash in 3 steps
@@ -20,14 +20,14 @@ You need macOS or Linux with **docker** (running), **python3**, curl and about *
 stored in this repository: the script downloads Google's public recovery image itself.
 
 ```sh
-git clone https://github.com/linuxkid473/gbos-x86 && cd gbos-x86
+git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
 ./build.sh
 ```
 
 When you run `./build.sh`, it prompts you to select the image type:
-1. **Host-tailored auto image**: Auto-probes the host hardware (CPU, AVX2, GPU, display resolution and optimal UI density) and tailors `gbos.cfg` automatically.
-2. **Standard image (`dist/gbOS86-YYYYMMDD.img`)**: Live USB installer. Boots into the gbOS86 boot menu (`MODE=ask`), allowing you to run live in RAM or install/update on the internal SSD.
-3. **Loopback persistent image (`dist/gbOS86-looper-YYYYMMDD.img`)**: Portable standalone OS. Boots directly into Android (`MODE=boot`) with persistent ext4 `/metadata` and `/data`. All installed apps, accounts, and settings persist directly on the USB stick.
+1. **Host-tailored auto image**: Auto-probes the host hardware (CPU, AVX2, GPU, display resolution and optimal UI density) and tailors `dessert.cfg` automatically.
+2. **Standard image (`dist/Dessert86-YYYYMMDD.img`)**: Live USB installer. Boots into the Project Dessert x86 boot menu (`MODE=ask`), allowing you to run live in RAM or install/update on the internal SSD.
+3. **Loopback persistent image (`dist/Dessert86-looper-YYYYMMDD.img`)**: Portable standalone OS. Boots directly into Android (`MODE=boot`) with persistent ext4 `/metadata` and `/data`. All installed apps, accounts, and settings persist directly on the USB stick.
 
 You can also pass CLI arguments directly:
 ```sh
@@ -39,7 +39,7 @@ You can also pass CLI arguments directly:
 Then flash the generated `.img` file from `dist/`:
 ```sh
 # Flash with balenaEtcher, Rufus, or dd:
-sudo dd if=dist/gbOS86-*.img of=/dev/rdiskN bs=4m status=progress
+sudo dd if=dist/Dessert86-*.img of=/dev/rdiskN bs=4m status=progress
 ```
 Boot the laptop from the stick (**F12** at the logo, Secure Boot off).
 
@@ -49,8 +49,8 @@ Install **Python 3.8+** from [python.org](https://www.python.org/downloads/) (ti
 the repository, and run in a Command Prompt or PowerShell (no admin rights needed):
 ```bat
 build.cmd                              :: menu: standard or persistent image
-build.cmd --standard                   :: dist\gbOS86-YYYYMMDD.img
-build.cmd --looper --data-size 8       :: dist\gbOS86-looper-YYYYMMDD.img
+build.cmd --standard                   :: dist\Dessert86-YYYYMMDD.img
+build.cmd --looper --data-size 8       :: dist\Dessert86-looper-YYYYMMDD.img
 build.cmd --dry-run                    :: what it would download
 ```
 `build.cmd` runs `tools/build_windows.py`, which does what `build.sh` does with Python alone: the same downloads and sha256 pins
@@ -58,13 +58,13 @@ build.cmd --dry-run                    :: what it would download
 systems written by `tools/imgfs.py` instead of `sfdisk`/`mkfs.fat`/`mcopy`/`mke2fs`. Files git checked out with CRLF
 (`core.autocrlf`) are put on the stick with LF again. It also runs on macOS/Linux (`python3 tools/build_windows.py`).
 Flash the `.img` with **Rufus** (DD image mode) or **balenaEtcher**. Not available there: `--auto`, `--dualboot`, the
-experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed `usb/gbos_fp` is used); about 35 GB free disk
+experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed `usb/dessert_fp` is used); about 35 GB free disk
 is needed as on Linux. `tools/test_build_windows.sh` checks its output with the Linux tools.
 
 `./build.sh --dry-run` shows what it would download (Google's 7.7 GB image, ~1 MB busybox, 14 MB of kernel modules and 70 MB of firmware
-from this repo's [release](https://github.com/linuxkid473/gbos-x86/releases)). It streams only the six partitions it needs out of
+from this repo's [release](https://github.com/Stark869/project-dessert-x86/releases)). It streams only the six partitions it needs out of
 Google's zip, so the 19 GB disk image inside is never unpacked. Allow 30 to 60 minutes, mostly the download. Twenty-one machines have been
-tried (see [Tested laptops](#tested-laptops)); if you try another, please post its `gbos/logs/boot-N/hwdetect.txt` in an issue.
+tried (see [Tested laptops](#tested-laptops)); if you try another, please post its `dessert/logs/boot-N/hwdetect.txt` in an issue.
 Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind mounts of this repo's own folders automatically; don't disable SELinux.
 
 ## Status
@@ -86,15 +86,15 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 | Not done / limited | |
 |---|---|
 | Speed | Some instructions are still emulated in the kernel (see "Why it's slow") |
-| Night Light | Drawn by the GPU into each frame (the pipe ignores userspace gamma and CTM: that's the colour fix). Since lab 73, on i915 the HWC's colour pipeline and overlay planes are off so fullscreen video is tinted too (`NIGHTLIGHT_FIX`, from [gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix)); not yet confirmed on the Latitude 7320 |
+| Night Light | Drawn by the GPU into each frame (the pipe ignores userspace gamma and CTM: that's the colour fix). Since lab 73, on i915 the HWC's colour pipeline and overlay planes are off so fullscreen video is tinted too (`NIGHTLIGHT_FIX`, from [dessert86-nightlight-fix](https://github.com/VigneshVijayK/dessert86-nightlight-fix)); not yet confirmed on the Latitude 7320 |
 | ARM-only games (Houdini) | Since lab 73 Houdini is loaded through libnb ([SGNight/libnb](https://github.com/SGNight/libnb), `tools/libnb`), which fixes the freezes in ARM64 games in memory without changing Google's file (`LIBNB=0` turns it off). Booted in QEMU (zygote: 7 applied, 7/7 verified live); not yet tried with a game on hardware |
 | Linux Terminal (AVF) | Secretkeeper hang fixed; VM boot not yet confirmed |
 | Auth-bound keystore keys | `soft_gk`'s auth tokens aren't trusted by the software KeyMint |
 | Google's on-device AI (Magic Pointer, AICore) | Google's servers refuse it without hardware key attestation, which no non-Google laptop can provide |
-| OS updates | Built-in OTA can't work; moving to a new Google build is semi-automated: `tools/port_build.sh`, see [`porting.md`](porting.md). An installed system can take a signed update bundle without the stick: the gbOS86 Updater app finds published updates on GitHub, notifies, downloads and stages them (or copy one from Windows / a root shell); stage0 checks and switches it in at the next start, and rolls it back if it does not start. The app also warns when the installed system has modifications: [`docs/system-update.md`](docs/system-update.md). Not yet tried on hardware |
+| OS updates | Built-in OTA can't work; moving to a new Google build is semi-automated: `tools/port_build.sh`, see [`porting.md`](porting.md). An installed system can take a signed update bundle without the stick: the Project Dessert x86 Updater app finds published updates on GitHub, notifies, downloads and stages them (or copy one from Windows / a root shell); stage0 checks and switches it in at the next start, and rolls it back if it does not start. The app also warns when the installed system has modifications: [`docs/system-update.md`](docs/system-update.md). Not yet tried on hardware |
 | Fingerprint reader (Latitude 7320 Detachable, Goodix `27c6:6384`) | Works on hardware (2026-11-17): the userspace AIDL HAL registers, one finger enrolled and unlocked the lock screen. Enabled by default for this exact USB ID (`FINGERPRINT=0` disables it); CrosFP is unchanged on other devices. The HAL runs from the stick's VFAT under permissive SELinux, so enforcing-mode USB access is still unverified. See [`HANDOFF.md`](HANDOFF.md) |
-| Auto-rotation (Latitude 7320 Detachable) | Experimental, DMI-scoped Sensors 2.1 sub-HAL and display-policy trial. Confirmed working by the user on the 2026-11-15 Live boot; logs show accelerometer enumeration and sensor-driven transitions through all four display rotations. The axis mapping has been validated for that test, but the physical full-scale range remains unknown and the HAL's ±2 g range is provisional. `SENSOR_HAL=0` disables both changes. Tablet mode (on-screen keyboard with the cover detached, intel_hid tablet switch) and a rotation policy that survives Google's LaptopController resets are added but hardware-unverified (`usb/tablet_mode.sh`, `TABLET_*` in `gbos.cfg`). See [`sensors/trogdor/`](sensors/trogdor/). |
-| Intel IPU6 cameras | Experimental Latitude 7320-only UVC loopback bridge is available in an opt-in test image (`GBOS_IPU6_CAMERA_BRIDGE=1`). The Latitude's V4L2 frame-size enumeration and initial format are limited to its producer mode, 1280×960 YUYV since 2026-11-20 (640×480 before). An Android-native build (`installer/bin/vulkan/ipu6-loopback`, `tools/build_ipu6_loopback_gpu.sh`, needs the Android NDK) does the per-pixel work on the GPU with Vulkan compute; the launcher uses it when `--probe-gpu` succeeds (`CAMERA_GPU=0` in gbos.cfg keeps the CPU build). The bridge keeps the sensor streaming until reboot because IPU6 stream-stop/close timed out in prior tests. A second bridge instance exposes the rear OV8856 on `/dev/video65` as the back camera (`CAMERA_REAR=0` turns it off, `CAMERA_REAR_ROTATION=180` turns its picture); it is not yet hardware-verified. See [`docs/latitude-7320-camera-test.md`](docs/latitude-7320-camera-test.md) for the image and instructions. |
+| Auto-rotation (Latitude 7320 Detachable) | Experimental, DMI-scoped Sensors 2.1 sub-HAL and display-policy trial. Confirmed working by the user on the 2026-11-15 Live boot; logs show accelerometer enumeration and sensor-driven transitions through all four display rotations. The axis mapping has been validated for that test, but the physical full-scale range remains unknown and the HAL's ±2 g range is provisional. `SENSOR_HAL=0` disables both changes. Tablet mode (on-screen keyboard with the cover detached, intel_hid tablet switch) and a rotation policy that survives Google's LaptopController resets are added but hardware-unverified (`usb/tablet_mode.sh`, `TABLET_*` in `dessert.cfg`). See [`sensors/trogdor/`](sensors/trogdor/). |
+| Intel IPU6 cameras | Experimental Latitude 7320-only UVC loopback bridge is available in an opt-in test image (`DESSERT_IPU6_CAMERA_BRIDGE=1`). The Latitude's V4L2 frame-size enumeration and initial format are limited to its producer mode, 1280×960 YUYV since 2026-11-20 (640×480 before). An Android-native build (`installer/bin/vulkan/ipu6-loopback`, `tools/build_ipu6_loopback_gpu.sh`, needs the Android NDK) does the per-pixel work on the GPU with Vulkan compute; the launcher uses it when `--probe-gpu` succeeds (`CAMERA_GPU=0` in dessert.cfg keeps the CPU build). The bridge keeps the sensor streaming until reboot because IPU6 stream-stop/close timed out in prior tests. A second bridge instance exposes the rear OV8856 on `/dev/video65` as the back camera (`CAMERA_REAR=0` turns it off, `CAMERA_REAR_ROTATION=180` turns its picture); it is not yet hardware-verified. See [`docs/latitude-7320-camera-test.md`](docs/latitude-7320-camera-test.md) for the image and instructions. |
 | Other laptops | Eight of twenty-one tried machines work fully, ten partly, one pending, two not; see [Tested laptops](#tested-laptops). The CPU-emulation kernel should help any pre-2021 Intel CPU |
 
 ## How it works
@@ -103,21 +103,21 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 UEFI firmware
  └─ EFI/BOOT/BOOTX64.EFI      our kernel (android17-6.18 + patches + KernelSU) with stage0 built in as initramfs
      └─ stage0 (usb/stage0_init.sh, busybox)
-         ├─ finds the gbos volume: USB stick (FAT label GBOS) or system volume (GBOSSYS)
-         ├─ loads i915, logs to gbos/logs/boot-N/
-         ├─ MODE=install → gbos/install.sh (NVMe/eMMC installer/updater), never boots Android
+         ├─ finds the dessert volume: USB stick (FAT label DESSERT) or system volume (DESSERTSYS)
+         ├─ loads i915, logs to dessert/logs/boot-N/
+         ├─ MODE=install → dessert/install.sh (NVMe/eMMC installer/updater), never boots Android
          ├─ mounts super.img's erofs partitions (system, vendor, product, ...) via loop + dm-linear
-         ├─ runs gbos/hook.sh (all Android-side workarounds, editable without a kernel rebuild)
+         ├─ runs dessert/hook.sh (all Android-side workarounds, editable without a kernel rebuild)
          ├─ mounts /data, /metadata (ext4 partitions if present, else tmpfs)
          └─ switch_root → /system/bin/init selinux_setup   (Google's Android init, unmodified)
 ```
 
 Boot diagnostics are quiet by default: `hook.sh` skips the non-Google GSC startup wait and the
-duplicate `/data` fstab wait after stage0 has mounted it. `DEBUG_LOGS=1` in `gbos/gbos.cfg`
+duplicate `/data` fstab wait after stage0 has mounted it. `DEBUG_LOGS=1` in `dessert/dessert.cfg`
 enables rotating full logcat, KMS debug, and delayed audio/display/AI reports; `KVM_TRACE=1`
 separately enables the high-volume Trusty VM trace. Kernel logs, crash-buffer logs, and focused
 camera/sensor diagnostics remain enabled by default. A diagnostic image can opt into full logs
-without changing the source config with `GBOS_DEBUG_LOGS=1 sh tools/make_gbos86_image.sh <output-directory>`.
+without changing the source config with `DESSERT_DEBUG_LOGS=1 sh tools/make_dessert86_image.sh <output-directory>`.
 
 **The core problem:** lapis binaries use CPU instructions this CPU lacks: GFNI, AVX-VNNI, SHA-NI,
 256-bit VAES/VPCLMULQDQ, AVX-IFMA. Two layers deal with that:
@@ -135,7 +135,7 @@ without changing the source config with `GBOS_DEBUG_LOGS=1 sh tools/make_gbos86_
      on a Haswell CPU model. Only used when its exports match Google's copy (`compare_exports.py`); otherwise
      `port_build.py` falls back to the old SHA-NI redirect patch (`tools/sha_redirect.py`).
 
-   **When they are bound.** `usb/early_patch.sh` (sourced from `gbos.cfg`) wraps `chroot` in stage0 and binds the
+   **When they are bound.** `usb/early_patch.sh` (sourced from `dessert.cfg`) wraps `chroot` in stage0 and binds the
    system/vendor `libz` + `libcrypto` just before the first `dmctl` call. Without it, every `dmctl` process
    (one per partition) loads libcrypto and runs BoringSSL's load-time module hash through SHA-NI, about 3.7M
    emulated instructions, ~2 s of boot, before `hook.sh` could bind anything. `hook.sh` still does the same binds
@@ -143,9 +143,9 @@ without changing the source config with `GBOS_DEBUG_LOGS=1 sh tools/make_gbos86_
    are gated on the sha256 of the exact original, so a new Google build silently disables them
    (`NOT patched` in `stage0-dmesg.txt`; the hashes live in `usb/patched/MANIFEST`, regenerated by `tools/port_build.sh`, see [`porting.md`](porting.md)).
    *To verify on hardware:* `stage0-dmesg.txt` must show `early: patched /new/system/lib64/libcrypto.so` before
-   `running gbos/hook.sh`.
+   `running dessert/hook.sh`.
    *Shipping:* `early_patch.sh` is in `install.sh`'s `FILES` (so **1 Update** copies it to the NVMe) and in the
-   image builder. The `gbos.cfg` source line is guarded by `[ -f ... ]`, so a stick without the file still boots.
+   image builder. The `dessert.cfg` source line is guarded by `[ -f ... ]`, so a stick without the file still boots.
 
 **Google hardware the laptop doesn't have**, mostly the GSC security chip and the pKVM Trusty VM:
 `hook.sh` hides or replaces each service that would otherwise hang the boot:
@@ -157,10 +157,10 @@ without changing the source config with `GBOS_DEBUG_LOGS=1 sh tools/make_gbos86_
 | Setting a password hangs Settings | Trusty Gatekeeper never answers | `gatekeeper/soft_gk.c` software Gatekeeper |
 | keystore2 aborts / KeyMint hangs | Trusty/StrongBox KeyMint need the GSC | patched `libkm_compat.so` (software KeyMint), StrongBox APEX hidden |
 | Linux Terminal never starts its VM | Trusty Secretkeeper never answers | hide Secretkeeper's VINTF declaration |
-| Logs truncated, stick corrupted | vold `fsck_msdos`'d the GBOS stick while stage0 had it mounted | hide only the GBOS disk from Android coldplug; retain vold's USB rule when no GBOS stick is present or that exclusion succeeds |
+| Logs truncated, stick corrupted | vold `fsck_msdos`'d the DESSERT stick while stage0 had it mounted | hide only the DESSERT disk from Android coldplug; retain vold's USB rule when no DESSERT stick is present or that exclusion succeeds |
 | No sound | Google uses SOF; our kernel has legacy HDA | `usb/audio/` config for the `dras` audio HAL (card id `PCH`) |
 | White veil, lifted blacks (even video) | drm_hwcomposer loads its xe `LOG_GAMMA_LUT` curve into i915's linear `GAMMA_LUT` every frame | `kernel/isa_emu_patch/i915_ignore_gamma.sh` (kernel #29) |
-| Everything too big | `ro.sf.lcd_density=260` for Google's panel | `RESOLUTION` in `gbos.cfg` (default 2400x1350, stock density); `DENSITY` optional |
+| Everything too big | `ro.sf.lcd_density=260` for Google's panel | `RESOLUTION` in `dessert.cfg` (default 2400x1350, stock density); `DENSITY` optional |
 
 Laptop-specific drivers that Google's vendor modules can't provide (they're built for Google's kernel):
 battery/AC, Intel LPSS I2C (touchpad), AMD pinctrl/GPIO (I2C touchpad interrupts), legacy HDA audio and
@@ -188,7 +188,7 @@ changing anything.
 ## Tested laptops
 
 Reports from people who booted the stick (2026-10-18). A row says what was reported, not what the newest build can do. The same list is on
-[gbos86.com/hardware](https://gbos86.com/hardware); the source of truth is [`website/laptops.py`](website/laptops.py).
+[TODO-DOMAIN/hardware](https://TODO-DOMAIN/hardware); the source of truth is [`website/laptops.py`](website/laptops.py).
 
 | Laptop | CPU | Result | Works | Does not work / notes |
 |---|---|---|---|---|
@@ -198,7 +198,7 @@ Reports from people who booted the stick (2026-10-18). A row says what was repor
 | Intel NUC8BEH (mini PC) | Core i3-8109U, 8 GB | **Works** (live) | Wi-Fi, Bluetooth, display and brightness (external monitor), keyboard (external), USB ports | Sound not tested. SATA M.2 SSD: install support for SATA disks added afterwards (QEMU-tested only, not yet tried on this NUC) |
 | HP Envy 13-aq0xxx | Core i5-8265U, 8 GB | **Works** | Reported as working great, live and installed to the NVMe (kernel #32) | Per-device detail is in the forum thread |
 | Dell Latitude 5300 2-in-1 | Core i7-8665U, 16 GB | **Works** | Wi-Fi, Bluetooth, sound, touchpad, backlight, display, touchscreen, hinge, webcam, pen, suspend | Auto-rotate (sensor driver added to the next kernel), mic-mute LED |
-| Dell Latitude 5290 2-in-1 | Core i5 (model not given) | **Works** | Sound, once the speaker volume is raised | Short report: speakers were very quiet, `Master Playback Volume` 87 in `gbos-hda-pch/mixer_paths.xml` fixed it (shipped from 2026-10-26) |
+| Dell Latitude 5290 2-in-1 | Core i5 (model not given) | **Works** | Sound, once the speaker volume is raised | Short report: speakers were very quiet, `Master Playback Volume` 87 in `dessert-hda-pch/mixer_paths.xml` fixed it (shipped from 2026-10-26) |
 | Lenovo ThinkPad T480 | Core i5-8350U, 16 GB | **Works** | Wi-Fi, Bluetooth, sound, touchpad, touchscreen, keyboard, brightness, display, webcam (installed) | Slow to wake; Wi-Fi needs a toggle after sleep |
 | Dell Latitude 3380 | Core i5-7200U, 8 GB | Partly | Wi-Fi, sound, touchpad, keyboard, brightness, display, webcam (installed) | Bluetooth (Qualcomm 0cf3:e007: firmware loads, `hci0` up, cause unknown; needs `logcat.txt`). Kernel #42 |
 | HP OmniBook 7 | Core Ultra 5 225U, 16 GB | Partly | Touchpad, keyboard, brightness, display | Wi-Fi (Intel BE201). Sound, webcam, Bluetooth not tested |
@@ -208,7 +208,7 @@ Reports from people who booted the stick (2026-10-18). A row says what was repor
 | Dell Inspiron 7391 2-in-1 | Core i7-10510U, 8 GB | Partly | Wi-Fi, Bluetooth, touchpad, keyboard, brightness, display, webcam, touchscreen (installed to NVMe) | Sound. The reporter notes this laptop uses SOF audio firmware on regular Linux |
 | Realme Book Slim (2021) | Core i5-1135G7, 8 GB | Partly | Wi-Fi, Bluetooth, touchpad, keyboard, brightness, display, webcam (live USB) | Sound. No `hwdetect.txt` yet |
 | Fujitsu Arrows Tab V727 (tablet) | Core m3-7Y30, 8 GB | Partly | Wi-Fi (Intel 8265), Bluetooth, sound card detected (HDA Intel PCH); live USB on kernel #33, USB 2.0 | Tagged "mostly works"; what fails is not listed in the report |
-| Dell XPS 16 (2026) | Intel Core Ultra | Partly | Boots and runs | Screen refresh rate, Wi-Fi, camera. A kernel option reportedly fixes the screen: try it with `MODOPTS` in `gbos.cfg` |
+| Dell XPS 16 (2026) | Intel Core Ultra | Partly | Boots and runs | Screen refresh rate, Wi-Fi, camera. A kernel option reportedly fixes the screen: try it with `MODOPTS` in `dessert.cfg` |
 | Framework Laptop 13 Pro | Core Ultra 5 325 (Panther Lake), 16 GB | Fix pending | Boots | Black screen on sticks without the Panther Lake `xe` firmware (GuC); firmware v35 has it. Awaiting confirmation |
 | Microsoft Surface Laptop 7 (Intel) | Core Ultra 7 266V (Lunar Lake), 16 GB | Partly | Wi-Fi, keyboard, battery, speakers, headset jack, touchpad, Bluetooth | Microphone, HDMI audio, camera, touchscreen, suspend. Needed extra kernel and boot-script work (section below) |
 | ASUS X441NA | Celeron N3350 | Does not work | | No AVX on this CPU: Google's init dies on its first instruction (kernel panic, exit code 4). Not fixable; newer sticks stop with a message |
@@ -216,16 +216,16 @@ Reports from people who booted the stick (2026-10-18). A row says what was repor
 
 Pattern: 2017 to 2022 business and mainstream laptops work with little setup (Wi-Fi, Bluetooth, touchpad, display, webcam). The common gap on 10th/11th-gen machines is **sound** (Inspiron 7391, Realme Book Slim), which on those uses the SOF driver; newer Core Ultra machines boot but hit missing firmware (`xe`)
 or Wi-Fi 7 cards without a working driver and firmware pair. Missing firmware is listed in `hwdetect.txt` under "missing firmware".
-To try a driver option on your own laptop, put e.g. `MODOPTS="xe.enable_panel_replay=0"` in `gbos/gbos.cfg` (modules only; see the file's comments).
+To try a driver option on your own laptop, put e.g. `MODOPTS="xe.enable_panel_replay=0"` in `dessert/dessert.cfg` (modules only; see the file's comments).
 
 ## Other laptops (generic Intel gen 6+ and AMD touchpad GPIO support)
 
 The kernel (#31) builds drivers for most Intel-era laptops as **modules**, and boot detects what is present:
 
-1. `usb/hwdetect.sh` (called by `hook.sh`) bind-mounts the stick's full module tree (`gbos/modules/`, depmod'ed for
+1. `usb/hwdetect.sh` (called by `hook.sh`) bind-mounts the stick's full module tree (`dessert/modules/`, depmod'ed for
    the running kernel) over `/lib/modules`, then does a udev-style *coldplug*: it reads every device's sysfs `modalias`
    and `modprobe -a`'s them, repeating until no new module loads (a loaded driver creates new devices).
-2. The kernel's firmware loader is pointed at `gbos/firmware` (a trimmed linux-firmware + sof-bin, ~300 MB).
+2. The kernel's firmware loader is pointed at `dessert/firmware` (a trimmed linux-firmware + sof-bin, ~300 MB).
 3. `logs/boot-N/hwdetect.txt` records DMI vendor/model, PCI/USB devices **without a driver**, input devices, network and
    Bluetooth interfaces, backlight, sound cards, rfkill, missing-firmware messages and `lsmod`. Send it back when
    something doesn't work.
@@ -262,9 +262,9 @@ Tested on a Surface Laptop for Business 7th Edition with Intel: boots from the s
 | Sleep, lid close/open guard & power profiles | `usb/surface/sleep-guard.sh` |
 | Bluetooth | nothing extra |
 | Touchscreen, suspend/resume | nothing beyond the rows above (tested by hand on the laptop) |
-| Stable picture (no ghost images or freezes) | `XE_PARAMS="enable_psr=0 enable_fbc=0"` in `gbos.cfg` |
+| Stable picture (no ghost images or freezes) | `XE_PARAMS="enable_psr=0 enable_fbc=0"` in `dessert.cfg` |
 
-Not working: HDMI audio. `DEVICE_MODEL="Surface Laptop 7"` in `gbos.cfg` shows
+Not working: HDMI audio. `DEVICE_MODEL="Surface Laptop 7"` in `dessert.cfg` shows
 that name as Model / Device name in Settings. Tests: `tools/test_audio_config.sh`, `tools/test_iptsd_run.sh`, `tools/test_device_model.sh`.
 Credit: nierdal's write-up and patches in linux-surface/linux-surface issue #1710 (SAM entry, SoundWire analysis, touchpad calibration and
 `LiftGraceMs`), and alex-lentz's iptsd fork.
@@ -301,7 +301,7 @@ Google's power default since the GPU draws. The rest of software-GPU mode (no bl
 `GPU_VULKAN=swiftshader` goes back. `tools/swiftshader-android/qemu/run.py build/hasvk/vulkan.hasvk.so --load-only` checks that it loads in
 Google's userspace (QEMU has no Intel GPU, so it finds no device there).
 
-`GPU_SOFTWARE` in `gbos.cfg`: `auto` (default; never changes anything while an Intel GPU is present), `1` (force, for testing on Intel), `0` (never).
+`GPU_SOFTWARE` in `dessert.cfg`: `auto` (default; never changes anything while an Intel GPU is present), `1` (force, for testing on Intel), `0` (never).
 Expect a working desktop; use a lower `RESOLUTION` if it crawls. The AMD CPU side (Ryzen) has been tested on one MSI Modern 15 B7M (Ryzen 5 7530U).
 `tools/test_gpu_select.sh` tests the decision logic and `tools/swiftshader-android/qemu/run.py` smoke-tests the
 driver inside Google's userspace under QEMU.
@@ -311,20 +311,20 @@ driver inside Google's userspace under QEMU.
 | Path | What |
 |---|---|
 | `usb/stage0_init.sh` | stage0: volume detection, logging, partition mounts, switch_root |
-| `usb/hook.sh` | Android workarounds, run by stage0 before switch_root; writes `gbos.rc` (init services) |
-| `usb/stick_fat.sh` | Sourced by `hook.sh`/`install.sh`: FAT health check at boot (`fat-check.txt`), read-only remount of the gbos volume at shutdown |
-| `usb/early_patch.sh` | Sourced from `gbos.cfg`; binds the patched libz/libcrypto before stage0's first `dmctl` |
+| `usb/hook.sh` | Android workarounds, run by stage0 before switch_root; writes `dessert.rc` (init services) |
+| `usb/stick_fat.sh` | Sourced by `hook.sh`/`install.sh`: FAT health check at boot (`fat-check.txt`), read-only remount of the dessert volume at shutdown |
+| `usb/early_patch.sh` | Sourced from `dessert.cfg`; binds the patched libz/libcrypto before stage0's first `dmctl` |
 | `usb/install.sh` | NVMe/eMMC/SATA installer and updater (`MODE=install`) |
 | `usb/sysupdate.sh`, `usb/sysupdate.pub` | system updates without the stick: signed bundles, checked and switched in by stage0 (from `early_patch.sh`), rollback; the public key (placeholder until the project's is committed). [`docs/system-update.md`](docs/system-update.md) |
-| `updater-app/` | the gbOS86 Updater app (plain Java, `updater-app/build.sh`): checks the signed feed on GitHub, downloads updates (experimental: a new Google build straight from Google), stages them through a root init service, and checks the system for modifications |
+| `updater-app/` | the Project Dessert x86 Updater app (plain Java, `updater-app/build.sh`): checks the signed feed on GitHub, downloads updates (experimental: a new Google build straight from Google), stages them through a root init service, and checks the system for modifications |
 | `tools/publish_system_update.sh`, `tools/super_parts.py` | publish a signed update on GitHub releases for the app; prove `super.img` can be rebuilt from Google's download |
 | `build.cmd`, `tools/build_windows.py`, `tools/imgfs.py` | build the image on Windows (or anywhere) with Python only: no WSL/docker; pure-Python GPT, FAT32 and ext4 writers |
 | `usb/apex_patch.sh` | binds the patched libcrypto over the APEX copies (run from init.rc) |
-| `usb/gbos.cfg` | user settings: `MODE` (ask/live/install/boot), `DENSITY`, `RESOLUTION`, `LOAD_I915`, ... |
-| `tools/make_gbos86_image.sh` | builds the flashable gbOS86 USB image into `dist/` |
+| `usb/dessert.cfg` | user settings: `MODE` (ask/live/install/boot), `DENSITY`, `RESOLUTION`, `LOAD_I915`, ... |
+| `tools/make_dessert86_image.sh` | builds the flashable Project Dessert x86 USB image into `dist/` |
 | `usb/audio/` | audio HAL config for the HDA card |
 | `usb/ksu/` | KernelSU's manager app and daemon (installed on the stick by `build.sh`) |
-| `usb/out/BOOTX64.EFI` | **current kernel** (build #30: #29 + gbOS86 boot menu), boots directly from UEFI |
+| `usb/out/BOOTX64.EFI` | **current kernel** (build #30: #29 + Project Dessert x86 boot menu), boots directly from UEFI |
 | `usb/patched/`, `usb/libkm_compat.so` | patched Google libraries; `usb/patched/MANIFEST` (generated) lists each patch with the sha256 of its original |
 | `tools/swiftshader-android/` | builds SwiftShader as Android's Vulkan HAL (docker + NDK) for AMD GPUs |
 | `usb/kmod/` | `btusb`, `btintel`, `btrtl` built for kernel #29 |
@@ -334,10 +334,10 @@ driver inside Google's userspace under QEMU.
 | `usb/soft_gk`, `gatekeeper/` | software Gatekeeper binary and source |
 | `usb/make_super.py`, `make_bootdisk.py`, `make_initramfs.py` | build `super.img`, the fake ChromeOS boot disk, the stage0 initramfs |
 | `kernel/configure_whl.py` | kernel config for this laptop (from Google's recovery kernel config) |
-| `kernel/fetch_kernel_sources.sh` | fetches the kernel tree, the AOSP clang and KernelSU into the `gbos-ksrc` volume |
+| `kernel/fetch_kernel_sources.sh` | fetches the kernel tree, the AOSP clang and KernelSU into the `dessert-ksrc` volume |
 | `kernel/kernelsu/apply.sh` | builds KernelSU into the kernel (`drivers/kernelsu`, `CONFIG_KSU=y`) |
 | `kernel/isa_emu_patch/` | instruction emulator + `apply.sh`/`build.sh`, `debug_cmdline.txt` |
-| `kernel/build_kernel.sh` | builds the whole kernel (patches, config, modules, initramfs) in the `gbos-kbuild` container |
+| `kernel/build_kernel.sh` | builds the whole kernel (patches, config, modules, initramfs) in the `dessert-kbuild` container |
 | `kernel/stage0_modules.txt` | the modules the stage0 initramfs carries (see `kernel/make_stage0_initramfs.sh`) |
 | `kernel/ashmem_shim/` | C memfd ashmem shim |
 | `kernel/isa_emu_test/` | QEMU tests: the emulator (16 instructions), `run_isa_qemu.py` and `run_ksu_qemu.py` (KernelSU in the kernel), hwdetect, `run_installer_emmc.py` (installer on an emulated eMMC) and `run_installer_sata.py` (on emulated SATA disks) |
@@ -348,33 +348,33 @@ driver inside Google's userspace under QEMU.
 
 ## Using it
 
-### gbOS86 USB image variants
+### Project Dessert x86 USB image variants
 
-#### 1. Standard Live & Installer Image (`gbOS86-YYYYMMDD.img`)
+#### 1. Standard Live & Installer Image (`Dessert86-YYYYMMDD.img`)
 - **p1 (`EFI`)**: 256 MiB FAT32 ESP.
-- **p2 (`GBOS`)**: 6 GiB FAT32 (`super.img`, installer, patches).
-Booting shows the **gbOS86 boot menu** with a 10-second timeout:
+- **p2 (`DESSERT`)**: 6 GiB FAT32 (`super.img`, installer, patches).
+Booting shows the **Project Dessert x86 boot menu** with a 10-second timeout:
 - **1) Live from USB** (runs purely in RAM/tmpfs; nothing saved).
-- **2) Install or update on internal SSD** (erases the internal disk and installs gbOS86).
+- **2) Install or update on internal SSD** (erases the internal disk and installs Project Dessert x86).
 - **3) Boot the installed system** (offered and default when an internal install exists).
 
-#### 2. Looper Persistent Image (`gbOS86-looper-YYYYMMDD.img`)
+#### 2. Looper Persistent Image (`Dessert86-looper-YYYYMMDD.img`)
 Creates a full portable install directly inside the flash drive image, matching the internal disk layout:
-- **p1 (`GBOS_EFI`)**: 512 MiB FAT32 ESP.
-- **p2 (`GBOSSYS`)**: 12 GiB FAT32 (`super.img`, firmware, modules, `MODE=boot`; as `install.sh`, room for the Updater app to stage a second `super.img`).
-- **p3 (`GBOS_META`)**: 64 MiB ext4 (`/metadata`).
-- **p4 (`GBOS_DATA`)**: `--data-size` GiB ext4 (`/data`; default 8), grown to fill the stick at its first boot.
+- **p1 (`DESSERT_EFI`)**: 512 MiB FAT32 ESP.
+- **p2 (`DESSERTSYS`)**: 12 GiB FAT32 (`super.img`, firmware, modules, `MODE=boot`; as `install.sh`, room for the Updater app to stage a second `super.img`).
+- **p3 (`DESSERT_META`)**: 64 MiB ext4 (`/metadata`).
+- **p4 (`DESSERT_DATA`)**: `--data-size` GiB ext4 (`/data`; default 8), grown to fill the stick at its first boot.
 
 > **Sparse capacity on host vs physical drive size:**
 > On the host file system, the image is created as a sparse file: the userdata partition only occupies its ext4 metadata on disk, so the `.img` file is only **~6.5 GB** physically whatever `--data-size` is.
 > However, when writing to a physical USB drive (`dd`, Rufus, Etcher), the drive must be larger than the whole image: about 13 GB plus `--data-size`. The default **8 GB** needs a **32 GB or larger stick** (a 16 GB stick only takes `--data-size 1`, too small for the Updater app, which needs about 4 GB free on `/data` while it downloads).
-> There is no need to match the stick: at the first boot `hook.sh` grows `GBOS_DATA` to the end of the USB stick when at least 1 GiB is free after it (`DATA_GROW=auto` in `gbos.cfg`; `DATA_GROW=0` turns it off).
+> There is no need to match the stick: at the first boot `hook.sh` grows `DESSERT_DATA` to the end of the USB stick when at least 1 GiB is free after it (`DATA_GROW=auto` in `dessert.cfg`; `DATA_GROW=0` turns it off).
 
 ### Install to the internal disk (NVMe, eMMC or SATA)
-Boot the stick and select option 2 ("Install or update gbOS86 on this laptop's internal SSD"), or set `MODE=install` in `gbos/gbos.cfg`.
+Boot the stick and select option 2 ("Install or update Project Dessert x86 on this laptop's internal SSD"), or set `MODE=install` in `dessert/dessert.cfg`.
 
-The target is the internal NVMe or **eMMC** disk (an eMMC is recognised by its MMC device type: SD cards, card readers and the stick are never targets; the eMMC's boot/RPMB areas are left alone). With more than one internal disk the installer refuses until `INSTALL_DISK=nvme0n1` (or `mmcblk0`) is set in `gbos.cfg`.
-A **SATA disk** (M.2 SATA or 2.5") is a target when the machine has no NVMe/eMMC: it is recognised by being owned by the SATA driver (libata), so a USB stick, a USB-SATA adapter or a card reader is never a target. A laptop with an NVMe *and* a SATA disk keeps installing to the NVMe; to use the SATA disk set `INSTALL_DISK=sda` in `gbos.cfg`.
+The target is the internal NVMe or **eMMC** disk (an eMMC is recognised by its MMC device type: SD cards, card readers and the stick are never targets; the eMMC's boot/RPMB areas are left alone). With more than one internal disk the installer refuses until `INSTALL_DISK=nvme0n1` (or `mmcblk0`) is set in `dessert.cfg`.
+A **SATA disk** (M.2 SATA or 2.5") is a target when the machine has no NVMe/eMMC: it is recognised by being owned by the SATA driver (libata), so a USB stick, a USB-SATA adapter or a card reader is never a target. A laptop with an NVMe *and* a SATA disk keeps installing to the NVMe; to use the SATA disk set `INSTALL_DISK=sda` in `dessert.cfg`.
 The BIOS must show the disk in **AHCI** mode (not Intel RST/RAID or VMD), otherwise Linux cannot see it. (On a Dell the setting is *SATA/NVMe Operation*: change `RAID On` to `AHCI/NVMe`. `CONFIG_VMD` is not in this kernel.)
 Minimum disk size 24 GB. eMMC controllers on the PCI bus work (`sdhci-pci`); ACPI-only ones (some AMD and older Atom parts) are not supported.
 
@@ -383,22 +383,22 @@ When installing onto a drive with existing operating systems (Windows or Linux),
 
 - **1) Dual-Boot (Recommended — alongside Windows or Linux):**
   > [!IMPORTANT]
-  > **Unallocated Free Space Required:** Dual-boot requires unallocated (unpartitioned) space on the target disk (at least 20–24 GB recommended; 12 GB for the `GBOSSYS` system partition + remaining space for `GBOS_DATA` userdata).
+  > **Unallocated Free Space Required:** Dual-boot requires unallocated (unpartitioned) space on the target disk (at least 20–24 GB recommended; 12 GB for the `DESSERTSYS` system partition + remaining space for `DESSERT_DATA` userdata).
   >
   > - **Windows:** Open *Disk Management* (`diskmgmt.msc`), right-click your `C:` partition, select **Shrink Volume**, and specify at least `24000` MB (24 GB) to leave as unallocated space.
   > - **Linux:** Use GParted or `parted` to shrink an existing partition and leave unallocated space at the end of the disk.
   >
-  > The installer preserves all existing OS partitions and the shared EFI system partition. It creates `GBOSSYS` (12 GB FAT32) and `GBOS_DATA` (ext4) within the unallocated space.
-  > - **Linux / GRUB:** Automatically adds `Googlebook OS (gbOS86)` to your GRUB menu (via `custom.cfg`) without menu duplicates.
-  > - **Startup menu (rEFInd):** Windows Boot Manager (the blue menu) cannot start the gbOS86 kernel (0xc000007b). The installer copies `Setup-Boot-Menu.bat`, `Restart-to-gbOS86.bat` and a `refind` folder into the EFI partition (`\EFI\gbos86\`; they are also in `gbos/` on the stick). Run `Setup-Boot-Menu.bat` as Administrator in Windows from a folder that also holds `refind`: it installs rEFInd 0.14.2 (`tools/fetch_refind.sh`, sha256-pinned) to `\EFI\refind\`, puts it first in the UEFI startup order, keeps a "Googlebook OS (gbOS86)" F12 entry, and removes gbOS86 items from the blue menu. The menu (Windows default, 5 s) is `\EFI\refind\refind.conf`; your edits survive re-running the script. `Restart-to-gbOS86.bat` restarts straight into gbOS86 once.
+  > The installer preserves all existing OS partitions and the shared EFI system partition. It creates `DESSERTSYS` (12 GB FAT32) and `DESSERT_DATA` (ext4) within the unallocated space.
+  > - **Linux / GRUB:** Automatically adds `Googlebook OS (Project Dessert x86)` to your GRUB menu (via `custom.cfg`) without menu duplicates.
+  > - **Startup menu (rEFInd):** Windows Boot Manager (the blue menu) cannot start the Project Dessert x86 kernel (0xc000007b). The installer copies `Setup-Boot-Menu.bat`, `Restart-to-Dessert86.bat` and a `refind` folder into the EFI partition (`\EFI\dessert86\`; they are also in `dessert/` on the stick). Run `Setup-Boot-Menu.bat` as Administrator in Windows from a folder that also holds `refind`: it installs rEFInd 0.14.2 (`tools/fetch_refind.sh`, sha256-pinned) to `\EFI\refind\`, puts it first in the UEFI startup order, keeps a "Googlebook OS (Project Dessert x86)" F12 entry, and removes Project Dessert x86 items from the blue menu. The menu (Windows default, 5 s) is `\EFI\refind\refind.conf`; your edits survive re-running the script. `Restart-to-Dessert86.bat` restarts straight into Project Dessert x86 once.
 
 - **2) Full clean install (Erases entire disk):**
-  Lays out the entire disk cleanly: `GBOS_EFI` 512M (ESP), `GBOSSYS` 12G FAT32 (system), `GBOS_META` 64M ext4, and `GBOS_DATA` (remaining space for user apps/data). To prevent accidental data loss, it requires confirming by typing the drive's serial number.
+  Lays out the entire disk cleanly: `DESSERT_EFI` 512M (ESP), `DESSERTSYS` 12G FAT32 (system), `DESSERT_META` 64M ext4, and `DESSERT_DATA` (remaining space for user apps/data). To prevent accidental data loss, it requires confirming by typing the drive's serial number.
 
 - **3) Start Live Desktop:**
   Configures a one-time live session in RAM without writing to the disk.
 
-- **If gbOS is already installed:**
+- **If Dessert is already installed:**
   The installer offers **1) Update** (keeps your apps and data, updates system files and kernel), **2) Reinstall** (clean wipe), or **3) Only save logs**.
   On an install with an 8 GiB system partition (before December 2026), Update offers to grow it to 12 GiB (type `GROW`; the data partition gives the room, apps and data stay), so the Updater app can install new Google builds.
 
@@ -410,24 +410,24 @@ During installation, live progress bars indicate system image and driver/firmwar
   `espeak-ng` (English) + `amixer` (about 10 MB, from Alpine, filled by `tools/fetch_a11y_tools.sh`). Stage0 copies it to RAM, unmutes the
   laptop's sound card, starts the reader and reads the boot menu and every installer message aloud; typed characters are echoed. The boot
   menu waits 60 s instead of 15 (`A11Y_MENU_TIMEOUT`), progress is announced every 10 percent, and the drive serial you must type before an
-  erase is also spelled out character by character. The confirmation itself is unchanged. `A11Y=0` in `gbos.cfg` turns it off.
+  erase is also spelled out character by character. The confirmation itself is unchanged. `A11Y=0` in `dessert.cfg` turns it off.
   Works on laptops whose sound card the kernel brings up by itself (legacy Intel HDA: most pre-2021 laptops), and on newer Intel ones whose HDA
   controller waits for the GPU driver (Raptor Lake: `start.sh` loads i915/xe itself first). SOF-only machines have no sound
   at that stage, so no speech there (logged as `a11y: no sound card`). Nothing is spoken before the stick's kernel starts (the firmware's own
-  boot-device menu is outside gbOS86). Test: `kernel/isa_emu_test/run_a11y_qemu.py usb/out/BOOTX64.EFI` (emulated Intel HDA, records the audio).
-- **Android**: set `ACCESSIBILITY=talkback` in `gbos.cfg` and Google's TalkBack (already in the image, with Google TTS) is switched on at the
+  boot-device menu is outside Project Dessert x86). Test: `kernel/isa_emu_test/run_a11y_qemu.py usb/out/BOOTX64.EFI` (emulated Intel HDA, records the audio).
+- **Android**: set `ACCESSIBILITY=talkback` in `dessert.cfg` and Google's TalkBack (already in the image, with Google TTS) is switched on at the
   first boot.
 
 ### Debugging workflow
-The system writes logs to its own `GBOSSYS` (or `GBOS`) partition. To read them, boot the stick, choose
-menu **2**, then **3 (Only save its logs)** (or 1 to update too), and read `gbos/logs/boot-N/nvme-logs/` on the stick from a computer. Each boot dir has
+The system writes logs to its own `DESSERTSYS` (or `DESSERT`) partition. To read them, boot the stick, choose
+menu **2**, then **3 (Only save its logs)** (or 1 to update too), and read `dessert/logs/boot-N/nvme-logs/` on the stick from a computer. Each boot dir has
 `kmsg.log`, `stage0-dmesg.txt`, rotated `logcat.txt*`, `crash.txt`, `hw.txt`, `audio.txt`, `fat-check.txt` (was the previous shutdown clean,
 how the previous boot's shutdown step ended, a read-only `fsck.fat -n` when it was not clean, see `usb/stick_fat.sh`), `fat-shutdown.txt`
 (the shutdown watcher: armed at boot; failures, with what was still writing, appended at shutdown), and `pstore-prev/`.
 FAT has no journal: always shut down from Android's power menu, not the physical power button.
 
 ### Display size
-Density stays Google's stock 260. `RESOLUTION=2400x1350` in `gbos.cfg` makes Android render at a larger
+Density stays Google's stock 260. `RESOLUTION=2400x1350` in `dessert.cfg` makes Android render at a larger
 logical size that the display scales to the 1920x1080 panel: bigger = smaller UI (empty = native).
 `DENSITY=` can still override the density but is unset by default. If you changed Settings → Display →
 Display size, reset it to Default.
@@ -435,7 +435,7 @@ Display size, reset it to Default.
 ## Building from scratch
 
 Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The build images used:
-`gbos-kbuild` (`kernel/docker/Dockerfile`) and `gbos-erofs` (`tools/erofs-docker/Dockerfile`).
+`dessert-kbuild` (`kernel/docker/Dockerfile`) and `dessert-erofs` (`tools/erofs-docker/Dockerfile`).
 
 1. **Google's OS image:** `lapis/dl.sh` downloads `lapis-user/16833189/recovery.zip` from
    `dl.google.com`. Extract the recovery disk image from it, then pull the logical partitions (system,
@@ -445,28 +445,28 @@ Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The
    (system_a first). It must stay under 4 GB (FAT32).
 3. **Kernel source:** AOSP `kernel/common`, branch `android17-6.18`, commit
    `3938c8d97142d5cf31543aa96f864a2cf832dda0`, and the AOSP clang prebuilt. `kernel/fetch_kernel_sources.sh`
-   fetches all of it into the docker volume `gbos-ksrc` (`/build/{src,inputs,out}`): the kernel tree,
+   fetches all of it into the docker volume `dessert-ksrc` (`/build/{src,inputs,out}`): the kernel tree,
    `clang-r584948b` (LLVM 22.0.1, the toolchain the shipped kernel was built with; the AOSP prebuilts
    repo publishes the `b` build of that clang, not the `c` one) and the KernelSU sources
    (`/build/inputs/KernelSU`, tag v3.3.1).
 4. **Config:** `kernel/configure_whl.py RECOVERY_KERNEL.config /build/out/.config`, then `make olddefconfig`;
    set `CONFIG_CMDLINE` from `kernel/isa_emu_patch/debug_cmdline.txt` (`debug_config.sh`) and
-   `CONFIG_INITRAMFS_SOURCE=/build/out/gbos_stage0.cpio`.
+   `CONFIG_INITRAMFS_SOURCE=/build/out/dessert_stage0.cpio`.
 5. **Patches:** in the volume, `kernel/isa_emu_patch/apply.sh`, `kernel/ashmem_shim/apply.sh`, and the i915
    scripts `kernel/isa_emu_patch/i915_color_pipeline.sh` (dummy plane COLOR_PIPELINE for the HWC) and
    `i915_edp_colorspace.sh` (eDP always gets default colorimetry; BT.2020 made the panel pale) and
    `i915_edp_no_colorspace.sh` (no Colorspace property on eDP at all, from kernel #25) and
    `i915_edp_full_range.sh` (eDP always full-range RGB, from kernel #27) and `i915_ignore_gamma.sh`
    (ignore userspace gamma/degamma/CTM: the HWC loads an xe LOG_GAMMA_LUT curve into GAMMA_LUT, kernel #29), and
-   `kernel/isa_emu_patch/debug_selinux.sh` (the `gbos_permissive` parameter of the kernel command line: without it the
+   `kernel/isa_emu_patch/debug_selinux.sh` (the `dessert_permissive` parameter of the kernel command line: without it the
    kernel is not permissive, Android's init enforces SELinux and the boot stops right after "init: Loading SELinux policy").
    For the Surface Laptop 7 (Intel) also `kernel/isa_emu_patch/surface_sl7_sam.sh` and `python3 kernel/isa_emu_patch/sdw_sl7.py`
    (see HANDOFF.md); both only touch modules. And `kernel/kernelsu/apply.sh`, which copies KernelSU's
    kernel sources into `drivers/kernelsu` and hooks them into `drivers/Makefile` and `drivers/Kconfig`
    (`CONFIG_KSU=y`, `CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y` come from `kernel/configure_whl.py`).
-6. **Build:** `kernel/isa_emu_patch/build.sh` (in `gbos-kbuild`), then `make modules_install` into
+6. **Build:** `kernel/isa_emu_patch/build.sh` (in `dessert-kbuild`), then `make modules_install` into
    `usb/modroot`, then `usb/make_initramfs.py usb/modroot usb/stage0.cpio`, copy it to
-   `/build/out/gbos_stage0.cpio`, and build again so it's embedded. `arch/x86/boot/bzImage` is
+   `/build/out/dessert_stage0.cpio`, and build again so it's embedded. `arch/x86/boot/bzImage` is
    `BOOTX64.EFI`. `btusb.ko`/`btintel.ko`/`btrtl.ko` from `/build/out/drivers/bluetooth/` go in `usb/kmod/`.
 7. **Test the emulator:** `kernel/isa_emu_test/run_isa_qemu.py usb/out/BOOTX64.EFI` (expects 16/16 PASS),
    and `kernel/isa_emu_test/run_ksu_qemu.py usb/out/BOOTX64.EFI` (expects KSU_QEMU_TEST_PASS: KernelSU

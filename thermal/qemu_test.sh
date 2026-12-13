@@ -1,30 +1,30 @@
 #!/bin/sh
-# Smoke test of the real Binder service: boots gbOS86's own kernel (usb/out/BOOTX64.EFI) under QEMU, mounts Google's system/vendor
-# images read-only (local only, never committed), runs Android's own servicemanager plus gbos_thermal_hal in a chroot and a test client
+# Smoke test of the real Binder service: boots Project Dessert x86's own kernel (usb/out/BOOTX64.EFI) under QEMU, mounts Google's system/vendor
+# images read-only (local only, never committed), runs Android's own servicemanager plus dessert_thermal_hal in a chroot and a test client
 # that calls IThermal over Binder. Runs the HAL on an empty tree, a fake /sys/class/thermal tree and the guest's real sysfs.
-# Needs: qemu-system-x86_64, docker (for dump.erofs: gbos-erofs image), thermal/build.sh done, lapis/parts/{system,vendor}_a.img
-# (GBOS_LAPIS_PARTS=dir, default ~/gbos-x86/lapis/parts) and a static x86-64 busybox (BUSYBOX=path). Several minutes under TCG.
+# Needs: qemu-system-x86_64, docker (for dump.erofs: dessert-erofs image), thermal/build.sh done, lapis/parts/{system,vendor}_a.img
+# (DESSERT_LAPIS_PARTS=dir, default ~/project-dessert-x86/lapis/parts) and a static x86-64 busybox (BUSYBOX=path). Several minutes under TCG.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(dirname "$HERE")
-PARTS=${GBOS_LAPIS_PARTS:-$HOME/gbos-x86/lapis/parts}
+PARTS=${DESSERT_LAPIS_PARTS:-$HOME/project-dessert-x86/lapis/parts}
 KERNEL=${KERNEL:-$ROOT/usb/out/BOOTX64.EFI}
 BUSYBOX=${BUSYBOX:-}
-[ -n "$BUSYBOX" ] || for b in "$ROOT/kernel/out/busybox" "$HOME/gbos-x86/kernel/out/busybox"; do [ -x "$b" ] && BUSYBOX=$b && break; done
+[ -n "$BUSYBOX" ] || for b in "$ROOT/kernel/out/busybox" "$HOME/project-dessert-x86/kernel/out/busybox"; do [ -x "$b" ] && BUSYBOX=$b && break; done
 skip() { echo "SKIP: $*"; exit 77; }
 command -v qemu-system-x86_64 >/dev/null || skip "qemu-system-x86_64 not installed"
 [ -f "$KERNEL" ] || skip "no kernel at $KERNEL"
 [ -x "${BUSYBOX:-/nonexistent}" ] || skip "no static busybox (BUSYBOX=path, tools/fetch_busybox.sh)"
 for i in system_a vendor_a; do [ -f "$PARTS/$i.img" ] || skip "$PARTS/$i.img missing (Google's image, tools/fetch_google_parts.py)"; done
-[ -x "$ROOT/usb/gbos_thermal_hal" ] && [ -x "$HERE/out/thermal_test_client" ] && [ -x "$HERE/out/thermal_test_props" ] || skip "run thermal/build.sh first"
+[ -x "$ROOT/usb/dessert_thermal_hal" ] && [ -x "$HERE/out/thermal_test_client" ] && [ -x "$HERE/out/thermal_test_props" ] || skip "run thermal/build.sh first"
 
 W=$HERE/out/qemu; mkdir -p "$W"
 if [ ! -s "$W/apex_payload.img" ]; then
-  docker run --rm -v "$PARTS:/p:ro" gbos-erofs:latest dump.erofs --cat --path=/system/apex/com.android.runtime.apex /p/system_a.img 2>/dev/null > "$W/runtime.apex"
+  docker run --rm -v "$PARTS:/p:ro" dessert-erofs:latest dump.erofs --cat --path=/system/apex/com.android.runtime.apex /p/system_a.img 2>/dev/null > "$W/runtime.apex"
   unzip -o -q -d "$W" "$W/runtime.apex" apex_payload.img
 fi
 
-python3 -I - "$W/rd.cpio" "$HERE/qemu_init.sh" "$BUSYBOX" "$ROOT/usb/gbos_thermal_hal" "$HERE/out/thermal_test_client" "$HERE/out/thermal_test_props" <<'PY'
+python3 -I - "$W/rd.cpio" "$HERE/qemu_init.sh" "$BUSYBOX" "$ROOT/usb/dessert_thermal_hal" "$HERE/out/thermal_test_client" "$HERE/out/thermal_test_props" <<'PY'
 import sys
 out, init, bb, hal, cli, props = sys.argv[1:]
 def cpio(files):
@@ -39,7 +39,7 @@ rd = lambda p: open(p, 'rb').read()
 files = [(d, b'', 0o40755, 0, 0) for d in ('dev', 'proc', 'sys', 'bin', 'sbin')]
 files += [('dev/console', b'', 0o20600, 5, 1), ('bin/busybox', rd(bb), 0o100755, 0, 0),
           ('init', rd(init), 0o100755, 0, 0),
-          ('gbos_thermal_hal', rd(hal), 0o100755, 0, 0), ('thermal_test_client', rd(cli), 0o100755, 0, 0),
+          ('dessert_thermal_hal', rd(hal), 0o100755, 0, 0), ('thermal_test_client', rd(cli), 0o100755, 0, 0),
           ('thermal_test_props', rd(props), 0o100755, 0, 0)]
 open(out, 'wb').write(cpio(files))
 PY

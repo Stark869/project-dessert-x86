@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# gbOS86 stage0: find the gbOS86 volume (USB stick or NVMe/eMMC install), show the boot menu, log
+# Project Dessert x86 stage0: find the Project Dessert x86 volume (USB stick or NVMe/eMMC install), show the boot menu, log
 # everything to it, mount the lapis erofs images, create dm devices, switch to Android init.
 export PATH=/bin:/sbin
 /bin/busybox --install -s /bin
@@ -10,7 +10,7 @@ mknod -m 600 /dev/console c 5 1; mknod -m 600 /dev/kmsg c 1 11; mknod -m 666 /de
 mknod -m 620 /dev/tty0 c 4 0; mknod -m 620 /dev/tty1 c 4 1
 echo "1 1 1 1" > /proc/sys/kernel/printk 2>/dev/null || true
 exec </dev/console >/dev/console 2>&1
-log() { echo "<7>gbos-stage0: $*" > /dev/kmsg; }
+log() { echo "<7>dessert-stage0: $*" > /dev/kmsg; }
 shell() {
   log "DROPPING TO SHELL ($1). type 'exit' to continue boot."
   setsid cttyhack sh </dev/tty1 >/dev/tty1 2>&1
@@ -20,13 +20,13 @@ fail() { log "FATAL: $*"; shell "failure"; }
 # SOF/SoundWire-only laptops (class 0x0401, e.g. Latitude 7320) never get one this early; there the copy to RAM (~2 s) and
 # the card wait (~3 s) only delayed every boot before ending in "no sound card".
 has_hda_controller() {
-  for _p in ${GBOS_SYSFS_ROOT:-/sys}/bus/pci/devices/*/class; do
+  for _p in ${DESSERT_SYSFS_ROOT:-/sys}/bus/pci/devices/*/class; do
     case "$(cat "$_p" 2>/dev/null)" in 0x0403*) return 0;; esac
   done
   return 1
 }
 
-log "=== gbOS86 boot, kernel $(uname -r) ==="
+log "=== Project Dessert x86 boot, kernel $(uname -r) ==="
 mdev -s
 mknod -m 660 /dev/loop-control c 10 237 2>/dev/null
 for i in $(seq 0 15); do mknod -m 660 /dev/loop$i b 7 $i 2>/dev/null; done
@@ -40,16 +40,16 @@ modprobe -q sdhci-pci 2>/dev/null && log "sdhci-pci loaded (eMMC/SD controller)"
 # here ("mmcblk missing"; Android reads the card fine once coldplug loads the same driver). Pulls in rtsx_pci as a dependency.
 modprobe -q rtsx_pci_sdmmc 2>/dev/null && log "rtsx_pci_sdmmc loaded (Realtek SD card reader)"
 
-# Find the gbos volume: the USB stick (label GBOS) or an NVMe/eMMC install (label GBOSSYS, made by
-# gbos/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
-# gbos.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
-# so give the stick a few seconds after GBOSSYS appears.
-# Once GBOSSYS is there, stop as soon as USB has settled instead of a fixed 6 s: no new USB device for STICK_SETTLE_Q quarter seconds and
+# Find the dessert volume: the USB stick (label DESSERT) or an NVMe/eMMC install (label DESSERTSYS, made by
+# dessert/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
+# dessert.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,
+# so give the stick a few seconds after DESSERTSYS appears.
+# Once DESSERTSYS is there, stop as soon as USB has settled instead of a fixed 6 s: no new USB device for STICK_SETTLE_Q quarter seconds and
 # every usb-storage interface has its disk. A fixed 6 s cost every NVMe boot (and every persistent-stick boot, whose own
-# volume is GBOSSYS) ~5.7 s waiting for a stick that never comes. Still at most 6 s.
+# volume is DESSERTSYS) ~5.7 s waiting for a stick that never comes. Still at most 6 s.
 usb_settled() {
   # prints the number of USB devices; returns 1 while a usb-storage/uas interface has no SCSI disk yet
-  _r=${GBOS_SYSFS_ROOT:-/sys}
+  _r=${DESSERT_SYSFS_ROOT:-/sys}
   ls "$_r/bus/usb/devices" 2>/dev/null | wc -l
   for _i in "$_r"/bus/usb/drivers/usb-storage/*:* "$_r"/bus/usb/drivers/uas/*:*; do
     [ -e "$_i" ] || continue
@@ -57,30 +57,30 @@ usb_settled() {
   done
   return 0
 }
-log "waiting for LABEL=GBOS (USB) or LABEL=GBOSSYS (NVMe) ..."
-# Polled every 0.25 s once GBOSSYS is there (n and still count quarter seconds). With whole seconds and a 2 s settle the
+log "waiting for LABEL=DESSERT (USB) or LABEL=DESSERTSYS (NVMe) ..."
+# Polled every 0.25 s once DESSERTSYS is there (n and still count quarter seconds). With whole seconds and a 2 s settle the
 # check could fire at 3 s at the earliest, and a dock adding devices for ~1.5 s pushed it to 5 s (Latitude 7320 NVMe boot 16,
 # 36 USB devices). Settle: no new USB device for STICK_SETTLE_Q quarter seconds (default 6 = 1.5 s); still at most 6 s.
 STICK=; SYS=; n=0; usbn=; still=0; waited=0
 while [ $waited -lt 240 ]; do
   mdev -s
-  STICK=$(findfs LABEL=GBOS 2>/dev/null)
-  SYS=$(findfs LABEL=GBOSSYS 2>/dev/null)
+  STICK=$(findfs LABEL=DESSERT 2>/dev/null)
+  SYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
   [ -n "$STICK" ] && break
   if [ -n "$SYS" ]; then
     n=$((n+1)); [ $n -ge 24 ] && break
     _u=$(usb_settled) && _ok=1 || _ok=0
     if [ "$_u" = "$usbn" ]; then still=$((still+1)); else still=0; usbn=$_u; fi
-    [ $_ok = 1 ] && [ $still -ge ${STICK_SETTLE_Q:-6} ] && { log "USB settled ($usbn devices, no GBOS stick) after $((n*250)) ms with GBOSSYS"; break; }
+    [ $_ok = 1 ] && [ $still -ge ${STICK_SETTLE_Q:-6} ] && { log "USB settled ($usbn devices, no DESSERT stick) after $((n*250)) ms with DESSERTSYS"; break; }
     sleep 0.25; waited=$((waited+1))
   else
-    sleep 1; waited=$((waited+4))   # before GBOSSYS shows up: whole seconds, 60 s in all as before
+    sleep 1; waited=$((waited+4))   # before DESSERTSYS shows up: whole seconds, 60 s in all as before
   fi
 done
-[ -n "$STICK$SYS" ] || fail "no GBOS (USB) or GBOSSYS (NVMe) volume after 60s (block devices: $(ls /sys/class/block | tr '\n' ' '))"
-mkdir -p /gbos
+[ -n "$STICK$SYS" ] || fail "no DESSERT (USB) or DESSERTSYS (NVMe) volume after 60s (block devices: $(ls /sys/class/block | tr '\n' ' '))"
+mkdir -p /dessert
 DEV=$STICK; FROM=stick; SELMODE=
-# gbOS86 boot menu, shown when booting from the stick. The stick's gbos.cfg can skip it:
+# Project Dessert x86 boot menu, shown when booting from the stick. The stick's dessert.cfg can skip it:
 #   MODE=install -> installer/updater, MODE=live (or BOOT_FROM=stick) -> live from the stick,
 #   MODE=boot -> the NVMe install if there is one, else live. Unset/MODE=ask -> menu.
 boot_menu() {
@@ -91,10 +91,10 @@ boot_menu() {
   # Discard any residual keystrokes (e.g. Enter pressed in GRUB)
   while read -t 1 -r _junk < /dev/tty1 2>/dev/null; do :; done
   {
-    echo; echo "   gbOS86"; echo "   ------"; echo
-    echo "   1) Run gbOS86 live from this USB (nothing is saved)"
-    echo "   2) Install or update gbOS86 on this laptop's internal SSD"
-    [ -n "$SYS" ] && echo "   3) Boot the installed gbOS86"
+    echo; echo "   Project Dessert x86"; echo "   ------"; echo
+    echo "   1) Run Project Dessert x86 live from this USB (nothing is saved)"
+    echo "   2) Install or update Project Dessert x86 on this laptop's internal SSD"
+    [ -n "$SYS" ] && echo "   3) Boot the installed Project Dessert x86"
     echo; printf "   Choose 1-%s [default %s in %s s]: " "$([ -n "$SYS" ] && echo 3 || echo 2)" $def $mt
   } > /dev/tty1
   c=; read -t $mt -r c < /dev/tty1; echo > /dev/tty1
@@ -104,18 +104,18 @@ boot_menu() {
 }
 if [ -n "$STICK" ]; then
   CFGMODE=; MENU_T=
-  mount -t vfat -o ro $STICK /gbos 2>/dev/null && {
-    CFGMODE=$(sed -n 's/^MODE=//p' /gbos/gbos/gbos.cfg 2>/dev/null | tail -1)
-    grep -q '^BOOT_FROM=stick' /gbos/gbos/gbos.cfg 2>/dev/null && CFGMODE=live
-    # Screen reader (Speakup + espeakup, gbos/a11y/ on the stick, see usb/a11y/start.sh): copy it to RAM so the stick can be unmounted,
-    # and give the menu longer (60 s) when it speaks. gbos.cfg: A11Y=0 off, A11Y_MENU_TIMEOUT=seconds.
-    if [ -f /gbos/gbos/a11y/start.sh ] && ! grep -q '^A11Y=0' /gbos/gbos/gbos.cfg 2>/dev/null && ! has_hda_controller; then
+  mount -t vfat -o ro $STICK /dessert 2>/dev/null && {
+    CFGMODE=$(sed -n 's/^MODE=//p' /dessert/dessert/dessert.cfg 2>/dev/null | tail -1)
+    grep -q '^BOOT_FROM=stick' /dessert/dessert/dessert.cfg 2>/dev/null && CFGMODE=live
+    # Screen reader (Speakup + espeakup, dessert/a11y/ on the stick, see usb/a11y/start.sh): copy it to RAM so the stick can be unmounted,
+    # and give the menu longer (60 s) when it speaks. dessert.cfg: A11Y=0 off, A11Y_MENU_TIMEOUT=seconds.
+    if [ -f /dessert/dessert/a11y/start.sh ] && ! grep -q '^A11Y=0' /dessert/dessert/dessert.cfg 2>/dev/null && ! has_hda_controller; then
       log "a11y: no HDA sound controller (SOF/SoundWire audio only), no early speech; skipping the screen reader"
-    elif [ -f /gbos/gbos/a11y/start.sh ] && ! grep -q '^A11Y=0' /gbos/gbos/gbos.cfg 2>/dev/null; then
-      mkdir -p /a11y && cp -a /gbos/gbos/a11y/. /a11y/ 2>/dev/null
-      MENU_T=$(sed -n 's/^A11Y_MENU_TIMEOUT=\([0-9][0-9]*\)$/\1/p' /gbos/gbos/gbos.cfg 2>/dev/null | tail -1); MENU_T=${MENU_T:-60}
+    elif [ -f /dessert/dessert/a11y/start.sh ] && ! grep -q '^A11Y=0' /dessert/dessert/dessert.cfg 2>/dev/null; then
+      mkdir -p /a11y && cp -a /dessert/dessert/a11y/. /a11y/ 2>/dev/null
+      MENU_T=$(sed -n 's/^A11Y_MENU_TIMEOUT=\([0-9][0-9]*\)$/\1/p' /dessert/dessert/dessert.cfg 2>/dev/null | tail -1); MENU_T=${MENU_T:-60}
     fi
-    umount /gbos
+    umount /dessert
   }
   [ -f /a11y/start.sh ] && { log "a11y: starting the screen reader"; . /a11y/start.sh; [ -f /a11y/active ] || MENU_T=; }
   case "$CFGMODE" in
@@ -132,34 +132,34 @@ if [ -n "$STICK" ]; then
 elif [ -n "$SYS" ]; then
   DEV=$SYS; FROM=nvme
 fi
-log "found gbos volume on $FROM at $DEV (stick=${STICK:-none} nvme=${SYS:-none})"
-mount -t vfat -o rw,flush,umask=000 $DEV /gbos || fail "mount $DEV failed"
-G=/gbos/gbos
+log "found dessert volume on $FROM at $DEV (stick=${STICK:-none} nvme=${SYS:-none})"
+mount -t vfat -o rw,flush,umask=000 $DEV /dessert || fail "mount $DEV failed"
+G=/dessert/dessert
 # Only when it differs: the volume is mounted with flush, and rewriting this 2 MB file on every boot cost ~5 s on a USB stick
 # (boot-5 2026-11-22: 9.6 s mount -> 14.7 s first log line).
-cmp -s /bin/busybox /gbos/busybox 2>/dev/null || { cp /bin/busybox /gbos/busybox 2>/dev/null && log "busybox copied to the volume (it changed)"; }
+cmp -s /bin/busybox /dessert/busybox 2>/dev/null || { cp /bin/busybox /dessert/busybox 2>/dev/null && log "busybox copied to the volume (it changed)"; }
 
 # Boot-numbered log directory on the stick
 N=1; while [ -e $G/logs/boot-$N ]; do N=$((N+1)); done
 L=$G/logs/boot-$N; mkdir -p $L
-log "logging to USB: gbos/logs/boot-$N/kmsg.log"
+log "logging to USB: dessert/logs/boot-$N/kmsg.log"
 # Logger keeps running after switch_root: open kmsg fd now, use busybox from the stick.
 # Loops end (instead of spinning) if the stick becomes unreachable, e.g. SELinux denial.
-( exec 3</dev/kmsg; while /gbos/busybox cat <&3 >> $L/kmsg.log || /gbos/busybox sleep 1; do :; done ) &
-( while /gbos/busybox sleep 5; do /gbos/busybox sync; done ) &
+( exec 3</dev/kmsg; while /dessert/busybox cat <&3 >> $L/kmsg.log || /dessert/busybox sleep 1; do :; done ) &
+( while /dessert/busybox sleep 5; do /dessert/busybox sync; done ) &
 
 # Config file on the stick (edit from any computer)
 SHELL_AT=none; LOAD_I915=auto; LOAD_WIFI=0; EXTRA_SLEEP=0; MODE=boot
-[ -f $G/gbos.cfg ] && . $G/gbos.cfg && log "loaded gbos.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
-# The boot menu's choice wins over gbos.cfg's MODE (ask/live are menu-level settings).
+[ -f $G/dessert.cfg ] && . $G/dessert.cfg && log "loaded dessert.cfg: MODE=$MODE SHELL_AT=$SHELL_AT LOAD_I915=$LOAD_I915 LOAD_WIFI=$LOAD_WIFI"
+# The boot menu's choice wins over dessert.cfg's MODE (ask/live are menu-level settings).
 [ -n "$SELMODE" ] && MODE=$SELMODE
 # Reset temporary one-shot MODE=live back to MODE=ask on USB stick so future boots prompt the user
-[ "$FROM" = stick ] && [ -f $G/gbos.cfg ] && grep -q '^MODE=live' $G/gbos.cfg 2>/dev/null && sed -i 's/^MODE=live/MODE=ask/' $G/gbos.cfg 2>/dev/null || true
+[ "$FROM" = stick ] && [ -f $G/dessert.cfg ] && grep -q '^MODE=live' $G/dessert.cfg 2>/dev/null && sed -i 's/^MODE=live/MODE=ask/' $G/dessert.cfg 2>/dev/null || true
 case "$MODE" in install) ;; *) MODE=boot;; esac
 [ $FROM = nvme ] && MODE=boot
-# System updates (docs/system-update.md): early_patch.sh, sourced by gbos.cfg above, normally did this already (GBOS_SYSUPDATE_RAN).
-# Fallback for a gbos.cfg without that line: the same function from early_patch.sh, before hwdetect and super.img.
-if [ $FROM = nvme ] && [ -z "$GBOS_SYSUPDATE_RAN" ] && [ -f $G/early_patch.sh ] && sh -n $G/early_patch.sh 2>/dev/null; then
+# System updates (docs/system-update.md): early_patch.sh, sourced by dessert.cfg above, normally did this already (DESSERT_SYSUPDATE_RAN).
+# Fallback for a dessert.cfg without that line: the same function from early_patch.sh, before hwdetect and super.img.
+if [ $FROM = nvme ] && [ -z "$DESSERT_SYSUPDATE_RAN" ] && [ -f $G/early_patch.sh ] && sh -n $G/early_patch.sh 2>/dev/null; then
   . $G/early_patch.sh
 fi
 
@@ -183,7 +183,7 @@ log "hardware inventory written (hw.txt)"
 # Universal dynamic hardware bring-up via modalias coldplugging
 if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules ]; then
   . $G/hwdetect.sh
-  gbos_hwdetect 5
+  dessert_hwdetect 5
 elif [ "$LOAD_I915" = 1 ]; then
   # Fallback for minimal sticks without modules tree
   log "modprobe i915"
@@ -191,15 +191,15 @@ elif [ "$LOAD_I915" = 1 ]; then
   sleep 2; mdev -s
 fi
 
-# Install to NVMe instead of booting (gbos.cfg MODE=install on the stick). install.sh never returns.
+# Install to NVMe instead of booting (dessert.cfg MODE=install on the stick). install.sh never returns.
 if [ "$MODE" = install ]; then
-  [ -f $G/install.sh ] || fail "MODE=install but gbos/install.sh is missing"
-  log "MODE=install: running gbos/install.sh"; . $G/install.sh
+  [ -f $G/install.sh ] || fail "MODE=install but dessert/install.sh is missing"
+  log "MODE=install: running dessert/install.sh"; . $G/install.sh
   fail "install.sh returned"
 fi
 
-# Android partitions. Preferred: gbos/super.img (liblp dynamic partitions, layout in
-# super.layout: "name start_sector num_sectors"). Fallback: separate gbos/<name>.img files.
+# Android partitions. Preferred: dessert/super.img (liblp dynamic partitions, layout in
+# super.layout: "name start_sector num_sectors"). Fallback: separate dessert/<name>.img files.
 mkdir -p /new /dev/block/by-name
 dmctl() { LD_LIBRARY_PATH=/system/lib64/bootstrap:/system/lib64 chroot /new /system/bin/bootstrap/linker64 /system/bin/dmctl "$@"; }
 target() { case $1 in system_a) echo /new;; *) echo /new/${1%_a};; esac; }
@@ -240,7 +240,7 @@ fi
 umount /new/sys; umount /new/proc; umount /new/dev
 mdev -s
 
-[ -f $G/hook.sh ] && { log "running gbos/hook.sh"; . $G/hook.sh; }
+[ -f $G/hook.sh ] && { log "running dessert/hook.sh"; . $G/hook.sh; }
 
 [ "$SHELL_AT" = pre_android ] && shell "SHELL_AT=pre_android (Android root at /new)"
 
@@ -252,12 +252,12 @@ DATA=; META=
 # fallback /data silently became tmpfs. Only a partition that already holds ext4 is used (checked by the mount below); nothing is formatted here.
 # Prints "DEVICE HOW". The system disk's own partitions come first, read directly (an ext4 label is 16 bytes at offset 1144, after the
 # magic EF53 at 1080): busybox findfs reads every block device, ~50 loop devices here, 0.37 s per call (NVMe boot 30: 0.74 s for
-# the data and metadata lookups). findfs over all devices stays as the fallback, except for GBOS_META when gbos/metadata.img exists
-# (dual boot: there is no such partition, the image is used). GBOS_SYSFS_ROOT=, GBOS_DEV_ROOT= and blk() are for tests.
+# the data and metadata lookups). findfs over all devices stays as the fallback, except for DESSERT_META when dessert/metadata.img exists
+# (dual boot: there is no such partition, the image is used). DESSERT_SYSFS_ROOT=, DESSERT_DEV_ROOT= and blk() are for tests.
 blk() { [ -b "$1" ]; }
 ext4_label() { [ "$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 53ef ] && dd if="$1" bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000'; }
 find_part() {
-  _s=${GBOS_SYSFS_ROOT:-/sys}; _d=${GBOS_DEV_ROOT:-/dev}
+  _s=${DESSERT_SYSFS_ROOT:-/sys}; _d=${DESSERT_DEV_ROOT:-/dev}
   _pd=$(basename "$(readlink -f $_s/class/block/$(basename $DEV)/.. 2>/dev/null)" 2>/dev/null)
   if [ -n "$_pd" ]; then
     for _q in $_s/class/block/$_pd/*/partition; do
@@ -269,15 +269,15 @@ find_part() {
       grep -qx "PARTNAME=$1" $_s/class/block/$_n/uevent 2>/dev/null && blk $_d/$_n && { echo "$_d/$_n GPT name"; return; }
     done
   fi
-  [ "$1" = GBOS_META ] && [ -f $G/metadata.img ] && return
+  [ "$1" = DESSERT_META ] && [ -f $G/metadata.img ] && return
   _p=$(findfs LABEL=$1 2>/dev/null); [ -n "$_p" ] && echo "$_p label (other disk)"
 }
 if [ $FROM = nvme ]; then
-  DATA=$(find_part GBOS_DATA); META=$(find_part GBOS_META)
+  DATA=$(find_part DESSERT_DATA); META=$(find_part DESSERT_META)
   [ -n "$DATA" ] && log "data partition: ${DATA%% *} (found by ${DATA#* })" \
-    || log "data partition: none (no ext4 label GBOS_DATA and no GPT partition named GBOS_DATA on the system disk)"
+    || log "data partition: none (no ext4 label DESSERT_DATA and no GPT partition named DESSERT_DATA on the system disk)"
   DATA=${DATA%% *}; META=${META%% *}
-  # A dual-boot install (installer mode 1) has no GBOS_META partition: /metadata is the 64 MB ext4 image gbos/metadata.img inside GBOSSYS.
+  # A dual-boot install (installer mode 1) has no DESSERT_META partition: /metadata is the 64 MB ext4 image dessert/metadata.img inside DESSERTSYS.
   # loop12 is free in both layouts (0-5 and 7 are super.img, 8-11 the separate images, 6 the fake boot disk).
   if [ -n "$DATA" ] && [ -z "$META" ] && [ -f $G/metadata.img ]; then
     if losetup /dev/loop12 $G/metadata.img 2>/dev/null; then META=/dev/loop12; log "metadata: image $G/metadata.img on loop12"
@@ -291,7 +291,7 @@ if [ -n "$DATA" ] && [ -n "$META" ]; then
     || { log "metadata ext4 mount FAILED, using tmpfs"; mount -t tmpfs tmpfs /new/metadata; }
   if mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data; then
     log "data: ext4 $DATA ($(df -h /new/data | awk 'NR==2{print $4}') free)"
-    [ -e /new/data/.gbos_init ] || { chown 1000:1000 /new/data; chmod 0771 /new/data; : > /new/data/.gbos_init; }
+    [ -e /new/data/.dessert_init ] || { chown 1000:1000 /new/data; chmod 0771 /new/data; : > /new/data/.dessert_init; }
   else
     log "data ext4 mount FAILED, using tmpfs"; mount -t tmpfs -o mode=0771 tmpfs /new/data
   fi
@@ -341,5 +341,5 @@ sleep $EXTRA_SLEEP
 mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys
 mount -t selinuxfs selinuxfs /new/sys/fs/selinux
 for d in mnt debug_ramdisk second_stage_resources; do mount -t tmpfs -o mode=0755 tmpfs /new/$d; done
-echo "gbos-stage0: switching root -> /system/bin/init selinux_setup" > /new/dev/kmsg
+echo "dessert-stage0: switching root -> /system/bin/init selinux_setup" > /new/dev/kmsg
 exec switch_root /new /system/bin/init selinux_setup

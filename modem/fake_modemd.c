@@ -1,4 +1,4 @@
-// QEMU test stand-in for gbos_modemd (not shipped): listens on the daemon's socket like init's "socket pc_modemd", and when the
+// QEMU test stand-in for dessert_modemd (not shipped): listens on the daemon's socket like init's "socket pc_modemd", and when the
 // HAL sends "GPS ON" answers as the daemon does: a "!gps streaming" state line, then a fixed NMEA set (a 3D fix at Sydney Opera
 // House, 4 satellites, 2 used) once a second until "GPS OFF" or hang-up.
 #include <poll.h>

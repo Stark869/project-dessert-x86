@@ -36,8 +36,8 @@ python3 - "$KB" <<'EOF'
 import sys
 
 path = sys.argv[1]
-begin = "# gbos: in-tree build (begin)"
-end = "# gbos: in-tree build (end)"
+begin = "# dessert: in-tree build (begin)"
+end = "# dessert: in-tree build (end)"
 block = """%s
 # The external-module build passes these with -D (an external module does not get autoconf.h
 # force-included); an in-tree build sees them through autoconf.h, but not in every file.

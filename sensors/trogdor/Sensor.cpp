@@ -636,7 +636,7 @@ LightSensor::LightSensor(int32_t sensorHandle, ISensorsEventCallback* callback,
                          const struct light_sensor_data& data)
     : SensorBase(sensorHandle, callback, SensorType::LIGHT), mData(data) {
     mSensorInfo.name = "als";
-    mSensorInfo.vendor = "gbos (HID sensor hub)";
+    mSensorInfo.vendor = "dessert (HID sensor hub)";
     mSensorInfo.flags |= SensorFlagBits::ON_CHANGE_MODE;
     mSensorInfo.resolution = static_cast<float>(data.scale);
     mSensorInfo.maxRange = 100000.0f;

@@ -204,7 +204,7 @@ static void prepare_cgroup(const struct request *q, const char *dir)
 		chmod(dir, 0755);
 }
 
-/* <wayland_root>/<user>: owned by that user's compositor uid (gbOS86: the compositor package's app, else the
+/* <wayland_root>/<user>: owned by that user's compositor uid (Project Dessert x86: the compositor package's app, else the
  * system uid; the compositor connects as it and puts
  * wayland-0 there), mode 0711 so the container's uids reach the socket. Put right at every start. */
 static void prepare_wayland_dir(const struct server *s, unsigned user)
@@ -245,7 +245,7 @@ static const char *start_container(struct request *q, const struct container *c,
 	/* Before the session: PipeWire's modules need the pipes at their first load. The user's folder is there
 	 * since the client (a system app) connected; prepare_wayland_dir then puts it right. */
 	if (make_audio_fifos(q->s->ops, env->wayland_root, q->user, c->name, q->user * AID_USER_OFFSET + find_compositor_app_id()))
-		fprintf(stderr, "gbos-linuxd: %s: no sound pipes\n", c->name);
+		fprintf(stderr, "dessert-linuxd: %s: no sound pipes\n", c->name);
 	prepare_wayland_dir(q->s, q->user);
 	open_container_dirs(&q->st, q->user, c->name); /* containers made before the folders were 0711 */
 	struct start_spec spec = { c->name, rootfs, cgroup_dir, c->user, c->id_base, read_storage_uid(q), plan, count, resolv };

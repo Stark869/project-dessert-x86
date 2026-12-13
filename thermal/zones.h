@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace gbos_thermal {
+namespace dessert_thermal {
 
 // Same numbers as android.hardware.thermal.TemperatureType / CoolingType / ThrottlingSeverity
 // (version 3). thermal_hal.cpp static_asserts that they still match the generated AIDL enums.
@@ -41,4 +41,4 @@ std::vector<Cooling> ReadCooling(const std::string& root);
 int ClassifyZone(const std::string& sysfs_type);
 int SeverityFor(const Zone& z);
 
-}  // namespace gbos_thermal
+}  // namespace dessert_thermal

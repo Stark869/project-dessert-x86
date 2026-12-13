@@ -1,21 +1,21 @@
-# gbOS86 hardware detection: sourced by stage0_init.sh (once the gbos volume is mounted at /gbos) and by hook.sh.
-# Needs: $G (gbos dir), log(), $L (boot log dir, optional). Pure busybox ash.
+# Project Dessert x86 hardware detection: sourced by stage0_init.sh (once the dessert volume is mounted at /dessert) and by hook.sh.
+# Needs: $G (dessert dir), log(), $L (boot log dir, optional). Pure busybox ash.
 #
 # What it does, in order (every step is non-fatal; a laptop just ends up with fewer drivers):
-#  1. gbos_modules_mount: bind the stick's full module tree (gbos/modules/lib/modules/<uname -r>, depmod'ed,
+#  1. dessert_modules_mount: bind the stick's full module tree (dessert/modules/lib/modules/<uname -r>, depmod'ed,
 #     ~1000 drivers) over /lib/modules, so modprobe can resolve any device's modalias.
-#  2. gbos_coldplug: the usual udev trick without udev: read every device's `modalias` from sysfs and
+#  2. dessert_coldplug: the usual udev trick without udev: read every device's `modalias` from sysfs and
 #     `modprobe -a` them, repeated because a loaded driver (HDA controller, USB hub, ...) creates new devices.
 #     This finds the right Wi-Fi, Bluetooth, audio (HDA or SOF), touchpad/keyboard (I2C-HID, ISH, PS/2),
 #     laptop hotkey/backlight (dell/hp/thinkpad/ideapad/asus/...), card-reader and webcam drivers on any machine.
-#     MODOPTS="xe.enable_psr=0 ..." in gbos.cfg (the same module.param=value spelling as on a Linux kernel command line)
-#     loads those modules first with the given parameters (gbos_modopts), so a screen/driver quirk fix needs no kernel rebuild.
-#  3. firmware: the kernel's firmware loader looks in gbos/firmware (a copy of linux-firmware, trimmed).
-#  4. gbos_hw_report: writes hwdetect.txt next to the other boot logs: what got a driver, what didn't,
+#     MODOPTS="xe.enable_psr=0 ..." in dessert.cfg (the same module.param=value spelling as on a Linux kernel command line)
+#     loads those modules first with the given parameters (dessert_modopts), so a screen/driver quirk fix needs no kernel rebuild.
+#  3. firmware: the kernel's firmware loader looks in dessert/firmware (a copy of linux-firmware, trimmed).
+#  4. dessert_hw_report: writes hwdetect.txt next to the other boot logs: what got a driver, what didn't,
 #     which firmware files were missing.
-GBOS_FWPATH=/sys/module/firmware_class/parameters/path
+DESSERT_FWPATH=/sys/module/firmware_class/parameters/path
 
-gbos_modules_mount() {
+dessert_modules_mount() {
   KVER=$(uname -r)
   grep -q " /lib/modules/$KVER " /proc/mounts 2>/dev/null && return 0
   MDIR=""
@@ -31,9 +31,9 @@ gbos_modules_mount() {
       || log "hwdetect: bind mount of $MDIR to /lib/modules/$KVER FAILED"
     return 0
   fi
-  # A tree built for another kernel (e.g. "6.18.21-gbos-whl+" on a "6.18.21-gbos-whl" kernel) is not bound: its modules carry the other
+  # A tree built for another kernel (e.g. "6.18.21-dessert-whl+" on a "6.18.21-dessert-whl" kernel) is not bound: its modules carry the other
   # release in their vermagic and the kernel refuses them. Say so, because the symptom is only "no driver for anything" (i915, Wi-Fi, audio).
-  log "hwdetect: gbos/modules/lib/modules/$KVER missing (found: $(ls $G/modules/lib/modules 2>/dev/null | tr '\n' ' '))," \
+  log "hwdetect: dessert/modules/lib/modules/$KVER missing (found: $(ls $G/modules/lib/modules 2>/dev/null | tr '\n' ' '))," \
       "only the initramfs modules are available: rebuild the stick (tools/deploy_stick.sh) with the modules of this kernel"
   return 1
 }
@@ -41,7 +41,7 @@ gbos_modules_mount() {
 # iwlwifi is only the bus half: once it has its firmware it asks for the op_mode driver named in the ucode
 # ("... op_mode iwlmvm") with request_module(), which silently does nothing in this initramfs. Without
 # iwlmvm there is no wlan0 (boot-20 on kernel #32: iwlwifi loaded, firmware loaded, no Wi-Fi). Load it ourselves.
-gbos_load_opmodes() {
+dessert_load_opmodes() {
   for m in $(dmesg | sed -n 's/.*op_mode \(iwl[a-z]*\).*/\1/p' | sort -u); do
     grep -q "^$m " /proc/modules && continue
     modprobe -q $m && log "hwdetect: loaded $m (op_mode announced by iwlwifi)" || log "hwdetect: modprobe $m FAILED"
@@ -51,8 +51,8 @@ gbos_load_opmodes() {
 # IPU6 creates its ISYS capture pipeline on the auxiliary bus after the PCI core probes.
 # Explicitly request it once the core is loaded, rather than relying on auxiliary-bus
 # modalias coldplug ordering in the Android init environment.
-gbos_load_ipu6_isys() {
-  PROC_MODULES=${GBOS_PROC_MODULES:-/proc/modules}
+dessert_load_ipu6_isys() {
+  PROC_MODULES=${DESSERT_PROC_MODULES:-/proc/modules}
   grep -q '^intel_ipu6 ' "$PROC_MODULES" 2>/dev/null || return 0
   grep -q '^intel_ipu6_isys ' "$PROC_MODULES" 2>/dev/null && return 0
   if modprobe -q intel_ipu6_isys; then
@@ -64,9 +64,9 @@ gbos_load_ipu6_isys() {
 
 # BusyBox modprobe ignores modules.softdep. Register the PMIC child drivers before
 # INT3472 probes so its MFD cells are handled in clock, regulator, GPIO order.
-gbos_load_tps68470_children() {
-  [ "${GBOS_TPS_REQ:-0}" = 1 ] && return 0
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_load_tps68470_children() {
+  [ "${DESSERT_TPS_REQ:-0}" = 1 ] && return 0
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
   [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
   for m in clk-tps68470 tps68470-regulator gpio-tps68470; do
@@ -77,15 +77,15 @@ gbos_load_tps68470_children() {
       return 1
     fi
   done
-  GBOS_TPS_REQ=1
+  DESSERT_TPS_REQ=1
   return 0
 }
 
 # Some SoundWire codec drivers are not autoloaded from their device modalias. Load them before coldplug
 # probes the HDA/SOF controller; otherwise the machine driver can parse its topology before codec DAIs exist.
-gbos_load_soundwire_codecs() {
-  [ -z "$GBOS_SDW_REQ" ] || return 0
-  GBOS_SDW_REQ=1
+dessert_load_soundwire_codecs() {
+  [ -z "$DESSERT_SDW_REQ" ] || return 0
+  DESSERT_SDW_REQ=1
   if modprobe -a -q serial-multi-instantiate snd-hda-scodec-cs35l41-spi snd-soc-rt1320-sdw snd-soc-rt721-sdca snd-soc-rt711-sdca snd-soc-rt1316-sdw snd-soc-rt715-sdca 2>/dev/null; then
     log "hwdetect: SoundWire codec modules requested ($1)"
   else
@@ -97,11 +97,11 @@ gbos_load_soundwire_codecs() {
 # In auto mode it creates its switch only for chassis types 31/32 and only after the first 0xCC/0xCD notify, which
 # boots 8-10 (2026-11-18) never logged ("switch event received"), so Android never reached tablet state.
 # enable_sw_tablet_mode=2 reads VGBS at probe, so Android sees the initial state too. The parameter is read-only (0444):
-# it must be in modprobe.d before coldplug loads intel_hid. TABLET_SWITCH=0 (gbos.cfg) keeps the kernel's auto mode,
+# it must be in modprobe.d before coldplug loads intel_hid. TABLET_SWITCH=0 (dessert.cfg) keeps the kernel's auto mode,
 # TABLET_SWITCH=1 selects at-first-event; MODOPTS="intel_hid.enable_sw_tablet_mode=N" wins over both.
 # Prints the modprobe.d line (if any).
-gbos_tablet_switch_opts() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_tablet_switch_opts() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
   [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
   case " $MODOPTS " in
@@ -121,13 +121,13 @@ gbos_tablet_switch_opts() {
 # Latitude 7320 Detachable side buttons: the firmware can send them to Intel HID (\_SB.HIDD) as 5-button-array notifies
 # (power 0xCE/0xCF, and per the DSDT 0xC6/0xC7; NEVT/BTNV, HANDOFF.md 2026-12-02). intel_hid only makes its "Intel HID 5
 # button array" input when HEBC reports the array or the DMI is in its own list; neither here, so the notifies were dropped
-# silently. On the laptop (update 47) only the power button arrives there; volume comes as i8042 keys (gbos_volkeys_load). enable_5_button_array=1 forces the array (intel_hid then also enables the firmware's buttons with BTNE, as
-# Windows' Intel HID Event Filter does). Off unless BUTTON_ARRAY=1 (gbos.cfg): the array's keymap reports 0xCE as an instant
+# silently. On the laptop (update 47) only the power button arrives there; volume comes as i8042 keys (dessert_volkeys_load). enable_5_button_array=1 forces the array (intel_hid then also enables the firmware's buttons with BTNE, as
+# Windows' Intel HID Event Filter does). Off unless BUTTON_ARRAY=1 (dessert.cfg): the array's keymap reports 0xCE as an instant
 # press+release and ignores 0xCF, so Android never sees the power button held (no long press, 2026-12-03); without the array
 # intel_hid's "Intel HID events" input reports 0xCE down and 0xCF up at their real times. Read-only parameter: in modprobe.d
 # before coldplug. A MODOPTS "intel_hid.enable_5_button_array=" wins. Prints the modprobe.d line (if any).
-gbos_button_array_opts() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_button_array_opts() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
   [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
   case " $MODOPTS " in *" intel_hid.enable_5_button_array="*) log "hwdetect: intel_hid button array from MODOPTS" >&2; return 0 ;; esac
@@ -139,31 +139,31 @@ gbos_button_array_opts() {
 # Latitude 7320 Detachable volume buttons: the EC sends them as i8042 scan codes on "AT Translated Set 2 keyboard", the
 # keyboard cover's device, and Google's DesktopInputDeviceController (desktop-services.jar) disables that internal full
 # keyboard in the TABLET device state ("Disable device: 0, on state 3", then InputReader "Ignoring disabled device";
-# HANDOFF.md 2026-12-02). gbos/kmod/gbos-volkeys.ko (kernel/gbos_volkeys) moves volume up/down/mute off that device to
-# "gbOS86 volume buttons", which has no letter keys, so Android leaves it enabled. VOLUME_KEYS=0 (gbos.cfg) = not loaded.
-gbos_volkeys_load() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+# HANDOFF.md 2026-12-02). dessert/kmod/dessert-volkeys.ko (kernel/dessert_volkeys) moves volume up/down/mute off that device to
+# "Project Dessert x86 volume buttons", which has no letter keys, so Android leaves it enabled. VOLUME_KEYS=0 (dessert.cfg) = not loaded.
+dessert_volkeys_load() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
   [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
   [ "${VOLUME_KEYS:-1}" = 0 ] && { log "hwdetect: VOLUME_KEYS=0: volume buttons stay on the i8042 keyboard"; return 0; }
-  [ -f "$G/kmod/gbos-volkeys.ko" ] || { log "hwdetect: gbos-volkeys.ko missing, volume buttons stay on the i8042 keyboard"; return 0; }
-  grep -q '^gbos_volkeys ' /proc/modules 2>/dev/null && return 0
-  if ${GBOS_INSMOD:-insmod} "$G/kmod/gbos-volkeys.ko" 2>/dev/null; then
-    log "hwdetect: gbos-volkeys loaded (Latitude 7320 volume buttons on their own input device)"
+  [ -f "$G/kmod/dessert-volkeys.ko" ] || { log "hwdetect: dessert-volkeys.ko missing, volume buttons stay on the i8042 keyboard"; return 0; }
+  grep -q '^dessert_volkeys ' /proc/modules 2>/dev/null && return 0
+  if ${DESSERT_INSMOD:-insmod} "$G/kmod/dessert-volkeys.ko" 2>/dev/null; then
+    log "hwdetect: dessert-volkeys loaded (Latitude 7320 volume buttons on their own input device)"
   else
-    log "hwdetect: gbos-volkeys load FAILED: $(dmesg 2>/dev/null | grep -i 'volkeys' | tail -1)"
+    log "hwdetect: dessert-volkeys load FAILED: $(dmesg 2>/dev/null | grep -i 'volkeys' | tail -1)"
   fi
 }
 
 # --- wwan load (tested by tools/test_wwan.sh) ---
-# Built-in LTE/GPS modems: the kernel has no modem drivers, so gbos/kmod/wwan carries the kernel's own cdc-wdm, qmi_wwan,
-# cdc_mbim, usbserial, usb_wwan, option, qcserial (kernel/gbos_wwan/build.sh, built for this kernel). Loaded only where a known
-# modem is plugged in: Dell DW5821e (413c:81d7, Qualcomm X20; Latitude 7320 and other Latitudes). WWAN in gbos.cfg:
+# Built-in LTE/GPS modems: the kernel has no modem drivers, so dessert/kmod/wwan carries the kernel's own cdc-wdm, qmi_wwan,
+# cdc_mbim, usbserial, usb_wwan, option, qcserial (kernel/dessert_wwan/build.sh, built for this kernel). Loaded only where a known
+# modem is plugged in: Dell DW5821e (413c:81d7, Qualcomm X20; Latitude 7320 and other Latitudes). WWAN in dessert.cfg:
 #   auto (default) known modems only     1  load them anyway (another modem)     0  never
-# After loading, the modem has /dev/cdc-wdmN (QMI or MBIM control) and /dev/ttyUSB* (AT, NMEA); hook.sh gbos_gps_select runs the
-# GPS service on top (GBOS_WWAN_MODEM). Logs one line with what appeared.
-gbos_wwan_load() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}; _ww=${WWAN:-auto}; _wf=
+# After loading, the modem has /dev/cdc-wdmN (QMI or MBIM control) and /dev/ttyUSB* (AT, NMEA); hook.sh dessert_gps_select runs the
+# GPS service on top (DESSERT_WWAN_MODEM). Logs one line with what appeared.
+dessert_wwan_load() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}; _ww=${WWAN:-auto}; _wf=
   [ "$_ww" = 0 ] && return 0
   for _wd in "$sys"/bus/usb/devices/*; do
     [ -f "$_wd/idVendor" ] || continue
@@ -172,28 +172,28 @@ gbos_wwan_load() {
   [ -n "$_wf" ] || [ "$_ww" = 1 ] || return 0
   _wk=$G/kmod/wwan
   [ -d "$_wk" ] || { log "hwdetect: wwan: modem ${_wf:-(WWAN=1)} but $_wk missing"; return 0; }
-  for _wm in usbnet cdc_ether cdc_ncm; do grep -q "^$_wm " /proc/modules 2>/dev/null || ${GBOS_MODPROBE:-modprobe} "$_wm" 2>/dev/null; done
+  for _wm in usbnet cdc_ether cdc_ncm; do grep -q "^$_wm " /proc/modules 2>/dev/null || ${DESSERT_MODPROBE:-modprobe} "$_wm" 2>/dev/null; done
   _wok=; _wbad=
   for _wm in cdc-wdm usbserial usb_wwan option qcserial qmi_wwan cdc_mbim; do
     grep -q "^$(echo "$_wm" | tr - _) " /proc/modules 2>/dev/null && { _wok="$_wok $_wm"; continue; }
-    if ${GBOS_INSMOD:-insmod} "$_wk/$_wm.ko" 2>/dev/null; then _wok="$_wok $_wm"; else _wbad="$_wbad $_wm"; fi
+    if ${DESSERT_INSMOD:-insmod} "$_wk/$_wm.ko" 2>/dev/null; then _wok="$_wok $_wm"; else _wbad="$_wbad $_wm"; fi
   done
   sleep 1
-  # hook.sh gbos_gps_select starts the GPS service only for a modem whose drivers loaded.
-  case " $_wok " in *" option "*|*" qmi_wwan "*|*" cdc_mbim "*) GBOS_WWAN_MODEM=${_wf:-WWAN=1} ;; esac
+  # hook.sh dessert_gps_select starts the GPS service only for a modem whose drivers loaded.
+  case " $_wok " in *" option "*|*" qmi_wwan "*|*" cdc_mbim "*) DESSERT_WWAN_MODEM=${_wf:-WWAN=1} ;; esac
   log "hwdetect: wwan: modem ${_wf:-(WWAN=1)}: loaded${_wok:- none}${_wbad:+, FAILED$_wbad}; $(ls /dev/cdc-wdm* /dev/ttyUSB* 2>/dev/null | tr '\n' ' ')"
 }
 # --- end wwan load ---
 
-# Button key log for logs/boot-N/keys.txt (gbos.rc service gbos_keylog): what the power, volume and other hardware buttons send.
+# Button key log for logs/boot-N/keys.txt (dessert.rc service dessert_keylog): what the power, volume and other hardware buttons send.
 # Logs every event of the button devices (Intel HID, Dell WMI hotkeys, ACPI power/sleep buttons, gpio-keys: none of them carries
 # typed text) and, from any other device, only KEY_POWER / KEY_VOLUMEUP / KEY_VOLUMEDOWN / KEY_MUTE. Never other keys.
 # $1 = output file, $2 = most event lines kept (default 600).
-gbos_keylog() {
+dessert_keylog() {
   _kl_out=$1; _kl_max=${2:-600}; _kl_nodes=
   {
     echo "button key log $(date '+%F %T %z' 2>/dev/null); devices:"
-    for _kl_e in ${GBOS_SYSFS_ROOT:-/sys}/class/input/event*; do
+    for _kl_e in ${DESSERT_SYSFS_ROOT:-/sys}/class/input/event*; do
       _kl_n=$(cat "$_kl_e/device/name" 2>/dev/null)
       echo "/dev/input/${_kl_e##*/} $_kl_n"
       case "$_kl_n" in *"Intel HID"*|"Dell WMI hotkeys"|"Power Button"|"Sleep Button"|*gpio-keys*|*[Bb]utton*) _kl_nodes="$_kl_nodes /dev/input/${_kl_e##*/}:" ;; esac
@@ -202,7 +202,7 @@ gbos_keylog() {
     echo "== events"
   } > "$_kl_out"
   _kl_awk=awk; [ -x /postinstall/busybox ] && _kl_awk="/postinstall/busybox awk"
-  ${GBOS_GETEVENT:-getevent} -lt 2>/dev/null | $_kl_awk -v max="$_kl_max" -v nodes="$_kl_nodes " '
+  ${DESSERT_GETEVENT:-getevent} -lt 2>/dev/null | $_kl_awk -v max="$_kl_max" -v nodes="$_kl_nodes " '
     / SYN_REPORT / { next }
     {
       dev = ""; if (match($0, /\/dev\/input\/event[0-9]+:/)) dev = substr($0, RSTART, RLENGTH)
@@ -212,22 +212,22 @@ gbos_keylog() {
     }' >> "$_kl_out"
 }
 
-# Pen log, logs/boot-N/pen.txt (gbos_penlog): the pen devices' axis ranges, then one line per stroke (pen or eraser near
+# Pen log, logs/boot-N/pen.txt (dessert_penlog): the pen devices' axis ranges, then one line per stroke (pen or eraser near
 # the screen until it leaves): hover or touch, taps, time, highest pressure, tilt and position ranges, side buttons.
 # No pen device: one line and nothing else. Stops after $2 strokes (300).
-gbos_penlog() {
+dessert_penlog() {
   _pl_out=$1; _pl_max=${2:-300}; _pl_nodes=
-  for _pl_e in ${GBOS_SYSFS_ROOT:-/sys}/class/input/event*; do
+  for _pl_e in ${DESSERT_SYSFS_ROOT:-/sys}/class/input/event*; do
     case "$(cat "$_pl_e/device/name" 2>/dev/null)" in *" Pen"|*[Ss]tylus*) _pl_nodes="$_pl_nodes /dev/input/${_pl_e##*/}" ;; esac
   done
   if [ -z "$_pl_nodes" ]; then echo "pen log $(date '+%F %T %z' 2>/dev/null): no pen device" > "$_pl_out"; return 0; fi
   {
     echo "pen log $(date '+%F %T %z' 2>/dev/null); pen devices:$_pl_nodes"
-    for _pl_d in $_pl_nodes; do echo "== $_pl_d $(cat "${GBOS_SYSFS_ROOT:-/sys}/class/input/${_pl_d##*/}/device/name" 2>/dev/null)"; ${GBOS_GETEVENT:-getevent} -lp "$_pl_d" 2>&1; done
+    for _pl_d in $_pl_nodes; do echo "== $_pl_d $(cat "${DESSERT_SYSFS_ROOT:-/sys}/class/input/${_pl_d##*/}/device/name" 2>/dev/null)"; ${DESSERT_GETEVENT:-getevent} -lp "$_pl_d" 2>&1; done
     echo "== strokes (time device tool kind taps seconds pressure tilt position buttons)"
   } > "$_pl_out"
   _pl_awk=awk; [ -x /postinstall/busybox ] && _pl_awk="/postinstall/busybox awk"
-  ${GBOS_GETEVENT:-getevent} -lt 2>/dev/null | $_pl_awk -v max="$_pl_max" -v nodes="$_pl_nodes " '
+  ${DESSERT_GETEVENT:-getevent} -lt 2>/dev/null | $_pl_awk -v max="$_pl_max" -v nodes="$_pl_nodes " '
     function hex(h,   v, i, c) { v = 0; h = tolower(h); for (i = 1; i <= length(h); i++) { c = index("0123456789abcdef", substr(h, i, 1)); if (!c) return v; v = v * 16 + c - 1 }
       return (length(h) == 8 && v >= 2147483648) ? v - 4294967296 : v }
     function rng(k, v) { if (!((d, k "lo") in st) || v < st[d, k "lo"]) st[d, k "lo"] = v; if (!((d, k "hi") in st) || v > st[d, k "hi"]) st[d, k "hi"] = v }
@@ -257,12 +257,12 @@ gbos_penlog() {
 # Latitude 7320 Detachable: the BIOS enables SoundWire link 2 and declares an RT1308 amp there that is not fitted (Windows
 # enumerates only RT711 link 0, RT1316 link 1, RT714 link 3; the mono topology does not use link 2). Started empty, link 2 logs
 # "Bus clash for control word" x11 and, 3 s later, "Clock stop failed -110" before the driver powers it down anyway.
-# sdw_link_skip_mask (gbOS soundwire_intel parameter, kernel/isa_emu_patch/sdw_link_skip.py) leaves it off from the start; the
+# sdw_link_skip_mask (Dessert soundwire_intel parameter, kernel/isa_emu_patch/sdw_link_skip.py) leaves it off from the start; the
 # link stays in the link mask, so the same machine driver and topology are selected. A soundwire-intel.ko without the parameter
 # ignores it ("unknown parameter"). MODOPTS="soundwire_intel.sdw_link_skip_mask=0" restores the upstream behaviour.
 # Prints the modprobe.d line (if any).
-gbos_sdw_link_opts() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_sdw_link_opts() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
   [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
   case " $MODOPTS " in
@@ -274,30 +274,30 @@ gbos_sdw_link_opts() {
   log "hwdetect: soundwire_intel sdw_link_skip_mask=4 (Latitude 7320 Detachable: link 2 has no codec)" >&2
 }
 
-# MODOPTS="module.param=value ..." (gbos.cfg): configure module parameters generically via /etc/modprobe.d/
+# MODOPTS="module.param=value ..." (dessert.cfg): configure module parameters generically via /etc/modprobe.d/
 # and /etc/modprobe.conf so that when modalias coldplug loads a driver for a detected device, the parameters
 # are applied naturally without hardcoding drivers or loading modules for hardware not present.
-gbos_modopts() {
+dessert_modopts() {
   mkdir -p /etc/modprobe.d 2>/dev/null
-  : > /etc/modprobe.d/gbos.conf
+  : > /etc/modprobe.d/dessert.conf
   # Before MODOPTS, so a MODOPTS option for the same module comes later and wins.
-  gbos_tablet_switch_opts >> /etc/modprobe.d/gbos.conf
-  gbos_button_array_opts >> /etc/modprobe.d/gbos.conf
-  gbos_sdw_link_opts >> /etc/modprobe.d/gbos.conf
+  dessert_tablet_switch_opts >> /etc/modprobe.d/dessert.conf
+  dessert_button_array_opts >> /etc/modprobe.d/dessert.conf
+  dessert_sdw_link_opts >> /etc/modprobe.d/dessert.conf
 
   # Backward compatibility: map legacy XE_PARAMS to options xe ...
   if [ -n "$XE_PARAMS" ]; then
-    echo "options xe $XE_PARAMS" >> /etc/modprobe.d/gbos.conf
+    echo "options xe $XE_PARAMS" >> /etc/modprobe.d/dessert.conf
     log "hwdetect: MODOPTS: mapped legacy XE_PARAMS to xe options"
   fi
 
   # Backward compatibility: LOAD_I915=0 blacklists i915
   if [ "$LOAD_I915" = "0" ]; then
-    echo "blacklist i915" >> /etc/modprobe.d/gbos.conf
+    echo "blacklist i915" >> /etc/modprobe.d/dessert.conf
     log "hwdetect: MODOPTS: LOAD_I915=0 -> blacklisted i915"
   fi
 
-  [ -n "$MODOPTS" ] || { cp /etc/modprobe.d/gbos.conf /etc/modprobe.conf 2>/dev/null; return 0; }
+  [ -n "$MODOPTS" ] || { cp /etc/modprobe.d/dessert.conf /etc/modprobe.conf 2>/dev/null; return 0; }
 
   # Parse module.param=value entries into "options <module> <param>=<val>"
   echo "$MODOPTS" | tr ' ' '\n' | awk '
@@ -308,17 +308,17 @@ gbos_modopts() {
     END {
       for(m in o) print "options " m o[m]
       for(m in b) print "blacklist " m
-    }' >> /etc/modprobe.d/gbos.conf
+    }' >> /etc/modprobe.d/dessert.conf
 
-  cp /etc/modprobe.d/gbos.conf /etc/modprobe.conf 2>/dev/null
+  cp /etc/modprobe.d/dessert.conf /etc/modprobe.conf 2>/dev/null
   log "hwdetect: configured modprobe options from MODOPTS"
 }
 
 # Module names whose "alias dmi*" pattern matches this machine's DMI modalias. Busybox modprobe cuts both the
 # modalias and the alias pattern at the first ".", so "dmi:bvnDellInc.:..." never matched and DMI-only drivers
 # (dell-laptop, dell-pc, samsung-laptop) never loaded (Latitude 7320, boot 47). Matched here as a glob instead.
-gbos_dmi_modules() {
-  _dmi=$(cat ${GBOS_SYSFS_ROOT:-/sys}/class/dmi/id/modalias 2>/dev/null)
+dessert_dmi_modules() {
+  _dmi=$(cat ${DESSERT_SYSFS_ROOT:-/sys}/class/dmi/id/modalias 2>/dev/null)
   [ -n "$_dmi" ] || return 0
   awk -v s="$_dmi" '
     $1 == "alias" && substr($2, 1, 3) == "dmi" {
@@ -328,17 +328,17 @@ gbos_dmi_modules() {
         if (c == "*") p = p ".*"; else if (c ~ /[A-Za-z0-9:_ -]/) p = p c; else p = p "[" c "]"
       }
       if (s ~ ("^" p "$")) print $3
-    }' ${GBOS_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} 2>/dev/null | sort -u
+    }' ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} 2>/dev/null | sort -u
 }
 
 # --- long modaliases (tested by tools/test_power.sh) ---
 # Busybox modprobe also cuts every other modalias and alias pattern to 55 characters (MODULE_NAME_LEN - 1) before matching. The
 # CPU modalias is ~900 characters of feature numbers, so only aliases that stop at family/model matched (intel_rapl_common,
 # intel_pmc_core) and x86_pkg_temp_thermal (feature 01C6, the CPU package temperature) never loaded (Latitude 7320 boot 51; ported
-# from itakosu55/gbos-x86-dynabook cba560b). Match the whole string here, as udev/kmod do. DMI is left to gbos_dmi_modules above.
+# from itakosu55/project-dessert-x86-dynabook cba560b). Match the whole string here, as udev/kmod do. DMI is left to dessert_dmi_modules above.
 # stdin: modaliases, one per line; prints the matching module names. MODALIASES_FILE= is only for tests.
-gbos_long_modaliases() {
-  _lm_al=${MODALIASES_FILE:-${GBOS_MODALIAS:-/lib/modules/$(uname -r)/modules.alias}}
+dessert_long_modaliases() {
+  _lm_al=${MODALIASES_FILE:-${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias}}
   grep -v '^dmi:' | awk 'length($0) > 55 || index($0, ".")' | while read -r _lm_ma; do
     grep "^alias ${_lm_ma%%:*}" "$_lm_al" 2>/dev/null | while read -r _lm_x _lm_pat _lm_mod; do
       case "$_lm_ma" in $_lm_pat) echo "$_lm_mod";; esac
@@ -349,24 +349,24 @@ gbos_long_modaliases() {
 
 # One coldplug pass: all modaliases, de-duplicated, to a single modprobe (it reads modules.alias once), then the modules only a
 # match on the whole of a long modalias finds, by name (-b: the MODOPTS blacklist still applies).
-gbos_coldplug_pass() {
-  gbos_load_tps68470_children || return 1
+dessert_coldplug_pass() {
+  dessert_load_tps68470_children || return 1
   _cp_ma=$(find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null | sort -u)
-  { echo "$_cp_ma" | grep -v '^dmi:'; gbos_dmi_modules; } \
+  { echo "$_cp_ma" | grep -v '^dmi:'; dessert_dmi_modules; } \
     | sort -u | xargs modprobe -a -q 2>/dev/null
-  GBOS_LONG_MODS=$(echo "$_cp_ma" | gbos_long_modaliases)
-  if [ -n "$GBOS_LONG_MODS" ]; then modprobe -a -q -b $GBOS_LONG_MODS 2>/dev/null; fi
-  gbos_load_ipu6_isys
+  DESSERT_LONG_MODS=$(echo "$_cp_ma" | dessert_long_modaliases)
+  if [ -n "$DESSERT_LONG_MODS" ]; then modprobe -a -q -b $DESSERT_LONG_MODS 2>/dev/null; fi
+  dessert_load_ipu6_isys
 }
 
 # After a pass that loaded drivers: wait until their new devices stop appearing (the modalias count is unchanged for two 0.2 s
 # polls), at most 1 s. Was a fixed 1 s per pass (~3 s of the Latitude 7320's 4 passes); a device that shows up later is still
-# caught by the next pass and by gbos_wait_devices.
-gbos_settle_devices() {
-  _sd_last=$(find ${GBOS_SYSFS_DEVICES:-/sys/devices} -name modalias 2>/dev/null | wc -l); _sd_same=0; _sd_t=0
-  while [ $_sd_t -lt ${GBOS_SETTLE_POLLS:-5} ]; do
-    sleep ${GBOS_SETTLE_STEP:-0.2}; _sd_t=$((_sd_t+1))
-    _sd_n=$(find ${GBOS_SYSFS_DEVICES:-/sys/devices} -name modalias 2>/dev/null | wc -l)
+# caught by the next pass and by dessert_wait_devices.
+dessert_settle_devices() {
+  _sd_last=$(find ${DESSERT_SYSFS_DEVICES:-/sys/devices} -name modalias 2>/dev/null | wc -l); _sd_same=0; _sd_t=0
+  while [ $_sd_t -lt ${DESSERT_SETTLE_POLLS:-5} ]; do
+    sleep ${DESSERT_SETTLE_STEP:-0.2}; _sd_t=$((_sd_t+1))
+    _sd_n=$(find ${DESSERT_SYSFS_DEVICES:-/sys/devices} -name modalias 2>/dev/null | wc -l)
     if [ "$_sd_n" = "$_sd_last" ]; then _sd_same=$((_sd_same+1)); [ $_sd_same -ge 2 ] && return 0; else _sd_same=0; _sd_last=$_sd_n; fi
   done
 }
@@ -375,7 +375,7 @@ gbos_settle_devices() {
 # MODULE_SOFTDEP("pre: realtek"), which busybox modprobe ignores, and phylib's request_module() for the PHY id does nothing
 # here (as for iwlmvm above). Without it: "no dedicated PHY driver found for PHY ID 0x001cc800, maybe realtek.ko needs to be
 # added to initramfs?", probe error -49, no Ethernet (issue 61: Dell OptiPlex 3020, RTL8111/8168). Before the first coldplug pass.
-gbos_preload_phy() {
+dessert_preload_phy() {
   for d in /sys/bus/pci/devices/*; do
     [ "$(cat $d/vendor 2>/dev/null)" = 0x10ec ] || continue
     case "$(cat $d/class 2>/dev/null)" in
@@ -392,9 +392,9 @@ gbos_preload_phy() {
 # RX defrag setup when adding an AP STA. request_module() is disabled in this kernel
 # (CONFIG_STATIC_USERMODEHELPER_PATH=""), and MHI devices expose MODALIAS only in uevent (no sysfs modalias file),
 # so coldplug never loads these modules on its own (QMI init fails -517 / STA insert fails -2).
-gbos_preload_qcom_wifi() {
-  _sys=${GBOS_SYSFS_ROOT:-/sys}
-  _pm=${GBOS_PROC_MODULES:-/proc/modules}
+dessert_preload_qcom_wifi() {
+  _sys=${DESSERT_SYSFS_ROOT:-/sys}
+  _pm=${DESSERT_PROC_MODULES:-/proc/modules}
   for _d in "$_sys"/bus/pci/devices/*; do
     [ "$(cat "$_d/vendor" 2>/dev/null)" = 0x17cb ] || continue
     case "$(cat "$_d/class" 2>/dev/null)" in
@@ -411,8 +411,8 @@ gbos_preload_qcom_wifi() {
 
 # Preload generic USB CDC Ethernet/NCM/RNDIS class drivers before switch_root so USB cellular dongles, USB Ethernet
 # adapters, or phone tethering plugged in (or mode-switched) after Android starts can bind without /lib/modules.
-gbos_preload_usb_net() {
-  _pm=${GBOS_PROC_MODULES:-/proc/modules}
+dessert_preload_usb_net() {
+  _pm=${DESSERT_PROC_MODULES:-/proc/modules}
   for _m in cdc_ether cdc_ncm rndis_host; do
     grep -q "^$_m " "$_pm" 2>/dev/null && continue
     modprobe -q "$_m" && log "hwdetect: loaded $_m (USB network hotplug support)" || true
@@ -423,51 +423,51 @@ gbos_preload_usb_net() {
 # Latitude 7320: 112 -> 122 -> 123 -> 132 modules, ~4 s of settles and sysfs scans). The modules this machine ended up with
 # last boot are written to $G/logs/module-cache.txt (load order) and loaded in one modprobe before pass 1; the passes still
 # run, so anything new (a dock, a changed MODOPTS) is found as before and the next boot's list includes it. The list is used
-# only for the same kernel build, module tree and machine (its first line). MODULE_CACHE=0 in gbos.cfg turns it off.
-gbos_modcache_key() {
-  _mk_dmi=${GBOS_DMI_DIR:-/sys/class/dmi/id}
-  echo "gbos-module-cache v1 $(uname -r) $(uname -v | tr ' ' _) $(md5sum < ${GBOS_MODDEP:-/lib/modules/$(uname -r)/modules.dep} | cut -c1-32) $(cat $_mk_dmi/sys_vendor $_mk_dmi/product_name $_mk_dmi/product_sku 2>/dev/null | tr ' \n' '_:')"
+# only for the same kernel build, module tree and machine (its first line). MODULE_CACHE=0 in dessert.cfg turns it off.
+dessert_modcache_key() {
+  _mk_dmi=${DESSERT_DMI_DIR:-/sys/class/dmi/id}
+  echo "dessert-module-cache v1 $(uname -r) $(uname -v | tr ' ' _) $(md5sum < ${DESSERT_MODDEP:-/lib/modules/$(uname -r)/modules.dep} | cut -c1-32) $(cat $_mk_dmi/sys_vendor $_mk_dmi/product_name $_mk_dmi/product_sku 2>/dev/null | tr ' \n' '_:')"
 }
-gbos_modcache_load() {
-  GBOS_MODCACHE=${GBOS_MODCACHE:-$G/logs/module-cache.txt}
+dessert_modcache_load() {
+  DESSERT_MODCACHE=${DESSERT_MODCACHE:-$G/logs/module-cache.txt}
   [ "${MODULE_CACHE:-1}" = 0 ] && { log "hwdetect: driver list cache off (MODULE_CACHE=0)"; return 0; }
-  [ -f "$GBOS_MODCACHE" ] || return 0
-  [ "$(head -1 "$GBOS_MODCACHE")" = "$(gbos_modcache_key)" ] || { log "hwdetect: driver list cache is for another kernel/machine, not used"; return 0; }
-  _mc_n=$(tail -n +2 "$GBOS_MODCACHE" | grep -c .)
-  modprobe -a -q -b $(tail -n +2 "$GBOS_MODCACHE") 2>/dev/null
-  log "hwdetect: loaded the last boot's driver list ($_mc_n modules, now $(wc -l < ${GBOS_PROC_MODULES:-/proc/modules}) loaded)"
+  [ -f "$DESSERT_MODCACHE" ] || return 0
+  [ "$(head -1 "$DESSERT_MODCACHE")" = "$(dessert_modcache_key)" ] || { log "hwdetect: driver list cache is for another kernel/machine, not used"; return 0; }
+  _mc_n=$(tail -n +2 "$DESSERT_MODCACHE" | grep -c .)
+  modprobe -a -q -b $(tail -n +2 "$DESSERT_MODCACHE") 2>/dev/null
+  log "hwdetect: loaded the last boot's driver list ($_mc_n modules, now $(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules}) loaded)"
 }
-gbos_modcache_save() {
-  GBOS_MODCACHE=${GBOS_MODCACHE:-$G/logs/module-cache.txt}
+dessert_modcache_save() {
+  DESSERT_MODCACHE=${DESSERT_MODCACHE:-$G/logs/module-cache.txt}
   [ "${MODULE_CACHE:-1}" = 0 ] && return 0
-  _ms_new="$GBOS_MODCACHE.new"
+  _ms_new="$DESSERT_MODCACHE.new"
   # /proc/modules lists the newest first: reversed, it is the load order (dependencies before their users).
-  { gbos_modcache_key; awk '{print $1}' ${GBOS_PROC_MODULES:-/proc/modules} | sed -n '1!G;h;$p'; } > "$_ms_new" 2>/dev/null || { rm -f "$_ms_new"; return 0; }
-  if cmp -s "$_ms_new" "$GBOS_MODCACHE"; then rm -f "$_ms_new"; else mv -f "$_ms_new" "$GBOS_MODCACHE" && log "hwdetect: driver list cache saved ($(($(wc -l < "$GBOS_MODCACHE") - 1)) modules)"; fi
+  { dessert_modcache_key; awk '{print $1}' ${DESSERT_PROC_MODULES:-/proc/modules} | sed -n '1!G;h;$p'; } > "$_ms_new" 2>/dev/null || { rm -f "$_ms_new"; return 0; }
+  if cmp -s "$_ms_new" "$DESSERT_MODCACHE"; then rm -f "$_ms_new"; else mv -f "$_ms_new" "$DESSERT_MODCACHE" && log "hwdetect: driver list cache saved ($(($(wc -l < "$DESSERT_MODCACHE") - 1)) modules)"; fi
 }
 
-gbos_coldplug() {
-  [ -f ${GBOS_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} ] || { log "hwdetect: no modules.alias, skipping coldplug"; return 1; }
-  gbos_preload_phy
-  gbos_preload_qcom_wifi
+dessert_coldplug() {
+  [ -f ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} ] || { log "hwdetect: no modules.alias, skipping coldplug"; return 1; }
+  dessert_preload_phy
+  dessert_preload_qcom_wifi
   # The PMIC children first, as in every pass (INT3472 must find them when the list loads it).
-  gbos_load_tps68470_children && gbos_modcache_load
+  dessert_load_tps68470_children && dessert_modcache_load
   # Not loaded by alias: ACPI video (brightness keys), battery already built in.
-  p=1; before=$(wc -l < ${GBOS_PROC_MODULES:-/proc/modules})
+  p=1; before=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
   while [ $p -le 4 ]; do
-    gbos_coldplug_pass || return 1
+    dessert_coldplug_pass || return 1
     # The 1 s settle is only for devices created by drivers this pass loaded. A pass that loaded nothing new has
     # nothing to wait for: the hook's second coldplug spent its whole 1.1 s here ("122 (was 122)", Latitude 7320).
-    if [ "$(wc -l < ${GBOS_PROC_MODULES:-/proc/modules})" -ne $before ]; then gbos_settle_devices; fi
-    gbos_load_opmodes; mdev -s 2>/dev/null
-    now=$(wc -l < ${GBOS_PROC_MODULES:-/proc/modules})
+    if [ "$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})" -ne $before ]; then dessert_settle_devices; fi
+    dessert_load_opmodes; mdev -s 2>/dev/null
+    now=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
     log "hwdetect: coldplug pass $p: $now modules loaded (was $before)"
     [ $now -eq $before ] && break
     before=$now; p=$((p+1))
   done
-  # gbos_hwdetect chains gbos_coldplug && gbos_wait_devices: this function must return 0.
-  if [ -n "${GBOS_LONG_MODS:-}" ]; then
-    log "hwdetect: long modaliases matched: $(for m in $GBOS_LONG_MODS; do
+  # dessert_hwdetect chains dessert_coldplug && dessert_wait_devices: this function must return 0.
+  if [ -n "${DESSERT_LONG_MODS:-}" ]; then
+    log "hwdetect: long modaliases matched: $(for m in $DESSERT_LONG_MODS; do
       grep -q "^$m " /proc/modules && printf '%s ' "$m" || printf '%s(not loaded) ' "$m"; done)"
   fi
   return 0
@@ -476,8 +476,8 @@ gbos_coldplug() {
 # Marvell's mwifiex (88W8897: Surface Pro 4/5/6, Surface Book) names its station interface mlan0. Android's Wi-Fi stack only
 # looks for wlan0 (wifi.interface), so on a Surface Pro 5 (1807, 2026-11-25) Wi-Fi switched itself off again right after being
 # switched on, although the firmware was running ("WLAN FW is active"). Renamed while it is still down, before Android starts.
-gbos_rename_wifi() {
-  _net=${GBOS_NET:-/sys/class/net}   # not N: hook.sh's boot number
+dessert_rename_wifi() {
+  _net=${DESSERT_NET:-/sys/class/net}   # not N: hook.sh's boot number
   [ -e $_net/wlan0 ] && return 0
   for _if in $(ls $_net 2>/dev/null | grep '^mlan'); do
     ip link set dev $_if down 2>/dev/null
@@ -489,26 +489,26 @@ gbos_rename_wifi() {
 
 # Give drivers time to finish probing and pull their firmware (Wi-Fi, Bluetooth, audio DSP).
 # --- device wait (tested by tools/test_wait_devices.sh) ---
-# Which device classes this machine really has, so gbos_wait_devices waits only for those. Until 2026-12-01 it waited until
+# Which device classes this machine really has, so dessert_wait_devices waits only for those. Until 2026-12-01 it waited until
 # Wi-Fi, Bluetooth AND sound had all appeared: a machine without one of them, or whose Wi-Fi card failed to start, lost the full
 # wait twice per boot (5 s in stage0, 15 s in hook.sh: 21 s on the Latitude 7320's NVMe boot-1, where iwlwifi's probe failed with
 # -110 after Windows' Fast Startup had left the card in a bad state). Prints the needed classes ("wifi bt sound", any subset).
 #   wifi   a PCI network controller of class 0x0280 that is bound to a driver, or not yet probed. A card whose probe failed (in dmesg)
-#          is not waited for (gbos_wifi_recover may get it back first). USB Wi-Fi is not waited for.
+#          is not waited for (dessert_wifi_recover may get it back first). USB Wi-Fi is not waited for.
 #   bt     a USB interface of class e0/01/01 (Bluetooth HCI).
 #   sound  a PCI audio device (class 0x0401 or 0x0403).
-# GBOS_SYSFS_ROOT= and GBOS_DMESG_FILE= are only for tests.
-gbos_dmesg() { if [ -n "${GBOS_DMESG_FILE:-}" ]; then cat "$GBOS_DMESG_FILE"; else dmesg 2>/dev/null; fi; }
+# DESSERT_SYSFS_ROOT= and DESSERT_DMESG_FILE= are only for tests.
+dessert_dmesg() { if [ -n "${DESSERT_DMESG_FILE:-}" ]; then cat "$DESSERT_DMESG_FILE"; else dmesg 2>/dev/null; fi; }
 # Number of failed probes of PCI device $1 in the kernel log.
-gbos_probe_failures() {
-  gbos_dmesg | grep -c -e "$1: probe with driver [^ ]* failed" -e "probe of $1 failed"
+dessert_probe_failures() {
+  dessert_dmesg | grep -c -e "$1: probe with driver [^ ]* failed" -e "probe of $1 failed"
 }
-gbos_wait_needed() {
-  _wn_sys=${GBOS_SYSFS_ROOT:-/sys}; _wn=
+dessert_wait_needed() {
+  _wn_sys=${DESSERT_SYSFS_ROOT:-/sys}; _wn=
   for _wn_d in "$_wn_sys"/bus/pci/devices/*; do
     case "$(cat "$_wn_d/class" 2>/dev/null)" in
       0x0280*)
-        if [ -e "$_wn_d/driver" ] || [ "$(gbos_probe_failures "${_wn_d##*/}")" = 0 ]; then
+        if [ -e "$_wn_d/driver" ] || [ "$(dessert_probe_failures "${_wn_d##*/}")" = 0 ]; then
           case " $_wn " in *" wifi "*) ;; *) _wn="$_wn wifi";; esac
         fi;;
       0x0401*|0x0403*) case " $_wn " in *" sound "*) ;; *) _wn="$_wn sound";; esac;;
@@ -522,19 +522,19 @@ gbos_wait_needed() {
 }
 # One recovery try per Wi-Fi card whose probe failed: a PCI function reset (when the device has one), then a new probe by any
 # matching driver. Reported to work for some cards left in a bad state by another OS; not confirmed for every one, hence one try
-# only, logged either way. The marker file keeps stage0's and hook.sh's waits from trying twice. GBOS_WIFI_RETRY_DIR= is for tests.
-gbos_wifi_recover() {
-  _wr_sys=${GBOS_SYSFS_ROOT:-/sys}; _wr_dir=${GBOS_WIFI_RETRY_DIR:-/tmp}
+# only, logged either way. The marker file keeps stage0's and hook.sh's waits from trying twice. DESSERT_WIFI_RETRY_DIR= is for tests.
+dessert_wifi_recover() {
+  _wr_sys=${DESSERT_SYSFS_ROOT:-/sys}; _wr_dir=${DESSERT_WIFI_RETRY_DIR:-/tmp}
   for _wr_d in "$_wr_sys"/bus/pci/devices/*; do
     case "$(cat "$_wr_d/class" 2>/dev/null)" in 0x0280*) ;; *) continue;; esac
     _wr_a=${_wr_d##*/}
     [ -e "$_wr_d/driver" ] && continue
-    [ "$(gbos_probe_failures "$_wr_a")" -gt 0 ] || continue
-    [ -e "$_wr_dir/gbos-wifi-retried-$_wr_a" ] && continue
-    : > "$_wr_dir/gbos-wifi-retried-$_wr_a"
+    [ "$(dessert_probe_failures "$_wr_a")" -gt 0 ] || continue
+    [ -e "$_wr_dir/dessert-wifi-retried-$_wr_a" ] && continue
+    : > "$_wr_dir/dessert-wifi-retried-$_wr_a"
     _wr_r=no
     [ -e "$_wr_d/reset" ] && echo 1 > "$_wr_d/reset" 2>/dev/null && _wr_r=yes
-    sleep ${GBOS_WIFI_RESET_SETTLE:-1}
+    sleep ${DESSERT_WIFI_RESET_SETTLE:-1}
     echo "$_wr_a" > "$_wr_sys/bus/pci/drivers_probe" 2>/dev/null
     if [ -e "$_wr_d/driver" ]; then
       log "hwdetect: Wi-Fi $_wr_a: probe had failed; reset=$_wr_r and a new probe: driver bound now"
@@ -546,19 +546,19 @@ gbos_wifi_recover() {
 }
 # --- end device wait ---
 
-gbos_wait_devices() {
+dessert_wait_devices() {
   i=0
-  gbos_wifi_recover
-  _wd_need=$(gbos_wait_needed)
+  dessert_wifi_recover
+  _wd_need=$(dessert_wait_needed)
   log "hwdetect: waiting for: ${_wd_need:-nothing} (at most ${1:-15}s)"
   while [ $i -lt ${1:-15} ]; do
-    gbos_rename_wifi
+    dessert_rename_wifi
     w=$(ls /sys/class/net 2>/dev/null | grep -c '^wl')
     b=$(ls /sys/class/bluetooth 2>/dev/null | wc -l)
     s=$(grep -c '\[' /proc/asound/cards 2>/dev/null)
-    # Done when every class this machine has (gbos_wait_needed) has shown up.
-    [ "$w" -eq 0 ] && gbos_wifi_recover
-    _wd_need=$(gbos_wait_needed)
+    # Done when every class this machine has (dessert_wait_needed) has shown up.
+    [ "$w" -eq 0 ] && dessert_wifi_recover
+    _wd_need=$(dessert_wait_needed)
     _wd_left=
     for _wd_c in $_wd_need; do
       case $_wd_c in
@@ -568,21 +568,21 @@ gbos_wait_devices() {
       esac
     done
     [ -z "$_wd_left" ] && break
-    [ "$w" -eq 0 ] && grep -q '^iwlwifi ' /proc/modules && gbos_load_opmodes
+    [ "$w" -eq 0 ] && grep -q '^iwlwifi ' /proc/modules && dessert_load_opmodes
     # Peripherals created by the drivers loaded above (SoundWire codecs, Surface Aggregator children) appear after the first
     # coldplug: another pass every 2 s while waiting.
-    [ $((i % 2)) -eq 1 ] && gbos_coldplug_pass
+    [ $((i % 2)) -eq 1 ] && dessert_coldplug_pass
     sleep 1; i=$((i+1))
   done
-  gbos_rename_wifi
+  dessert_rename_wifi
   log "hwdetect: devices after ${i}s: wifi=$(ls /sys/class/net 2>/dev/null | grep '^wl' | tr '\n' ' ') bt=$(ls /sys/class/bluetooth 2>/dev/null | tr '\n' ' ') sound=$(cat /proc/asound/cards 2>/dev/null | grep '\[' | tr -s ' ' | tr '\n' ';') backlight=$(ls /sys/class/backlight 2>/dev/null | tr '\n' ' ')"
 }
 
 # Thermal zones and cooling devices, so a device thermal config can be written from real data.
 # Android's Pixel thermal HAL looks sensors up by zone type; Google's Lapis profile expects TSR0-TSR4,
 # while e.g. the Latitude 7320's ACPI participants are TCPU, TSKN, TMEM, CHRG, AMBF, NGFF (Windows DTT).
-gbos_report_thermal() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_thermal() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   echo "== thermal zones (zone type temp_mC policy; trips: type temp_mC)"
   for z in "$sys"/class/thermal/thermal_zone*; do
     [ -d "$z" ] || continue
@@ -609,8 +609,8 @@ gbos_report_thermal() {
   done
 }
 
-gbos_report_camera_bus_devices() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_camera_bus_devices() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   echo "== camera platform devices"
   for d in "$sys"/bus/platform/devices/INT3472* "$sys"/bus/platform/devices/INT3482* "$sys"/bus/platform/devices/tps68470-*; do
     [ -e "$d" ] && echo "${d##*/} modalias=$(cat "$d/modalias" 2>/dev/null) driver=$(readlink "$d/driver" 2>/dev/null | sed 's#.*/##')"
@@ -626,16 +626,16 @@ gbos_report_camera_bus_devices() {
   return 0
 }
 
-gbos_report_camera_media_graph() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_camera_media_graph() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   vendor=$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)
   product=$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)
   if [ "$vendor" != "Dell Inc." ] || [ "$product" != "Latitude 7320 Detachable" ]; then
     echo "== media topology capture (not Latitude 7320 Detachable; skipped)"
     return 0
   fi
-  helper=${GBOS_CAMERA_MEDIA_GRAPH_BIN:-/postinstall/gbos/installer/bin/camera-media-graph}
-  node=${GBOS_CAMERA_MEDIA_NODE:-/dev/media0}
+  helper=${DESSERT_CAMERA_MEDIA_GRAPH_BIN:-/postinstall/dessert/installer/bin/camera-media-graph}
+  node=${DESSERT_CAMERA_MEDIA_NODE:-/dev/media0}
   echo "== read-only media topology $node"
   if [ ! -x "$helper" ]; then
     echo "ERROR: media topology helper is missing or not executable: $helper"
@@ -654,7 +654,7 @@ gbos_report_camera_media_graph() {
   fi
 }
 
-gbos_report_camera_acpi_state() {
+dessert_report_camera_acpi_state() {
   sys=$1
   id=$2
   d="$sys/bus/acpi/devices/$id"
@@ -686,8 +686,8 @@ gbos_report_camera_acpi_state() {
   return 0
 }
 
-gbos_report_camera_probe_state() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_camera_probe_state() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   echo "== camera probe state"
   found=0
   for d in "$sys"/bus/i2c/devices/i2c-OVTI5678:* "$sys"/bus/i2c/devices/i2c-OVTI8856:*; do
@@ -730,7 +730,7 @@ gbos_report_camera_probe_state() {
           echo "i2c_sysfs_path=$device_path"
           echo "i2c_parent_path=${device_path%/*}"
         fi
-        gbos_report_camera_acpi_state "$sys" "${d##*/i2c-}"
+        dessert_report_camera_acpi_state "$sys" "${d##*/i2c-}"
         ;;
     esac
   done
@@ -741,7 +741,7 @@ gbos_report_camera_probe_state() {
   for d in "$sys"/bus/i2c/drivers/ov5675 "$sys"/bus/i2c/drivers/ov8856; do
     [ -d "$d" ] && echo "registered i2c driver=${d##*/}"
   done
-  deferred="${GBOS_CAMERA_DEBUGFS:-$sys/kernel/debug}/devices_deferred"
+  deferred="${DESSERT_CAMERA_DEBUGFS:-$sys/kernel/debug}/devices_deferred"
   if [ -r "$deferred" ]; then
     echo "== camera-related deferred probes"
     if grep -iE 'OVTI5678|OVTI8856|INT3472|tps68470|ipu6' "$deferred"; then
@@ -758,15 +758,15 @@ gbos_report_camera_probe_state() {
   return 0
 }
 
-gbos_report_camera_debug() (
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_camera_debug() (
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   if [ -r "$sys/kernel/debug/devices_deferred" ]; then
-    gbos_report_camera_probe_state
+    dessert_report_camera_probe_state
     return
   fi
-  tmp=$(mktemp -d "${GBOS_CAMERA_TMPDIR:-/dev}/gbos-camera-debug.XXXXXX") || {
+  tmp=$(mktemp -d "${DESSERT_CAMERA_TMPDIR:-/dev}/dessert-camera-debug.XXXXXX") || {
     echo "ERROR: could not create temporary debugfs mount point"
-    gbos_report_camera_probe_state
+    dessert_report_camera_probe_state
     return 1
   }
   mounted=0
@@ -781,10 +781,10 @@ gbos_report_camera_debug() (
   trap 'exit 1' HUP INT TERM
   if mount -t debugfs -o ro,nosuid,nodev,noexec debugfs "$tmp"; then
     mounted=1
-    GBOS_CAMERA_DEBUGFS=$tmp gbos_report_camera_probe_state
+    DESSERT_CAMERA_DEBUGFS=$tmp dessert_report_camera_probe_state
   else
     echo "ERROR: could not mount temporary read-only debugfs"
-    gbos_report_camera_probe_state
+    dessert_report_camera_probe_state
     exit 1
   fi
   cleanup_camera_debug || exit 1
@@ -793,11 +793,11 @@ gbos_report_camera_debug() (
 
 # Input devices and switches (tablet mode: which device reports SW_LID / SW_TABLET_MODE, the serio port atkbd is on,
 # and what intel_hid resolved its tablet-switch mode to).
-gbos_report_input() {
-  sys=${GBOS_SYSFS_ROOT:-/sys}
+dessert_report_input() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
   echo "== tablet switch: chassis_type=$(cat "$sys/class/dmi/id/chassis_type" 2>/dev/null)" \
        "intel_hid enable_sw_tablet_mode=$(cat "$sys/module/intel_hid/parameters/enable_sw_tablet_mode" 2>/dev/null || echo '(intel_hid not loaded)')" \
-       "intel_vbtn=$(grep -q '^intel_vbtn ' "${GBOS_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo loaded || echo 'not loaded')" \
+       "intel_vbtn=$(grep -q '^intel_vbtn ' "${DESSERT_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo loaded || echo 'not loaded')" \
        "intel_hid enable_5_button_array=$(cat "$sys/module/intel_hid/parameters/enable_5_button_array" 2>/dev/null || echo '-')"
   echo "modprobe.d: $(grep -h intel_hid /etc/modprobe.d/*.conf 2>/dev/null | tr '\n' ';')"
   echo "ACPI: $(ls "$sys/bus/acpi/devices" 2>/dev/null | grep -E '^(INTC1051|INTC1070|INTC1078|INT33D6|INT33D5|PNP0C0D|PNP0C60)' | tr '\n' ' ')"
@@ -815,19 +815,19 @@ gbos_report_input() {
   dmesg 2>/dev/null | grep -iE 'intel[-_]hid|intel[-_]vbtn|INTC10[57][018]|INT33D6|switch event|5 button|platform supports|Intel HID' | tail -n 20
   echo "== Surface Laptop keyboard support"
   _kmod=$(find "/lib/modules/$(uname -r)" -name 'surface_kbd.ko*' 2>/dev/null | head -n 1)
-  echo "surface_kbd module=${_kmod:-missing} loaded=$(grep -q '^surface_kbd ' "${GBOS_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
-  echo "surface_aggregator loaded=$(grep -q '^surface_aggregator ' "${GBOS_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
+  echo "surface_kbd module=${_kmod:-missing} loaded=$(grep -q '^surface_kbd ' "${DESSERT_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
+  echo "surface_aggregator loaded=$(grep -q '^surface_aggregator ' "${DESSERT_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
   for d in "$sys"/bus/acpi/devices/MSHW0096:00 "$sys"/bus/platform/devices/MSHW0096:00; do
     [ -e "$d" ] && echo "keyboard_transport ${d##*/}: modalias=$(cat "$d/modalias" 2>/dev/null) driver=$(readlink "$d/driver" 2>/dev/null | sed 's#.*/##')"
   done
   echo "== Marvell 88W8897 firmware"
-  _fw="${G:-/gbos}/firmware/mrvl/pcie8897_uapsta.bin"
+  _fw="${G:-/dessert}/firmware/mrvl/pcie8897_uapsta.bin"
   [ -s "$_fw" ] && echo "present $_fw ($(wc -c < "$_fw") bytes)" || echo "missing $_fw"
   echo "== /proc/bus/input/devices"
-  cat "${GBOS_INPUT_DEVICES:-/proc/bus/input/devices}" 2>&1
+  cat "${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}" 2>&1
 }
 
-gbos_hw_report() {
+dessert_hw_report() {
   [ -n "$L" ] || return 0
   {
     echo "== kernel"; uname -a
@@ -852,8 +852,8 @@ gbos_hw_report() {
     for d in /sys/bus/platform/devices/HID-SENSOR-*; do
       [ -e "$d" ] && echo "${d##*/} modalias=$(cat "$d/modalias" 2>/dev/null) driver=$(readlink "$d/driver" 2>/dev/null | sed 's#.*/##')"
     done
-    gbos_report_camera_bus_devices
-    gbos_report_camera_probe_state
+    dessert_report_camera_bus_devices
+    dessert_report_camera_probe_state
     echo "== video devices (cameras)"
     for v in /sys/class/video4linux/*; do
       [ -e "$v" ] && echo "${v##*/} $(cat "$v/name" 2>/dev/null) driver=$(readlink "$v/device/driver" 2>/dev/null | sed 's#.*/##')"
@@ -861,7 +861,7 @@ gbos_hw_report() {
     echo "== net";   ls /sys/class/net
     echo "== bluetooth"; ls /sys/class/bluetooth 2>&1
     echo "== backlight"; for b in /sys/class/backlight/*; do [ -e $b ] && echo "$b max=$(cat $b/max_brightness) cur=$(cat $b/brightness)"; done
-    gbos_report_thermal
+    dessert_report_thermal
     # DRM cards and the driver bound to each, then the driver's own dmesg (amdgpu: ip blocks, firmware, ring tests, "[drm] Display Core").
     echo "== gpu (drm card: driver)"; for c in /sys/class/drm/card[0-9]*; do case ${c##*/} in card*-*) continue;; esac; [ -e $c ] && echo "${c##*/}: $(readlink $c/device/driver 2>/dev/null | sed 's#.*/##') $(cat $c/device/vendor $c/device/device 2>/dev/null | tr '\n' ' ')"; done
     echo "== gpu dmesg"; dmesg | grep -iE 'amdgpu|\[drm|drm:|i915|simpledrm|xe 0000|\*ERROR\*' | head -n 100
@@ -895,29 +895,29 @@ gbos_hw_report() {
     done
     echo "== driver messages (wifi, graphics, camera, sensors, audio, bluetooth; first 250)"
     dmesg | grep -iE 'iwlwifi|iwlmvm|iwlmld|ath11k|ath12k|qrtr|mhi|usbnet|cdc_ether|cdc_ncm|rndis|qmi_wwan|\bxe [0-9a-f:.]+|\[drm|ipu[0-9]|intel-ipu|ivsc|camera|hid[_-]sensor|intel_ish|ishtp|iio|sof-audio|snd_sof|sof-firmware|soundwire|cs42l43|Bluetooth: hci|btintel|No config found|unsupported' | head -250
-    gbos_report_input
+    dessert_report_input
     echo "== lsmod"; lsmod
   } > $L/hwdetect.txt 2>&1
   log "hwdetect: report written (hwdetect.txt)"
 }
 
-# HDA_PINS in gbos.cfg: override HD-audio pin defaults, as hdajackretask or a kernel HDA_FIXUP_PINS quirk does on Linux (issue 56).
+# HDA_PINS in dessert.cfg: override HD-audio pin defaults, as hdajackretask or a kernel HDA_FIXUP_PINS quirk does on Linux (issue 56).
 # Entries are "[hwCxDy:]NID=CONFIG", space separated, e.g. HDA_PINS="0x14=0x411111f0 0x1b=0x90170110" (0x14 unused, 0x1b internal
 # speaker). Without a hwCxDy: prefix an entry applies to every codec that is not an HDMI/DP one (Intel, AMD, NVIDIA vendor ids).
 # The pins go to the codec's user_pin_configs and the codec is re-probed ("reconfig"), which only works while nothing has the card
 # open: stage0, before Android's audio HAL starts. Needs CONFIG_SND_HDA_RECONFIG + CONFIG_SND_HDA_HWDEP (kernel/configure_whl.py).
-# Tests: GBOS_HDA_SYS replaces /sys/class/sound, GBOS_HDA_STATE the marker directory; gbos_hda_write is the only sysfs write.
-gbos_hda_write() { echo "$2" > "$1"; }
-gbos_hda_entry_ok() { # NID=CONFIG, both numbers (CONFIG as 0x + 1-8 hex digits)
+# Tests: DESSERT_HDA_SYS replaces /sys/class/sound, DESSERT_HDA_STATE the marker directory; dessert_hda_write is the only sysfs write.
+dessert_hda_write() { echo "$2" > "$1"; }
+dessert_hda_entry_ok() { # NID=CONFIG, both numbers (CONFIG as 0x + 1-8 hex digits)
   _hn=${1%%=*}; _hc=${1#*=}
   [ "$_hn" != "$1" ] && [ -n "$_hn" ] || return 1
   case "$_hn" in *[!0-9a-fA-Fx]*) return 1 ;; esac
   case "$_hc" in 0x?*) ;; *) return 1 ;; esac
   case "${_hc#0x}" in *[!0-9a-fA-F]*|?????????*) return 1 ;; esac
 }
-gbos_hda_pins() {
+dessert_hda_pins() {
   [ -n "$HDA_PINS" ] || return 0
-  _hs=${GBOS_HDA_SYS:-/sys/class/sound}; _hm=${GBOS_HDA_STATE:-/dev}
+  _hs=${DESSERT_HDA_SYS:-/sys/class/sound}; _hm=${DESSERT_HDA_STATE:-/dev}
   # The card probes asynchronously (SOF loads its DSP firmware first): wait up to 10 s for a codec node.
   _i=0; while [ $_i -lt 10 ] && ! ls -d $_hs/hwC*D* >/dev/null 2>&1; do sleep 1; _i=$((_i+1)); done
   ls -d $_hs/hwC*D* >/dev/null 2>&1 || { log "hwdetect: HDA_PINS set, but no HD-audio codec (hwC*D*) appeared"; return 0; }
@@ -925,41 +925,41 @@ gbos_hda_pins() {
     _cn=${_c##*/}; _v=$(cat $_c/vendor_id 2>/dev/null); _n=0
     [ -e $_c/user_pin_configs ] || { log "hwdetect: HDA_PINS: $_cn has no user_pin_configs (kernel without SND_HDA_RECONFIG)"; continue; }
     # hwdetect runs twice per boot (stage0, then hook.sh): once is enough.
-    [ "$(cat $_hm/.gbos_hda_pins.$_cn 2>/dev/null)" = "$HDA_PINS" ] && continue
+    [ "$(cat $_hm/.dessert_hda_pins.$_cn 2>/dev/null)" = "$HDA_PINS" ] && continue
     for _e in $HDA_PINS; do
       case "$_e" in
         hw*:*) [ "${_e%%:*}" = "$_cn" ] || continue; _e=${_e#*:} ;;
         *) case "$_v" in 0x8086*|0x1002*|0x10de*) continue ;; esac ;;
       esac
-      gbos_hda_entry_ok "$_e" || { log "hwdetect: HDA_PINS: ignored '$_e' (want NID=CONFIG, e.g. 0x1b=0x90170110)"; continue; }
-      if gbos_hda_write $_c/user_pin_configs "${_e%%=*} ${_e#*=}"; then _n=$((_n+1))
+      dessert_hda_entry_ok "$_e" || { log "hwdetect: HDA_PINS: ignored '$_e' (want NID=CONFIG, e.g. 0x1b=0x90170110)"; continue; }
+      if dessert_hda_write $_c/user_pin_configs "${_e%%=*} ${_e#*=}"; then _n=$((_n+1))
       else log "hwdetect: HDA_PINS: $_cn rejected pin ${_e%%=*} ${_e#*=}"; fi
     done
     [ $_n -gt 0 ] || continue
-    if gbos_hda_write $_c/reconfig 1; then
+    if dessert_hda_write $_c/reconfig 1; then
       log "hwdetect: HDA_PINS: $_cn ($_v) reconfigured with $_n pin(s): $(tr '\n' ' ' < $_c/user_pin_configs 2>/dev/null)"
-      echo "$HDA_PINS" > $_hm/.gbos_hda_pins.$_cn 2>/dev/null
+      echo "$HDA_PINS" > $_hm/.dessert_hda_pins.$_cn 2>/dev/null
     else log "hwdetect: HDA_PINS: $_cn reconfig FAILED (codec in use?)"; fi
   done
 }
 
 # Whole thing; $1 = seconds to wait for devices (default 15).
-gbos_hwdetect() {
-  [ -f $G/gbos.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
-  [ -d $G/firmware ] && echo -n $G/firmware > $GBOS_FWPATH
-  if gbos_modules_mount && gbos_modopts; then
-    gbos_load_soundwire_codecs "before coldplug"
-    if gbos_coldplug; then gbos_preload_usb_net; gbos_wait_devices ${1:-15}; gbos_modcache_save; fi
+dessert_hwdetect() {
+  [ -f $G/dessert.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
+  [ -d $G/firmware ] && echo -n $G/firmware > $DESSERT_FWPATH
+  if dessert_modules_mount && dessert_modopts; then
+    dessert_load_soundwire_codecs "before coldplug"
+    if dessert_coldplug; then dessert_preload_usb_net; dessert_wait_devices ${1:-15}; dessert_modcache_save; fi
   fi
   # The brightness keys/backlight need acpi_video when the panel has no native backlight.
   [ -d /sys/class/backlight ] && [ -z "$(ls /sys/class/backlight 2>/dev/null)" ] && modprobe -q video 2>/dev/null
-  gbos_hda_pins
+  dessert_hda_pins
   # stage0 runs this, then hook.sh again in the same shell. The report takes ~1 s (NVMe boot 30: 10.04 -> 10.98 s and again 11.80 ->
   # 12.80 s), so the second call rewrites it only when the set of loaded modules changed since the first.
-  _hwm=$(cut -d' ' -f1 ${GBOS_PROC_MODULES:-/proc/modules} 2>/dev/null | sort | md5sum | cut -c1-32)
-  if [ -n "${GBOS_HW_REPORTED:-}" ] && [ "$_hwm" = "$GBOS_HW_REPORTED" ]; then
+  _hwm=$(cut -d' ' -f1 ${DESSERT_PROC_MODULES:-/proc/modules} 2>/dev/null | sort | md5sum | cut -c1-32)
+  if [ -n "${DESSERT_HW_REPORTED:-}" ] && [ "$_hwm" = "$DESSERT_HW_REPORTED" ]; then
     log "hwdetect: report kept (no driver loaded since it was written)"
   else
-    gbos_hw_report; GBOS_HW_REPORTED=$_hwm
+    dessert_hw_report; DESSERT_HW_REPORTED=$_hwm
   fi
 }

@@ -7,11 +7,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/nightlight.XXXXXX"); trap 'rm -rf "$T"' EXIT
 sed -n '/^# --- night light (i915) ---/,/^# --- end night light ---/p' "$HERE/../usb/hook.sh" > "$T/block.sh"
 [ -s "$T/block.sh" ] || { echo "FAIL: marker block not found in hook.sh"; exit 1; }
-grep -q '^gbos_night_light_drop$' "$HERE/../usb/hook.sh" || { echo "FAIL: hook.sh never calls gbos_night_light_drop"; exit 1; }
-grep -q '^  gbos_night_light_props$' "$HERE/../usb/hook.sh" || { echo "FAIL: hook.sh never writes the Night Light props"; exit 1; }
+grep -q '^dessert_night_light_drop$' "$HERE/../usb/hook.sh" || { echo "FAIL: hook.sh never calls dessert_night_light_drop"; exit 1; }
+grep -q '^  dessert_night_light_props$' "$HERE/../usb/hook.sh" || { echo "FAIL: hook.sh never writes the Night Light props"; exit 1; }
 fails=0
 log() { echo "$*" >> "$T/log"; }
-gbos_gpu_cards() { echo "card1 $CARD"; }
+dessert_gpu_cards() { echo "card1 $CARD"; }
 . "$T/block.sh"
 # What Google's /vendor/build.prop has (build 17068098), plus a line that must survive.
 cat > "$T/vendor.prop" <<'EOF'
@@ -24,8 +24,8 @@ EOF
 run() { # CARD GPU_SW [VAR=value ...]
   CARD=$1; GPU_SW=$2; shift 2; unset NIGHTLIGHT_FIX HWC_OVERLAYS; for a in "$@"; do eval "$a"; done
   rm -f "$T/log"; DROP='^ro.boot.hypervisor.protected_vm.supported='
-  gbos_night_light_drop
-  { grep -v -E "$DROP" "$T/vendor.prop"; gbos_night_light_props; } > "$T/out"
+  dessert_night_light_drop
+  { grep -v -E "$DROP" "$T/vendor.prop"; dessert_night_light_props; } > "$T/out"
 }
 has() { grep -qx "$1" "$T/out"; }
 check() { if eval "$2"; then echo "ok - $1"; else echo "FAIL: $1"; sed 's/^/  out: /' "$T/out"; sed 's/^/  log: /' "$T/log" 2>/dev/null; fails=$((fails+1)); fi; }

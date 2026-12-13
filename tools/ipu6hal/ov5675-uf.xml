@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!--
-  gbOS86: Intel IPU6 HAL sensor profile for the Latitude 7320 Detachable front camera, an RGB-IR
+  Project Dessert x86: Intel IPU6 HAL sensor profile for the Latitude 7320 Detachable front camera, an RGB-IR
   OV5678 (module 0BF501T3) bound by the upstream ov5675 driver, on CSI2 6 (sensor "ov5675 1-0036"
   in the media graph, 2592x1944 SGRBG10 as the driver reports it). Output NV12. Adapted from Intel's
   config/linux/ipu6/sensors/ov01a1s-uf.xml (ipu6-camera-hal, Apache-2.0): only the upstream

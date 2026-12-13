@@ -67,7 +67,7 @@ class TouchpadGestures(private val window: Int) {
         end(event.eventTime, isCancelled = true)
         active = kind
         scale = 1.0
-        val counted = event.getAxisValue(GbosPlatform.AXIS_GESTURE_SWIPE_FINGER_COUNT).toInt()
+        val counted = event.getAxisValue(DessertPlatform.AXIS_GESTURE_SWIPE_FINGER_COUNT).toInt()
         val fingers = counted.takeIf { kind == KIND_SWIPE && it > 0 } ?: event.pointerCount
         NativeCompositor.nativeGestureBegin(window, kind, fingers, event.eventTime)
     }

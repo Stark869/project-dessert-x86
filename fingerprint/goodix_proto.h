@@ -4,8 +4,8 @@
  * https://gitlab.freedesktop.org/libfprint/libfprint/-/tree/v1.94.9/libfprint/drivers/goodixmoc
  * Copyright (C) 2019 Shenzhen Goodix Technology Co., Ltd.
  */
-#ifndef GBOS_GOODIX_PROTO_H
-#define GBOS_GOODIX_PROTO_H
+#ifndef DESSERT_GOODIX_PROTO_H
+#define DESSERT_GOODIX_PROTO_H
 
 #include <stdbool.h>
 #include <stddef.h>

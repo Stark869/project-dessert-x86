@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetch the kernel build inputs into the docker volume "gbos-ksrc":
+# Fetch the kernel build inputs into the docker volume "dessert-ksrc":
 #
 #   /build/src                     AOSP kernel/common (android17-6.18) at the pinned commit
 #   /build/inputs/clang-r584948b  AOSP clang prebuilt (same toolchain the shipped kernel used)
@@ -11,7 +11,7 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
-VOL=gbos-ksrc
+VOL=dessert-ksrc
 KSRC_COMMIT=3938c8d97142d5cf31543aa96f864a2cf832dda0   # AOSP kernel/common android17-6.18
 KSRC_TAR=kernel-common-$KSRC_COMMIT.tar.gz
 KSRC_SHA=d078c2db2db1d2e47d74c59a31a5020774814655bfbe20bbb2286b9e430495c9

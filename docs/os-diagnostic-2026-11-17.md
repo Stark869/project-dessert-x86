@@ -1,6 +1,6 @@
-# gbOS86 OS diagnostic: Latitude 7320 Detachable, 2026-11-17
+# Project Dessert x86 OS diagnostic: Latitude 7320 Detachable, 2026-11-17
 
-Source: `gbos/logs/boot-3` from a **live** stick boot (kernel #61, 5/5 patches applied,
+Source: `dessert/logs/boot-3` from a **live** stick boot (kernel #61, 5/5 patches applied,
 `DEBUG_LOGS=1`, front camera bridge off, rear capture probe on). It ran for 255 s and ended with a
 user-requested shutdown. Earlier boots the same day (boot-1, boot-2) are cited where they add something.
 These findings come from logs only. Nothing was measured under sustained load, and an NVMe install may differ
@@ -43,7 +43,7 @@ The system is stable in this boot. The items below are things to improve, not fa
 its own partitions but never the stick partition that stage0 mounted, and live logs keep writing to it until
 power-off. Stage0's `sync` every 5 s limits the damage, but HANDOFF already records log truncation from FAT
 corruption.
-*Improve:* add a GBOS `on shutdown` action that stops `gbos_logcat`/`gbos_crashlog` and the kmsg copier,
+*Improve:* add a DESSERT `on shutdown` action that stops `dessert_logcat`/`dessert_crashlog` and the kmsg copier,
 runs `sync`, and remounts the stick read-only where possible. Separately, run a read-only
 `fsck.fat -n` in stage0 and log the result, so corruption gets noticed. Never let vold repair it (HANDOFF).
 
@@ -76,7 +76,7 @@ gone after a live reboot. fs-verity is unavailable, which produces 1,780 `Resili
 these errors.
 
 **S6. Security posture.**
-SELinux is permissive (`androidboot.selinux=permissive`), and GBOS HALs (`gbos_fp`, the camera bridge) run
+SELinux is permissive (`androidboot.selinux=permissive`), and DESSERT HALs (`dessert_fp`, the camera bridge) run
 from the stick's VFAT partition. Enforcing mode is blocked until those binaries move to a labelled filesystem
 and get their own policy. That affects the fingerprint reader, which now handles authentication.
 
@@ -143,7 +143,7 @@ i915 (AGENTS.md).
 | P5 | `hook.sh` sets `log.tag.drmhwc=WARN` on every GPU path, not just software rendering. `DRMHWC_VERBOSE=1` keeps the vendor level. | `test_boot_tuning.sh` |
 | P2 | Stage0 skips the screen reader (copy to RAM plus card wait, ~5 s) when no PCI class `0x0403xx` HDA controller exists, and logs why. `A11Y=0` still works. | `test_boot_tuning.sh` (SOF `0x040100`, HDA `0x040300`, HDA+DSP `0x040380`) |
 | S4 | `hook.sh` bind-mounts filtered copies of the system manifests without `ISnapshot/default` and `IVideoChatManager/default` (`IAqueduct` stays). It only acts when the file exists and still declares that exact fqname. `HIDE_UNIMPLEMENTED_HALS=0` turns it off. | `test_boot_tuning.sh` with the real manifest contents. **Reverted 2026-11-22:** system_server implements both (desktop-services.jar), and the hidden declarations made its registration fail; see HANDOFF. |
-| P3 | `gbos_coldplug` sleeps 1 s only after a pass that loaded new modules (saves ~1.1 s in the hook's second coldplug). The 4-pass cap and the settle after productive passes are unchanged. | `test_boot_tuning.sh` (settling, empty, capped) |
+| P3 | `dessert_coldplug` sleeps 1 s only after a pass that loaded new modules (saves ~1.1 s in the hook's second coldplug). The 4-pass cap and the settle after productive passes are unchanged. | `test_boot_tuning.sh` (settling, empty, capped) |
 
 Not implemented:
 - **S1** (clean stick unmount): implemented 2026-11-18 in `usb/stick_fat.sh` (not with an `on shutdown` action, which

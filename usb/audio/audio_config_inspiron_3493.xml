@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <audio_config>
-<!--  gbos: base template for legacy HDA card PCH. gen_config.sh remaps card ids,
+<!--  dessert: base template for legacy HDA card PCH. gen_config.sh remaps card ids,
 	     PCM endpoints, and jack names for non-PCH cards using detected device data.
 	     Section fields mirror Google's config because dras rejects missing fields.
 	     Mixer controls remain codec-specific; generated non-PCH routes are best effort.  -->

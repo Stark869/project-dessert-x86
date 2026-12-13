@@ -10,8 +10,8 @@ import java.io.FileNotFoundException
 
 /**
  * The Linux apps that open a file type, for Files' "Open with" (README, "Open with Linux apps"):
- * content://org.gbos86.wayland.apps/handlers?type=<mime> lists them best first (id, label, container),
- * content://org.gbos86.wayland.apps/icon/<id> is an app's icon (PNG). Files then starts OpenWithActivity
+ * content://org.dessert86.wayland.apps/handlers?type=<mime> lists them best first (id, label, container),
+ * content://org.dessert86.wayland.apps/icon/<id> is an app's icon (PNG). Files then starts OpenWithActivity
  * with the id. Read only; launchers and the system's apps hold its permission (ACCESS_SHORTCUTS).
  */
 class LinuxAppsProvider : ContentProvider() {

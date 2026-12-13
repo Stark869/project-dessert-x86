@@ -8,8 +8,8 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import org.gbos86.ui.M3
-import org.gbos86.ui.M3Theme
+import org.dessert86.ui.M3
+import org.dessert86.ui.M3Theme
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.LinuxPackage
 import org.lineageos.pcwayland.core.LinuxPackages
@@ -17,7 +17,7 @@ import org.lineageos.pcwayland.core.LinuxPackages
 /**
  * "App info" of a Linux app (README, "Uninstalling"): Launcher3 opens this instead of PcWayland's own Android
  * app info. Shows the container, the desktop entry and the package with its version (asked from the
- * container's package manager), and opens or uninstalls the app. gbOS86: the Updater's Material 3 look.
+ * container's package manager), and opens or uninstalls the app. Project Dessert x86: the Updater's Material 3 look.
  */
 class LinuxAppInfoActivity : Activity() {
     private lateinit var entry: AppShortcut

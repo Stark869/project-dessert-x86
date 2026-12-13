@@ -1,4 +1,4 @@
-// gbOS86: GetProperty/SetProperty of AOSP's libbase on the NDK's <sys/system_properties.h>.
+// Project Dessert x86: GetProperty/SetProperty of AOSP's libbase on the NDK's <sys/system_properties.h>.
 #pragma once
 #include <sys/system_properties.h>
 #include <string>

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kernel #31 stage 1 (runs in gbos-kbuild with -v gbos-ksrc:/build -v <repo>/kernel:/k):
+# Kernel #31 stage 1 (runs in dessert-kbuild with -v dessert-ksrc:/build -v <repo>/kernel:/k):
 # generic Intel gen6+ laptop config -> bzImage + all modules -> stripped, depmod'ed trees:
 #   /build/modroot_all   every module (goes to usb/modules/ on the stick, loaded by usb/hwdetect.sh)
 # The stage0 initramfs keeps only the modules it already had (see build_generic_stage2.sh).

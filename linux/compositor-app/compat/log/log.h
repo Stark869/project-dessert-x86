@@ -1,8 +1,8 @@
-// gbOS86: liblog's ALOG macros over the NDK's __android_log_print (liblog's private header is not in the NDK).
+// Project Dessert x86: liblog's ALOG macros over the NDK's __android_log_print (liblog's private header is not in the NDK).
 #pragma once
 #include <android/log.h>
 #ifndef LOG_TAG
-#define LOG_TAG "gbos-wayland"
+#define LOG_TAG "dessert-wayland"
 #endif
 #define ALOGV(...) ((void)0)
 #define ALOGD(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)

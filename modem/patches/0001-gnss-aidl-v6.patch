@@ -1,4 +1,4 @@
-gbOS86: build the CapivaOS GNSS HAL against AOSP's frozen GNSS AIDL version 6 (the newest public one).
+Project Dessert x86: build the CapivaOS GNSS HAL against AOSP's frozen GNSS AIDL version 6 (the newest public one).
 --- a/gnss/Gnss.cpp	2026-12-10 17:08:26.115514595 +0000
 +++ b/gnss/Gnss.cpp	2026-12-10 17:08:26.116736139 +0000
 @@ -191,8 +191,7 @@
@@ -7,7 +7,7 @@ gbOS86: build the CapivaOS GNSS HAL against AOSP's frozen GNSS AIDL version 6 (t
          signalType.codeType = signal.codeType;
 -        info.signalType = signalType;
 -        info.elapsedRealtime = findElapsedRealtime();
-+        (void)signalType;  // gbOS86: GnssSvInfo.signalType and .elapsedRealtime are new in version 7; version 6 reads the two fields below
++        (void)signalType;  // Project Dessert x86: GnssSvInfo.signalType and .elapsedRealtime are new in version 7; version 6 reads the two fields below
  #pragma clang diagnostic push
  #pragma clang diagnostic ignored "-Wdeprecated-declarations"
          // Older framework code reads these; signalType is what version 7 uses.

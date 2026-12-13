@@ -4,15 +4,15 @@
 # then: user 0, whose Google services have no weather ("UISurface lockscreen with targets# 0", boots 68 and 70; the
 # person's user 10 gets "targets# 1 (types=[1])", the weather, which only the wallpaper picker's preview shows).
 # Once user 10 is current and its Google services run, restart user 0's SystemUI once: it starts again (persistent)
-# and connects for user 10. Same idea as n0white/gbos-x86 222854c. hook.sh's gbos_smartspace_rebind, at
-# boot_completed, root, shell domain. SMARTSPACE_REBIND=0 in gbos.cfg = off. Log: logs/boot-N/smartspace.txt.
+# and connects for user 10. Same idea as n0white/project-dessert-x86 222854c. hook.sh's dessert_smartspace_rebind, at
+# boot_completed, root, shell domain. SMARTSPACE_REBIND=0 in dessert.cfg = off. Log: logs/boot-N/smartspace.txt.
 #   smartspace_rebind.sh LOG
-# Tests: tools/test_smartspace_rebind.sh (GBOS_SS_POLL / GBOS_SS_LOOPS / GBOS_SS_SETTLE shorten the waits, GBOS_SS_KILL a stub).
+# Tests: tools/test_smartspace_rebind.sh (DESSERT_SS_POLL / DESSERT_SS_LOOPS / DESSERT_SS_SETTLE shorten the waits, DESSERT_SS_KILL a stub).
 LOG=${1:-/dev/null}
-POLL=${GBOS_SS_POLL:-2}
-LOOPS=${GBOS_SS_LOOPS:-150}
-SETTLE=${GBOS_SS_SETTLE:-10}
-KILL=${GBOS_SS_KILL:-kill}
+POLL=${DESSERT_SS_POLL:-2}
+LOOPS=${DESSERT_SS_LOOPS:-150}
+SETTLE=${DESSERT_SS_SETTLE:-10}
+KILL=${DESSERT_SS_KILL:-kill}
 say() { echo "$(date +%T 2>/dev/null) $*" >> "$LOG"; }
 
 say "smartspace_rebind: start"

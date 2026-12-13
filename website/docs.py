@@ -10,11 +10,11 @@ def doc(slug, title, summary):
     return deco
 
 
-@doc('overview', 'Overview', 'What gbOS86 is, what is tested, and how the pieces fit.')
+@doc('overview', 'Overview', 'What Project Dessert x86 is, what is tested, and how the pieces fit.')
 def overview():
     return '''<h1>Overview</h1>
-<p class="lead">gbOS86 runs Google's Googlebook OS (codename <em>lapis</em>, built on Android) on ordinary Intel x86 laptops.</p>
-<p>Googlebook OS is made for Google's own hardware: a particular CPU, a security chip (GSC), a protected VM (pKVM/Trusty) and Google's kernel and firmware. gbOS86 keeps Google's userspace as it ships and replaces what is underneath it:</p>
+<p class="lead">Project Dessert x86 runs Google's Googlebook OS (codename <em>lapis</em>, built on Android) on ordinary Intel x86 laptops.</p>
+<p>Googlebook OS is made for Google's own hardware: a particular CPU, a security chip (GSC), a protected VM (pKVM/Trusty) and Google's kernel and firmware. Project Dessert x86 keeps Google's userspace as it ships and replaces what is underneath it:</p>
 <ul>
 <li><strong>A different kernel</strong>: Android common kernel 6.18 built for generic Intel laptops, with a CPU-instruction emulator.</li>
 <li><strong>A boot stage</strong> (<em>stage0</em>) that finds the system on a USB stick or the internal NVMe drive, loads drivers, mounts Google's partitions and starts Google's unmodified Android <code>init</code>.</li>
@@ -34,9 +34,9 @@ def overview():
 <li><a href="/docs/cpu-emulation">CPU emulation and patches</a>: why it is slow, and what makes it faster.</li>
 <li><a href="/docs/hardware-detection">Hardware detection</a>: drivers, firmware and the per-boot report.</li>
 <li><a href="/docs/google-hardware">Google-only hardware</a>: what is replaced and how.</li>
-<li><a href="/docs/configuration">Configuration</a>: every <code>gbos.cfg</code> option.</li>
+<li><a href="/docs/configuration">Configuration</a>: every <code>dessert.cfg</code> option.</li>
 <li><a href="/docs/logs">Logs and debugging</a>: finding out what went wrong.</li>
-<li><a href="/docs/updating">Updating</a>: new gbOS86 builds and new Google builds.</li>
+<li><a href="/docs/updating">Updating</a>: new Project Dessert x86 builds and new Google builds.</li>
 <li><a href="/docs/building">Building from source</a>.</li>
 <li><a href="/docs/build-windows">Build on Windows</a>: the image on a Windows PC, with Python only.</li>
 <li><a href="/docs/safety">Safety and limits</a>.</li>
@@ -55,33 +55,33 @@ def how_it_works():
 <pre><code>UEFI firmware
  └─ EFI/BOOT/BOOTX64.EFI      kernel (android 6.18 + patches) with stage0 built in as its initramfs
      └─ stage0 (busybox shell script)
-         ├─ finds the gbos volume: the USB stick (FAT label GBOS) or the NVMe install (GBOSSYS)
+         ├─ finds the dessert volume: the USB stick (FAT label DESSERT) or the NVMe install (DESSERTSYS)
          ├─ opens the boot menu (stick only): live / install-or-update / boot installed
-         ├─ loads the graphics driver, starts logging to gbos/logs/boot-N/
-         ├─ MODE=install: runs gbos/install.sh, never boots Android
+         ├─ loads the graphics driver, starts logging to dessert/logs/boot-N/
+         ├─ MODE=install: runs dessert/install.sh, never boots Android
          ├─ mounts super.img's read-only erofs partitions (system, vendor, product, ...) with loop + dm-linear
-         ├─ runs gbos/hook.sh: every Android-side workaround, plus hardware detection
+         ├─ runs dessert/hook.sh: every Android-side workaround, plus hardware detection
          ├─ mounts /data and /metadata (NVMe ext4, or RAM for a live boot)
          └─ switch_root into /system/bin/init (Google's Android init, unmodified)</code></pre>
 <h2>One kernel image, one volume</h2>
-<p>The firmware boots <code>BOOTX64.EFI</code> from the EFI partition. Everything else lives on the <strong>gbos volume</strong>: a FAT32 partition holding <code>gbos/</code> (the Android images, scripts, patched libraries, firmware, kernel modules, audio configs, installer tools, logs). On the stick it is labelled <code>GBOS</code>; on an installed laptop it is the <code>GBOSSYS</code> partition of the NVMe drive.</p>
+<p>The firmware boots <code>BOOTX64.EFI</code> from the EFI partition. Everything else lives on the <strong>dessert volume</strong>: a FAT32 partition holding <code>dessert/</code> (the Android images, scripts, patched libraries, firmware, kernel modules, audio configs, installer tools, logs). On the stick it is labelled <code>DESSERT</code>; on an installed laptop it is the <code>DESSERTSYS</code> partition of the NVMe drive.</p>
 <h2>Why most behaviour is in scripts, not the kernel</h2>
 <p>stage0 and <code>hook.sh</code> are plain shell scripts on the volume. The workarounds for Google's missing hardware, the driver loading and the audio configuration can be changed without rebuilding the kernel: edit a file on the stick, boot, look at the log. Only the CPU emulator, the graphics patches and the built-in drivers need a kernel build.</p>
 <h2>The Android partitions</h2>
 <p><code>super.img</code> is Google's dynamic-partition image (system, vendor, product, system_ext and the two dlkm partitions, slot A) rebuilt to stay under FAT32's 4 GB file limit. stage0 attaches it as a loop device and maps each logical partition with <code>dm-linear</code>, so Google's own partition layout is used as is. Bind mounts then replace individual files (patched libraries, configs, a hidden service declaration) without altering the images.</p>
 <h2>The boot menu</h2>
-<p>With the stick inserted, a 10 second menu offers <b>1</b> live from USB, <b>2</b> install or update on the internal SSD, <b>3</b> boot the installed system (the default when an install exists, otherwise 1). The <code>MODE</code> setting in <code>gbos.cfg</code> can skip the menu.</p>
+<p>With the stick inserted, a 10 second menu offers <b>1</b> live from USB, <b>2</b> install or update on the internal SSD, <b>3</b> boot the installed system (the default when an install exists, otherwise 1). The <code>MODE</code> setting in <code>dessert.cfg</code> can skip the menu.</p>
 <h2>Installed layout (NVMe)</h2>
-<table class="spec"><tbody><tr><td>GBOS_EFI</td><td>512 MB, the EFI system partition with <code>BOOTX64.EFI</code>.</td></tr>
-<tr><td>GBOSSYS</td><td>8 GB FAT32: the <code>gbos/</code> files and the per-boot logs.</td></tr>
-<tr><td>GBOS_META</td><td>64 MB ext4: Android's <code>/metadata</code>.</td></tr>
-<tr><td>GBOS_DATA</td><td>the rest, ext4: Android's <code>/data</code> (apps, accounts, files).</td></tr></tbody></table>'''
+<table class="spec"><tbody><tr><td>DESSERT_EFI</td><td>512 MB, the EFI system partition with <code>BOOTX64.EFI</code>.</td></tr>
+<tr><td>DESSERTSYS</td><td>8 GB FAT32: the <code>dessert/</code> files and the per-boot logs.</td></tr>
+<tr><td>DESSERT_META</td><td>64 MB ext4: Android's <code>/metadata</code>.</td></tr>
+<tr><td>DESSERT_DATA</td><td>the rest, ext4: Android's <code>/data</code> (apps, accounts, files).</td></tr></tbody></table>'''
 
 
 @doc('cpu-emulation', 'CPU emulation and patches', 'Why Google\'s OS needs emulation here, and how it is made fast.')
 def cpu():
     return '''<h1>CPU emulation and patches</h1>
-<p class="lead">Google's binaries use CPU instructions that most laptops do not have. gbOS86 handles that in two layers.</p>
+<p class="lead">Google's binaries use CPU instructions that most laptops do not have. Project Dessert x86 handles that in two layers.</p>
 <h2>The problem</h2>
 <p>The Googlebook OS build uses newer instruction-set extensions: <strong>GFNI</strong>, <strong>AVX-VNNI</strong>, <strong>SHA-NI</strong>, 256-bit <strong>VAES</strong> and <strong>VPCLMULQDQ</strong>, and <strong>AVX-IFMA</strong>. A CPU without them raises an <em>invalid opcode</em> (#UD) fault when it meets one, and the process would crash. Newer CPUs run them natively; Intel laptops from about 2015 to 2021 do not.</p>
 <h2>Layer 1: kernel emulation</h2>
@@ -102,13 +102,13 @@ def cpu():
 @doc('hardware-detection', 'Hardware detection', 'How drivers and firmware are chosen at each boot, and the hwdetect.txt report.')
 def hwdetect():
     return '''<h1>Hardware detection</h1>
-<p class="lead">One image for many laptops: at every boot gbOS86 reads the machine's devices and loads the matching drivers.</p>
+<p class="lead">One image for many laptops: at every boot Project Dessert x86 reads the machine's devices and loads the matching drivers.</p>
 <h2>What happens at boot</h2>
-<ol><li><strong>Module tree.</strong> The volume's <code>gbos/modules/</code> (about 400 kernel modules, built and indexed for the running kernel) is bind-mounted over <code>/lib/modules</code>.</li>
+<ol><li><strong>Module tree.</strong> The volume's <code>dessert/modules/</code> (about 400 kernel modules, built and indexed for the running kernel) is bind-mounted over <code>/lib/modules</code>.</li>
 <li><strong>Coldplug.</strong> The script reads the <code>modalias</code> string of every device in sysfs (PCI, USB, ACPI, HID, I2C, DMI) and asks <code>modprobe</code> to load whatever module claims each one. It repeats up to four times, because loading a driver (an audio controller, a USB hub) creates new devices.</li>
-<li><strong>Firmware.</strong> The kernel's firmware loader is pointed at <code>gbos/firmware</code>, a trimmed copy of linux-firmware and sof-bin. After the switch to Android it points at the same folder as seen from there.</li>
+<li><strong>Firmware.</strong> The kernel's firmware loader is pointed at <code>dessert/firmware</code>, a trimmed copy of linux-firmware and sof-bin. After the switch to Android it points at the same folder as seen from there.</li>
 <li><strong>Wait and report.</strong> It waits a few seconds for Wi-Fi, Bluetooth and sound to appear and writes <code>logs/boot-N/hwdetect.txt</code>.</li></ol>
-<p>Every step is non-fatal: a laptop with an unsupported device simply ends up without that driver. Set <code>HWDETECT=0</code> to disable it. If a stick has no <code>gbos/modules</code>, the older Latitude 5300-specific Wi-Fi and Bluetooth sequence runs instead.</p>
+<p>Every step is non-fatal: a laptop with an unsupported device simply ends up without that driver. Set <code>HWDETECT=0</code> to disable it. If a stick has no <code>dessert/modules</code>, the older Latitude 5300-specific Wi-Fi and Bluetooth sequence runs instead.</p>
 <h2>What is covered</h2>
 <table class="spec"><thead><tr><th>Area</th><th>Drivers</th></tr></thead><tbody>
 <tr><td>Graphics</td><td><code>i915</code> (Skylake to Raptor Lake, loaded by stage0), <code>xe</code> for newer parts (needs its own firmware; see <a href="/docs/tested-laptops">Tested laptops</a>), ACPI video and the backlight class.</td></tr>
@@ -123,10 +123,10 @@ def hwdetect():
 <h2>The report</h2>
 <p><code>hwdetect.txt</code> contains the kernel version, DMI vendor and model, <strong>PCI devices that have no driver</strong>, USB devices with their drivers, input devices, network interfaces, Bluetooth controllers, backlight devices with their range, sound cards, rfkill switches, <strong>missing-firmware</strong> kernel messages, and the list of loaded modules. It is the first thing asked for in any hardware report.</p>
 <h2>Firmware layout</h2>
-<p>The files are in <code>gbos/firmware/</code> using the names the kernel requests: Intel Wi-Fi <code>iwlwifi-*.ucode</code> at the top level, <code>intel/ibt-*</code> for Intel Bluetooth, <code>i915/</code> for graphics microcontrollers, <code>intel/sof*</code> for SOF audio, and folders for rtw88, rtw89, mediatek, ath10k, ath11k, brcm, qca, rtl_bt and cirrus.</p>'''
+<p>The files are in <code>dessert/firmware/</code> using the names the kernel requests: Intel Wi-Fi <code>iwlwifi-*.ucode</code> at the top level, <code>intel/ibt-*</code> for Intel Bluetooth, <code>i915/</code> for graphics microcontrollers, <code>intel/sof*</code> for SOF audio, and folders for rtw88, rtw89, mediatek, ath10k, ath11k, brcm, qca, rtl_bt and cirrus.</p>'''
 
 
-@doc('tested-laptops', 'Tested laptops', 'Which laptops people have tried gbOS86 on, and what worked.')
+@doc('tested-laptops', 'Tested laptops', 'Which laptops people have tried Project Dessert x86 on, and what worked.')
 def tested_laptops():
     import laptops
     return '''<h1>Tested laptops</h1>
@@ -137,7 +137,7 @@ def tested_laptops():
 <li><strong>Newer Core Ultra machines</strong> boot but run into missing pieces: <code>xe</code> graphics needs its firmware (<em>Framework 13 Pro</em>), and Wi-Fi 7 cards (<em>OmniBook 7</em>, <em>XPS 16</em>) have no working driver and firmware pair yet.</li>
 <li><strong>Missing firmware</strong> is the usual cause of a device that does nothing. <code>hwdetect.txt</code> lists it under "missing firmware".</li></ul>
 <h2>Report yours</h2>
-<p>Boot the stick, then open <code>gbos/logs/boot-N/hwdetect.txt</code> on another computer. Post it with the laptop's model, CPU, RAM and what works in <a href="/forum/c/hardware">Hardware Compatibility</a>, or on <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a>. To try a driver option on your own, see <code>MODOPTS</code> in <a href="/docs/configuration">Configuration</a>.</p>'''
+<p>Boot the stick, then open <code>dessert/logs/boot-N/hwdetect.txt</code> on another computer. Post it with the laptop's model, CPU, RAM and what works in <a href="/forum/c/hardware">Hardware Compatibility</a>, or on <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a>. To try a driver option on your own, see <code>MODOPTS</code> in <a href="/docs/configuration">Configuration</a>.</p>'''
 
 
 @doc('google-hardware', 'Google-only hardware', 'The services and devices that do not exist on other laptops, and what replaces them.')
@@ -153,16 +153,16 @@ def google_hw():
 <tr><td>Logs truncated, stick corrupted</td><td>Android's volume daemon ran a filesystem check on the stick while mounted.</td><td>The USB rule is removed from the fstab so Android never touches the stick.</td></tr>
 <tr><td>No sound</td><td>Google uses SOF; a laptop's own audio is usually legacy HDA.</td><td>The audio HAL configuration is replaced (see <a href="/docs/hardware-detection">Hardware detection</a>).</td></tr>
 <tr><td>White veil, lifted blacks</td><td>Google's display compositor loads a gamma curve meant for its own graphics driver into i915 every frame.</td><td>i915 ignores userspace gamma, degamma and colour matrices; the panel is treated as full-range sRGB.</td></tr>
-<tr><td>Everything too big</td><td>Google's panel is set for density 260.</td><td><code>RESOLUTION</code> and <code>DENSITY</code> in <code>gbos.cfg</code>.</td></tr></tbody></table>
+<tr><td>Everything too big</td><td>Google's panel is set for density 260.</td><td><code>RESOLUTION</code> and <code>DENSITY</code> in <code>dessert.cfg</code>.</td></tr></tbody></table>
 <p>The consequence of the colour fix: Night Light has no effect, because the gamma tables it uses are ignored on purpose.</p>
 <h2>Drivers Google's modules cannot provide</h2>
-<p>Google's vendor kernel modules are built for Google's kernel and do not load on this one. Battery and AC, the Intel LPSS I2C controller (touchpad) and legacy HDA audio are therefore built into the gbOS86 kernel; the rest are loadable modules found by <a href="/docs/hardware-detection">hardware detection</a>.</p>'''
+<p>Google's vendor kernel modules are built for Google's kernel and do not load on this one. Battery and AC, the Intel LPSS I2C controller (touchpad) and legacy HDA audio are therefore built into the Project Dessert x86 kernel; the rest are loadable modules found by <a href="/docs/hardware-detection">hardware detection</a>.</p>'''
 
 
-@doc('configuration', 'Configuration', 'Every setting in gbos/gbos.cfg.')
+@doc('configuration', 'Configuration', 'Every setting in dessert/dessert.cfg.')
 def configuration():
     return '''<h1>Configuration</h1>
-<p class="lead">Settings live in <code>gbos/gbos.cfg</code> on the volume. It is a shell-syntax file you can edit from any computer by plugging the stick in; changes take effect on the next boot.</p>
+<p class="lead">Settings live in <code>dessert/dessert.cfg</code> on the volume. It is a shell-syntax file you can edit from any computer by plugging the stick in; changes take effect on the next boot.</p>
 <table class="spec"><thead><tr><th>Setting</th><th>Values</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>MODE</code></td><td><code>ask</code> (default), <code>live</code>, <code>install</code>, <code>boot</code></td><td><code>ask</code> shows the boot menu. <code>live</code> runs from the stick without saving. <code>install</code> goes straight to the installer/updater (it still asks before erasing). <code>boot</code> starts the installed system if there is one, else live.</td></tr>
 <tr><td><code>HWDETECT</code></td><td><code>1</code> (default), <code>0</code></td><td>Automatic hardware detection and driver loading. <code>0</code> uses only built-in drivers.</td></tr>
@@ -176,7 +176,7 @@ def configuration():
 <tr><td><code>EXTRA_SLEEP</code></td><td>seconds</td><td>Pause before handing over to Android, so you can read the screen.</td></tr></tbody></table>
 <p>An older setting, <code>BOOT_FROM=stick</code>, still works and means <code>live</code>.</p>
 <h2>What Update does with your config</h2>
-<p>When you update an installed system from a newer stick, <code>gbos.cfg</code> is synced to the installed system <em>except</em> <code>MODE</code> and the installer action, so the installed laptop keeps booting normally while still receiving new options such as the early-patch hook.</p>'''
+<p>When you update an installed system from a newer stick, <code>dessert.cfg</code> is synced to the installed system <em>except</em> <code>MODE</code> and the installer action, so the installed laptop keeps booting normally while still receiving new options such as the early-patch hook.</p>'''
 
 
 @doc('logs', 'Logs and debugging', 'Where the logs are, what each file shows, and how to send a useful report.')
@@ -184,7 +184,7 @@ def logs():
     return '''<h1>Logs and debugging</h1>
 <p class="lead">The laptop has no shell and no adb, so all evidence comes from log files written to the volume. Reading them is how problems are found.</p>
 <h2>Where they are</h2>
-<p>Every boot creates <code>gbos/logs/boot-N/</code> on the volume it booted from (N counts up). For an installed laptop that volume is its internal GBOSSYS partition, which you cannot read from another computer directly. To collect them, boot the USB stick and choose <b>2</b>, then <b>1 (Update)</b>: it copies the installed system's last three boots to <code>gbos/logs/boot-N/nvme-logs/</code> on the stick. Then plug the stick into a computer.</p>
+<p>Every boot creates <code>dessert/logs/boot-N/</code> on the volume it booted from (N counts up). For an installed laptop that volume is its internal DESSERTSYS partition, which you cannot read from another computer directly. To collect them, boot the USB stick and choose <b>2</b>, then <b>1 (Update)</b>: it copies the installed system's last three boots to <code>dessert/logs/boot-N/nvme-logs/</code> on the stick. Then plug the stick into a computer.</p>
 <h2>Files</h2>
 <table class="spec"><tbody>
 <tr><td><code>hwdetect.txt</code></td><td>Your hardware and what got a driver. Start here for a hardware report.</td></tr>
@@ -205,10 +205,10 @@ def logs():
 <p>Post it in the <a href="/forum/c/support">support forum</a>.</p>'''
 
 
-@doc('updating', 'Updating', 'Updating gbOS86 on a laptop, and moving to a newer Google build.')
+@doc('updating', 'Updating', 'Updating Project Dessert x86 on a laptop, and moving to a newer Google build.')
 def updating():
     return '''<h1>Updating</h1>
-<h2>Updating an installed laptop to a newer gbOS86</h2>
+<h2>Updating an installed laptop to a newer Project Dessert x86</h2>
 <ol><li>Write the newer image to a stick (or replace the files on your existing one).</li><li>Boot the stick, choose <b>2</b>. When it finds an installation it offers <b>1) Update</b> and <b>2) Reinstall</b>.</li>
 <li>Choose <b>1</b>. It saves the installed system's last three boots of logs to the stick, copies the new files and kernel to the laptop, verifies each one with sha256, and tells you to remove the stick. Apps, accounts and data are untouched.</li></ol>
 <p>Update copies the system images, scripts, patched libraries, firmware, kernel modules, audio configs, installer tools and the kernel itself, but not your <code>MODE</code> setting.</p>
@@ -223,25 +223,25 @@ def updating():
 @doc('building', 'Building from source', 'The outline of building the kernel, payload and image.')
 def building():
     return '''<h1>Building from source</h1>
-<div class="notice warn">The image contains Google's OS, so it is built locally from Google's public recovery image and is not distributed. The source is on <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">GitHub</a>. You need a Mac or Linux machine with Docker, Python 3, QEMU for tests, and about 30 GB free. To build only the image on a Windows PC, see <a href="/docs/build-windows">Build on Windows</a>.</div>
-<p>For most people: <code>git clone https://github.com/linuxkid473/gbos-x86 &amp;&amp; cd gbos-x86 &amp;&amp; ./build.sh</code> does steps 1, 2, 8 and 9 below for you (it downloads the prebuilt kernel modules and firmware instead of building them). The full process:</p>
+<div class="notice warn">The image contains Google's OS, so it is built locally from Google's public recovery image and is not distributed. The source is on <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a>. You need a Mac or Linux machine with Docker, Python 3, QEMU for tests, and about 30 GB free. To build only the image on a Windows PC, see <a href="/docs/build-windows">Build on Windows</a>.</div>
+<p>For most people: <code>git clone https://github.com/Stark869/project-dessert-x86 &amp;&amp; cd project-dessert-x86 &amp;&amp; ./build.sh</code> does steps 1, 2, 8 and 9 below for you (it downloads the prebuilt kernel modules and firmware instead of building them). The full process:</p>
 <ol>
 <li><strong>Google's OS.</strong> Download the Googlebook recovery image from Google's servers and extract the logical partitions (system, vendor, product, system_ext, system_dlkm, vendor_dlkm; slot A) from its <code>super</code> partition.</li>
 <li><strong>super.img.</strong> Rebuild a dynamic-partition image from them, under 4 GB so it fits on FAT32.</li>
 <li><strong>Kernel source.</strong> AOSP common kernel, branch <code>android17-6.18</code>, with Google's prebuilt clang, kept in a Docker volume.</li>
-<li><strong>Configuration.</strong> Start from the recovery kernel's config, apply the gbOS86 overrides (built-in storage, input and platform drivers; Intel graphics as a module; the generic Wi-Fi, Bluetooth, audio and platform driver set as modules), and set the command line.</li>
+<li><strong>Configuration.</strong> Start from the recovery kernel's config, apply the Project Dessert x86 overrides (built-in storage, input and platform drivers; Intel graphics as a module; the generic Wi-Fi, Bluetooth, audio and platform driver set as modules), and set the command line.</li>
 <li><strong>Patches.</strong> The CPU-instruction emulator, the ashmem shim, and the i915 colour changes (dummy colour pipeline, eDP full-range RGB, ignoring userspace gamma).</li>
 <li><strong>Build.</strong> Compile the kernel and modules, install the modules into a staging tree, pack the stage0 initramfs (busybox, the init script and the early modules), and build again so it is embedded. The result is <code>BOOTX64.EFI</code>.</li>
 <li><strong>Test.</strong> The emulator self-test in QEMU must print 16/16 passing; a hardware-detection test boots a virtual machine with network and audio devices and checks that the right modules load.</li>
 <li><strong>Payload.</strong> Build the patched libraries, the software Gatekeeper, the installer tools; fetch and trim firmware from linux-firmware and sof-bin.</li>
-<li><strong>Image.</strong> One script assembles a GPT image (EFI partition plus the FAT32 gbos volume) of about 6.7 GB, with a checksum.</li></ol>
+<li><strong>Image.</strong> One script assembles a GPT image (EFI partition plus the FAT32 dessert volume) of about 6.7 GB, with a checksum.</li></ol>
 <p>Questions about building go in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum or via <a href="/contact">contact</a>.</p>'''
 
 
 @doc('build-windows', 'Build on Windows', 'Build the image on a Windows PC with Python alone: no WSL, no Docker.')
 def build_windows():
     return """<h1>Build on Windows</h1>
-<p class="lead">Build the gbOS86 image on a Windows 10 or 11 PC with only Python installed: no WSL, no Docker, no administrator rights. It uses the gbOS86 lab beta channel.</p>
+<p class="lead">Build the Project Dessert x86 image on a Windows 10 or 11 PC with only Python installed: no WSL, no Docker, no administrator rights. It uses the Project Dessert x86 lab beta channel.</p>
 <div class="toc card"><strong>On this page</strong><a href="#win-need">What you need</a><a href="#win-python">1. Install Python</a><a href="#win-get">2. Get the source</a><a href="#win-build">3. Build</a><a href="#win-flash">4. Flash the stick</a><a href="#win-options">Options</a><a href="#win-limits">What it does not do</a><a href="#win-trouble">If something is wrong</a></div>
 
 <h2 id="win-need">What you need</h2>
@@ -257,19 +257,19 @@ def build_windows():
 
 <h2 id="win-get">2. Get the source</h2>
 <p>With Git for Windows:</p>
-<pre><code>git clone https://github.com/Stark869/gbos86-lab
-cd gbos86-lab</code></pre>
-<p>Without Git: on the <a href="https://github.com/Stark869/gbos86-lab" rel="noopener" target="_blank">GitHub page</a> choose <b>Code</b>, then <b>Download ZIP</b>. Extract it to a short path such as <code>C:\\gbos86-lab</code> and open a Command Prompt there.</p>
-<div class="notice"><strong>Beta channel.</strong> The Windows builder (<code>build.cmd</code>) comes from <a href="https://github.com/Stark869/gbos86-lab" rel="noopener" target="_blank">gbOS86 lab</a>, the beta channel: new features arrive there first and are tested before they reach the <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">main project</a>. Expect the occasional rough edge, and report problems in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum.</div>
+<pre><code>git clone https://github.com/Stark869/project-dessert-x86
+cd project-dessert-x86</code></pre>
+<p>Without Git: on the <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub page</a> choose <b>Code</b>, then <b>Download ZIP</b>. Extract it to a short path such as <code>C:\\project-dessert-x86</code> and open a Command Prompt there.</p>
+<div class="notice"><strong>Beta channel.</strong> The Windows builder (<code>build.cmd</code>) comes from <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">Project Dessert x86 lab</a>, the beta channel: new features arrive there first and are tested before they reach the <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">main project</a>. Expect the occasional rough edge, and report problems in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum.</div>
 <div class="notice">Git for Windows normally checks text files out with Windows line endings, and the stick's shell scripts break with those. You do not need to change any Git setting: the builder puts those files back on the stick with Linux line endings and says how many it fixed.</div>
 
 <h2 id="win-build">3. Build</h2>
 <p>In a Command Prompt or PowerShell, in the source folder:</p>
 <pre><code>build.cmd</code></pre>
 <p>It asks which image to build:</p>
-<table class="plain"><tr><td><b>1</b></td><td><strong>Standard</strong>: the live USB and installer (<code>dist\\gbOS86-DATE.img</code>, about 6.7 GB). Boots into the gbOS86 menu: live, install or update, boot installed. This is the one the <a href="/docs/install">install guide</a> uses.</td></tr>
-<tr><td><b>2</b></td><td><strong>Persistent</strong>: Android runs from the stick and keeps apps, accounts and settings on it (<code>dist\\gbOS86-looper-DATE.img</code>). You choose the size of <code>/data</code> (default 8 GB); it grows to fill the stick at the first boot, and on your PC the file only takes up the space actually used. Needs a stick of <strong>32 GB or more</strong>.</td></tr></table>
-<div class="notice warn"><strong>Persistent image: the stick must be larger than the whole image</strong>, about 13 GB plus the <code>/data</code> size (the system partition is 12 GB, so the updater has room for a new Google build). Rufus and Etcher refuse an image larger than the stick. The default 8 GB fits a stick of 32 GB or more; a 16 GB stick is too small for the persistent image (use the standard one). On its first boot <code>/data</code> grows by itself to fill the rest of the stick (<code>DATA_GROW</code> in <a href="/docs/configuration">gbos.cfg</a>), so there is no need to build a bigger one.</div>
+<table class="plain"><tr><td><b>1</b></td><td><strong>Standard</strong>: the live USB and installer (<code>dist\\Dessert86-DATE.img</code>, about 6.7 GB). Boots into the Project Dessert x86 menu: live, install or update, boot installed. This is the one the <a href="/docs/install">install guide</a> uses.</td></tr>
+<tr><td><b>2</b></td><td><strong>Persistent</strong>: Android runs from the stick and keeps apps, accounts and settings on it (<code>dist\\Dessert86-looper-DATE.img</code>). You choose the size of <code>/data</code> (default 8 GB); it grows to fill the stick at the first boot, and on your PC the file only takes up the space actually used. Needs a stick of <strong>32 GB or more</strong>.</td></tr></table>
+<div class="notice warn"><strong>Persistent image: the stick must be larger than the whole image</strong>, about 13 GB plus the <code>/data</code> size (the system partition is 12 GB, so the updater has room for a new Google build). Rufus and Etcher refuse an image larger than the stick. The default 8 GB fits a stick of 32 GB or more; a 16 GB stick is too small for the persistent image (use the standard one). On its first boot <code>/data</code> grows by itself to fill the rest of the stick (<code>DATA_GROW</code> in <a href="/docs/configuration">dessert.cfg</a>), so there is no need to build a bigger one.</div>
 <p>Before it downloads anything it lists every download, with its source and size, and asks you to confirm. Every download is checked against a pinned SHA-256 checksum, and an interrupted download resumes when you run it again. Allow 30 to 60 minutes, mostly the download. Steps already done are skipped on the next run.</p>
 <p>At the end it prints the image's path and its SHA-256 (also saved next to it as <code>.sha256</code>).</p>
 
@@ -279,7 +279,7 @@ cd gbos86-lab</code></pre>
 <li>When it is done, Windows may say it needs to format one of the stick's partitions. Click <b>Cancel</b>: never format them. The persistent image has two Linux partitions that Windows cannot read.</li>
 <li>Eject the stick, then boot the laptop from it (F12 at the logo, Secure Boot off) and follow the <a href="/docs/install">install guide</a>.</li></ol>
 <p>With balenaEtcher: <b>Flash from file</b>, select the image, select the stick, <b>Flash</b>.</p>
-<p>Afterwards the stick's <code>GBOS</code> (or <code>GBOSSYS</code>) drive shows up in Explorer. You can edit <code>gbos\\gbos.cfg</code> there with Notepad and read the boot logs in <code>gbos\\logs\\</code>. Always use <b>Eject</b> before you unplug it.</p>
+<p>Afterwards the stick's <code>DESSERT</code> (or <code>DESSERTSYS</code>) drive shows up in Explorer. You can edit <code>dessert\\dessert.cfg</code> there with Notepad and read the boot logs in <code>dessert\\logs\\</code>. Always use <b>Eject</b> before you unplug it.</p>
 
 <h2 id="win-options">Options</h2>
 <table class="spec"><tbody>
@@ -287,7 +287,7 @@ cd gbos86-lab</code></pre>
 <tr><td><code>build.cmd --looper --data-size 16</code></td><td>The persistent image with a 16 GB <code>/data</code> (default 8; either way it grows to fill the stick at first boot).</td></tr>
 <tr><td><code>build.cmd --dry-run</code></td><td>Show what it would download; change nothing.</td></tr>
 <tr><td><code>build.cmd -y</code></td><td>Do not ask before downloading (standard image unless you pick one).</td></tr>
-<tr><td><code>build.cmd --set DENSITY=160</code></td><td>Set a <a href="/docs/configuration">gbos.cfg</a> option in this image only. Repeat for several.</td></tr>
+<tr><td><code>build.cmd --set DENSITY=160</code></td><td>Set a <a href="/docs/configuration">dessert.cfg</a> option in this image only. Repeat for several.</td></tr>
 <tr><td><code>build.cmd --debug-logs</code></td><td>Full logcat and verbose diagnostics, for bug reports.</td></tr>
 <tr><td><code>build.cmd --no-camera-bridge</code></td><td>Leave the Dell Latitude 7320 cameras off.</td></tr>
 <tr><td><code>build.cmd --help</code></td><td>All options.</td></tr></tbody></table>
@@ -301,7 +301,7 @@ cd gbos86-lab</code></pre>
 
 <h2 id="win-trouble">If something is wrong</h2>
 <ul><li><strong><code>Python 3 is needed</code></strong> or <strong><code>'py' is not recognized</code></strong>: reinstall Python with <b>Add python.exe to PATH</b> ticked, then open a new Command Prompt.</li>
-<li><strong><code>no checksum for build ... recovery.zip yet</code></strong>: Google has not published the recovery image of the build gbOS86 currently targets, so it cannot be downloaded and checked yet. This happens on every platform; ask in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum.</li>
+<li><strong><code>no checksum for build ... recovery.zip yet</code></strong>: Google has not published the recovery image of the build Project Dessert x86 currently targets, so it cannot be downloaded and checked yet. This happens on every platform; ask in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum.</li>
 <li><strong><code>download failed</code></strong> or <strong><code>checksum mismatch</code></strong>: run <code>build.cmd</code> again; it resumes, and a damaged file has already been deleted. Behind a company proxy, set it in Windows' proxy settings.</li>
 <li><strong>Not enough disk space</strong>: build on a drive with 35 GB free. After a successful build you can delete <code>lapis\\parts</code> (about 8 GB) if you will not build again soon.</li>
 <li><strong>Antivirus</strong>: real-time scanning slows the multi-gigabyte writes. If it quarantines a file under <code>usb\\</code>, the build or the stick will be incomplete; allow the source folder and run it again.</li>
@@ -325,7 +325,7 @@ def safety():
 <ul><li>Intel x86-64 only. AMD CPUs (Ryzen) and ARM are not supported, and AMD graphics is experimental (software rendering only, slow, untested on hardware). The CPU must have AVX (many Celeron, Pentium and Atom parts do not): Google's init uses it from its first instruction.</li><li>Installing needs an internal NVMe drive (live mode works without).</li><li>Suspend and resume, fingerprint readers, IPU6 cameras and discrete GPUs are not supported. On a laptop with AMD Radeon graphics the desktop is drawn by the CPU (experimental).</li>
 <li>Twenty-one machines have been tried, eight of them fully working; see <a href="/docs/tested-laptops">Tested laptops</a>. Anything not on that list is untested.</li></ul>
 <h2>Legal</h2>
-<p>gbOS86 is an independent community project, not affiliated with or endorsed by Google. Googlebook OS, Android and Chrome are Google's. The built image contains Google's OS and is not redistributed. The source repository includes a small number of patched Google libraries (a patched libz, libcrypto and a software KeyMint library) that the build requires; Google's own terms apply to them.</p>'''
+<p>Project Dessert x86 is an independent community project, not affiliated with or endorsed by Google. Googlebook OS, Android and Chrome are Google's. The built image contains Google's OS and is not redistributed. The source repository includes a small number of patched Google libraries (a patched libz, libcrypto and a software KeyMint library) that the build requires; Google's own terms apply to them.</p>'''
 
 
 @doc('changelog', 'Changelog', 'Milestones of the project.')
@@ -334,7 +334,7 @@ def changelog():
 <p class="lead">Headline milestones. Kernel numbers are the build counter printed in the boot log.</p>
 <table class="spec"><thead><tr><th>Build</th><th>Change</th></tr></thead><tbody>
 <tr><td>#32</td><td><strong>Generic Intel gen 6+ support.</strong> About 400 driver modules, boot-time hardware detection with a per-boot report, firmware for Intel, Realtek, MediaTek, Qualcomm and Broadcom Wi-Fi and Bluetooth, SOF audio, generated audio configs. HDA versus SOF is now chosen by the kernel. Early binding of the patched libraries.</td></tr>
-<tr><td>#30</td><td>gbOS86 boot menu (live / install or update / boot installed) and branding; flashable live and installer USB image.</td></tr>
+<tr><td>#30</td><td>Project Dessert x86 boot menu (live / install or update / boot installed) and branding; flashable live and installer USB image.</td></tr>
 <tr><td>#29</td><td>i915 ignores userspace gamma, degamma and colour matrices: the white veil and lifted blacks are fixed.</td></tr>
 <tr><td>#27</td><td>eDP always full-range RGB.</td></tr>
 <tr><td>#25</td><td>No Colorspace property on eDP, to stop the panel being driven in a limited-range mode.</td></tr>

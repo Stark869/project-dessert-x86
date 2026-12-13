@@ -8,7 +8,7 @@ Boots a kernel with a tiny initramfs that mounts Google's system/vendor/product/
 lapis/qemu/run_b.py does), bind-mounts HAL.so over /vendor/lib64/hw/vulkan.intel.so exactly like hook.sh does, then runs vktest
 under Google's bootstrap linker64 in a chroot. Prints VKTEST_PASS (and exits 0) when the HAL opens, enumerates one CPU device with the
 Android extensions, runs a queue submission and a compute pipeline (JIT). With --load-only (a GPU driver such as hasvk or RADV,
-whose GPU the VM does not have): VKTEST_LOAD_PASS when the HAL loads in Google's userspace, creates an instance and enumerates devices. Needs docker (gbos-swbuild + volume gbos-swsr from
+whose GPU the VM does not have): VKTEST_LOAD_PASS when the HAL loads in Google's userspace, creates an instance and enumerates devices. Needs docker (dessert-swbuild + volume dessert-swsr from
 build.sh: NDK, AOSP headers) to compile vktest, and qemu-system-x86_64.
 """
 import argparse, os, pathlib, struct, subprocess, sys, tempfile
@@ -28,9 +28,9 @@ a = ap.parse_args()
 out = pathlib.Path(os.environ.get('OUT', tempfile.mkdtemp(prefix='swrtest.')))
 out.mkdir(parents=True, exist_ok=True)
 
-# 1. vktest (bionic, NDK r27c from the gbos-swsr volume)
-_img = 'gbos-swbuild' if subprocess.run(['docker', 'image', 'inspect', 'gbos-swbuild'], capture_output=True).returncode == 0 else 'gbos-radvbuild'
-subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '-v', 'gbos-swsr:/w:ro', '-v', f'{here}:/src:ro', '-v', f'{out}:/out', _img, 'sh', '-ec', r'''
+# 1. vktest (bionic, NDK r27c from the dessert-swsr volume)
+_img = 'dessert-swbuild' if subprocess.run(['docker', 'image', 'inspect', 'dessert-swbuild'], capture_output=True).returncode == 0 else 'dessert-radvbuild'
+subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '-v', 'dessert-swsr:/w:ro', '-v', f'{here}:/src:ro', '-v', f'{out}:/out', _img, 'sh', '-ec', r'''
 A=/w/aosp
 INC="-I$A/libhardware/include -I$A/libhardware/include_all -I$A/core/libcutils/include -I$A/core/libsystem/include -I$A/native/vulkan/include"
 NDK=/w/android-ndk-r27c; [ -d $NDK ] || NDK=/w/android-ndk-r30
@@ -94,11 +94,11 @@ disks = [('system', 'system_a'), ('vendor', 'vendor_a'), ('product', 'product_a'
 import shutil
 if shutil.which('qemu-system-x86_64'):
     pre, kern, rd, pdir = [], a.kernel, str(out / 'rd.cpio'), parts
-else:   # no QEMU on this host: the gbos-qemu image (tools/boringssl-android/qemu_test.py builds it)
-    subprocess.run(['docker', 'build', '-q', '-t', 'gbos-qemu', '-'], input=b'FROM debian:trixie-slim\nRUN apt-get update -qq && '
+else:   # no QEMU on this host: the dessert-qemu image (tools/boringssl-android/qemu_test.py builds it)
+    subprocess.run(['docker', 'build', '-q', '-t', 'dessert-qemu', '-'], input=b'FROM debian:trixie-slim\nRUN apt-get update -qq && '
                    b'apt-get install -y -qq --no-install-recommends qemu-system-x86 >/dev/null && rm -rf /var/lib/apt/lists/*\n',
                    check=True, stdout=subprocess.DEVNULL)
-    pre = ['docker', 'run', '--rm', '-v', f'{parts.resolve()}:/parts:ro', '-v', f'{out}:/o', '-v', f'{pathlib.Path(a.kernel).resolve()}:/kernel:ro', 'gbos-qemu']
+    pre = ['docker', 'run', '--rm', '-v', f'{parts.resolve()}:/parts:ro', '-v', f'{out}:/o', '-v', f'{pathlib.Path(a.kernel).resolve()}:/kernel:ro', 'dessert-qemu']
     kern, rd, pdir = '/kernel', '/o/rd.cpio', pathlib.Path('/parts')
 cmd = pre + ['qemu-system-x86_64', '-machine', 'q35', '-cpu', a.cpu, '-m', a.mem, '-smp', '4', '-nographic', '-no-reboot', '-nic', 'none',
        '-kernel', kern, '-initrd', rd,

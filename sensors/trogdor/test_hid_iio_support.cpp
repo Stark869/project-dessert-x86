@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 gbos-x86 contributors
+ * Copyright 2026 project-dessert-x86 contributors
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "hid_iio_support.h"
@@ -115,7 +115,7 @@ int main() {
     layout.channelInfo[0].name = "in_accel_y";
     assert(!valid_hid_scan_layout(layout));
 
-    char tmp[] = "/tmp/gbos-hid-iio-XXXXXX";
+    char tmp[] = "/tmp/dessert-hid-iio-XXXXXX";
     const char* dir = mkdtemp(tmp);
     assert(dir);
     namespace fs = std::filesystem;

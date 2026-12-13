@@ -1,13 +1,13 @@
-# gbOS86 port anchors: what hook.sh, apex_patch.sh and gbos.rc assume about a Google build. sysupdate.sh port-check reads this on the laptop
+# Project Dessert x86 port anchors: what hook.sh, apex_patch.sh and dessert.rc assume about a Google build. sysupdate.sh port-check reads this on the laptop
 # (a new Google build installed straight from Google, docs/google-direct-update-study.md phase 1): any anchor that fails stops the
-# install ("needs a gbOS86 port"). tools/port_build.py anchors() checks the same on the PC; tools/test_port_check.sh keeps the two lists
+# install ("needs a Project Dessert x86 port"). tools/port_build.py anchors() checks the same on the PC; tools/test_port_check.sh keeps the two lists
 # in step. Fields are separated by one TAB. Paths are inside the Android root as stage0 mounts it (/new: system_a, /new/vendor, ...).
 #   file   PATH                    DESC        the file must exist
 #   count1 PATH  TEXT              DESC        exactly one line equal to TEXT
 #   line   PATH  TEXT              DESC        at least one line equal to TEXT
 #   grep   PATH  REGEX             DESC        at least one line matching REGEX (awk)
 #   service NAME                   DESC        "service NAME" defined in some etc/init(/hw)/*.rc of system, system_ext or vendor
-#   sepolicy TYPE                  DESC        the type's name is in vendor/etc/selinux/precompiled_sepolicy (gbos.rc seclabels)
+#   sepolicy TYPE                  DESC        the type's name is in vendor/etc/selinux/precompiled_sepolicy (dessert.rc seclabels)
 count1	/system/etc/init/hw/init.rc	    wait_for_prop apexd.status activated	init.rc's apexd line (apex_patch.sh is hooked after it)
 file	/vendor/etc/vintf/manifest/android.hardware.weaver-service.android-desktop.xml	Weaver VINTF (hook.sh hides it)
 file	/vendor/etc/vintf/manifest/android.hardware.security.secretkeeper.trusty.xml	Secretkeeper VINTF (hook.sh hides it)
@@ -29,8 +29,8 @@ grep	/vendor/build.prop	^ro\.surface_flinger\.has_HDR_display=	vendor build.prop
 grep	/vendor/build.prop	^ro\.sf\.lcd_density=	vendor build.prop density (hook.sh overrides it)
 grep	/vendor/build.prop	^vendor\.hwc\.drm\.enable_color_pipeline=true	vendor build.prop colour pipeline (hook.sh overrides it)
 grep	/vendor/build.prop	^ro\.hwui\.use_vulkan=true	vendor build.prop hwui Vulkan (hook.sh overrides it)
-service	trusty_security_protected_vm_launcher	gbos.rc starts it in early-fs
-sepolicy	shell	gbos.rc / hook.sh services run as u:r:shell:s0
+service	trusty_security_protected_vm_launcher	dessert.rc starts it in early-fs
+sepolicy	shell	dessert.rc / hook.sh services run as u:r:shell:s0
 sepolicy	hal_gatekeeper_default	soft_gk runs as u:r:hal_gatekeeper_default:s0
-sepolicy	hal_fingerprint_default	gbos_fp runs as u:r:hal_fingerprint_default:s0
-sepolicy	hal_thermal_default	gbos_thermal_hal runs as u:r:hal_thermal_default:s0
+sepolicy	hal_fingerprint_default	dessert_fp runs as u:r:hal_fingerprint_default:s0
+sepolicy	hal_thermal_default	dessert_thermal_hal runs as u:r:hal_thermal_default:s0

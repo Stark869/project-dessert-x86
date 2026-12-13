@@ -2,7 +2,7 @@
 # Assemble the small Linux root the IPU6 HAL test runs in on the laptop (chroot from Android):
 # glibc and the other system libraries the HAL needs (from this Debian trixie image), Intel's
 # closed -ipu6 libraries, libcamhal, the test tool, and the camera config made by make_config.py.
-# Runs inside gbos-ipu6hal with /src = build/intel, /out = build/intel/out, /root = the root
+# Runs inside dessert-ipu6hal with /src = build/intel, /out = build/intel/out, /root = the root
 # (build/ipu6hal-root, whose etc/camera/ipu6 make_config.py has filled). Writes /root.tgz next to it.
 set -eu
 R=/root

@@ -1,4 +1,4 @@
-# Build environment for Intel's IPU6 camera HAL (intel/ipu6-camera-hal) and the gbOS86 test tools
+# Build environment for Intel's IPU6 camera HAL (intel/ipu6-camera-hal) and the Project Dessert x86 test tools
 # that run on the laptop in a glibc runtime. Debian trixie: glibc 2.41 (the closed -ipu6 libraries
 # need >= 2.38).
 FROM debian:trixie

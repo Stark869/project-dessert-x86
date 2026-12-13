@@ -1,19 +1,19 @@
 #!/system/bin/sh
-# Lock-screen clock diagnostics (log logs/boot-N/lockscreen.txt). hook.sh starts it (service gbos_lockscreen_diag) at
-# boot_completed; LOCKSCREEN_DIAG=0 in gbos.cfg turns it off.
+# Lock-screen clock diagnostics (log logs/boot-N/lockscreen.txt). hook.sh starts it (service dessert_lockscreen_diag) at
+# boot_completed; LOCKSCREEN_DIAG=0 in dessert.cfg turns it off.
 #   lockscreen_diag.sh LOG
 # The clock picked in Settings > Wallpaper & style > Lock screen shows in the picker's preview but not on the lock screen
 # (Latitude 7320, 2026-12-12; also issue #143 on main). SystemUI runs in the headless system user 0, the person is user 10.
 # SystemUI's ClockRegistry reads Settings.Secure lock_screen_custom_clock_face for the current user, and the clock faces
 # are plugin apps (com.android.systemui.clocks.*). This records the current user, both users' values, which clock
 # plugins each user has, SystemUI's clock lines (dumpsys) and the clock lines in logcat: once at the start, then again
-# GBOS_LS_SETTLE s after either user's value changes (polled every GBOS_LS_POLL s for GBOS_LS_LOOPS polls, 30 min).
+# DESSERT_LS_SETTLE s after either user's value changes (polled every DESSERT_LS_POLL s for DESSERT_LS_LOOPS polls, 30 min).
 # Android's shell is mksh.
 
-LS_OUT=${1:-/postinstall/gbos/logs/lockscreen.txt}
-LS_POLL=${GBOS_LS_POLL:-15}
-LS_LOOPS=${GBOS_LS_LOOPS:-120}
-LS_SETTLE=${GBOS_LS_SETTLE:-5}
+LS_OUT=${1:-/postinstall/dessert/logs/lockscreen.txt}
+LS_POLL=${DESSERT_LS_POLL:-15}
+LS_LOOPS=${DESSERT_LS_LOOPS:-120}
+LS_SETTLE=${DESSERT_LS_SETTLE:-5}
 LS_KEY=lock_screen_custom_clock_face
 
 ls_log() { echo "$(date '+%H:%M:%S') $*" >> "$LS_OUT"; }

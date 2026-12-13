@@ -6,7 +6,7 @@
 #
 # DEVLIBS = a folder with the device's own liblog.so libnativewindow.so libsync.so libhardware.so libcutils.so (from the Googlebook
 #           system image, e.g. lapis/probe/system_a/system/lib64); they are only linked against, never shipped.
-# Downloads (once, into the docker volume gbos-swsr): Android NDK r27c (~650 MB, dl.google.com), SwiftShader at a pinned commit
+# Downloads (once, into the docker volume dessert-swsr): Android NDK r27c (~650 MB, dl.google.com), SwiftShader at a pinned commit
 # (~250 MB, swiftshader.googlesource.com) and a few AOSP header directories (libhardware, system/core, frameworks/native; a few MB).
 # Why not SwiftShader's own CMake for Android: it only knows Windows/Linux/Mac/Fuchsia for Vulkan (Android is built with Soong in
 # AOSP), so swiftshader-android.patch makes the NDK build take the Linux paths plus the Android glue from src/Android.bp.
@@ -15,13 +15,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 DEVLIBS=${1:?usage: build.sh DEVLIBS [OUT_DIR]}; DEVLIBS=$(cd "$DEVLIBS" && pwd)
 OUT=${2:-$HERE/../../build/swr}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 for l in liblog libnativewindow libsync libhardware libcutils; do [ -f "$DEVLIBS/$l.so" ] || { echo "missing $DEVLIBS/$l.so"; exit 1; }; done
-docker build --platform linux/amd64 -q -t gbos-swbuild - <<'DOCKERFILE' >/dev/null
+docker build --platform linux/amd64 -q -t dessert-swbuild - <<'DOCKERFILE' >/dev/null
 FROM --platform=linux/amd64 debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates unzip git cmake ninja-build python3 xz-utils make file binutils >/dev/null && rm -rf /var/lib/apt/lists/*
 WORKDIR /w
 DOCKERFILE
-docker volume create gbos-swsr >/dev/null
-docker run --rm --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -v gbos-swsr:/w -v "$HERE":/h:ro -v "$DEVLIBS":/devlibs:ro -v "$OUT":/out gbos-swbuild sh -ec '
+docker volume create dessert-swsr >/dev/null
+docker run --rm --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -v dessert-swsr:/w -v "$HERE":/h:ro -v "$DEVLIBS":/devlibs:ro -v "$OUT":/out dessert-swbuild sh -ec '
   cd /w
   # NDK r27c (sha256 from the download)
   if [ ! -d android-ndk-r27c ]; then

@@ -261,7 +261,7 @@ def new_key_and_cert(key_path):
             key = serialization.load_pem_private_key(f.read(), None)
     else:
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'gbOS86 static resource overlay')])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Project Dessert x86 static resource overlay')])
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))

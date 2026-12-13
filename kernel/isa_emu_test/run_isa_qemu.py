@@ -38,7 +38,7 @@ def main() -> int:
     kernel = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "usb/out/BOOTX64.EFI")
     test = HERE / "t"
     if not test.exists():
-        print("no test program (kernel/isa_emu_test/t): run kernel/isa_emu_test/build_test.sh in gbos-kbuild")
+        print("no test program (kernel/isa_emu_test/t): run kernel/isa_emu_test/build_test.sh in dessert-kbuild")
         return 2
     files = [
         ("dev", 0o40755, b""),

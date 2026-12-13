@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kernel #34 (gbos-kbuild, -v gbos-ksrc:/build -v <repo>/kernel:/k): #33 + Intel Touch Host Controller modules
+# Kernel #34 (dessert-kbuild, -v dessert-ksrc:/build -v <repo>/kernel:/k): #33 + Intel Touch Host Controller modules
 # (intel-thc, intel-quickspi, intel-quicki2c: Lunar Lake keyboard/touchpad). Only these three symbols change
 # (they are also in configure_whl.py GENERIC, so a from-scratch build_generic.sh gets them too).
 # Output: /build/modroot_thc = stripped, depmod'ed tree with every module; the bzImage differs from #33 only by

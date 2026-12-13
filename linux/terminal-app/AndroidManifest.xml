@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- gbOS86: an ordinary app (org.gbos86.linux, its own uid; Google's platform key is not ours). gbos-linuxd answers
+<!-- Project Dessert x86: an ordinary app (org.dessert86.linux, its own uid; Google's platform key is not ours). dessert-linuxd answers
      it because hook.sh names this package when it starts the daemon. Upstream (CapivaOS):
      Terminal: Linux containers on the PC. Runs as android.uid.system: pc-containerd only answers root and
      the system uid of each user, and acts on that user's containers; vold's volumes are unmounted and mounted
@@ -17,18 +17,18 @@
     <!-- Running a command in a new tab (RunActivity): the compositor's launcher entries of Linux apps made for a
          terminal. Signature only: a command from any other app must not run in a container. -->
     <permission
-        android:name="org.gbos86.linux.permission.RUN"
+        android:name="org.dessert86.linux.permission.RUN"
         android:protectionLevel="signature" />
 
-    <!-- gbOS86: starting gbOS Linux apps' compositor when a shell opens (TerminalViewModel.startCompositor). Declared here
+    <!-- Project Dessert x86: starting Dessert Linux apps' compositor when a shell opens (TerminalViewModel.startCompositor). Declared here
          too (same key, same name), so it is granted whichever of the two apps is installed first; <queries> makes the
          other app visible to this one (package visibility). -->
     <permission
-        android:name="org.gbos86.wayland.permission.START_COMPOSITOR"
+        android:name="org.dessert86.wayland.permission.START_COMPOSITOR"
         android:protectionLevel="signature" />
-    <uses-permission android:name="org.gbos86.wayland.permission.START_COMPOSITOR" />
+    <uses-permission android:name="org.dessert86.wayland.permission.START_COMPOSITOR" />
     <queries>
-        <package android:name="org.gbos86.wayland" />
+        <package android:name="org.dessert86.wayland" />
     </queries>
 
     <application
@@ -60,7 +60,7 @@
             android:name=".RunActivity"
             android:targetActivity=".MainActivity"
             android:exported="true"
-            android:permission="org.gbos86.linux.permission.RUN" />
+            android:permission="org.dessert86.linux.permission.RUN" />
 
         <!-- Keeps the containers on Android's VPN and on the name servers of the network in use. -->
         <service

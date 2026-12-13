@@ -1,13 +1,13 @@
 #!/bin/sh
-# Make signed gbOS86 system-update bundles for usb/sysupdate.sh (docs/system-update.md).
+# Make signed Project Dessert x86 system-update bundles for usb/sysupdate.sh (docs/system-update.md).
 #
 #   make_system_update.sh keygen DIR [--no-passphrase]   new RSA-3072 key: DIR/sysupdate-private.pem (passphrase-protected unless
 #                                                        --no-passphrase) and DIR/sysupdate.pub. DIR must be outside every git repo.
 #   make_system_update.sh pubkey KEY.pem                 print the public key file for KEY (what usb/sysupdate.pub must hold)
-#   make_system_update.sh build --key KEY.pem --tree GBOSDIR [source] [options]
+#   make_system_update.sh build --key KEY.pem --tree DESSERTDIR [source] [options]
 #       source: --worktree (default: this checkout's tracked usb/ files), --commit REV (git archive of REV), --src USBDIR (a usb/-like
 #               folder, every file counts as tracked; for tests)
-#       --tree GBOSDIR   a stick-like gbos/ folder for what git does not hold (super.img, super.layout, firmware blobs, modules/, ksu/ ...)
+#       --tree DESSERTDIR   a stick-like dessert/ folder for what git does not hold (super.img, super.layout, firmware blobs, modules/, ksu/ ...)
 #       --kernel FILE    default: usb/out/BOOTX64.EFI of the source
 #       --base MANIFEST  make a delta: only files whose hash differs from MANIFEST (a system.manifest or a bundle's manifest) go in files/
 #       --seq N          default: UTC yyyymmddHHMM;  --out DIR (default build/system-updates);  --tar (also write DIR/<name>.tar)
@@ -15,8 +15,8 @@
 #       --with-dir NAME  include an optional folder that is left out by default (camera: per-laptop calibration)
 #       --commit-id ID   commit recorded with --src (default 40 zeros);  --no-super-check  skip the docker dump.erofs check
 #       --omit PATH      listed in the manifest but left out of files/ (repeatable; publish_system_update.sh: --omit super.img)
-#   make_system_update.sh manifest --tree GBOSDIR --kernel FILE [--seq N] [--out FILE]
-#       an unsigned manifest of exactly what is in GBOSDIR (e.g. the stick, for gbos/system.manifest; menu 1 copies it to the laptop).
+#   make_system_update.sh manifest --tree DESSERTDIR --kernel FILE [--seq N] [--out FILE]
+#       an unsigned manifest of exactly what is in DESSERTDIR (e.g. the stick, for dessert/system.manifest; menu 1 copies it to the laptop).
 #       Its commit is this checkout's HEAD, with "-dirty" when a file of the tree that git tracks (usb/...) differs from HEAD.
 #
 # The set is install.sh's FILES and DIRS (read from the source's own install.sh), tracked files from git and the rest from --tree.
@@ -91,15 +91,15 @@ compose() {
   src_of() { # path -> source file (tracked source first, then the tree)
     if [ "$MODE" != tree ] && grep -qxF "$1" "$T/tracked"; then echo "$SRC/$1"; elif [ -f "$TREE/$1" ]; then echo "$TREE/$1"; fi
   }
-  # gbos.cfg.default: the source's gbos.cfg with its #@ tags (the Updater app's boot options read them; the laptop's own gbos.cfg is
-  # never part of a set). From a stick (tree mode) the copy deploy_stick.sh / make_gbos86_image.sh put there.
+  # dessert.cfg.default: the source's dessert.cfg with its #@ tags (the Updater app's boot options read them; the laptop's own dessert.cfg is
+  # never part of a set). From a stick (tree mode) the copy deploy_stick.sh / make_dessert86_image.sh put there.
   if [ "$MODE" != tree ]; then
-    SETFILES=$(echo $SETFILES gbos.cfg.default | tr ' ' '\n' | sort -u)
-    _cfgsrc=$(src_of gbos.cfg); [ -n "$_cfgsrc" ] || die "the set needs gbos.cfg (for gbos.cfg.default): not in the source"
+    SETFILES=$(echo $SETFILES dessert.cfg.default | tr ' ' '\n' | sort -u)
+    _cfgsrc=$(src_of dessert.cfg); [ -n "$_cfgsrc" ] || die "the set needs dessert.cfg (for dessert.cfg.default): not in the source"
   fi
   for _f in $SETFILES; do
     _s=$(src_of "$_f")
-    [ "$_f" = gbos.cfg.default ] && [ "$MODE" != tree ] && _s=$_cfgsrc
+    [ "$_f" = dessert.cfg.default ] && [ "$MODE" != tree ] && _s=$_cfgsrc
     [ "$_f" = sysupdate.pub ] && [ -n "$PUB_FILE" ] && _s=$PUB_FILE
     [ -n "$_s" ] || die "the set needs $_f: not in the source and not in $TREE"
     printf '%s\t%s\n' "$_f" "$_s" >> "$T/list"
@@ -143,16 +143,16 @@ tree_dirty() {
   return 0
 }
 
-super_check() { # the set's super.img must be that Google build (dump.erofs in the gbos-erofs image)
+super_check() { # the set's super.img must be that Google build (dump.erofs in the dessert-erofs image)
   [ "$SUPER_CHECK" = 1 ] || { echo "note: super.img build not checked (--no-super-check); the laptop checks it anyway" >&2; return 0; }
-  if ! docker image inspect gbos-erofs >/dev/null 2>&1; then
-    echo "note: no docker image gbos-erofs, super.img build not checked here (the laptop checks it before installing)" >&2; return 0
+  if ! docker image inspect dessert-erofs >/dev/null 2>&1; then
+    echo "note: no docker image dessert-erofs, super.img build not checked here (the laptop checks it before installing)" >&2; return 0
   fi
   _si=$(awk -F '\t' '$1 == "super.img" { print $2 }' "$T/list"); _sl=$(awk -F '\t' '$1 == "super.layout" { print $2 }' "$T/list")
   _st=$(awk '$1 == "system_a" { print $2; exit }' "$_sl")
   _d=$(cd "$(dirname "$_si")" && pwd)
   _z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && _z=,z
-  _fp=$(docker run --rm -v "$_d:/w:ro$_z" gbos-erofs dump.erofs --offset=$((_st * 512)) --path=/system/build.prop --cat "/w/$(basename "$_si")" 2>/dev/null \
+  _fp=$(docker run --rm -v "$_d:/w:ro$_z" dessert-erofs dump.erofs --offset=$((_st * 512)) --path=/system/build.prop --cat "/w/$(basename "$_si")" 2>/dev/null \
     | sed -n 's/^ro\.system\.build\.fingerprint=//p' | head -n 1)
   [ "$_fp" = "$GFP" ] || die "super.img's fingerprint is '${_fp:-unreadable}', patched/MANIFEST says '$GFP': they are not the same Google build"
   echo "super.img: Google build $GB (checked with dump.erofs)" >&2
@@ -160,7 +160,7 @@ super_check() { # the set's super.img must be that Google build (dump.erofs in t
 
 write_manifest() { # OUT
   {
-    echo "gbos86-system-set 1"
+    echo "dessert86-system-set 1"
     echo "seq $SEQ"; echo "commit $COMMIT"; echo "google_build $GB"; echo "google_fingerprint $GFP"
     echo "created $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     cut -f1 "$T/list" | awk -F/ '{ p = ""; for (i = 1; i < NF; i++) { p = (p == "" ? $i : p "/" $i); print p } }' | sort -u | sed 's/^/d /'
@@ -193,7 +193,7 @@ cmd_build() {
     esac
   done
   [ -n "$KEY" ] && [ -f "$KEY" ] || die "build needs --key PRIVATE.pem"
-  [ -n "$TREE" ] || die "build needs --tree GBOSDIR (a stick-like gbos/ folder with super.img, firmware, modules ...)"
+  [ -n "$TREE" ] || die "build needs --tree DESSERTDIR (a stick-like dessert/ folder with super.img, firmware, modules ...)"
   [ -n "$PUB_FILE" ] && { pub_has_key "$PUB_FILE" || die "--pub $PUB_FILE holds no key"; }
   [ -n "$SEQ" ] || SEQ=$(date -u +%Y%m%d%H%M)
   echo "$SEQ" | grep -qE '^[1-9][0-9]{0,11}$' || die "--seq must be a number (1 to 12 digits)"
@@ -206,7 +206,7 @@ cmd_build() {
   fi
   write_manifest "$T/manifest"
   ID=$(sha "$T/manifest")
-  NAME=gbos86-update-$(printf '%012d' "$SEQ")-$(echo "$ID" | cut -c1-12)
+  NAME=dessert86-update-$(printf '%012d' "$SEQ")-$(echo "$ID" | cut -c1-12)
   B=$OUT/$NAME
   [ -e "$B" ] && die "$B exists"
   mkdir -p "$B/files"
@@ -250,7 +250,7 @@ cmd_manifest() {
     case "$1" in --tree) TREE=$(cd "$2" && pwd); shift 2;; --kernel) KERNEL=$2; shift 2;; --seq) SEQ=$2; shift 2;; --out) OUTF=$2; shift 2;;
       *) die "manifest: unknown option $1";; esac
   done
-  [ -n "$TREE" ] && [ -n "$KERNEL" ] || die "usage: manifest --tree GBOSDIR --kernel BOOTX64.EFI [--seq N] [--out FILE]"
+  [ -n "$TREE" ] && [ -n "$KERNEL" ] || die "usage: manifest --tree DESSERTDIR --kernel BOOTX64.EFI [--seq N] [--out FILE]"
   [ -n "$SEQ" ] || SEQ=$(date -u +%Y%m%d%H%M)
   compose
   case "$COMMIT" in 0000000000000000000000000000000000000000) ;; *) if tree_dirty; then COMMIT=$COMMIT-dirty; echo "note: the tree differs from HEAD's tracked files: commit recorded as $COMMIT" >&2; fi;; esac

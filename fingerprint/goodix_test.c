@@ -282,7 +282,7 @@ static void test_checksums_and_packet(void)
 
 static void test_template_encoding(void)
 {
-	static const char uid[] = "GBOS-1234abcd-u0-a1b2c3d4";
+	static const char uid[] = "DSRT-1234abcd-u0-a1b2c3d4";
 	uint8_t tid[GOODIX_TEMPLATE_ID_SIZE], encoded[GOODIX_MAX_UID + 72];
 	struct goodix_template decoded;
 	size_t encoded_len;

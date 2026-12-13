@@ -65,7 +65,7 @@ class LocalSocketTransport(private val socket: LocalSocket) : Transport<FileDesc
 
 /** A connection per task; pc-containerd runs from boot. */
 object DaemonConnection {
-    private const val SOCKET = "gbos-linuxd" // gbOS86: /dev/socket/gbos-linuxd
+    private const val SOCKET = "dessert-linuxd" // Project Dessert x86: /dev/socket/dessert-linuxd
 
     fun <T> withClient(block: (ContainerClient<FileDescriptor>) -> DaemonResult<T>): DaemonResult<T> {
         val transport = connect() ?: return DaemonResult.Failed(ContainerError.UNREACHABLE)

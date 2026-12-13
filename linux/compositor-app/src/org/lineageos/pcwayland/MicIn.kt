@@ -95,7 +95,7 @@ class MicIn(private val context: Context, private val path: String) {
         }
     }
 
-    private fun queued(fd: FileDescriptor) = GbosPlatform.queuedBytes(fd)
+    private fun queued(fd: FileDescriptor) = DessertPlatform.queuedBytes(fd)
 
     // Only this app writes: with room for the chunk (isFull), the write never waits.
     private fun write(fd: FileDescriptor, bytes: ByteArray, count: Int) {

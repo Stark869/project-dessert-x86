@@ -1,4 +1,4 @@
-// gbOS86: libcutils's native_handle, for an app built with the NDK (libcutils is not public). Same layout and
+// Project Dessert x86: libcutils's native_handle, for an app built with the NDK (libcutils is not public). Same layout and
 // behaviour as system/core/libcutils/native_handle.cpp: a header of three ints, then the fds, then the ints.
 #pragma once
 #include <stdlib.h>

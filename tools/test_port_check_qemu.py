@@ -5,7 +5,7 @@ the same check gives on the extracted tree (tools/test_port_check.sh), line for 
 
     tools/test_port_check_qemu.py [--super build/ota/e2e/new/super.img] [--kernel usb/out/BOOTX64.EFI]   -> PORT_CHECK_QEMU_PASS
 
-Needs docker (gbos-qemu); the super.img is a read-only disk (never in git).
+Needs docker (dessert-qemu); the super.img is a read-only disk (never in git).
 """
 import argparse, importlib.util, os, pathlib, shutil, subprocess, sys, tempfile
 
@@ -24,7 +24,7 @@ mount -t proc p /proc; mount -t sysfs s /sys; mdev -s
 for i in $(seq 1 100); do mdev -s; [ -b /dev/nvme0n1 ] && break; sleep 0.1; done
 for i in 0 1 2 3 4 5 6 7; do [ -b /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
 echo PC_BEGIN
-SU_BB=/bin/busybox sh /g/sysupdate.sh port-check /dev/nvme0n1 /g/super.layout --out /tmp/pc --gbos /g --running 17 CL3B.260622 1790000000 2>&1
+SU_BB=/bin/busybox sh /g/sysupdate.sh port-check /dev/nvme0n1 /g/super.layout --out /tmp/pc --dessert /g --running 17 CL3B.260622 1790000000 2>&1
 echo "PC_RC $?"
 echo "PC_MOUNTS $(grep -c erofs /proc/mounts) $(losetup -a 2>/dev/null | wc -l)"
 echo PC_END
@@ -53,7 +53,7 @@ def main():
         files.append(('g/super.layout', (sup.parent / 'super.layout').read_bytes(), 0o100644, 0, 0))
         (W / 'rd.cpio').write_bytes(tbc.cpio(files))
         shutil.copy(a.kernel, W / 'kernel.efi')
-        cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', '%s:/q' % W, '-v', '%s:/s:ro' % sup.parent, 'gbos-qemu', 'qemu-system-x86_64',
+        cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', '%s:/q' % W, '-v', '%s:/s:ro' % sup.parent, 'dessert-qemu', 'qemu-system-x86_64',
                '-machine', 'q35', '-cpu', 'max', '-m', '1024', '-smp', '2', '-nographic', '-no-reboot', '-nic', 'none',
                '-kernel', '/q/kernel.efi', '-initrd', '/q/rd.cpio',
                '-drive', 'file=/s/%s,if=none,id=d0,format=raw,readonly=on' % sup.name, '-device', 'nvme,drive=d0,serial=SUPER',
@@ -74,7 +74,7 @@ def main():
         check('all mounts and loop devices released afterwards', mounts == ['0', '0'], ' '.join(mounts))
         tree = pathlib.Path(a.tree)
         if tree.is_dir():
-            r = subprocess.run(['sh', str(ROOT / 'usb' / 'sysupdate.sh'), 'port-check', '--tree', str(tree), '--out', str(W / 'pc'), '--gbos', str(ROOT / 'usb'),
+            r = subprocess.run(['sh', str(ROOT / 'usb' / 'sysupdate.sh'), 'port-check', '--tree', str(tree), '--out', str(W / 'pc'), '--dessert', str(ROOT / 'usb'),
                                 '--running', '17', 'CL3B.260622', '1790000000'], capture_output=True, text=True,
                                env=dict(os.environ, SU_BB=str(a.busybox)))
             check('same report as on the extracted tree (%d lines)' % len(body), r.stdout.strip().splitlines() == body,

@@ -46,7 +46,7 @@ printf '12-12 10:00:00.000 I/ClockRegistry( 900): Clock Id conflict on load: MET
 EOF
 chmod +x "$T/bin/"*
 
-PATH=$T/bin:$PATH GBOS_LS_POLL=0 GBOS_LS_LOOPS=4 GBOS_LS_SETTLE=0 sh "$ROOT/usb/lockscreen_diag.sh" "$T/out"
+PATH=$T/bin:$PATH DESSERT_LS_POLL=0 DESSERT_LS_LOOPS=4 DESSERT_LS_SETTLE=0 sh "$ROOT/usb/lockscreen_diag.sh" "$T/out"
 
 grep -q 'snapshot (start)' "$T/out" || fail "no start snapshot"
 grep -q 'current user: 10' "$T/out" || fail "current user not logged"
@@ -65,11 +65,11 @@ grep -q 'snapshot (after user 10 change)' "$T/out" || fail "no snapshot after th
 grep -q 'stopped after 4 polls' "$T/out" || fail "no stop line"
 
 # wiring
-grep -q 'service gbos_lockscreen_diag /system/bin/sh /postinstall/gbos/lockscreen_diag.sh /postinstall/gbos/logs/boot-$N/lockscreen.txt' "$ROOT/usb/hook.sh" || fail "hook service"
-grep -q '^\$GBOS_LOCKSCREEN_DIAG_START$' "$ROOT/usb/hook.sh" || fail "hook start line"
+grep -q 'service dessert_lockscreen_diag /system/bin/sh /postinstall/dessert/lockscreen_diag.sh /postinstall/dessert/logs/boot-$N/lockscreen.txt' "$ROOT/usb/hook.sh" || fail "hook service"
+grep -q '^\$DESSERT_LOCKSCREEN_DIAG_START$' "$ROOT/usb/hook.sh" || fail "hook start line"
 grep -q 'LOCKSCREEN_DIAG:-1}" != 0 ]' "$ROOT/usb/hook.sh" || fail "LOCKSCREEN_DIAG switch (default on)"
-sed -n '/^service gbos_lockscreen_diag/,/^$/p' "$ROOT/usb/hook.sh" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_gbos86_image.sh tools/install_dualboot.sh; do
+sed -n '/^service dessert_lockscreen_diag/,/^$/p' "$ROOT/usb/hook.sh" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
+for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh tools/install_dualboot.sh; do
   grep -q 'lockscreen_diag.sh' "$ROOT/$f" || fail "lockscreen_diag.sh missing from $f"
 done
 sh -n "$ROOT/usb/lockscreen_diag.sh"

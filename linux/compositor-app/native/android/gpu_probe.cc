@@ -19,7 +19,7 @@
 namespace pcwl {
 namespace {
 
-constexpr char kTag[] = "gbos-gpu";
+constexpr char kTag[] = "dessert-gpu";
 
 struct Usage {
     const char* name;

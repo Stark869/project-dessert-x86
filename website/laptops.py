@@ -1,4 +1,4 @@
-"""Laptops people have tried gbOS86 on (reports from the community and the maintainer). One list, used by the Hardware
+"""Laptops people have tried Project Dessert x86 on (reports from the community and the maintainer). One list, used by the Hardware
 page, the docs and (by hand) README.md. Add a row per report; keep it to what the reporter actually said.
 
 status: works | partial | pending | no
@@ -39,7 +39,7 @@ LAPTOPS = [
          works='Sound, once the speaker volume is raised (see the note)',
          broken='',
          notes='Short report. Speakers were very quiet; the reporter set <code>Master Playback Volume</code> to <code>87</code> in <code>mixer_paths.xml</code> '
-               '(<code>gbos-hda-pch/</code>, in the <code>gbos/audio</code> folder of the stick) and the volume was fine. 87 is the maximum; higher values are not safe for the speakers. '
+               '(<code>dessert-hda-pch/</code>, in the <code>dessert/audio</code> folder of the stick) and the volume was fine. 87 is the maximum; higher values are not safe for the speakers. '
                'The shipped config uses 87 from 2026-10-26, so a stick built or updated after that needs no manual edit. Nothing else was tested or reported.'),
     dict(name='Lenovo ThinkPad T480', cpu='Core i5-8350U (Kaby Lake R), 16 GB DDR4, Samsung PM981 NVMe', status='works',
          works='Wi-Fi, Bluetooth, sound, touchpad, touchscreen, keyboard, brightness, display, webcam (installed to the NVMe)',
@@ -82,7 +82,7 @@ LAPTOPS = [
     dict(name='Dell XPS 16 (2026)', cpu='Intel Core Ultra (details not given)', status='partial',
          works='Boots and runs',
          broken='Screen refresh rate, Wi-Fi, camera',
-         notes='The reporter says a Linux kernel option fixes the screen on this model. <code>MODOPTS</code> in <code>gbos.cfg</code> can now set driver options, so it can be tried without a rebuild. '
+         notes='The reporter says a Linux kernel option fixes the screen on this model. <code>MODOPTS</code> in <code>dessert.cfg</code> can now set driver options, so it can be tried without a rebuild. '
                'Wi-Fi and camera are open; a MIPI camera needs more than a driver.'),
     dict(name='Framework Laptop 13 Pro', cpu='Core Ultra 5 325 (Panther Lake), 16 GB, 1 TB NVMe', status='pending',
          works='Boots; black screen after choosing live boot on the reporter\'s stick',
@@ -101,7 +101,7 @@ LAPTOPS = [
     dict(name='HP 14-ne0013dx', cpu='Intel (details not given)', status='no',
          works='',
          broken='Did not work for the reporter',
-         notes='No logs yet. Post <code>gbos/logs/boot-N/hwdetect.txt</code> from the stick and we can look.'),
+         notes='No logs yet. Post <code>dessert/logs/boot-N/hwdetect.txt</code> from the stick and we can look.'),
 ]
 
 

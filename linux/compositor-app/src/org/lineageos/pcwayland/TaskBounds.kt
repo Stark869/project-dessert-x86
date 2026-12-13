@@ -41,7 +41,7 @@ class TaskBounds(private val activity: Activity) {
      */
     fun displaySpots(): List<DisplaySpot> {
         val manager = activity.getSystemService(DisplayManager::class.java)
-        val placed = GbosPlatform.displayPlaces(manager) ?: return emptyList()
+        val placed = DessertPlatform.displayPlaces(manager) ?: return emptyList()
         return (0 until placed.size()).mapNotNull { i ->
             manager.getDisplay(placed.keyAt(i))?.let { spotOf(it, placed.valueAt(i)) }
         }
@@ -52,7 +52,7 @@ class TaskBounds(private val activity: Activity) {
      * system answered.
      */
     fun moveTo(bounds: Bounds, displayId: Int = displayId(), then: () -> Unit = {}) {
-        // gbOS86: AppTask.moveTaskTo is the platform's (hidden): the window stays where Android put it.
+        // Project Dessert x86: AppTask.moveTaskTo is the platform's (hidden): the window stays where Android put it.
         Log.i(TAG, "moveTaskTo $displayId $bounds: not available to this app")
         then()
     }

@@ -1,13 +1,13 @@
 #!/system/bin/sh
-# Install the bundled third-party APKs in gbos/apps/ with pm, at boot_completed.
-# hook.sh adds the gbos_apps_install init service (seclabel u:r:shell:s0, oneshot, disabled) and starts it
-# on sys.boot_completed=1 when gbos/apps/ holds any *.apk. Runs as root, like the Updater app's install step.
+# Install the bundled third-party APKs in dessert/apps/ with pm, at boot_completed.
+# hook.sh adds the dessert_apps_install init service (seclabel u:r:shell:s0, oneshot, disabled) and starts it
+# on sys.boot_completed=1 when dessert/apps/ holds any *.apk. Runs as root, like the Updater app's install step.
 # Each APK is (re)installed only when its sha256 differs from the last install (stamp in /data/local/tmp);
 # pm needs the framework, so this must not run before boot_completed. Nothing here is a Google OS binary.
-#   apps_install.sh [G] [BOOTN]      G = gbos dir (Android's view, default /postinstall/gbos); BOOTN = boot number for the log path
+#   apps_install.sh [G] [BOOTN]      G = dessert dir (Android's view, default /postinstall/dessert); BOOTN = boot number for the log path
 # Pattern mirrors sysupdate.sh cmd_install_app. No "$"-less init constraints here (this is a shell script, not an .rc).
 
-G=${1:-/postinstall/gbos}
+G=${1:-/postinstall/dessert}
 N=${2:-0}
 APPS=$G/apps
 LOG=$G/logs/boot-$N/apps-install.txt
@@ -24,7 +24,7 @@ echo "apps_install: $(date 2>/dev/null) boot $N" >> "$LOG" 2>/dev/null
 for apk in "$APPS"/*.apk; do
   [ -f "$apk" ] || continue
   name=${apk##*/}; name=${name%.apk}
-  stamp=$TMP/.gbos-app-$name.sha256
+  stamp=$TMP/.dessert-app-$name.sha256
   h=$(sha256sum "$apk" 2>/dev/null | cut -c1-64)
   [ -n "$h" ] || { echo "$name: cannot hash $apk" >> "$LOG" 2>/dev/null; continue; }
   if [ "$(cat "$stamp" 2>/dev/null)" = "$h" ]; then

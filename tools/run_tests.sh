@@ -4,12 +4,12 @@
 #   sh tools/run_tests.sh boot_tuning ksu only these (with or without the test_ prefix / .sh suffix)
 #   TEST_TIMEOUT=300 (seconds per test)   TEST_LOGS=DIR (keep each test's output there; default: a temp dir, kept on failure)
 # Tests listed in tools/tests.skip (name, then the reason) are reported as SKIP: they need things a plain Linux machine or a
-# CI runner does not have (Google's OS images in lapis/parts, the gbos-ksrc docker volume, a built kernel, root).
+# CI runner does not have (Google's OS images in lapis/parts, the dessert-ksrc docker volume, a built kernel, root).
 # Exit status: 0 when nothing failed.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
 SKIPF=$ROOT/tools/tests.skip
-LOGS=${TEST_LOGS:-$(mktemp -d "${TMPDIR:-/tmp}/gbos-tests.XXXXXX")}
+LOGS=${TEST_LOGS:-$(mktemp -d "${TMPDIR:-/tmp}/dessert-tests.XXXXXX")}
 mkdir -p "$LOGS"
 if [ $# -gt 0 ]; then
   LIST=; for a in "$@"; do a=${a#tools/}; a=${a#test_}; a=${a%.sh}; LIST="$LIST tools/test_$a.sh"; done

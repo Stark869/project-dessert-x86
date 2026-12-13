@@ -3,7 +3,7 @@
 
     tools/ota_check.py [--from PARTS_DIR | --fingerprint FP --timestamp UTC] [--chain] [--partitions]
 
-By default the build is the one in lapis/parts (vendor_a.img's build.prop, read with dump.erofs in the gbos-erofs
+By default the build is the one in lapis/parts (vendor_a.img's build.prop, read with dump.erofs in the dessert-erofs
 container). The question goes to Google's device check-in service (android.googleapis.com/checkin), the same request a
 Googlebook's system updater makes: the build fingerprint, its build time and the device name, plus "send me system
 updates". No IMEI, MAC address, serial number or account is sent (owner's decision, 2026-12-06).
@@ -187,12 +187,12 @@ def package_info(url, want_parts):
 
 
 def build_props(parts_dir):
-    """vendor build.prop of PARTS_DIR/vendor_a.img (fingerprint, build time) via the gbos-erofs container."""
+    """vendor build.prop of PARTS_DIR/vendor_a.img (fingerprint, build time) via the dessert-erofs container."""
     try:
         Z = ',z' if subprocess.run(['getenforce'], capture_output=True, text=True).stdout.strip() == 'Enforcing' else ''
     except FileNotFoundError:
         Z = ''
-    out = subprocess.run(['docker', 'run', '--rm', '-v', '%s:/p:ro%s' % (os.path.abspath(parts_dir), Z), 'gbos-erofs',
+    out = subprocess.run(['docker', 'run', '--rm', '-v', '%s:/p:ro%s' % (os.path.abspath(parts_dir), Z), 'dessert-erofs',
                           'dump.erofs', '--cat', '--path=/build.prop', '/p/vendor_a.img'],
                          capture_output=True, text=True, check=True).stdout
     p = dict(l.split('=', 1) for l in out.splitlines() if '=' in l and not l.startswith('#'))

@@ -25,7 +25,7 @@ converts timestamps. The trial uses a provisional ±2 g range only because this
 device exposes no `raw_available` range attribute, and a pose-derived
 `(-raw_x, -raw_y, -raw_z)` axis transform. The transform worked for the
 observed test poses, but the physical full-scale remains unknown; the ±2 g
-range is not authoritative. Set `SENSOR_HAL=0` in `gbos.cfg`
+range is not authoritative. Set `SENSOR_HAL=0` in `dessert.cfg`
 to keep the stock HAL selected. Because this IIO device does not advertise an
 available-rate list, the trial uses its captured current 10 Hz setting as the
 only rate rather than applying the source HAL's generic 20 Hz minimum.
@@ -36,7 +36,7 @@ offset/scale, scan setup and sysfs write errors:
 ```
 g++ -std=c++17 -Isensors/trogdor/tests/include -Isensors/trogdor \
   sensors/trogdor/test_hid_iio_support.cpp sensors/trogdor/iio_utils.cpp \
-  -o /tmp/gbos-hid-iio-test && /tmp/gbos-hid-iio-test
+  -o /tmp/dessert-hid-iio-test && /tmp/dessert-hid-iio-test
 ```
 
 ## Experimental compact build
@@ -91,17 +91,17 @@ the original HAL's schema.
 
 To compile and include the experimental binary in a standard or looper image,
 prepare the inputs above, make sure Docker has the existing
-`gbos-kbuild` image and `gbos-ksrc` volume, then run:
+`dessert-kbuild` image and `dessert-ksrc` volume, then run:
 
 ```
-GBOS_SENSOR_BUILD_INPUTS=/path/to/inputs ./build.sh --standard
+DESSERT_SENSOR_BUILD_INPUTS=/path/to/inputs ./build.sh --standard
 ```
 
 The build uses `/build/inputs/clang-r584948b/bin/clang++` inside the
-`gbos-kbuild` container. Override the container-side compiler path with
-`GBOS_SENSOR_BUILD_CLANG` only if you prepared a different one there.
+`dessert-kbuild` container. Override the container-side compiler path with
+`DESSERT_SENSOR_BUILD_CLANG` only if you prepared a different one there.
 
-The image includes `gbos/sensors/android.hardware.sensors@2.1-trogdor-subhal.so`;
+The image includes `dessert/sensors/android.hardware.sensors@2.1-trogdor-subhal.so`;
 the installer copies it on install or update. On the exact Latitude 7320 DMI,
 the early-patch hook creates a tmpfs-backed vendor overlay before existing
 library binds, then the Android hook adds the library to `hals.conf`; other
@@ -134,7 +134,7 @@ PC) and locks the rotation on every device-state callback outside tablet state:
 at boot, and after every lid or tablet-switch change. A one-shot
 `cmd window fixed-to-user-rotation disabled` therefore only won when it ran
 after the boot-time reset (lost on boot-9, 2026-11-18). After
-`sys.boot_completed`, `usb/tablet_mode.sh` (service `gbos_tablet_mode`, exact
+`sys.boot_completed`, `usb/tablet_mode.sh` (service `dessert_tablet_mode`, exact
 Latitude 7320 DMI) re-applies `disabled` whenever it reads anything else: every
 2 s for the first minute, 1/3/6 s after every lid or tablet-switch event, then
 every 30 s. Each re-apply is logged in `tablet-mode.txt`. `ROTATION_OVERRIDE=1`
@@ -149,8 +149,8 @@ transitions through `ROTATION_0`, `ROTATION_90`, `ROTATION_180` and
 display-policy changes.
 
 The overlay is committed signed as
-`usb/display/gbos-latitude7320-rotation-policy.apk` and ships with `display/`
-(`deploy_stick.sh`, `make_gbos86_image.sh`, `install.sh`); `hook.sh` stages it
+`usb/display/dessert-latitude7320-rotation-policy.apk` and ships with `display/`
+(`deploy_stick.sh`, `make_dessert86_image.sh`, `install.sh`); `hook.sh` stages it
 from `$G/display/`. Rebuild it only when `display-policy/` changes, and check
 it, with:
 
@@ -223,9 +223,9 @@ path. Do not infer it from logical limits, the selectable ranges in a part
 datasheet, or observed motion samples.
 
 For a one-image motion trace, build with
-`GBOS_SENSOR_MOTION_PROBE=1`. This adds `SENSOR_EVENT_PROBE=1` and
-`SENSOR_MOTION_PROBE=1` to the staged image's `gbos.cfg` only; it does not edit
-`usb/gbos.cfg` or select the experimental HAL. After a 60-second settling
+`DESSERT_SENSOR_MOTION_PROBE=1`. This adds `SENSOR_EVENT_PROBE=1` and
+`SENSOR_MOTION_PROBE=1` to the staged image's `dessert.cfg` only; it does not edit
+`usb/dessert.cfg` or select the experimental HAL. After a 60-second settling
 delay, `sensordiag.sh` records six timestamped, 10-second accelerometer phases
 and restores the IIO buffer and scan controls. The phases are portrait
 top-up, clockwise landscape, portrait top-down, counter-clockwise landscape,
@@ -240,7 +240,7 @@ logged uptime/realtime pairs and IIO samples; successful capture on this
 hardware still needs verification. This is diagnostic only; it does not prove a
 calibrated range or enable rotation.
 
-For a marker-free trace, use `GBOS_SENSOR_CONTINUOUS_PROBE=1` when building a
+For a marker-free trace, use `DESSERT_SENSOR_CONTINUOUS_PROBE=1` when building a
 test image. The diagnostic captures up to 180 seconds of consecutive IIO
 scans from boot completion, without reading keyboard or volume keys. Starting
 in clockwise landscape, repeatedly turn clockwise through the four screen
@@ -260,7 +260,7 @@ reader caused the rate difference. Pass `-` instead of a path to read the log
 from standard input.
 
 To investigate buffered events on a later test image, add the exact line
-`SENSOR_EVENT_PROBE=1` to its `gbos/gbos.cfg`. Once per boot, the diagnostic
+`SENSOR_EVENT_PROBE=1` to its `dessert/dessert.cfg`. Once per boot, the diagnostic
 checks for one idle `accel_3d` with the expected scan layout, temporarily
 enables its channels and buffer, reads one 24-byte scan using a matching `dd`
 block size with an eight-second timeout, logs realtime and uptime before and
@@ -288,7 +288,7 @@ With the sensor HAL selected (exact Latitude DMI, `SENSOR_HAL=1`) and
 `ADAPTIVE_BRIGHTNESS` not `0`, `hook.sh` adds two files to the sensor HAL's
 writable vendor overlay:
 
-- `/vendor/overlay/gbos-latitude7320-brightness.apk` (`usb/display/`): a signed
+- `/vendor/overlay/dessert-latitude7320-brightness.apk` (`usb/display/`): a signed
   static overlay of `android`, priority 101, that sets only
   `config_automatic_brightness_available=true`. Source:
   `brightness-policy/res/values/config.xml`. `tools/build_brightness_overlay.sh`

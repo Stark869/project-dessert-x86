@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# One Latitude 7320 camera through Intel's IPU6 HAL (gbos.cfg CAMERA_INTEL_HAL=front|rear|both).
-# Lives on the stick in gbos/ipu6hal/ with root.tgz (tools/ipu6hal/make_root.sh: glibc, Intel's
+# One Latitude 7320 camera through Intel's IPU6 HAL (dessert.cfg CAMERA_INTEL_HAL=front|rear|both).
+# Lives on the stick in dessert/ipu6hal/ with root.tgz (tools/ipu6hal/make_root.sh: glibc, Intel's
 # libraries, libcamhal, ipu6hal_feeder and the camera config with the Windows tuning, which is
 # proprietary: this folder is never part of an update set) and intel-ipu6-psys.ko (for the running
 # kernel; intel-ipu6-psys.ko.kernel says which: "RELEASE #BUILD", written by tools/build_ipu6_psys.sh).
@@ -16,16 +16,16 @@
 # /sys, /proc; never deletes it while anything is mounted in it), then execs ipu6hal_feeder in it:
 # front ov5675 (OV5678) NV12 1920x1080 or 1920x1440 (by the app's aspect) with 2560x1920 stills,
 # rear ov8856 NV12 1920x1440 with 3264x2448 stills (Intel's still pipe), served on the frame channel
-# like the bridge (kernel/ipu6-channel.h v1 and v2). gbos.cfg CAMERA_INTEL_STILL=0: no still
+# like the bridge (kernel/ipu6-channel.h v1 and v2). dessert.cfg CAMERA_INTEL_STILL=0: no still
 # outputs (stills are scaled from the preview, as before 2026-11-29). The feeder prints "bridge active:" once it listens and exits 3 when the HAL
 # stops delivering, like the bridge, so the script's start, wait and restart logic applies as is.
 # --release-links disables the sensor's CSI2 -> capture links that Intel's HAL leaves enabled (run
 # before falling back to ipu6-loopback, which refuses a linked CSI2).
 # Since 2026-12-01 this script and ipu6hal_feeder (our own code, no Intel tuning in it) also ship in update sets, in
-# gbos/installer/ipu6hal/: the launcher then runs that copy with GBOS_IPU6HAL_PACK=gbos/ipu6hal (root.tgz and the PSYS
+# dessert/installer/ipu6hal/: the launcher then runs that copy with DESSERT_IPU6HAL_PACK=dessert/ipu6hal (root.tgz and the PSYS
 # driver stay there, stick-only), and a feeder next to this script replaces the root's own after unpacking.
 set -u
-D=${GBOS_IPU6HAL_PACK:-$(dirname "$0")}
+D=${DESSERT_IPU6HAL_PACK:-$(dirname "$0")}
 SELF=$(dirname "$0")
 R=/data/local/tmp/ipu6root
 SENSOR=ov5675 ROT=0 IDLE=0 OUT=
@@ -136,9 +136,9 @@ case "$SENSOR" in
     *) echo "ipu6hal: unknown sensor $SENSOR"; exit 1 ;;
 esac
 [ -n "$OUT" ] || { echo "ipu6hal: needs an output channel:<id> (CAMERA_LIBCAMERA)"; exit 1; }
-# gbos.cfg CAMERA_INTEL_ENHANCE_FRONT / _REAR="CONTRAST,SATURATION" (each -128..127, 0 = the
+# dessert.cfg CAMERA_INTEL_ENHANCE_FRONT / _REAR="CONTRAST,SATURATION" (each -128..127, 0 = the
 # tuning's own): the ISP's manual contrast and saturation. Empty: Intel's tuning as it is.
-CFG=${GBOS_CFG:-/postinstall/gbos/gbos.cfg}
+CFG=${DESSERT_CFG:-/postinstall/dessert/dessert.cfg}
 case "$SENSOR" in ov5675) KEY=CAMERA_INTEL_ENHANCE_FRONT ;; *) KEY=CAMERA_INTEL_ENHANCE_REAR ;; esac
 ENH=$(sed -n "s/^$KEY=//p" "$CFG" 2>/dev/null | tail -n 1 | tr -d '\r"')
 case "$ENH" in
@@ -147,7 +147,7 @@ case "$ENH" in
     *) ENH= ;;
 esac
 [ -n "$ENH" ] && OPTS="$OPTS --enhance $ENH"
-# gbos.cfg CAMERA_INTEL_LOWLIGHT_FRONT / _REAR="ISO_LO,ISO_HI,EXTRA": extra saturation in dim light (feeder
+# dessert.cfg CAMERA_INTEL_LOWLIGHT_FRONT / _REAR="ISO_LO,ISO_HI,EXTRA": extra saturation in dim light (feeder
 # --lowlight): none at ISO_LO and below, EXTRA at ISO_HI and above. Intel's tuning fades colour as the gain rises;
 # the front, which gets far less light, looked washed out indoors at night (ISO 688, chroma 3.2 vs 8.5-9 in
 # daylight; HANDOFF 2026-12-01). Default: front 150,800,50, rear none. 0 or off: none.

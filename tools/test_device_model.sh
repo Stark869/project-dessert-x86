@@ -41,8 +41,8 @@ grep -q '^ro.sf.lcd_density=180$' "$W/out.prop" && ok "DENSITY still applied" ||
 
 # the service that sets the Settings "Device name"
 H=$ROOT/usb/hook.sh
-grep -qF "settings put global device_name '\$DEVICE_MODEL'" "$H" && ok "hook: gbos_devname sets Settings.Global.device_name" || bad "hook: no device_name service"
-grep -qF 'start gbos_devname' "$H" && ok "hook: gbos_devname is started" || bad "hook: gbos_devname never started"
+grep -qF "settings put global device_name '\$DEVICE_MODEL'" "$H" && ok "hook: dessert_devname sets Settings.Global.device_name" || bad "hook: no device_name service"
+grep -qF 'start dessert_devname' "$H" && ok "hook: dessert_devname is started" || bad "hook: dessert_devname never started"
 sh -n "$H" && ok "sh -n hook.sh" || bad "syntax"
 
 echo "$n checks, $fail failed"

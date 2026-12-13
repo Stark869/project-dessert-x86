@@ -78,9 +78,9 @@ int main(void)
 	killed_child(0);
 	n = slurp(buf, sizeof(buf));
 	assert(n > 0 && buf[n - 1] == '\n');
-	assert(strstr(buf, " I gbos_fp : identify: status 0x00, score 27\n"));
-	assert(strstr(buf, " I gbos_fp : identify: status 0x00, score 81\n"));
-	assert(strstr(buf, " W gbos_fp : a warning\n"));
+	assert(strstr(buf, " I dessert_fp : identify: status 0x00, score 27\n"));
+	assert(strstr(buf, " I dessert_fp : identify: status 0x00, score 81\n"));
+	assert(strstr(buf, " W dessert_fp : a warning\n"));
 	assert(buf[2] == '-' && buf[5] == ' ' && buf[8] == ':' && buf[14] == '.');	/* MM-DD HH:MM:SS.mmm */
 
 	/* negative control: the same kill loses a buffered writer's lines */
@@ -99,7 +99,7 @@ int main(void)
 	android_lines = 0;
 	fp_log(4, "not in the file");
 	n = slurp(buf, sizeof(buf));
-	assert(n < 900 && buf[n - 1] == '\n' && strstr(buf, " E gbos_fp : xxx") && android_lines == 1);
+	assert(n < 900 && buf[n - 1] == '\n' && strstr(buf, " E dessert_fp : xxx") && android_lines == 1);
 	unlink(path);
 	puts("FP_LOG_TEST_PASS");
 	return 0;

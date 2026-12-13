@@ -6,7 +6,7 @@
 #
 # ota_extractor is update_engine's own payload code (every delta operation Google uses), a glibc Linux binary from the otatools.zip
 # of the AOSP CI build pinned in tools/ota_apply.py (~520 MB download once, cached in build/ota/). Android has no glibc, so the
-# runtime brings its own: Debian trixie's ld-linux-x86-64.so.2 + libc/libm/libdl/libpthread/librt (from the gbos-erofs image).
+# runtime brings its own: Debian trixie's ld-linux-x86-64.so.2 + libc/libm/libdl/libpthread/librt (from the dessert-erofs image).
 # The app runs  lib64/ld-linux-x86-64.so.2 --library-path lib64 bin/ota_extractor ...  as its own user.
 # Debug info is stripped (smaller set); the code is unchanged. Writes DEST/MANIFEST (sha256 of every file) and DEST/VERSION.
 set -e
@@ -36,9 +36,9 @@ while todo:
             system.add(n)
 open(os.path.join(t, 'system-libs'), 'w').write('\n'.join(sorted(system)) + '\n')
 EOF
-# glibc from Debian trixie (the gbos-erofs image), only the libraries the closure asked for
+# glibc from Debian trixie (the dessert-erofs image), only the libraries the closure asked for
 Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=:z
-docker run --rm -u "$(id -u):$(id -g)" -v "$T":/t$Z gbos-erofs sh -ec '
+docker run --rm -u "$(id -u):$(id -g)" -v "$T":/t$Z dessert-erofs sh -ec '
   for n in $(cat /t/system-libs); do cp -L /lib/x86_64-linux-gnu/$n /t/lib64/ 2>/dev/null || cp -L /lib64/$n /t/lib64/; done
   dpkg-query -W -f="glibc \${Version} (Debian libc6)\n" libc6 > /t/glibc-version'
 rm "$T/system-libs"

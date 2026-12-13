@@ -2,9 +2,9 @@
 # Latitude 7320 Detachable IPU6 camera bridges: front OV5678 (ov5675 driver) on /dev/video64 and
 # rear OV8856 on /dev/video65. Each sensor has its own ipu6-loopback process that converts raw
 # frames to YUYV (1920x1080 by default, CAMERA_SIZE) on a v4l2loopback device, exposed to Android's USB camera HAL through a
-# fake UVC sysfs identity. The front is required; the rear is optional (CAMERA_REAR=0 in gbos.cfg
+# fake UVC sysfs identity. The front is required; the rear is optional (CAMERA_REAR=0 in dessert.cfg
 # turns it off) and starts only once the front streams, so a rear failure never costs the front.
-# CAMERA_LIBCAMERA=1: the rear bridge feeds the gbOS libcamera plugin (gbos_ipu6.so, Google's
+# CAMERA_LIBCAMERA=1: the rear bridge feeds the Dessert libcamera plugin (dessert_ipu6.so, Google's
 # libcamera HAL) over a frame channel instead, which serves any stream size the app asks for.
 set -u
 
@@ -12,12 +12,12 @@ BOOT_ID=${1:-unknown}
 case "$BOOT_ID" in
     ''|*[!0-9]*) BOOT_ID=unknown ;;
 esac
-LOGDIR=/postinstall/gbos/logs/boot-$BOOT_ID
+LOGDIR=/postinstall/dessert/logs/boot-$BOOT_ID
 mkdir -p "$LOGDIR" || exit 1
 LOG=$LOGDIR/camera-bridge-setup.txt
 exec >> "$LOG" 2>&1
-LOOPBACK_LABEL=GBOS_IPU6_Camera
-REAR_LABEL=GBOS_IPU6_Rear_Camera
+LOOPBACK_LABEL=DESSERT_IPU6_Camera
+REAR_LABEL=DESSERT_IPU6_Rear_Camera
 # Rear USB identity (pid.codes test id, never a real camera). The front keeps Quanta 0408:4052,
 # which Google's internal_usb_camera_info.txtpb lists as FACING_FRONT; the rear entry is added below.
 REAR_USB_VID=1209
@@ -30,24 +30,24 @@ if ! grep -qx 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name 2>/dev/n
     exit 0
 fi
 
-# gbos.cfg is read for a few keys only (sourcing it would let its names clash with this script's).
-# GBOS_CAMERA_USB_FALLBACK=1 (set when this script restarts itself after the libcamera cameras
+# dessert.cfg is read for a few keys only (sourcing it would let its names clash with this script's).
+# DESSERT_CAMERA_USB_FALLBACK=1 (set when this script restarts itself after the libcamera cameras
 # failed, see below): CAMERA_LIBCAMERA reads as 0 for the rest of the boot.
 cfg() {
-    if [ "$1" = CAMERA_LIBCAMERA ] && [ "${GBOS_CAMERA_USB_FALLBACK:-0}" = 1 ]; then
+    if [ "$1" = CAMERA_LIBCAMERA ] && [ "${DESSERT_CAMERA_USB_FALLBACK:-0}" = 1 ]; then
         echo 0
         return 0
     fi
-    sed -n "s/^$1=//p" /postinstall/gbos/gbos.cfg 2>/dev/null | tail -n 1 | tr -d '\r'
+    sed -n "s/^$1=//p" /postinstall/dessert/dessert.cfg 2>/dev/null | tail -n 1 | tr -d '\r'
 }
 
-# Output size: 1920x1080 by default; CAMERA_SIZE=1280x720 or 640x480 in gbos.cfg (bridge builds in
+# Output size: 1920x1080 by default; CAMERA_SIZE=1280x720 or 640x480 in dessert.cfg (bridge builds in
 # installer/bin/<size>/, that size's descriptors and loopback bounds). It must be one of CameraX's
 # video qualities (SD 640x480, HD 1280x720, FHD 1920x1080): Google's camera app crashed (boot-18)
 # or stalled (boot-17) with 1280x960. Bridge, loopback bounds and descriptors must agree: the HAL
 # takes the size v4l2loopback lists.
 # --- output size (tools/test_ipu6_camera_bridge.sh runs this block) ---
-SURFACE=/postinstall/gbos/surface
+SURFACE=/postinstall/dessert/surface
 case "$(cfg CAMERA_SIZE)" in
     640x480) OUT_W=640 OUT_H=480 SIZE_DIR=/640x480 DESC_SUFFIX=-640x480 ;;
     1280x720) OUT_W=1280 OUT_H=720 SIZE_DIR=/1280x720 DESC_SUFFIX=-1280x720 ;;
@@ -65,8 +65,8 @@ if [ ! -s "$FRONT_DESC" ] && [ "$(cfg CAMERA_LIBCAMERA)" != both ]; then
 fi
 REAR=1
 [ "$(cfg CAMERA_REAR)" = 0 ] && REAR=0
-# CAMERA_LIBCAMERA=1 or both: the rear is the libcamera camera "camera1" (gbos_ipu6.so), fed by its
-# bridge over the frame channel (LC_REAR); =test: the test camera (gbos_test.so) takes its place.
+# CAMERA_LIBCAMERA=1 or both: the rear is the libcamera camera "camera1" (dessert_ipu6.so), fed by its
+# bridge over the frame channel (LC_REAR); =test: the test camera (dessert_test.so) takes its place.
 # Either way the USB rear is not exposed: Google's adapter publishes the libcamera camera as public
 # ID 1 (device@1.0/legacy/1), and CameraService then rejected the USB rear (device@1.0/usb/1, "ID 1
 # is already in use") on boot-17.
@@ -88,12 +88,12 @@ if [ "$REAR" = 1 ] && [ ! -s "$REAR_DESC" ]; then
     REAR=0
 fi
 echo "rear camera: $([ "$REAR" = 1 ] && echo "on, rotation $REAR_ROTATION" ||
-    { [ "$LC_REAR" = 1 ] && echo "libcamera (gbos_ipu6.so), rotation $REAR_ROTATION"; } || echo off)"
+    { [ "$LC_REAR" = 1 ] && echo "libcamera (dessert_ipu6.so), rotation $REAR_ROTATION"; } || echo off)"
 # CAMERA_LIBCAMERA=both: the front is the libcamera camera "camera0" too, so no camera is left on
 # the USB HAL: v4l2loopback is not loaded and no UVC identity is made. Both bridges are the 4:3
 # 1920x1440 builds (the plugin crops and scales to each stream; CAMERA_SIZE does not apply). If the
 # plugin cannot be used this boot (the crash guard below), the script restarts itself on the USB
-# route (GBOS_CAMERA_USB_FALLBACK=1), so the cameras never stay gone.
+# route (DESSERT_CAMERA_USB_FALLBACK=1), so the cameras never stay gone.
 # --- libcamera front (tools/test_ipu6_camera_bridge.sh runs this block) ---
 LC_FRONT=0
 FRONT_OUT=/dev/video64
@@ -101,11 +101,11 @@ if [ "$(cfg CAMERA_LIBCAMERA)" = both ]; then
     LC_FRONT=1
     FRONT_OUT=channel:camera0
     SIZE_DIR=/1920x1440
-    echo "front camera: libcamera (gbos_ipu6.so, frame channel $FRONT_OUT); v4l2loopback not used"
+    echo "front camera: libcamera (dessert_ipu6.so, frame channel $FRONT_OUT); v4l2loopback not used"
 fi
 # --- end of libcamera front ---
 # CAMERA_INTEL_HAL=front|rear|both: that libcamera camera is fed by Intel's IPU6 HAL (Intel's ISP
-# with the Windows tuning) instead of ipu6-loopback: gbos/ipu6hal/ipu6hal-camera.sh, started with the
+# with the Windows tuning) instead of ipu6-loopback: dessert/ipu6hal/ipu6hal-camera.sh, started with the
 # bridge's arguments, runs tools/ipu6hal's ipu6hal_feeder on the same frame channel. That folder is
 # stick-only (its root.tgz carries the proprietary Windows tuning; never in an update set). Needs the
 # libcamera route for that camera (CAMERA_LIBCAMERA=both for the front, 1 or both for the rear). A
@@ -113,14 +113,14 @@ fi
 # the rest of the boot, after its CSI2 links are released (Intel's HAL leaves them enabled and
 # ipu6-loopback refuses a linked CSI2: no camera on boots 31-40).
 # --- Intel HAL cameras (tools/test_ipu6_camera_bridge.sh runs this block) ---
-INTEL_DIR=${GBOS_IPU6HAL_DIR:-/postinstall/gbos/ipu6hal}
+INTEL_DIR=${DESSERT_IPU6HAL_DIR:-/postinstall/dessert/ipu6hal}
 INTEL_HAL=$INTEL_DIR/ipu6hal-camera.sh
 # The wrapper and the feeder (our own code) also ship in update sets, in installer/ipu6hal/: that copy is newer than the
-# pack's, so it is used, with root.tgz and the PSYS driver still taken from the pack (GBOS_IPU6HAL_PACK).
-INTEL_SHIPPED=${GBOS_IPU6HAL_SHIPPED:-/postinstall/gbos/installer/ipu6hal}
+# pack's, so it is used, with root.tgz and the PSYS driver still taken from the pack (DESSERT_IPU6HAL_PACK).
+INTEL_SHIPPED=${DESSERT_IPU6HAL_SHIPPED:-/postinstall/dessert/installer/ipu6hal}
 if [ -s "$INTEL_SHIPPED/ipu6hal-camera.sh" ] && [ -s "$INTEL_DIR/root.tgz" ]; then
     INTEL_HAL=$INTEL_SHIPPED/ipu6hal-camera.sh
-    export GBOS_IPU6HAL_PACK=$INTEL_DIR
+    export DESSERT_IPU6HAL_PACK=$INTEL_DIR
 fi
 INTEL_FRONT=0
 INTEL_REAR=0
@@ -156,12 +156,12 @@ fi
 # invalid values mean 0 (never stop; system suspend stays blocked while the cameras stream).
 IDLE_STOP=$(cfg CAMERA_IDLE_STOP)
 case "$IDLE_STOP" in
-    '') IDLE_STOP=0; echo "camera idle stop: off (set CAMERA_IDLE_STOP=15 in gbos.cfg to test it)" ;;
+    '') IDLE_STOP=0; echo "camera idle stop: off (set CAMERA_IDLE_STOP=15 in dessert.cfg to test it)" ;;
     *[!0-9]*) echo "WARNING: CAMERA_IDLE_STOP=$IDLE_STOP is not a number of seconds; idle stop off"; IDLE_STOP=0 ;;
     *) echo "camera idle stop: $IDLE_STOP s (0 = never)" ;;
 esac
 export IPU6_IDLE_STOP="$IDLE_STOP"
-# CAMERA_RAW_DUMP=N in gbos.cfg: each bridge saves up to N raw frames, about one second into an app's
+# CAMERA_RAW_DUMP=N in dessert.cfg: each bridge saves up to N raw frames, about one second into an app's
 # session, with the picture it made from it and its state, into this boot's log directory
 # (raw-<sensor>-<n>.{raw,yuyv,txt}, ~10-16 MB each; tools/ipu6_raw_render.c reads them). Off by default.
 RAW_DUMP=$(cfg CAMERA_RAW_DUMP)
@@ -183,7 +183,7 @@ if [ "$LC_FRONT" != 1 ]; then
         else
             set -- video_nr=64 "card_label=$LOOPBACK_LABEL" exclusive_caps=1
         fi
-        insmod /postinstall/gbos/kmod/v4l2loopback.ko "$@" \
+        insmod /postinstall/dessert/kmod/v4l2loopback.ko "$@" \
             min_width=$OUT_W max_width=$OUT_W min_height=$OUT_H max_height=$OUT_H || {
             status=$?
             echo "ERROR: v4l2loopback insmod failed (status $status)"
@@ -308,7 +308,7 @@ add_rear_facing() {
     cp "$CAMERA_INFO" "$info" || return 1
     cat >> "$info" <<'EOF'
 camera_modules {
-  key: "1209:0001" # gbOS: Latitude 7320 Detachable rear OV8856 (0BA801T3) via ipu6-loopback
+  key: "1209:0001" # Dessert: Latitude 7320 Detachable rear OV8856 (0BA801T3) via ipu6-loopback
   value {
     lens_info {
       available_focal_lengths: 2.83
@@ -348,18 +348,18 @@ EOF
 # libcamera plugins: Google's vendor image has a libcamera-based camera HAL (service
 # vendor.camera-provider-2-7-legacy-wrapper, ICameraProvider/legacy/0) that loads every .so in
 # /vendor/lib64/libcamera/pipeline as a pipeline handler; on this laptop it finds no camera. Our
-# plugins (installer/lib/libcamera-pipeline, tools/build_libcamera_gbos.sh) are added through a
+# plugins (installer/lib/libcamera-pipeline, tools/build_libcamera_dessert.sh) are added through a
 # copy of that directory (Google's own plugins included) bind-mounted over it, then the service
-# is restarted. Step 1 is gbos_test.so, an external test camera with moving colour bars.
-# Off unless gbos.cfg sets CAMERA_LIBCAMERA=1: on boot-16 (2026-11-20) gbos_test.so's EXTERNAL camera
+# is restarted. Step 1 is dessert_test.so, an external test camera with moving colour bars.
+# Off unless dessert.cfg sets CAMERA_LIBCAMERA=1: on boot-16 (2026-11-20) dessert_test.so's EXTERNAL camera
 # reported PRESENT while the legacy wrapper was still in setCallbacks, the wrapper crashed
 # (HandleCameraDeviceStatusChange, null pointer) 23 times in 2 minutes, and no app could open the USB
 # cameras meanwhile. Until the plugin is fixed, the vendor directory is left alone by default.
-# Since 2026-11-20 there are two plugins and one is added: CAMERA_LIBCAMERA=1 gbos_ipu6.so (the real
-# rear camera), CAMERA_LIBCAMERA=test gbos_test.so (colour bars). Both are INTERNAL "camera1".
+# Since 2026-11-20 there are two plugins and one is added: CAMERA_LIBCAMERA=1 dessert_ipu6.so (the real
+# rear camera), CAMERA_LIBCAMERA=test dessert_test.so (colour bars). Both are INTERNAL "camera1".
 LIBCAMERA_PIPE=/vendor/lib64/libcamera/pipeline
-LIBCAMERA_PLUGINS=/postinstall/gbos/installer/lib/libcamera-pipeline
-LIBCAMERA_COPY=/data/local/tmp/gbos-libcamera-pipeline
+LIBCAMERA_PLUGINS=/postinstall/dessert/installer/lib/libcamera-pipeline
+LIBCAMERA_COPY=/data/local/tmp/dessert-libcamera-pipeline
 LIBCAMERA_SERVICE=vendor.camera-provider-2-7-legacy-wrapper
 LIBCAMERA_PROCESS=android.hardware.camera.provider@2.7-service-legacy-wrapper
 LIBCAMERA_SETTLE_S=3	# seconds after the restart before the first look
@@ -375,10 +375,10 @@ libcamera_service_stable() {
 }
 add_libcamera_plugins() {
     case "$(cfg CAMERA_LIBCAMERA)" in
-        1|both) set -- "$LIBCAMERA_PLUGINS"/gbos_ipu6.so ;;
-        test) set -- "$LIBCAMERA_PLUGINS"/gbos_test.so ;;
+        1|both) set -- "$LIBCAMERA_PLUGINS"/dessert_ipu6.so ;;
+        test) set -- "$LIBCAMERA_PLUGINS"/dessert_test.so ;;
         *)
-            echo "libcamera plugins: off (CAMERA_LIBCAMERA=1 in gbos.cfg for the libcamera rear camera, =both for both cameras, =test for the test camera)"
+            echo "libcamera plugins: off (CAMERA_LIBCAMERA=1 in dessert.cfg for the libcamera rear camera, =both for both cameras, =test for the test camera)"
             return 0 ;;
     esac
     if [ ! -f "$1" ]; then
@@ -450,11 +450,11 @@ if [ "$LC_FRONT" != 1 ]; then
     [ "$?" = 2 ] && exit 1
 fi
 
-# OV5678_WINDOWS_ISP=1 in gbos.cfg: the front sensor gets the Windows driver's
+# OV5678_WINDOWS_ISP=1 in dessert.cfg: the front sensor gets the Windows driver's
 # 0x5000/0x3d8c/0x3d8d values when its bridge starts streaming (A/B test, see
 # docs/ov5678-windows-vs-linux.md). The rebuilt ov5675.ko provides the parameter and logs
-# the values in effect ("gbos: Windows ISP values") in the kernel log.
-WINISP=/sys/module/ov5675/parameters/gbos_windows_isp
+# the values in effect ("dessert: Windows ISP values") in the kernel log.
+WINISP=/sys/module/ov5675/parameters/dessert_windows_isp
 if [ "$(cfg OV5678_WINDOWS_ISP)" = 1 ]; then
     if [ -w "$WINISP" ] && echo Y > "$WINISP"; then
         echo "OV5678 Windows ISP values: on"
@@ -466,15 +466,15 @@ elif [ -e "$WINISP" ]; then
     echo "OV5678 Windows ISP values: off"
 fi
 
-BRIDGE_CPU=/postinstall/gbos/installer/bin$SIZE_DIR/ipu6-loopback
-BRIDGE_GPU=/postinstall/gbos/installer/bin$SIZE_DIR/vulkan/ipu6-loopback
+BRIDGE_CPU=/postinstall/dessert/installer/bin$SIZE_DIR/ipu6-loopback
+BRIDGE_GPU=/postinstall/dessert/installer/bin$SIZE_DIR/vulkan/ipu6-loopback
 if [ ! -x "$BRIDGE_CPU" ]; then
     echo "ERROR: missing IPU6 loopback bridge binary"
     exit 1
 fi
 # Converter: the Android-native build does the per-pixel work on the GPU (Vulkan compute; same
 # picture as the CPU converter). It is used only when it starts and finds a Vulkan GPU
-# (--probe-gpu); CAMERA_GPU=0 in gbos.cfg keeps the static CPU build. A GPU bridge that fails to
+# (--probe-gpu); CAMERA_GPU=0 in dessert.cfg keeps the static CPU build. A GPU bridge that fails to
 # start, or exits later, is replaced by the CPU build (start_bridge below, and the supervisor).
 # --- converter choice (tools/test_ipu6_camera_bridge.sh runs this block) ---
 BRIDGE=$BRIDGE_CPU
@@ -495,7 +495,7 @@ fi
 # Optional colour matrices and lens shading extracted from each module's Windows tuning file
 # (tools/extract_aiqb_ccm.py): ov5678_* (front) and ov8856_* (rear). Proprietary data: only ever
 # on the stick, never in git.
-CAL=/postinstall/gbos/camera
+CAL=/postinstall/dessert/camera
 [ -d "$CAL" ] || CAL=
 if pgrep -f '/ipu6-loopback ' >/dev/null 2>&1; then
     echo "ERROR: bridge is already running outside this init service"
@@ -561,8 +561,8 @@ REAR_BRIDGE_CPU=$BRIDGE_CPU
 REAR_BRIDGE_GPU=$BRIDGE_GPU
 REAR_OUT=/dev/video65
 if [ "$LC_REAR" = 1 ]; then
-    REAR_BRIDGE_CPU=/postinstall/gbos/installer/bin/1920x1440/ipu6-loopback
-    REAR_BRIDGE_GPU=/postinstall/gbos/installer/bin/1920x1440/vulkan/ipu6-loopback
+    REAR_BRIDGE_CPU=/postinstall/dessert/installer/bin/1920x1440/ipu6-loopback
+    REAR_BRIDGE_GPU=/postinstall/dessert/installer/bin/1920x1440/vulkan/ipu6-loopback
     REAR_OUT=channel:camera1
     if [ ! -x "$REAR_BRIDGE_CPU" ]; then
         echo "WARNING: missing $REAR_BRIDGE_CPU; libcamera rear camera off"
@@ -620,7 +620,7 @@ if ! add_libcamera_plugins && [ "$LC_FRONT" = 1 ]; then
         kill "$pid" 2>/dev/null
         wait "$pid" 2>/dev/null
     done
-    GBOS_CAMERA_USB_FALLBACK=1 exec /system/bin/sh "$0" "$BOOT_ID"
+    DESSERT_CAMERA_USB_FALLBACK=1 exec /system/bin/sh "$0" "$BOOT_ID"
 fi
 killall -9 android.hardware.camera.provider-usb-service.android-desktop 2>/dev/null || true
 killall -9 cameraserver 2>/dev/null || true

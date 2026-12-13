@@ -1,15 +1,15 @@
-# Hardware test: Android's front camera ("camera0" of the gbOS libcamera plugin) fed by Intel's IPU6
+# Hardware test: Android's front camera ("camera0" of the Dessert libcamera plugin) fed by Intel's IPU6
 # HAL instead of our ipu6-loopback bridge. Run once as root through RUN_SH_BACKCHANNEL (copy to the
-# stick as gbos/run.sh); needs CAMERA_LIBCAMERA=both in gbos.cfg (camera0 is then registered at
-# boot from the bridge's channel) and gbos/ipu6hal-test/{root.tgz,intel-ipu6-psys.ko}.
+# stick as dessert/run.sh); needs CAMERA_LIBCAMERA=both in dessert.cfg (camera0 is then registered at
+# boot from the bridge's channel) and dessert/ipu6hal-test/{root.tgz,intel-ipu6-psys.ko}.
 # Steps: wait until our camera bridge is ready (the plugin has registered camera0), load PSYS, stop
-# the bridges (service gbos_camera: front AND rear, so the rear camera is off for this boot),
+# the bridges (service dessert_camera: front AND rear, so the rear camera is off for this boot),
 # unpack the small Linux root, bind /dev /sys /proc, and leave ipu6hal_feeder running in it on
-# @gbos-camera:camera0. The plugin reconnects to that name every 500 ms while the app has the
+# @dessert-camera:camera0. The plugin reconnects to that name every 500 ms while the app has the
 # camera open, so it picks up the feeder by itself. The feeder runs until shutdown; the binds stay.
 # Output: run.log (this script), ipu6hal-feeder.txt (the feeder), feeder-dmesg.txt (at 3 and 10 min).
 L=$(dirname "$0")
-T=/postinstall/gbos/ipu6hal-test
+T=/postinstall/dessert/ipu6hal-test
 R=/data/local/tmp/ipu6root
 echo "== ipu6 HAL feeder $(date) on $(uname -r) $(sed -n 's/.*\(#[0-9]*\).*/\1/p' /proc/version)"
 ls -l $T 2>&1
@@ -20,12 +20,12 @@ grep -q 'Bridge ready' $L/camera-bridge-setup.txt 2>/dev/null || echo "WARNING: 
 if ! grep -q '^intel_ipu6_psys ' /proc/modules; then insmod $T/intel-ipu6-psys.ko; echo "insmod psys: $?"; fi
 ls -l /dev/ipu-psys0 2>&1
 echo "== stopping our camera bridges"
-stop gbos_camera; sleep 4
+stop dessert_camera; sleep 4
 ps -A | grep -E 'ipu6-loopback|camera-bridge' || echo "bridges stopped"
-grep '@gbos-camera:' /proc/net/unix || echo "no frame channel left"
+grep '@dessert-camera:' /proc/net/unix || echo "no frame channel left"
 if grep -q " $R/" /proc/mounts; then
 	echo "STOP: $R still has mounts from an earlier run:"; grep " $R/" /proc/mounts
-	start gbos_camera; exit 1
+	start dessert_camera; exit 1
 fi
 rm -rf $R; mkdir -p $R
 tar -xzf $T/root.tgz -C $R; echo "unpack: $? ($(du -sh $R | cut -f1))"
@@ -43,8 +43,8 @@ echo "== starting the feeder"
 	done
 ) >> $L/ipu6hal-feeder.txt 2>&1 < /dev/null &
 i=0
-while ! grep -q '@gbos-camera:camera0' /proc/net/unix && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
-grep '@gbos-camera:' /proc/net/unix || echo "ERROR: the feeder is not listening"
+while ! grep -q '@dessert-camera:camera0' /proc/net/unix && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
+grep '@dessert-camera:' /proc/net/unix || echo "ERROR: the feeder is not listening"
 cat $L/ipu6hal-feeder.txt
 ps -A | grep ipu6hal_feeder
 (for t in 180 420; do sleep $t; dmesg | grep -v 'avc:' | grep -i -E 'ipu|psys|isys|csi|ov5675|error|fail|bug|oops|call trace' > $L/feeder-dmesg.txt; done) < /dev/null > /dev/null 2>&1 &

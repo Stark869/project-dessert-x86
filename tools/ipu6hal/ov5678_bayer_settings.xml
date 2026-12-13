@@ -1,5 +1,5 @@
   <!--
-    gbOS86: OV5678 (2592x1944 RGB-IR) on the HAL's own Tiger Lake RGB-IR graph 100204 (Bayer
+    Project Dessert x86: OV5678 (2592x1944 RGB-IR) on the HAL's own Tiger Lake RGB-IR graph 100204 (Bayer
     processing; Intel tested it with the RGB-IR OV01A1S), 1920x1080 NV12 out. Written by hand
     (2026-11-28): the shared kernels' sizes are the Windows OV5678 settings' (graph 100004, key
     8005); the Bayer-path ones follow Intel's ov01a1s 100204 settings (Tiger Lake: padder/crop
@@ -104,7 +104,7 @@
   </post_gdc_video_bayer>
 </settings>
   <!--
-    gbOS86 (2026-11-29): the same pipeline over the 4:3 band of the sensor, working size 2560x1920
+    Project Dessert x86 (2026-11-29): the same pipeline over the 4:3 band of the sensor, working size 2560x1920
     (crop 16 left/right, 12 top/bottom; statistics sis_a 320x240, sis_b 162x120, as Windows' OV5678
     keys 8006/8007), so 4:3 streams are no longer cropped from 16:9 and upscaled.
     8006: one output, 1920x1440 (display path, scaled).

@@ -359,7 +359,7 @@ static int run_as(const struct session_target *t, const char *name, int is_root,
 	struct exec_spec spec = { t->init_pid, t->cgroup_dir, c->argv, t->envp, is_root ? "/" : t->home, id, id,
 				  0, 0, 0, t->id_base, t->env->is_rootless };
 	if (t->ops->exec_in(t->env, &spec, &pty, &pid, error, sizeof error)) {
-		fprintf(stderr, "gbos-linuxd: session %s: %s\n", name, error);
+		fprintf(stderr, "dessert-linuxd: session %s: %s\n", name, error);
 		return 0;
 	}
 	return 1;
@@ -378,7 +378,7 @@ static int start_piece(const struct session_target *t, const struct piece *p)
 		if (find_launcher_programs(t, &p->launchers[i], paths))
 			continue;
 		if (p->prepare && p->prepare(t)) {
-			fprintf(stderr, "gbos-linuxd: session %s: could not write its files\n", p->name);
+			fprintf(stderr, "dessert-linuxd: session %s: could not write its files\n", p->name);
 			return 0;
 		}
 		p->launchers[i].build(&c, paths);

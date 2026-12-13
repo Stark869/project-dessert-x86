@@ -1,9 +1,9 @@
 #!/bin/sh
-# Shell unit test of the CPU power / temperature pieces (ported from itakosu55/gbos-x86-dynabook cba560b, HANDOFF.md 2026-11-30), against fake sysfs trees (no root, nothing touches the machine):
-#   gbos_long_modaliases (usb/hwdetect.sh)   modules that busybox modprobe cannot match on a long modalias (x86_pkg_temp_thermal, dell_laptop)
-#   gbos_cpu_power       (usb/optimize.sh)   governor/EPP hand-back to Google's powertool, software-rendering "performance"
-#   gbos_thermal_config  (usb/hook.sh)       the thermal HAL config, only with an x86_pkg_temp zone
-# plus the packaging and gbos.rc wiring around them.
+# Shell unit test of the CPU power / temperature pieces (ported from itakosu55/project-dessert-x86-dynabook cba560b, HANDOFF.md 2026-11-30), against fake sysfs trees (no root, nothing touches the machine):
+#   dessert_long_modaliases (usb/hwdetect.sh)   modules that busybox modprobe cannot match on a long modalias (x86_pkg_temp_thermal, dell_laptop)
+#   dessert_cpu_power       (usb/optimize.sh)   governor/EPP hand-back to Google's powertool, software-rendering "performance"
+#   dessert_thermal_config  (usb/hook.sh)       the thermal HAL config, only with an x86_pkg_temp zone
+# plus the packaging and dessert.rc wiring around them.
 #   sh tools/test_power.sh        (also: busybox sh tools/test_power.sh)
 # Each function is pulled out of its script between its marker comments, so what is tested is what boots. Prints POWER_TEST_PASS.
 set -u
@@ -21,7 +21,7 @@ block() { # file start-marker end-marker
 
 # ---------------------------------------------------------------- long modaliases
 block "$U/hwdetect.sh" "long modaliases" "end long modaliases"
-# Alias lines as depmod writes them for kernel 6.18.21-gbos-whl (usb/modules/.../modules.alias).
+# Alias lines as depmod writes them for kernel 6.18.21-dessert-whl (usb/modules/.../modules.alias).
 cat > "$T/modules.alias" <<'EOF'
 alias cpu:type:x86,ven0000fam*mod*:feature:*01C6* x86_pkg_temp_thermal
 alias cpu:type:x86,ven0000fam0006mod00BA:feature:* intel_rapl_common
@@ -39,19 +39,19 @@ CPU_NOPTS="cpu:type:x86,ven0000fam0006mod008C:feature:$feat,"           # Tiger 
 DMI_DELL="dmi:bvnDellInc.:bvr1.31.0:bd06/05/2024:br1.31:svnDellInc.:pnVostro3400:pvr:rvnDellInc.:rn0ABCDE:rvrA00:cvnDellInc.:ct10:cvr:sku0A20:"
 PCI="pci:v00008086d0000A0E8sv00001179sd00000001bc0Csc80i00"
 ACPI="acpi:INT3400:"
-got=$(printf '%s\n' "$CPU_RPL" "$DMI_DELL" "$PCI" "$ACPI" | gbos_long_modaliases | tr '\n' ' ')
-[ "$got" = "intel_rapl_common x86_pkg_temp_thermal " ] && ok "long CPU modalias -> $got(DMI left to gbos_dmi_modules)" || bad "long CPU + DMI modaliases: got '$got'"
-got=$(printf '%s\n' "$CPU_NOPTS" | gbos_long_modaliases | tr '\n' ' ')
+got=$(printf '%s\n' "$CPU_RPL" "$DMI_DELL" "$PCI" "$ACPI" | dessert_long_modaliases | tr '\n' ' ')
+[ "$got" = "intel_rapl_common x86_pkg_temp_thermal " ] && ok "long CPU modalias -> $got(DMI left to dessert_dmi_modules)" || bad "long CPU + DMI modaliases: got '$got'"
+got=$(printf '%s\n' "$CPU_NOPTS" | dessert_long_modaliases | tr '\n' ' ')
 [ "$got" = "intel_rapl_common " ] && ok "CPU without feature 01C6 -> $got(no x86_pkg_temp_thermal)" || bad "CPU without 01C6: got '$got'"
-got=$(printf '%s\n' "$PCI" "$ACPI" | gbos_long_modaliases)
+got=$(printf '%s\n' "$PCI" "$ACPI" | dessert_long_modaliases)
 [ -z "$got" ] && ok "short modaliases are left to busybox modprobe" || bad "short modaliases: got '$got'"
 [ ${#PCI} -le 55 ] && [ ${#CPU_RPL} -gt 55 ] && ok "fixture lengths (pci ${#PCI}, cpu ${#CPU_RPL} characters)" || bad "fixture lengths"
-grep -q 'gbos_long_modaliases' "$U/hwdetect.sh" && grep -q 'modprobe -a -q -b \$GBOS_LONG_MODS' "$U/hwdetect.sh" \
-  && ok "gbos_coldplug_pass loads them by name, blacklist applied (-b)" || bad "gbos_coldplug_pass does not use gbos_long_modaliases"
-# gbos_hwdetect runs "gbos_coldplug && gbos_wait_devices": a trailing "[ -n ... ] && log" would return 1 when nothing matched.
-for fn in gbos_coldplug; do
+grep -q 'dessert_long_modaliases' "$U/hwdetect.sh" && grep -q 'modprobe -a -q -b \$DESSERT_LONG_MODS' "$U/hwdetect.sh" \
+  && ok "dessert_coldplug_pass loads them by name, blacklist applied (-b)" || bad "dessert_coldplug_pass does not use dessert_long_modaliases"
+# dessert_hwdetect runs "dessert_coldplug && dessert_wait_devices": a trailing "[ -n ... ] && log" would return 1 when nothing matched.
+for fn in dessert_coldplug; do
   sed -n "/^$fn() {/,/^}/p" "$U/hwdetect.sh" | tail -n 2 | head -n 1 | grep -q '^  return 0$' \
-    && ok "$fn ends with return 0" || bad "$fn does not end with return 0 (gbos_wait_devices would be skipped)"
+    && ok "$fn ends with return 0" || bad "$fn does not end with return 0 (dessert_wait_devices would be skipped)"
 done
 
 # ---------------------------------------------------------------- CPU governor / EPP
@@ -73,7 +73,7 @@ state() { # every policy's governor/EPP, de-duplicated
 }
 cpu() { # name mode driver gov epp avail expected
   mkcpu "$3" "$4" "$5" "$6"
-  gbos_cpu_power "$2"
+  dessert_cpu_power "$2"
   got=$(state)
   if [ "$got" = "$7 " ]; then ok "$1: $2 -> $got"; else bad "$1: $2: wanted '$7', got '$got'"; fi
 }
@@ -91,16 +91,16 @@ cpu "acpi-cpufreq, performance"     guard       acpi-cpufreq performance -      
 cpu "acpi-cpufreq, no schedutil"    balanced    acpi-cpufreq performance -                   "ondemand powersave performance" "ondemand/-"
 cpu "intel_cpufreq (passive)"       balanced    intel_cpufreq powersave  -                   "$ACPIG" "schedutil/-"
 cpu "acpi-cpufreq, software"        performance acpi-cpufreq schedutil   -                   "$ACPIG" "performance/-"
-mkcpu intel_pstate performance performance "$PST" 16; gbos_cpu_power balanced
-grep -q '^gbos-cpu: balanced: 16 cpufreq policies: intel_pstate powersave/balance_performance$' "$KMSG" \
+mkcpu intel_pstate performance performance "$PST" 16; dessert_cpu_power balanced
+grep -q '^dessert-cpu: balanced: 16 cpufreq policies: intel_pstate powersave/balance_performance$' "$KMSG" \
   && ok "kernel log line: $(cat "$KMSG")" || bad "kernel log line: '$(cat "$KMSG" 2>/dev/null)'"
 # hybrid CPU with one policy left alone (EPP changed by someone else): both settings named
 mkcpu intel_pstate performance performance "$PST" 3; echo power > "$T/cpufreq/policy2/energy_performance_preference"; echo powersave > "$T/cpufreq/policy2/scaling_governor"
-gbos_cpu_power balanced
-grep -q '^gbos-cpu: balanced: 3 cpufreq policies: intel_pstate powersave/balance_performance, intel_pstate powersave/power$' "$KMSG" \
+dessert_cpu_power balanced
+grep -q '^dessert-cpu: balanced: 3 cpufreq policies: intel_pstate powersave/balance_performance, intel_pstate powersave/power$' "$KMSG" \
   && ok "kernel log line, mixed policies: $(cat "$KMSG")" || bad "kernel log line, mixed: '$(cat "$KMSG" 2>/dev/null)'"
-rm -rf "$T/cpufreq"; mkdir -p "$T/cpufreq"; gbos_cpu_power balanced
-grep -q '^gbos-cpu: balanced: 0 cpufreq policies' "$KMSG" && ok "no cpufreq at all: nothing written, logged" || bad "no cpufreq: '$(cat "$KMSG")'"
+rm -rf "$T/cpufreq"; mkdir -p "$T/cpufreq"; dessert_cpu_power balanced
+grep -q '^dessert-cpu: balanced: 0 cpufreq policies' "$KMSG" && ok "no cpufreq at all: nothing written, logged" || bad "no cpufreq: '$(cat "$KMSG")'"
 
 # ---------------------------------------------------------------- power mode (platform profile)
 block "$U/optimize.sh" "power mode" "end power mode"
@@ -120,48 +120,48 @@ PPSYS=$T/pp; CPUFREQ=$T/ppcpu
 prof() { cat "$DP/profile"; }
 epp() { cat "$T/ppcpu/policy1/energy_performance_preference"; }
 pp_tree
-gbos_power_mode quiet; [ "$(prof)" = quiet ] && [ "$(epp)" = balance_power ] && [ "$(cat "$T/pp/class/platform-profile/platform-profile-0/profile")" = balanced ] \
+dessert_power_mode quiet; [ "$(prof)" = quiet ] && [ "$(epp)" = balance_power ] && [ "$(cat "$T/pp/class/platform-profile/platform-profile-0/profile")" = balanced ] \
   && ok "power mode quiet: dell-pc set (not the SoC slider), EPP balance_power" || bad "power mode quiet ($(prof), $(epp))"
-grep -q '^gbos-power: quiet: dell-pc balanced -> quiet, EPP balance_power (choices: balanced cool quiet performance)$' "$KMSG" && ok "power mode: one kernel log line" || bad "power mode log: $(cat "$KMSG")"
-gbos_power_mode performance; [ "$(prof)" = performance ] && [ "$(epp)" = performance ] && ok "power mode performance" || bad "power mode performance"
-gbos_power_mode balanced; [ "$(prof)" = balanced ] && [ "$(epp)" = balance_performance ] && ok "power mode balanced" || bad "power mode balanced"
-pp_tree "balanced low-power performance"; gbos_power_mode cool; [ "$(prof)" = low-power ] && ok "power mode cool falls back to low-power" || bad "cool fallback ($(prof))"
-pp_tree "balanced performance"; gbos_power_mode quiet; [ "$(prof)" = balanced ] && ok "power mode quiet without quiet/cool: balanced" || bad "quiet fallback ($(prof))"
-pp_tree "low-power performance" performance; gbos_power_mode balanced; [ "$(prof)" = performance ] && grep -q "none of 'balanced' in 'low-power performance', performance kept" "$KMSG" \
+grep -q '^dessert-power: quiet: dell-pc balanced -> quiet, EPP balance_power (choices: balanced cool quiet performance)$' "$KMSG" && ok "power mode: one kernel log line" || bad "power mode log: $(cat "$KMSG")"
+dessert_power_mode performance; [ "$(prof)" = performance ] && [ "$(epp)" = performance ] && ok "power mode performance" || bad "power mode performance"
+dessert_power_mode balanced; [ "$(prof)" = balanced ] && [ "$(epp)" = balance_performance ] && ok "power mode balanced" || bad "power mode balanced"
+pp_tree "balanced low-power performance"; dessert_power_mode cool; [ "$(prof)" = low-power ] && ok "power mode cool falls back to low-power" || bad "cool fallback ($(prof))"
+pp_tree "balanced performance"; dessert_power_mode quiet; [ "$(prof)" = balanced ] && ok "power mode quiet without quiet/cool: balanced" || bad "quiet fallback ($(prof))"
+pp_tree "low-power performance" performance; dessert_power_mode balanced; [ "$(prof)" = performance ] && grep -q "none of 'balanced' in 'low-power performance', performance kept" "$KMSG" \
   && ok "a mode the laptop lacks entirely: profile kept, logged" || bad "missing mode: $(cat "$KMSG")"
-pp_tree; echo performance > "$DP/profile"; echo 'ro.gbos.cpu_performance=1' > "$PROPS"; gbos_power_mode quiet; [ "$(epp)" = balance_performance ] && [ "$(prof)" = quiet ] \
+pp_tree; echo performance > "$DP/profile"; echo 'ro.dessert.cpu_performance=1' > "$PROPS"; dessert_power_mode quiet; [ "$(epp)" = balance_performance ] && [ "$(prof)" = quiet ] \
   && ok "CPU_PERFORMANCE=1: EPP left alone" || bad "CPU_PERFORMANCE EPP ($(epp))"
-pp_tree; gbos_power_mode off; [ "$(prof)" = balanced ] && [ ! -s "$KMSG" ] && ok "power mode off: nothing" || bad "power mode off"
+pp_tree; dessert_power_mode off; [ "$(prof)" = balanced ] && [ ! -s "$KMSG" ] && ok "power mode off: nothing" || bad "power mode off"
 # auto: Battery Saver only
 pp_tree "balanced cool quiet performance" performance
-SLIDER="balanced 1 4" gbos_power_mode auto; [ "$(prof)" = performance ] && [ "$(epp)" = balance_performance ] && [ ! -s "$KMSG" ] && ok "auto, default slider: the laptop's profile and EPP stay, nothing logged" || bad "auto default"
-SLIDER=performance gbos_power_mode auto; [ "$(prof)" = performance ] && [ ! -s "$KMSG" ] && ok "auto, launch boost: ignored, nothing logged" || bad "auto boost"
-SLIDER="balanced 4 2" gbos_power_mode auto; [ "$(prof)" = quiet ] && [ "$(epp)" = balance_power ] && [ "$(getprop persist.sys.gbos.pp_normal)" = performance ] \
+SLIDER="balanced 1 4" dessert_power_mode auto; [ "$(prof)" = performance ] && [ "$(epp)" = balance_performance ] && [ ! -s "$KMSG" ] && ok "auto, default slider: the laptop's profile and EPP stay, nothing logged" || bad "auto default"
+SLIDER=performance dessert_power_mode auto; [ "$(prof)" = performance ] && [ ! -s "$KMSG" ] && ok "auto, launch boost: ignored, nothing logged" || bad "auto boost"
+SLIDER="balanced 4 2" dessert_power_mode auto; [ "$(prof)" = quiet ] && [ "$(epp)" = balance_power ] && [ "$(getprop persist.sys.dessert.pp_normal)" = performance ] \
   && ok "auto, Battery Saver (balanced 4 2): quiet, the previous profile saved" || bad "auto saver ($(prof))"
-: > "$KMSG"; SLIDER="balanced 4 2" gbos_power_mode auto; [ ! -s "$KMSG" ] && ok "auto, Battery Saver again: already done, nothing logged" || bad "auto saver repeat"
-SLIDER=performance gbos_power_mode auto; [ "$(prof)" = quiet ] && ok "auto, boost during Battery Saver: stays quiet" || bad "auto boost in saver"
-SLIDER="balanced 1 4" gbos_power_mode auto; [ "$(prof)" = performance ] && [ "$(epp)" = performance ] && [ "$(getprop persist.sys.gbos.pp_low)" = 0 ] \
+: > "$KMSG"; SLIDER="balanced 4 2" dessert_power_mode auto; [ ! -s "$KMSG" ] && ok "auto, Battery Saver again: already done, nothing logged" || bad "auto saver repeat"
+SLIDER=performance dessert_power_mode auto; [ "$(prof)" = quiet ] && ok "auto, boost during Battery Saver: stays quiet" || bad "auto boost in saver"
+SLIDER="balanced 1 4" dessert_power_mode auto; [ "$(prof)" = performance ] && [ "$(epp)" = performance ] && [ "$(getprop persist.sys.dessert.pp_low)" = 0 ] \
   && ok "auto, Battery Saver off: back to the saved profile" || bad "auto restore ($(prof))"
 # shut down during Battery Saver: the firmware keeps quiet; the next boot (default slider) restores
-SLIDER="low-power" gbos_power_mode auto; [ "$(prof)" = quiet ] || bad "auto low-power"
+SLIDER="low-power" dessert_power_mode auto; [ "$(prof)" = quiet ] || bad "auto low-power"
 sed -i '/^vendor/d' "$PROPS"   # a restart: persist.* stay, the profile stays quiet in the firmware
-SLIDER="balanced 1 4" gbos_power_mode auto; [ "$(prof)" = performance ] && ok "auto after a shutdown in Battery Saver: profile restored at the next boot" || bad "auto after restart ($(prof))"
+SLIDER="balanced 1 4" dessert_power_mode auto; [ "$(prof)" = performance ] && ok "auto after a shutdown in Battery Saver: profile restored at the next boot" || bad "auto after restart ($(prof))"
 # a user change while not in Battery Saver is respected next time
-echo cool > "$DP/profile"; SLIDER="balanced 4 2" gbos_power_mode auto; SLIDER="balanced 1 4" gbos_power_mode auto
+echo cool > "$DP/profile"; SLIDER="balanced 4 2" dessert_power_mode auto; SLIDER="balanced 1 4" dessert_power_mode auto
 [ "$(prof)" = cool ] && ok "auto: a profile changed outside Battery Saver is the one restored" || bad "auto user change ($(prof))"
 # legacy file only, and no profile at all
 rm -rf "$T/pp/class"; echo "quiet balanced performance" > "$T/pp/firmware/acpi/platform_profile_choices"; echo balanced > "$T/pp/firmware/acpi/platform_profile"
-gbos_power_mode quiet; [ "$(cat "$T/pp/firmware/acpi/platform_profile")" = quiet ] && ok "legacy /sys/firmware/acpi/platform_profile" || bad "legacy platform_profile"
-rm -rf "$T/pp/firmware"; : > "$KMSG"; gbos_power_mode quiet; grep -q 'no platform profile on this laptop' "$KMSG" && ok "no platform profile: logged, nothing else" || bad "no platform profile"
+dessert_power_mode quiet; [ "$(cat "$T/pp/firmware/acpi/platform_profile")" = quiet ] && ok "legacy /sys/firmware/acpi/platform_profile" || bad "legacy platform_profile"
+rm -rf "$T/pp/firmware"; : > "$KMSG"; dessert_power_mode quiet; grep -q 'no platform profile on this laptop' "$KMSG" && ok "no platform profile: logged, nothing else" || bad "no platform profile"
 unset -f getprop setprop; unset PPSYS CPUFREQ KMSG
-grep -q '^service gbos_powermode /system/bin/sh /postinstall/gbos/optimize.sh mode$' "$U/hook.sh" && grep -q '^on property:vendor.powerhal.socslider=\*$' "$U/hook.sh" \
-  && grep -q '^on property:vendor.powertool.init=1$' "$U/hook.sh" && grep -q 'echo "ro.gbos.power_mode=' "$U/hook.sh" && ok "gbos.rc: gbos_powermode after powertool and on each slider move" || bad "power mode wiring"
+grep -q '^service dessert_powermode /system/bin/sh /postinstall/dessert/optimize.sh mode$' "$U/hook.sh" && grep -q '^on property:vendor.powerhal.socslider=\*$' "$U/hook.sh" \
+  && grep -q '^on property:vendor.powertool.init=1$' "$U/hook.sh" && grep -q 'echo "ro.dessert.power_mode=' "$U/hook.sh" && ok "dessert.rc: dessert_powermode after powertool and on each slider move" || bad "power mode wiring"
 
 # ---------------------------------------------------------------- thermal HAL config
 block "$U/hook.sh" "thermal HAL config" "end thermal HAL config"
 mktz() { rm -rf "$T/thermal"; i=0; for t in "$@"; do mkdir -p "$T/thermal/thermal_zone$i"; echo "$t" > "$T/thermal/thermal_zone$i/type"; i=$((i+1)); done; THERMAL=$T/thermal; }
 mktz acpitz acpitz iwlwifi_1 x86_pkg_temp
-if gbos_thermal_config > "$T/tc.json"; then
+if dessert_thermal_config > "$T/tc.json"; then
   if command -v python3 >/dev/null 2>&1; then
     chk=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d["Sensors"]; assert len(s)==1, s; s=s[0]
 assert s["Name"]=="x86_pkg_temp" and s["Type"]=="CPU" and s["Multiplier"]==0.001 and s["Monitor"] is False, s
@@ -172,19 +172,19 @@ assert s["HotThreshold"]==["NAN"]*7, s["HotThreshold"]; print("valid JSON, 1 sen
   fi
 else bad "x86_pkg_temp zone present but no config"; fi
 mktz acpitz iwlwifi_1
-gbos_thermal_config > "$T/tc.json" && bad "no x86_pkg_temp zone, but a config was written" || { [ -s "$T/tc.json" ] && bad "output without the zone" || ok "no x86_pkg_temp zone (AMD, old kernel): nothing, Google's file kept"; }
+dessert_thermal_config > "$T/tc.json" && bad "no x86_pkg_temp zone, but a config was written" || { [ -s "$T/tc.json" ] && bad "output without the zone" || ok "no x86_pkg_temp zone (AMD, old kernel): nothing, Google's file kept"; }
 rm -rf "$T/thermal"; mkdir -p "$T/thermal"
-gbos_thermal_config > /dev/null && bad "no thermal zones at all, but a config" || ok "no thermal zones at all: nothing"
+dessert_thermal_config > /dev/null && bad "no thermal zones at all, but a config" || ok "no thermal zones at all: nothing"
 
 # ---------------------------------------------------------------- wiring
-if grep -q 'cpu[0-9]/cpufreq/scaling_governor performance' "$U/hook.sh"; then bad "gbos.rc still writes performance at boot_completed"; else ok "gbos.rc no longer forces performance at boot_completed"; fi
-grep -q '^    \$CPURC$' "$U/hook.sh" && grep -q 'CPURC="exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/gbos/optimize.sh cpu balanced"' "$U/hook.sh" \
-  && ok "gbos.rc: hand-back is an exec with a seclabel at boot_completed" || bad "gbos.rc: CPURC wiring missing"
-grep -q 'echo "ro.gbos.cpu_performance=1"' "$U/hook.sh" && grep -q 'getprop ro.gbos.cpu_performance' "$U/optimize.sh" \
-  && ok "ro.gbos.cpu_performance: written by hook.sh, read by optimize.sh" || bad "ro.gbos.cpu_performance wiring"
-grep -q '^    start gbos_powerdiag$' "$U/hook.sh" && grep -q '^service gbos_powerdiag ' "$U/hook.sh" && ok "gbos_powerdiag defined and started" || bad "gbos_powerdiag wiring"
-if sed -n '/^service gbos_powerdiag /p' "$U/hook.sh" | sed 's/boot-\$N//' | grep -q '[$`\\]'; then bad "gbos_powerdiag: \$, \` or \\ in the rc line besides boot-\$N"; else ok "gbos_powerdiag: no runtime shell variable in the rc line"; fi
-for f in "$U/install.sh:^FILES=" "$HERE/deploy_stick.sh:^for f in hook.sh" "$HERE/make_gbos86_image.sh:^for f in hook.sh" "$HERE/install_dualboot.sh:^for f in hook.sh"; do
+if grep -q 'cpu[0-9]/cpufreq/scaling_governor performance' "$U/hook.sh"; then bad "dessert.rc still writes performance at boot_completed"; else ok "dessert.rc no longer forces performance at boot_completed"; fi
+grep -q '^    \$CPURC$' "$U/hook.sh" && grep -q 'CPURC="exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/optimize.sh cpu balanced"' "$U/hook.sh" \
+  && ok "dessert.rc: hand-back is an exec with a seclabel at boot_completed" || bad "dessert.rc: CPURC wiring missing"
+grep -q 'echo "ro.dessert.cpu_performance=1"' "$U/hook.sh" && grep -q 'getprop ro.dessert.cpu_performance' "$U/optimize.sh" \
+  && ok "ro.dessert.cpu_performance: written by hook.sh, read by optimize.sh" || bad "ro.dessert.cpu_performance wiring"
+grep -q '^    start dessert_powerdiag$' "$U/hook.sh" && grep -q '^service dessert_powerdiag ' "$U/hook.sh" && ok "dessert_powerdiag defined and started" || bad "dessert_powerdiag wiring"
+if sed -n '/^service dessert_powerdiag /p' "$U/hook.sh" | sed 's/boot-\$N//' | grep -q '[$`\\]'; then bad "dessert_powerdiag: \$, \` or \\ in the rc line besides boot-\$N"; else ok "dessert_powerdiag: no runtime shell variable in the rc line"; fi
+for f in "$U/install.sh:^FILES=" "$HERE/deploy_stick.sh:^for f in hook.sh" "$HERE/make_dessert86_image.sh:^for f in hook.sh" "$HERE/install_dualboot.sh:^for f in hook.sh"; do
   file=${f%%:*}; pat=${f#*:}
   grep "$pat" "$file" | grep -qw optimize.sh && ok "optimize.sh shipped by ${file##*/}" || bad "optimize.sh missing from ${file##*/} ($pat)"
 done

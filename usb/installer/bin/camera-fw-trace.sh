@@ -2,7 +2,7 @@
 # Run one capture with isolated kprobes of IPU6 command and response queues.
 helper=$1
 sensor=$2
-group=gboscam$$
+group=dessertcam$$
 mountpoint=
 instance=
 send_added=0
@@ -62,7 +62,7 @@ case "$(uname -v)" in
     *) supported=0; echo "TRACE UNAVAILABLE: response offsets verified only for kernel #61" ;;
 esac
 if [ "$supported" = 1 ]; then
-    mountpoint=$(mktemp -d /dev/gbos-camera-trace.XXXXXX) || mountpoint=
+    mountpoint=$(mktemp -d /dev/dessert-camera-trace.XXXXXX) || mountpoint=
     if [ -z "$mountpoint" ]; then
         echo "TRACE UNAVAILABLE: cannot create mount point"
     elif ! mount -t tracefs -o nosuid,nodev,noexec tracefs "$mountpoint"; then

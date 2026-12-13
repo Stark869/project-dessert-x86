@@ -7,7 +7,7 @@ Unpack the pieces of a Google build that tools/port_build.py looks at, from the 
   WORK/system  WORK/vendor  WORK/system_ext  [WORK/product]     the erofs filesystems, extracted
   WORK/apex/<name>/                                              every APEX payload (erofs) up to 64 MB
 
-Runs inside the gbos-erofs container (needs fsck.erofs); tools/port_build.sh does that. APEX payloads that are ext4 are
+Runs inside the dessert-erofs container (needs fsck.erofs); tools/port_build.sh does that. APEX payloads that are ext4 are
 listed and skipped (no debugfs in the image); payloads over 64 MB (art, runtime, i18n) are listed and skipped too.
 """
 import io, os, shutil, subprocess, sys, zipfile

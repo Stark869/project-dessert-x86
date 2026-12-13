@@ -25,11 +25,11 @@
  * supplementary group of the person's account (README, "External storage"). */
 #define CONTAINER_MEDIA_RW_GID CONTAINER_ID_COUNT
 
-/* Root, the system app (android.uid.system) of any user (HSUM runs it as user 10, uid 1001000), or (gbOS86)
+/* Root, the system app (android.uid.system) of any user (HSUM runs it as user 10, uid 1001000), or (Project Dessert x86)
  * a client package's app in any user. */
 int is_trusted_uid(unsigned uid);
 
-/* gbOS86: Google's platform key is not ours, so the terminal and the compositor are ordinary apps. main.c names
+/* Project Dessert x86: Google's platform key is not ours, so the terminal and the compositor are ordinary apps. main.c names
  * them (--client-package, --compositor-package); their app ids come from PackageManager's packages.list, read
  * at each use (an app reinstalled under another uid keeps working). */
 #define PACKAGES_LIST "/data/system/packages.list"

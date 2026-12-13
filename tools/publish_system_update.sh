@@ -1,15 +1,15 @@
 #!/bin/sh
-# Publish a gbOS86 system update on the project's GitHub Releases, where the gbOS86 Updater app finds it (docs/system-update.md,
+# Publish a Project Dessert x86 system update on the project's GitHub Releases, where the Project Dessert x86 Updater app finds it (docs/system-update.md,
 # "Updates from GitHub"). One command for the maintainer:
 #
-#   tools/publish_system_update.sh --key /media/offline/gbos86-key/sysupdate-private.pem --tree /path/to/stick/gbos
+#   tools/publish_system_update.sh --key /media/offline/dessert86-key/sysupdate-private.pem --tree /path/to/stick/dessert
 #
 # 1. builds the signed set from a git commit (default HEAD, which must be pushed: the app shows whether the installed system is a
 #    published commit), with the part git does not hold (firmware blobs, modules, ksu, super.img, super.layout) from --tree;
 # 2. makes two bundles WITHOUT super.img (GitHub refuses files over 2 GiB, and Google's system image is not ours to hand out):
 #      full   every other file of the set: for a laptop whose super.img is already this Google build;
 #      delta  only what changed since the last --bases published updates: for a laptop that has one of them unmodified;
-# 3. writes the feed, gbos86-update.feed (signed with the same key; the signature is its last line): what the app reads at startup to know there is an update,
+# 3. writes the feed, dessert86-update.feed (signed with the same key; the signature is its last line): what the app reads at startup to know there is an update,
 #    where the bundles are, and, for a new Google build, how to rebuild super.img from Google's own recovery.zip (its URL, the size and
 #    sha256 of each partition and of the result; tools/super_parts.py proves super.img can be rebuilt that way);
 # 4. shows what it will upload and asks; then creates the release sysupdate-<seq> with the bundles, and replaces the feed in the
@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$KEY" ] && [ -f "$KEY" ] || die "needs --key PRIVATE.pem (the offline signing key)"
-[ -n "$TREE" ] && [ -d "$TREE" ] || die "needs --tree GBOSDIR (a stick-like gbos/ folder: super.img, super.layout, firmware, modules ...)"
+[ -n "$TREE" ] && [ -d "$TREE" ] || die "needs --tree DESSERTDIR (a stick-like dessert/ folder: super.img, super.layout, firmware, modules ...)"
 echo "$NBASES" | grep -qE '^[0-9]+$' || die "--bases must be a number"
 [ -n "$SEQ" ] || SEQ=$(date -u +%Y%m%d%H%M)
 echo "$SEQ" | grep -qE '^[1-9][0-9]{0,11}$' || die "--seq must be a number (1 to 12 digits)"
@@ -126,7 +126,7 @@ if ! sh "$ROOT/tools/make_system_update.sh" build --key "$KEY" --tree "$TREE" $S
   sed 's/^/  /' "$T/build.log"; rm -rf "$REL"; die "building the set failed (see above); nothing was published"
 fi
 sed 's/^/  /' "$T/build.log"
-B=$(ls -d "$REL/full"/gbos86-update-* 2>/dev/null | head -n 1); [ -n "$B" ] || die "internal: no bundle in $REL/full"; NAME=$(basename "$B")
+B=$(ls -d "$REL/full"/dessert86-update-* 2>/dev/null | head -n 1); [ -n "$B" ] || die "internal: no bundle in $REL/full"; NAME=$(basename "$B")
 SETID=$(sha "$B/manifest")
 GB=$(sed -n 's/^google_build //p' "$B/manifest")
 [ -n "$SRCDIR" ] || [ "$GB" = "$GBUILD" ] || die "the set is Google build $GB but lapis/BUILD of the commit says $GBUILD"
@@ -182,7 +182,7 @@ fi
 # ------------------------------------------------------------------------------------------------ the feed
 say "feed"
 {
-  echo "gbos86-update-feed 1"
+  echo "dessert86-update-feed 1"
   echo "seq $SEQ"; echo "set $SETID"; echo "name $NAME"; echo "commit $COMMIT"; echo "google_build $GB"
   [ "$GB" = "$GBUILD" ] && [ -n "$GVERSION" ] && echo "google_version $GVERSION"
   echo "created $(sed -n 's/^created //p' "$B/manifest")"
@@ -204,12 +204,12 @@ say "feed"
 openssl dgst -sha256 -sign "$KEY" -out "$T/fsig" "$T/feed.signed" || die "signing the feed failed"
 openssl rsa -in "$KEY" -pubout -out "$T/k.pem" 2>/dev/null
 openssl dgst -sha256 -verify "$T/k.pem" -signature "$T/fsig" "$T/feed.signed" >/dev/null || die "the feed signature does not verify"
-{ cat "$T/feed.signed"; printf 'rsa3072-sha256 %s\n' "$(od -An -tx1 -v "$T/fsig" | tr -d ' \n')"; } > "$REL/gbos86-update.feed"
-[ "$(tail -n 1 "$REL/gbos86-update.feed" | wc -c)" = 784 ] || die "the key is not RSA-3072"
+{ cat "$T/feed.signed"; printf 'rsa3072-sha256 %s\n' "$(od -An -tx1 -v "$T/fsig" | tr -d ' \n')"; } > "$REL/dessert86-update.feed"
+[ "$(tail -n 1 "$REL/dessert86-update.feed" | wc -c)" = 784 ] || die "the key is not RSA-3072"
 
 echo
 echo "release $TAG on github.com/$REPO:"
-for _f in "$REL"/*.tar "$REL/$NAME.manifest" "$REL/gbos86-update.feed"; do
+for _f in "$REL"/*.tar "$REL/$NAME.manifest" "$REL/dessert86-update.feed"; do
   printf '  %-60s %8s KB\n' "$(basename "$_f")" "$(( $(stat -c %s "$_f") / 1024 ))"
 done
 echo "  set $SETID, seq $SEQ, Google build $GB, commit $COMMIT"
@@ -223,17 +223,17 @@ if [ $YES = 0 ]; then
   [ "$_a" = yes ] || { echo "not uploaded"; exit 0; }
 fi
 say "uploading"
-_nf=$T/notes; { echo "gbOS86 system update $SEQ (Google build $GB, commit $COMMIT)."; echo
-  echo "Installed by the gbOS86 Updater app on the laptop. The files are signed; the laptop checks them before installing."
-  sed -n 's/^note /- /p' "$REL/gbos86-update.feed"; } > "$_nf"
+_nf=$T/notes; { echo "Project Dessert x86 system update $SEQ (Google build $GB, commit $COMMIT)."; echo
+  echo "Installed by the Project Dessert x86 Updater app on the laptop. The files are signed; the laptop checks them before installing."
+  sed -n 's/^note /- /p' "$REL/dessert86-update.feed"; } > "$_nf"
 # shellcheck disable=SC2046
-gh release create "$TAG" --repo "$REPO" --title "gbOS86 system update $SEQ" --notes-file "$_nf" --latest=false \
-  "$REL"/*.tar "$REL/$NAME.manifest" "$REL/gbos86-update.feed" || die "creating release $TAG failed"
+gh release create "$TAG" --repo "$REPO" --title "Project Dessert x86 system update $SEQ" --notes-file "$_nf" --latest=false \
+  "$REL"/*.tar "$REL/$NAME.manifest" "$REL/dessert86-update.feed" || die "creating release $TAG failed"
 # the feed moves only after the release it points to is complete
 gh release view sysupdate-feed --repo "$REPO" >/dev/null 2>&1 \
-  || gh release create sysupdate-feed --repo "$REPO" --title "gbOS86 update feed" --latest=false \
-       --notes "Where the gbOS86 Updater app looks for system updates. Do not delete: the app reads gbos86-update.feed from here." \
+  || gh release create sysupdate-feed --repo "$REPO" --title "Project Dessert x86 update feed" --latest=false \
+       --notes "Where the Project Dessert x86 Updater app looks for system updates. Do not delete: the app reads dessert86-update.feed from here." \
   || die "creating the feed release failed"
-gh release upload sysupdate-feed --repo "$REPO" --clobber "$REL/gbos86-update.feed" || die "uploading the feed failed"
+gh release upload sysupdate-feed --repo "$REPO" --clobber "$REL/dessert86-update.feed" || die "uploading the feed failed"
 cp "$REL/$NAME.manifest" "$BASESDIR/$SEQ.manifest"
 echo "published: https://github.com/$REPO/releases/tag/$TAG (laptops see it at their next check)"

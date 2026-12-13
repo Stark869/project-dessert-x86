@@ -2,7 +2,7 @@
 # volmax.sh CARD_DIR MIXER_XML: set the output volumes in MIXER_XML to this codec's own maxima (called by hook.sh and
 # gen_config.sh; tested by tools/test_audio_config.sh).
 #   CARD_DIR   /proc/asound/cardN (its codec#M files are read)
-#   MIXER_XML  a mixer_paths.xml made from gbos/audio/gbos-hda-pch (rewritten in place)
+#   MIXER_XML  a mixer_paths.xml made from dessert/audio/dessert-hda-pch (rewritten in place)
 # Prints one log line. Exit 0 when MIXER_XML was changed, 1 when it was left as it is.
 #
 # Why: the template sets "Master/Speaker/Headphone Playback Volume" to 87, the usual Realtek maximum (0x57 steps = 0 dB). Codecs

@@ -40,7 +40,7 @@ import org.lineageos.pcterminal.core.UsbDisk
 fun DevicesPage(ui: TerminalUi, viewModel: TerminalViewModel) {
     ErrorBanner(ui.error, viewModel::onErrorShown)
     Page {
-        if (ui.containers.isEmpty()) item { GbosCard { Supporting(stringResource(R.string.devices_no_containers)) } }
+        if (ui.containers.isEmpty()) item { DessertCard { Supporting(stringResource(R.string.devices_no_containers)) } }
         ui.features?.let { features -> item { FeaturesCard(features, viewModel) } }
         item { SectionHeader(stringResource(R.string.devices_usb_heading)) }
         if (ui.usbDevices.isEmpty()) item { EmptyRow(Icons.Outlined.Usb, stringResource(R.string.devices_empty)) }
@@ -90,7 +90,7 @@ private fun ContainerButtons(containers: List<Container>, busy: Set<String>, lab
 
 @Composable
 private fun UsbDeviceCard(device: UsbDevice, ui: TerminalUi, viewModel: TerminalViewModel) {
-    GbosCard {
+    DessertCard {
         DeviceHeader(Icons.Outlined.Usb, device.name, stringResource(R.string.device_ids, device.id, device.bus, device.dev))
         val holder = device.container
         when {
@@ -108,7 +108,7 @@ private fun UsbDeviceCard(device: UsbDevice, ui: TerminalUi, viewModel: Terminal
 
 @Composable
 private fun DiskCard(disk: UsbDisk, ui: TerminalUi, viewModel: TerminalViewModel) {
-    GbosCard {
+    DessertCard {
         DeviceHeader(Icons.Outlined.Storage, disk.model.ifBlank { disk.name }, stringResource(R.string.disk_summary, disk.name, Formats.formatBytes(disk.bytes)))
         if (disk.partitions.isNotEmpty()) Subtitle(stringResource(R.string.disk_partitions, disk.partitions.joinToString(", ")))
         val holder = disk.container
@@ -127,7 +127,7 @@ private fun DiskCard(disk: UsbDisk, ui: TerminalUi, viewModel: TerminalViewModel
 /** The switches of the containers: game controllers, KVM and the VPN (README, "Gamepads, KVM and the VPN"). */
 @Composable
 private fun FeaturesCard(features: Features, viewModel: TerminalViewModel) {
-    GbosCard(isDense = true) {
+    DessertCard(isDense = true) {
         Eyebrow(stringResource(R.string.features_heading))
         FeatureRow(R.string.feature_gamepads, features.isGamepads, true) { viewModel.setFeatures(FeaturesUpdate(isGamepads = it)) }
         FeatureRow(R.string.feature_kvm, features.isKvm, features.isKvmAvailable) { viewModel.setFeatures(FeaturesUpdate(isKvm = it)) }

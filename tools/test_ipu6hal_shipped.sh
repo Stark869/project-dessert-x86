@@ -27,14 +27,14 @@ grep -q '^for d in .*installer' "$ROOT/tools/deploy_stick.sh" 2>/dev/null || gre
 block=$(awk '/^# --- Intel HAL cameras/ { on = 1; next } /^# --- end of Intel HAL cameras/ { exit } on { print }' \
   "$ROOT/usb/installer/bin/ipu6-camera-bridge.sh")
 [ -n "$block" ] || { echo "FAIL: Intel HAL block not found"; exit 1; }
-pick() { # PACK_HAS_ROOT SHIPPED_HAS_WRAPPER -> "INTEL_HAL|GBOS_IPU6HAL_PACK"
+pick() { # PACK_HAS_ROOT SHIPPED_HAS_WRAPPER -> "INTEL_HAL|DESSERT_IPU6HAL_PACK"
   rm -rf "$T/pack" "$T/ship"; mkdir -p "$T/pack" "$T/ship"
   printf '#!/bin/sh\n' > "$T/pack/ipu6hal-camera.sh"; chmod +x "$T/pack/ipu6hal-camera.sh"
   [ "$1" = 1 ] && echo x > "$T/pack/root.tgz"
   [ "$2" = 1 ] && printf '#!/bin/sh\n' > "$T/ship/ipu6hal-camera.sh"
-  ( unset GBOS_IPU6HAL_PACK; cfg() { echo both; }; LC_FRONT=1 LC_REAR=1
-    GBOS_IPU6HAL_DIR=$T/pack GBOS_IPU6HAL_SHIPPED=$T/ship
-    eval "$block" >/dev/null 2>&1; echo "${INTEL_HAL#$T/}|${GBOS_IPU6HAL_PACK:+${GBOS_IPU6HAL_PACK#$T/}}" )
+  ( unset DESSERT_IPU6HAL_PACK; cfg() { echo both; }; LC_FRONT=1 LC_REAR=1
+    DESSERT_IPU6HAL_DIR=$T/pack DESSERT_IPU6HAL_SHIPPED=$T/ship
+    eval "$block" >/dev/null 2>&1; echo "${INTEL_HAL#$T/}|${DESSERT_IPU6HAL_PACK:+${DESSERT_IPU6HAL_PACK#$T/}}" )
 }
 [ "$(pick 1 1)" = "ship/ipu6hal-camera.sh|pack" ] && ok "pack + shipped wrapper: shipped wrapper, pack for root.tgz" || bad "pick 1 1: $(pick 1 1)"
 [ "$(pick 1 0)" = "pack/ipu6hal-camera.sh|" ] && ok "no shipped wrapper: the pack's own" || bad "pick 1 0: $(pick 1 0)"
@@ -44,7 +44,7 @@ pick() { # PACK_HAS_ROOT SHIPPED_HAS_WRAPPER -> "INTEL_HAL|GBOS_IPU6HAL_PACK"
 w=$ROOT/tools/ipu6hal/ipu6hal-camera.sh
 grep -q 'ov5675) LKEY=CAMERA_INTEL_LOWLIGHT_FRONT LDEF=150,800,50' "$w" && grep -q 'LKEY=CAMERA_INTEL_LOWLIGHT_REAR LDEF= ' "$w" \
   && ok "low-light default: front 150,800,50, rear none" || bad "low-light defaults"
-grep -q 'D=${GBOS_IPU6HAL_PACK:-$(dirname "$0")}' "$w" && ok "wrapper takes the pack from GBOS_IPU6HAL_PACK" || bad "wrapper pack variable"
+grep -q 'D=${DESSERT_IPU6HAL_PACK:-$(dirname "$0")}' "$w" && ok "wrapper takes the pack from DESSERT_IPU6HAL_PACK" || bad "wrapper pack variable"
 
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo IPU6HAL_SHIPPED_TEST_PASS || exit 1

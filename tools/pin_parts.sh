@@ -10,7 +10,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PARTS=$ROOT/lapis/parts; CHECK=0
 for a in "$@"; do case "$a" in --check) CHECK=1;; -h|--help) sed -n '2,8p' "$0"; exit 0;; *) PARTS=$a;; esac; done
-PIN=${GBOS_PARTS_PIN:-$ROOT/lapis/parts.sha256}
+PIN=${DESSERT_PARTS_PIN:-$ROOT/lapis/parts.sha256}
 NAMES="system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a"
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 if [ $CHECK = 1 ]; then

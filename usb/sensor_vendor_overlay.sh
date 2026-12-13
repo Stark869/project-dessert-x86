@@ -1,6 +1,6 @@
 #!/bin/sh
 
-gbos_prepare_sensor_vendor_overlay() {
+dessert_prepare_sensor_vendor_overlay() {
   _sensor_root=${NEWROOT:-/new}
   _sensor_sysfs=${SYSFS:-/sys}
   _sensor_vendor=$_sensor_root/vendor
@@ -8,7 +8,7 @@ gbos_prepare_sensor_vendor_overlay() {
   _sensor_source=$G/sensors/$_sensor_hal_name
   _sensor_hals=$_sensor_vendor/etc/sensors/hals.conf
   # /dev is tmpfs already, and stage0 moves it into the new root before switch_root.
-  _sensor_tmp=${SENSOR_HAL_TMP:-/dev/.gbos-sensor-hal}
+  _sensor_tmp=${SENSOR_HAL_TMP:-/dev/.dessert-sensor-hal}
 
   if [ "${SENSOR_HAL:-0}" != 1 ] ||
      [ "$(cat "$_sensor_sysfs/class/dmi/id/sys_vendor" 2>/dev/null)" != "Dell Inc." ] ||
@@ -20,36 +20,36 @@ gbos_prepare_sensor_vendor_overlay() {
     return 0
   fi
 
-  if [ "${GBOS_SENSOR_OVERLAY_FAILED:-0}" = 1 ]; then
+  if [ "${DESSERT_SENSOR_OVERLAY_FAILED:-0}" = 1 ]; then
     log "hook: experimental Latitude 7320 Sensors HAL not selected (earlier overlay preparation failed)"
     return 1
   fi
   [ -f "$_sensor_tmp/ready" ] && return 0
   _sensor_storage_mounted=0
   _sensor_overlay_mounted=0
-  if gbos_sensor_overlay_command mkdir -p "$_sensor_tmp" &&
-     gbos_sensor_overlay_command mount -t tmpfs -o size=16m,mode=0755 tmpfs "$_sensor_tmp"; then
+  if dessert_sensor_overlay_command mkdir -p "$_sensor_tmp" &&
+     dessert_sensor_overlay_command mount -t tmpfs -o size=16m,mode=0755 tmpfs "$_sensor_tmp"; then
     _sensor_storage_mounted=1
-    if gbos_sensor_overlay_command mkdir -p "$_sensor_tmp/upper" "$_sensor_tmp/work" "$_sensor_tmp/merged" &&
-       gbos_sensor_overlay_command mount -t overlay overlay \
+    if dessert_sensor_overlay_command mkdir -p "$_sensor_tmp/upper" "$_sensor_tmp/work" "$_sensor_tmp/merged" &&
+       dessert_sensor_overlay_command mount -t overlay overlay \
          -o "lowerdir=$_sensor_vendor,upperdir=$_sensor_tmp/upper,workdir=$_sensor_tmp/work" \
          "$_sensor_tmp/merged"; then
       _sensor_overlay_mounted=1
-      if gbos_sensor_overlay_command touch "$_sensor_tmp/ready" &&
-         gbos_sensor_overlay_command mount --bind "$_sensor_tmp/merged" "$_sensor_vendor"; then
+      if dessert_sensor_overlay_command touch "$_sensor_tmp/ready" &&
+         dessert_sensor_overlay_command mount --bind "$_sensor_tmp/merged" "$_sensor_vendor"; then
         log "hook: experimental Latitude 7320 Sensors HAL vendor overlay prepared at $_sensor_tmp"
         return 0
       fi
     fi
   fi
-  GBOS_SENSOR_OVERLAY_FAILED=1
-  [ "$_sensor_overlay_mounted" = 0 ] || gbos_sensor_overlay_command umount "$_sensor_tmp/merged" || :
-  [ "$_sensor_storage_mounted" = 0 ] || gbos_sensor_overlay_command umount "$_sensor_tmp" || :
+  DESSERT_SENSOR_OVERLAY_FAILED=1
+  [ "$_sensor_overlay_mounted" = 0 ] || dessert_sensor_overlay_command umount "$_sensor_tmp/merged" || :
+  [ "$_sensor_storage_mounted" = 0 ] || dessert_sensor_overlay_command umount "$_sensor_tmp" || :
   log "hook: experimental Latitude 7320 Sensors HAL not selected (overlay preparation failed)"
   return 1
 }
 
-gbos_sensor_overlay_command() {
+dessert_sensor_overlay_command() {
   if _sensor_error=$("$@" 2>&1); then
     return 0
   else

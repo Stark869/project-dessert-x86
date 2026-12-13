@@ -6,7 +6,7 @@ set -eu
 NDK_ZIP=android-ndk-r27d-linux.zip
 NDK_SHA1=22105e410cf29afcf163760cc95522b9fb981121
 NDK_SIZE=663956036
-DEST=${GBOS_NDK_DIR:-$HOME/Android/ndk}
+DEST=${DESSERT_NDK_DIR:-$HOME/Android/ndk}
 [ -x "$DEST/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] && { echo "NDK r27d already in $DEST"; exit 0; }
 mkdir -p "$DEST/dl"
 zip=$DEST/dl/$NDK_ZIP

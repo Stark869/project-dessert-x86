@@ -1,7 +1,7 @@
 #!/bin/sh
 # Populate usb/installer/{bin,lib} with the partitioning tools install.sh runs from the stick:
 # sfdisk, mke2fs, e2fsck, resize2fs, mkfs.fat, fsck.fat, fatlabel, blkid, partx and efibootmgr from Alpine (amd64), plus their musl
-# libraries (resize2fs + fatlabel: Update grows an 8 GiB GBOSSYS to 12 GiB). Other files in bin/ and lib/ (camera tools) are kept.
+# libraries (resize2fs + fatlabel: Update grows an 8 GiB DESSERTSYS to 12 GiB). Other files in bin/ and lib/ (camera tools) are kept.
 # They run under the bundled loader (lib/ld-musl-x86_64.so.1 --library-path lib), so stage0's
 # busybox environment needs nothing else. Needs docker; safe to re-run.
 set -e

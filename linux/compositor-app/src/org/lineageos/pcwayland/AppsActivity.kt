@@ -11,13 +11,13 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import org.gbos86.ui.M3
-import org.gbos86.ui.M3Theme
+import org.dessert86.ui.M3
+import org.dessert86.ui.M3Theme
 import org.lineageos.pcwayland.core.AppShortcut
 
 /**
- * The "gbOS Linux apps" launcher entry: every graphical app of every container as a grid of tiles (gbOS86: the Updater's
- * Material 3 look, org.gbos86.ui), also reachable as the entry's shortcuts (long press or right click in the launcher).
+ * The "Dessert Linux apps" launcher entry: every graphical app of every container as a grid of tiles (Project Dessert x86: the Updater's
+ * Material 3 look, org.dessert86.ui), also reachable as the entry's shortcuts (long press or right click in the launcher).
  */
 class AppsActivity : Activity() {
     private lateinit var count: TextView
@@ -27,7 +27,7 @@ class AppsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CompositorService.start(this) // in the foreground: allowed even when WaylandApp's own start was refused (gbOS86)
+        CompositorService.start(this) // in the foreground: allowed even when WaylandApp's own start was refused (Project Dessert x86)
         M3Theme.applyWindowTheme(this)
         val refresh = M3.iconButton(this, R.drawable.ic_refresh, getString(R.string.apps_refresh)) { refresh() }
         val appBar = M3.topAppBar(this, getString(R.string.app_name), 0, null, null, refresh)

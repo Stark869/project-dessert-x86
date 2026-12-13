@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Observe framework state without opening or reconfiguring the IIO device.
-OUT=${1:-/postinstall/gbos/logs/sensor-trial.txt}
+OUT=${1:-/postinstall/dessert/logs/sensor-trial.txt}
 sleep 60
 {
   echo "Experimental sensor trial: framework snapshots; no IIO controls changed"

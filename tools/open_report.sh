@@ -7,11 +7,11 @@
 #   tools/open_report.sh open REPORT.zip|REPORT.enc --key KEY.pem [--out DIR]
 #                                                   check and decrypt a report from a GitHub issue, unpack it, print REPORT.md's path
 #
-# File format (ReportCrypto.java writes it): "gbos86-report-encrypted 1\n", 384 bytes RSA-OAEP (SHA-256, MGF1-SHA-256) of 64 random
+# File format (ReportCrypto.java writes it): "dessert86-report-encrypted 1\n", 384 bytes RSA-OAEP (SHA-256, MGF1-SHA-256) of 64 random
 # bytes (32 AES-256 key, 32 HMAC key), 16 bytes IV, AES-256-CTR of the report's .tar.gz, 32 bytes HMAC-SHA256 of everything before it.
 # Needs openssl and (for .zip) unzip or python3.
 set -eu
-HDR="gbos86-report-encrypted 1"
+HDR="dessert86-report-encrypted 1"
 die() { echo "open_report: $*" >&2; exit 1; }
 pub_of() {
   _m=$(openssl rsa -in "$1" -noout -modulus 2>/dev/null | sed 's/^Modulus=//') || die "cannot read $1"
@@ -40,7 +40,7 @@ case "${1:-}" in
         E=$(ls "$T"/z/*.enc 2>/dev/null | head -n 1); [ -n "$E" ] || die "no .enc file in $F";;
       *) E=$F;;
     esac
-    [ "$(head -c 26 "$E" | od -An -c | tr -d ' \n')" = "$(printf '%s\n' "$HDR" | od -An -c | tr -d ' \n')" ] || die "$E is not a gbOS86 encrypted report"
+    [ "$(head -c 26 "$E" | od -An -c | tr -d ' \n')" = "$(printf '%s\n' "$HDR" | od -An -c | tr -d ' \n')" ] || die "$E is not a Project Dessert x86 encrypted report"
     S=$(wc -c < "$E"); [ "$S" -gt $((26 + 384 + 16 + 32)) ] || die "$E is too short"
     head -c $((S - 32)) "$E" > "$T/signed"; tail -c 32 "$E" > "$T/mac"
     tail -c +27 "$E" | head -c 384 > "$T/wrapped"

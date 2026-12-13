@@ -27,7 +27,7 @@ cat > "$T/bin/kill" <<'S'
 echo "$*" >> "$STUB/killed"
 S
 chmod +x "$T/bin/"*
-run() { rm -f "$T/out" "$T/killed" "$T/am.n"; STUB=$T PATH=$T/bin:$PATH GBOS_SS_POLL=0 GBOS_SS_LOOPS=5 GBOS_SS_SETTLE=0 GBOS_SS_KILL=$T/bin/kill "$@" sh "$ROOT/usb/smartspace_rebind.sh" "$T/out"; }
+run() { rm -f "$T/out" "$T/killed" "$T/am.n"; STUB=$T PATH=$T/bin:$PATH DESSERT_SS_POLL=0 DESSERT_SS_LOOPS=5 DESSERT_SS_SETTLE=0 DESSERT_SS_KILL=$T/bin/kill "$@" sh "$ROOT/usb/smartspace_rebind.sh" "$T/out"; }
 # The person's user becomes current: user 0's SystemUI (4696) alone is restarted, once.
 run env
 [ "$(cat "$T/killed" 2>/dev/null)" = 4696 ] || fail "killed '$(cat "$T/killed" 2>/dev/null)', want 4696 only"
@@ -40,11 +40,11 @@ run env AM_SWITCH_AT=999
 grep -q 'current user stays 0' "$T/out" || fail "no 'stays 0' line"
 # Wiring: the hook service, its switch (default on), and the copy lists.
 H=$ROOT/usb/hook.sh
-grep -q 'service gbos_smartspace_rebind /system/bin/sh /postinstall/gbos/smartspace_rebind.sh /postinstall/gbos/logs/boot-$N/smartspace.txt' "$H" || fail "hook service"
-sed -n '/^service gbos_smartspace_rebind/,/^$/p' "$H" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
-grep -q '^\$GBOS_SMARTSPACE_REBIND_START$' "$H" || fail "hook start line"
+grep -q 'service dessert_smartspace_rebind /system/bin/sh /postinstall/dessert/smartspace_rebind.sh /postinstall/dessert/logs/boot-$N/smartspace.txt' "$H" || fail "hook service"
+sed -n '/^service dessert_smartspace_rebind/,/^$/p' "$H" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
+grep -q '^\$DESSERT_SMARTSPACE_REBIND_START$' "$H" || fail "hook start line"
 grep -q 'SMARTSPACE_REBIND:-1}" != 0 ]' "$H" || fail "SMARTSPACE_REBIND switch (default on)"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_gbos86_image.sh tools/install_dualboot.sh; do
+for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh tools/install_dualboot.sh; do
   grep -q 'smartspace_rebind.sh' "$ROOT/$f" || fail "smartspace_rebind.sh missing from $f"
 done
 sh -n "$ROOT/usb/smartspace_rebind.sh" || fail "syntax"

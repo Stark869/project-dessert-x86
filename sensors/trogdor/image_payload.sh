@@ -34,24 +34,24 @@ case "${1:-}" in
       -v "$inputs_parent:/inputs-root:ro" \
       -v "$inputs:/inputs:ro" \
       -v "$ROOT:/src:ro" \
-      -v gbos-ksrc:/build:ro \
+      -v dessert-ksrc:/build:ro \
       -v "$output_dir:/out" \
-      --entrypoint python3 gbos-kbuild \
+      --entrypoint python3 dessert-kbuild \
       /src/sensors/trogdor/build_compact.py \
       --inputs "/inputs-root/$(basename "$inputs")" --clang "$clang" --output "/out/$(basename "$temp")"
     [ -s "$temp" ] || { echo "sensor build produced no library" >&2; exit 1; }
     mv -f "$temp" "$output_dir/$output_name"
     ;;
   stage)
-    [ "$#" -eq 3 ] || { echo "usage: $0 stage LIBRARY GBOS_DIR" >&2; exit 1; }
+    [ "$#" -eq 3 ] || { echo "usage: $0 stage LIBRARY DESSERT_DIR" >&2; exit 1; }
     [ -s "$2" ] || { echo "missing or empty experimental sensor library: $2" >&2; exit 1; }
     mkdir -p "$3/sensors"
     cp "$2" "$3/sensors/$NAME"
     ;;
   enable-motion-probe|enable-continuous-probe)
-    [ "$#" -eq 2 ] || { echo "usage: $0 $1 GBOS_CFG" >&2; exit 1; }
+    [ "$#" -eq 2 ] || { echo "usage: $0 $1 DESSERT_CFG" >&2; exit 1; }
     cfg=$2
-    [ -f "$cfg" ] || { echo "missing gbos.cfg: $cfg" >&2; exit 1; }
+    [ -f "$cfg" ] || { echo "missing dessert.cfg: $cfg" >&2; exit 1; }
     set_flag() {
       key=$1
       value=$2
@@ -75,7 +75,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "usage: $0 build INPUTS CLANG OUTPUT | build-docker INPUTS OUTPUT [CONTAINER_CLANG] | stage LIBRARY GBOS_DIR | enable-motion-probe GBOS_CFG | enable-continuous-probe GBOS_CFG" >&2
+    echo "usage: $0 build INPUTS CLANG OUTPUT | build-docker INPUTS OUTPUT [CONTAINER_CLANG] | stage LIBRARY DESSERT_DIR | enable-motion-probe DESSERT_CFG | enable-continuous-probe DESSERT_CFG" >&2
     exit 1
     ;;
 esac

@@ -10,7 +10,7 @@
 #include <limits>
 #include <map>
 
-namespace gbos_thermal {
+namespace dessert_thermal {
 namespace {
 
 const float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -156,4 +156,4 @@ std::vector<Cooling> ReadCooling(const std::string& root) {
     return out;
 }
 
-}  // namespace gbos_thermal
+}  // namespace dessert_thermal

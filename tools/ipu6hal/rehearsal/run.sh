@@ -5,20 +5,20 @@
 # rear ov8856 on camera1 1920x1440) in a privileged container (insmod stubbed, a fake /dev/ipu-psys0),
 # with channel_client.c playing the libcamera plugin. No media device here: the link release only
 # logs that /dev/media0 is missing. Run from the repo root:   sh tools/ipu6hal/rehearsal/run.sh
-# Needs the gbos-ipu6hal image and build/intel/out/prefix/include (tools/ipu6hal/build_hal.sh).
+# Needs the dessert-ipu6hal image and build/intel/out/prefix/include (tools/ipu6hal/build_hal.sh).
 set -eu
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 INC=${IPU6HAL_INCLUDE:-$ROOT/build/intel/out/prefix/include/libcamhal}
-[ -d "$INC/api" ] || INC=/home/david/gbos-x86/build/intel/out/prefix/include/libcamhal
+[ -d "$INC/api" ] || INC=/home/david/project-dessert-x86/build/intel/out/prefix/include/libcamhal
 docker run --rm --privileged -v "$ROOT/tools/ipu6hal:/tool:ro" -v "$ROOT/kernel:/kernel:ro" -v "$INC:/inc:ro" \
-	gbos-ipu6hal sh -c '
+	dessert-ipu6hal sh -c '
 set -eu
 W=/work; mkdir -p $W; cd $W
 I="-I/kernel -I/inc/api -I/inc/utils -I/inc/linux"
 g++ -O2 -Wall -static $I -o ipu6hal_feeder /tool/ipu6hal_feeder.cpp /tool/rehearsal/stub_camhal.cpp
 gcc -O2 -Wall -I/kernel -o client /tool/rehearsal/channel_client.c
 mkdir -p r/usr/bin r/dev r/sys r/proc && cp ipu6hal_feeder r/usr/bin/
-D=/postinstall/gbos/ipu6hal; mkdir -p $D
+D=/postinstall/dessert/ipu6hal; mkdir -p $D
 tar -czf $D/root.tgz -C r .
 cp /tool/ipu6hal-camera.sh $D/; echo x > $D/intel-ipu6-psys.ko
 # Kernel check: a module for another kernel is refused with a clear line; this one matches.
@@ -34,9 +34,9 @@ export PATH=/stub:$PATH
 fail() { echo "REHEARSAL FAIL: $*"; cat front.log rear.log 2>/dev/null | grep -v "^$" | tail -30; exit 1; }
 sh $D/ipu6hal-camera.sh --prepare > prep.log 2>&1 || fail "prepare"
 grep -q "root unpacked" prep.log || fail "prepare did not unpack the root"
-# gbos.cfg: front enhancement set (CRLF and quotes, as Windows editors leave them), rear malformed.
-printf "CAMERA_INTEL_ENHANCE_FRONT=\"40,20\"\r\nCAMERA_INTEL_ENHANCE_REAR=lots\r\n" > /work/gbos.cfg
-export GBOS_CFG=/work/gbos.cfg
+# dessert.cfg: front enhancement set (CRLF and quotes, as Windows editors leave them), rear malformed.
+printf "CAMERA_INTEL_ENHANCE_FRONT=\"40,20\"\r\nCAMERA_INTEL_ENHANCE_REAR=lots\r\n" > /work/dessert.cfg
+export DESSERT_CFG=/work/dessert.cfg
 # The feeder picks the stub camera by name: STUB_CAMERA reaches it through the chroot.
 STUB_CAMERA=ov5675-uf sh $D/ipu6hal-camera.sh --idle-stop 2 /dev/media0 channel:camera0 > front.log 2>&1 & FP=$!
 i=0; while ! grep -q "^bridge active:" front.log && [ $i -lt 30 ]; do sleep 0.2; i=$((i + 1)); done
@@ -46,8 +46,8 @@ i=0; while ! grep -q "^bridge active:" rear.log && [ $i -lt 30 ]; do sleep 0.2; 
 grep -q "^bridge active:" rear.log || fail "rear not active"
 ! grep -q "root unpacked" front.log rear.log || fail "a camera unpacked the root again"
 [ "$(grep -c " /data/local/tmp/ipu6root/" /proc/mounts)" = 3 ] || fail "expected 3 binds"
-grep "@gbos-camera:" /proc/net/unix | grep -q camera0 || fail "camera0 not listening"
-grep "@gbos-camera:" /proc/net/unix | grep -q camera1 || fail "camera1 not listening"
+grep "@dessert-camera:" /proc/net/unix | grep -q camera0 || fail "camera0 not listening"
+grep "@dessert-camera:" /proc/net/unix | grep -q camera1 || fail "camera1 not listening"
 ./client camera0 probe > p0.txt; ./client camera1 probe > p1.txt; cat p0.txt p1.txt
 grep -q "PROBE max 1920x1440 still 2560x1920 caps 0x2 rotation 0" p0.txt || fail "front probe"
 grep -q "PROBE max 1920x1440 still 3264x2448 caps 0x3 rotation 180 focus 7.0" p1.txt || fail "rear probe"
@@ -107,21 +107,21 @@ grep -q "REFUSED by the HAL" refuse.log || fail "refusal not logged"
 kill $XP; wait $XP 2>/dev/null || true
 for d in proc sys dev; do umount /data/local/tmp/ipu6root/$d; done
 rm -rf /data/local/tmp/ipu6root
-# Update-set copy: wrapper + feeder in installer/ipu6hal/, root.tgz and the PSYS driver from the pack (GBOS_IPU6HAL_PACK).
-S=/postinstall/gbos/installer/ipu6hal; mkdir -p $S; cp /tool/ipu6hal-camera.sh ipu6hal_feeder $S/
-printf "CAMERA_INTEL_ENHANCE_FRONT=40,20\nCAMERA_INTEL_LOWLIGHT_REAR=200,1000,30\n" > /work/gbos.cfg
-GBOS_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --prepare > sprep.log 2>&1 || { cat sprep.log; fail "shipped prepare"; }
+# Update-set copy: wrapper + feeder in installer/ipu6hal/, root.tgz and the PSYS driver from the pack (DESSERT_IPU6HAL_PACK).
+S=/postinstall/dessert/installer/ipu6hal; mkdir -p $S; cp /tool/ipu6hal-camera.sh ipu6hal_feeder $S/
+printf "CAMERA_INTEL_ENHANCE_FRONT=40,20\nCAMERA_INTEL_LOWLIGHT_REAR=200,1000,30\n" > /work/dessert.cfg
+DESSERT_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --prepare > sprep.log 2>&1 || { cat sprep.log; fail "shipped prepare"; }
 grep -q "feeder from $S (update set)" sprep.log || { cat sprep.log; fail "shipped feeder not copied into the root"; }
 cmp -s $S/ipu6hal_feeder /data/local/tmp/ipu6root/usr/bin/ipu6hal_feeder || fail "root feeder differs from the shipped one"
 # Bright scene: ISO 100, no extra saturation.
-STUB_ISO=100 STUB_CAMERA=ov5675-uf GBOS_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --idle-stop 2 /dev/media0 channel:camera3 > bright.log 2>&1 & BP=$!
+STUB_ISO=100 STUB_CAMERA=ov5675-uf DESSERT_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --idle-stop 2 /dev/media0 channel:camera3 > bright.log 2>&1 & BP=$!
 i=0; while ! grep -q "^bridge active:" bright.log && [ $i -lt 30 ]; do sleep 0.2; i=$((i + 1)); done
 ./client camera3 40 | grep -q "^PASS" || fail "bright frames"
 ! grep -q "low light:" bright.log || fail "extra saturation in bright light"
 grep -q "STUB enhancement contrast=40 saturation=20 " bright.log || fail "bright: base enhancement"
 kill $BP; wait $BP 2>/dev/null || true
 # Dark rear with its own setting: ISO 1600 -> the full +30 (no --enhance on the rear: base 0).
-STUB_ISO=1600 STUB_CAMERA=ov8856-uf GBOS_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --sensor ov8856 --idle-stop 2 /dev/media0 channel:camera4 > dark.log 2>&1 & DP=$!
+STUB_ISO=1600 STUB_CAMERA=ov8856-uf DESSERT_IPU6HAL_PACK=$D sh $S/ipu6hal-camera.sh --sensor ov8856 --idle-stop 2 /dev/media0 channel:camera4 > dark.log 2>&1 & DP=$!
 i=0; while ! grep -q "^bridge active:" dark.log && [ $i -lt 30 ]; do sleep 0.2; i=$((i + 1)); done
 ./client camera4 40 | grep -q "^PASS" || fail "dark rear frames"
 grep -q "low light: ISO 1600 (smoothed 1600) -> saturation +30 (+30 extra)" dark.log || { cat dark.log | grep -v ^STUB; fail "dark rear low light"; }

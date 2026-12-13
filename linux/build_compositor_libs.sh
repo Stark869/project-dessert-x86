@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cross-build the compositor's native dependencies for the laptop (x86_64, Android API 34, NDK clang), static, into
 # build/capiva-deps/android-x86_64/{include,lib}: libffi 3.4.6, libwayland-server 1.22.0 (the version of Ubuntu 24.04's wayland-scanner), libxkbcommon 1.7.0.
-# Runs inside the gbos-linuxbuild image (linux/docker/Dockerfile) with the NDK mounted read-only at /ndk.
+# Runs inside the dessert-linuxbuild image (linux/docker/Dockerfile) with the NDK mounted read-only at /ndk.
 # Needs the source tarballs in build/capiva-deps/dl (sha256 pinned below; nothing is downloaded here).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,7 +14,7 @@ b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e  libffi-3.4.6.t
 1540af1ea698a471c2d8e9d288332c7e0fd360c8f1d12936ebb7e7cbc2425842  wayland-1.22.0.tar.xz
 65782f0a10a4b455af9c6baab7040e2f537520caa2ec2092805cdfd36863b247  libxkbcommon-1.7.0.tar.xz
 SUMS
-docker run --rm -u "$(id -u):$(id -g)" -v "$NDK:/ndk:ro" -v "$DEPS:/deps" -e HOME=/tmp gbos-linuxbuild sh -eu -c '
+docker run --rm -u "$(id -u):$(id -g)" -v "$NDK:/ndk:ro" -v "$DEPS:/deps" -e HOME=/tmp dessert-linuxbuild sh -eu -c '
   B=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin; T=x86_64-linux-android34; P=/deps/android-x86_64; W=/tmp/w
   rm -rf "$P" "$W"; mkdir -p "$P" "$W"; cd "$W"
   tar xzf /deps/dl/libffi-3.4.6.tar.gz; tar xJf /deps/dl/wayland-1.22.0.tar.xz; tar xJf /deps/dl/libxkbcommon-1.7.0.tar.xz

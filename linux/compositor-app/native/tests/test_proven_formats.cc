@@ -1,4 +1,4 @@
-// gbOS86: the formats a gralloc buffer that came back through the importer proves (android/gpu_probe.cc).
+// Project Dessert x86: the formats a gralloc buffer that came back through the importer proves (android/gpu_probe.cc).
 #include "check.hh"
 #include "core/formats.h"
 

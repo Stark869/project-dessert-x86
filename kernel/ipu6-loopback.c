@@ -1046,7 +1046,7 @@ static void soft_clip_rgb(int c[3])
 
 /*
  * Turn the output by 180 degrees (--rotate 180). The ov8856 driver exposes no mounting
- * rotation control, so this is a launcher setting (CAMERA_REAR_ROTATION in gbos.cfg).
+ * rotation control, so this is a launcher setting (CAMERA_REAR_ROTATION in dessert.cfg).
  */
 static int output_rotate180;
 
@@ -2319,7 +2319,7 @@ static void write_black(int fd, unsigned char *frame)
 
 /*
  * Where converted frames go: a v4l2loopback node (the USB camera HAL reads it), or, with the
- * output "channel:<camera id>", the frame channel to the gbOS libcamera plugin
+ * output "channel:<camera id>", the frame channel to the Dessert libcamera plugin
  * (kernel/ipu6-channel.h). The channel is single-consumer like the loopback node, so readers is
  * 0 or 1 and the capture loop (idle, conversion, idle stop) works the same for both.
  */
@@ -2357,7 +2357,7 @@ static int channel_open(struct out_sink *s, const char *name)
 	s->channel = 1;
 	s->client = -1;
 	s->map_bytes = IPU6_CHANNEL_HEADER_BYTES + IPU6_CHANNEL_SLOTS * CHANNEL_SLOT_BYTES;
-	s->memfd = memfd_create("gbos-camera-frames", MFD_CLOEXEC);
+	s->memfd = memfd_create("dessert-camera-frames", MFD_CLOEXEC);
 	if (s->memfd < 0 || ftruncate(s->memfd, (off_t)s->map_bytes)) {
 		perror("frame channel: memfd");
 		return -1;
@@ -2800,7 +2800,7 @@ static int idle_resume_stream(struct capture *cap)
 }
 
 /*
- * Raw dumps for tuning on the build machine (CAMERA_RAW_DUMP=N in gbos.cfg; the launcher passes
+ * Raw dumps for tuning on the build machine (CAMERA_RAW_DUMP=N in dessert.cfg; the launcher passes
  * IPU6_RAW_DUMP_DIR and IPU6_RAW_DUMP_MAX). About one second into an app's session the bridge
  * writes the raw frame, the YUYV picture it made from it, and its state, as
  * <dir>/raw-<sensor>-<n>.{raw,yuyv,txt}; tools/ipu6_raw_render.c renders a dump with the CPU
@@ -3273,7 +3273,7 @@ done:
 
 /*
  * Optional calibration: a directory holding <prefix>_ccm.txt and <prefix>_lsc.txt (the
- * stick's gbos/camera/; prefix from the sensor profile), or, as before, a single
+ * stick's dessert/camera/; prefix from the sensor profile), or, as before, a single
  * colour-matrix file.
  */
 static void load_calibration(const char *arg, const char *prefix)
@@ -3347,7 +3347,7 @@ static int parse_bridge_args(int argc, char **argv, struct bridge_options *o)
 }
 
 /*
- * The launcher passes gbos.cfg's CAMERA_IDLE_STOP as IPU6_IDLE_STOP (0 = stream forever, as
+ * The launcher passes dessert.cfg's CAMERA_IDLE_STOP as IPU6_IDLE_STOP (0 = stream forever, as
  * before); --idle-stop on the command line wins. Returns 0 when the value was taken.
  */
 static int idle_stop_from_env(const char *env, double *seconds)
@@ -3401,7 +3401,7 @@ int main(int argc, char **argv)
 	if (raw_dump_dir && raw_dump_left > 0)
 		printf("raw dumps: up to %d into %s\n", raw_dump_left, raw_dump_dir);
 #ifdef IPU6_GPU
-	/* IPU6_GPU=0 (gbos.cfg CAMERA_GPU=0, via the launcher) keeps this build on the CPU. */
+	/* IPU6_GPU=0 (dessert.cfg CAMERA_GPU=0, via the launcher) keeps this build on the CPU. */
 	const char *use_gpu = getenv("IPU6_GPU");
 	if (use_gpu && !strcmp(use_gpu, "0"))
 		printf("gpu: off (IPU6_GPU=0); converting on the CPU\n");

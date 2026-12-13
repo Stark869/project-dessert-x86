@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the compositor's JNI library (linux/compositor-app/native: core, wl, android) for the laptop: x86_64, Android
 # API 34, NDK clang, libc++ static, linked with the static libffi, libwayland-server and libxkbcommon of
-# linux/build_compositor_libs.sh. Protocol code comes from wayland-scanner in the gbos-linuxbuild image.
+# linux/build_compositor_libs.sh. Protocol code comes from wayland-scanner in the dessert-linuxbuild image.
 # Output: build/capiva-deps/compositor-jni/x86_64/libpcwayland_jni.so (linux/build_compositor_app.sh packs it).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,7 +11,7 @@ NDK=${ANDROID_NDK:-$(ls -d "$HOME"/Android/Sdk/ndk/* 2>/dev/null | sort -V | tai
 [ -f "$DEPS/android-x86_64/lib/libwayland-server.a" ] || { echo "run linux/build_compositor_libs.sh first" >&2; exit 1; }
 mkdir -p "$DEPS/compositor-jni/x86_64"
 docker run --rm -u "$(id -u):$(id -g)" -v "$NDK:/ndk:ro" -v "$DEPS:/deps" -v "$ROOT/linux/compositor-app:/src:ro" \
-  gbos-linuxbuild sh -eu -c '
+  dessert-linuxbuild sh -eu -c '
   B=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin; T=x86_64-linux-android34; P=/deps/android-x86_64
   G=/tmp/gen; O=/tmp/obj; mkdir -p "$G" "$O"
   for x in /src/protocol/*.xml; do n=$(basename "$x" .xml)

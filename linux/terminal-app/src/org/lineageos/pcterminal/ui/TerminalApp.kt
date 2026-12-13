@@ -56,7 +56,7 @@ import org.lineageos.pcterminal.TerminalTab
 import org.lineageos.pcterminal.TerminalUi
 import org.lineageos.pcterminal.TerminalViewModel
 
-/** The window: the terminal tabs, or the home, install, manage and devices pages under the gbOS top app bar. */
+/** The window: the terminal tabs, or the home, install, manage and devices pages under the Dessert top app bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TerminalApp(viewModel: TerminalViewModel) {
@@ -72,7 +72,7 @@ fun TerminalApp(viewModel: TerminalViewModel) {
                 // A new behaviour per page, so each page starts flat.
                 val scroll = key(ui.page) { TopAppBarDefaults.pinnedScrollBehavior() }
                 val onBack = viewModel::onBack.takeIf { ui.page in BACK_PAGES || (ui.page == Page.PICKER && hasTabs) }
-                GbosTopBar(stringResource(PAGE_TITLES.getValue(ui.page)), scroll, onBack) { PageActions(ui, viewModel) }
+                DessertTopBar(stringResource(PAGE_TITLES.getValue(ui.page)), scroll, onBack) { PageActions(ui, viewModel) }
                 Box(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection)) { PAGES.getValue(ui.page)(ui, viewModel) }
             }
         }
@@ -168,7 +168,7 @@ private fun TerminalPage(ui: TerminalUi, viewModel: TerminalViewModel) {
         tab,
         onSize = viewModel::onTerminalSize,
         onShortcut = { shortcut -> SHORTCUT_ACTIONS[shortcut]?.invoke(viewModel, tab) },
-        // gbOS86: the terminal as a panel (surfaceContainerLowest, the card corner and hairline), text inset from its edge.
+        // Project Dessert x86: the terminal as a panel (surfaceContainerLowest, the card corner and hairline), text inset from its edge.
         modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
             .clip(CardShape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CardShape)

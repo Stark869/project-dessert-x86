@@ -47,7 +47,7 @@ open class WindowActivity : Activity() {
     }
 
     // The display the window is on sets its wl_output and scale; a window dragged to another monitor moves along.
-    // gbOS86: Activity.onMovedToDisplay is hidden, so not an override at compile time; it still overrides the
+    // Project Dessert x86: Activity.onMovedToDisplay is hidden, so not an override at compile time; it still overrides the
     // framework's empty hook at run time (same signature), which calls it.
     @Suppress("unused")
     fun onMovedToDisplay(displayId: Int, config: Configuration) {

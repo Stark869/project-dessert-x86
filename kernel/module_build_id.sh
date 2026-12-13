@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 sha256sum < "$1" > "$TMP/kernel"
 (
     cd "$2"
-    find . -type f ! -name gbos-build-id -exec sha256sum {} + > "$TMP/modules"
+    find . -type f ! -name dessert-build-id -exec sha256sum {} + > "$TMP/modules"
 )
 [ -s "$TMP/modules" ] || { echo "module build ID: empty module tree" >&2; exit 1; }
 LC_ALL=C sort "$TMP/modules" > "$TMP/sorted"

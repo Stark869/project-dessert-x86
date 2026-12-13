@@ -7,8 +7,8 @@
 // YUV420_8_SP, and YUYV buffers came back garbled (boot 35).
 //
 //   ipu6_capture_test [NAME] [W] [H] [FRAMES] [OUTDIR]     (defaults: ov5675 1920 1080 90 /out)
-// Built in gbos-ipu6hal (from the repo root):
-//   docker run --rm -v $PWD/build/intel/out:/out -v $PWD/tools/ipu6hal:/tool:ro gbos-ipu6hal \
+// Built in dessert-ipu6hal (from the repo root):
+//   docker run --rm -v $PWD/build/intel/out:/out -v $PWD/tools/ipu6hal:/tool:ro dessert-ipu6hal \
 //     g++ -O2 -Wall -I/out/prefix/include/libcamhal/api \
 //     -I/out/prefix/include/libcamhal/utils -I/out/prefix/include/libcamhal/linux -o /out/ipu6_capture_test \
 //     /tool/ipu6_capture_test.cpp -L/out/prefix/lib -lcamhal -Wl,--allow-shlib-undefined

@@ -3,10 +3,10 @@ package org.lineageos.pcterminal
 import android.content.Context
 
 /**
- * gbOS86: upstream's DiskHandoff (USB drive from vold to a container and back) needs the hidden StorageManager
+ * Project Dessert x86: upstream's DiskHandoff (USB drive from vold to a container and back) needs the hidden StorageManager
  * volume API and MOUNT_UNMOUNT_FILESYSTEMS, which only a platform-signed privileged app gets; Google's platform
  * key is not ours. Same API, no hand-off: a drive stays with Android (release says so), so the two never share
- * it. A later version can ask gbos-linuxd (root) to unmount through vold instead.
+ * it. A later version can ask dessert-linuxd (root) to unmount through vold instead.
  */
 class DiskHandoff private constructor() {
     fun findHeldDisks(): Set<String> = emptySet()

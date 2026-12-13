@@ -1900,7 +1900,7 @@ static int test_idle_args(void)
 	    !parse(&o, 5, "--idle-stop", "5s", "/dev/media0", "/dev/video64") ||
 	    !parse(&o, 4, "--idle-stop", "/dev/media0", "/dev/video64"))
 		return 4;
-	/* gbos.cfg CAMERA_IDLE_STOP via the environment. */
+	/* dessert.cfg CAMERA_IDLE_STOP via the environment. */
 	double v = 15;
 	if (idle_stop_from_env("0", &v) || v != 0 || idle_stop_from_env("45", &v) || v != 45)
 		return 5;
@@ -2171,7 +2171,7 @@ static int test_idle_restart_deadline(void)
 
 /*
  * The frame channel to the libcamera plugin (kernel/ipu6-channel.h), with a client doing what
- * gbos_ipu6.cpp does: connect, take the hello and the memfd, read frames from the slots.
+ * dessert_ipu6.cpp does: connect, take the hello and the memfd, read frames from the slots.
  */
 static int channel_client(const char *name)
 {

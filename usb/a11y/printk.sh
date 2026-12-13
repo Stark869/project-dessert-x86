@@ -2,8 +2,8 @@
 # kernel console while it runs (ignore_loglevel off, console level 1) and stop.sh puts back what the command line chose: the generic
 # kernel (loglevel=4) stays quiet after stage0, the debug kernel (loglevel=8 ignore_loglevel) stays verbose. The log on the stick is
 # unaffected either way (it reads /dev/kmsg, which ignores the console level).
-_a11y_il=${GBOS_SYSFS_ROOT:-/sys}/module/printk/parameters/ignore_loglevel
-_a11y_pk=${GBOS_PROC_ROOT:-/proc}/sys/kernel/printk
+_a11y_il=${DESSERT_SYSFS_ROOT:-/sys}/module/printk/parameters/ignore_loglevel
+_a11y_pk=${DESSERT_PROC_ROOT:-/proc}/sys/kernel/printk
 # $1: the file that keeps the state from before (written once, so a second call cannot save the quiet state).
 a11y_console_quiet() {
   if [ ! -f "$1" ]; then

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_bow_checkpoint.py: the /data checkpoint (dm-bow + tools/gbos_bowrestore.c) against the real kernel, in QEMU.
+"""test_bow_checkpoint.py: the /data checkpoint (dm-bow + tools/dessert_bowrestore.c) against the real kernel, in QEMU.
 
     tools/test_bow_checkpoint.py [--kernel usb/out/BOOTX64.EFI] [--busybox PATH]    prints BOW_CHECKPOINT_TEST_PASS
 
@@ -7,11 +7,11 @@ For each case, a scratch 384 MiB ext4 image (made here with mkfs.ext4 -d, files 
   boot 1: a bow target over the disk (DM ioctls, as stage0 does with Android's dmctl), the file system is mounted on it,
           trimmed (FITRIM) and the checkpoint started (bow/state 1); then thousands of writes: new files, rewritten and deleted
           files, a large file. Enough to fill several log blocks (log sequence > 0). Manifests before (A) and after (B).
-  boot 2: no dm device. gbos-bowrestore on the raw disk, then the file system is mounted and its manifest (C) taken.
+  boot 2: no dm device. dessert-bowrestore on the raw disk, then the file system is mounted and its manifest (C) taken.
 Cases (512-byte sectors, and restore again on a 4K-sector disk): restore (C = A), restore cut after N writes then run again (C = A), commit by the tool (C = B), commit by bow/state 2
 in boot 1 (C = B, no checkpoint left), and a corrupted log (validation fails -> rolled forward, C = B). After each, the host's
-e2fsck -fn must find the file system clean. Tests the shipped usb/installer/bin/gbos-bowrestore (refused when it is not built
-from the current source). Needs docker (gbos-qemu) or qemu-system-x86_64, gcc, mkfs.ext4, e2fsck; no network.
+e2fsck -fn must find the file system clean. Tests the shipped usb/installer/bin/dessert-bowrestore (refused when it is not built
+from the current source). Needs docker (dessert-qemu) or qemu-system-x86_64, gcc, mkfs.ext4, e2fsck; no network.
 """
 import argparse, os, pathlib, random, re, shutil, subprocess, sys, tempfile
 
@@ -94,14 +94,14 @@ if [ "$PHASE" = 1 ]; then
   echo BOW_PHASE1_DONE
 else
   for i in $(seq 1 100); do mdev -s; [ -b /dev/nvme0n1 ] && break; sleep 0.1; done
-  /gbos-bowrestore status /dev/nvme0n1; echo "BOW_STATUS_RC $?"
+  /dessert-bowrestore status /dev/nvme0n1; echo "BOW_STATUS_RC $?"
   case $CASE in
-    restore|corrupt) /gbos-bowrestore restore /dev/nvme0n1; echo "BOW_RC $?";;
-    cut) /gbos-bowrestore restore /dev/nvme0n1 700; echo "BOW_CUT_RC $?"; /gbos-bowrestore restore /dev/nvme0n1; echo "BOW_RC $?";;
-    commit) /gbos-bowrestore commit /dev/nvme0n1; echo "BOW_RC $?";;
+    restore|corrupt) /dessert-bowrestore restore /dev/nvme0n1; echo "BOW_RC $?";;
+    cut) /dessert-bowrestore restore /dev/nvme0n1 700; echo "BOW_CUT_RC $?"; /dessert-bowrestore restore /dev/nvme0n1; echo "BOW_RC $?";;
+    commit) /dessert-bowrestore commit /dev/nvme0n1; echo "BOW_RC $?";;
     state2) echo "BOW_RC 0";;
   esac
-  /gbos-bowrestore status /dev/nvme0n1; echo "BOW_STATUS2_RC $?"
+  /dessert-bowrestore status /dev/nvme0n1; echo "BOW_STATUS2_RC $?"
   mount -t ext4 -o ro /dev/nvme0n1 /m && echo "BOW_C $(man)" && umount /m
   echo BOW_PHASE2_DONE
 fi
@@ -118,7 +118,7 @@ def qemu(kernel, rd, disk, append, lbs=512):
            '-nic', 'none', '-kernel', q(kernel), '-initrd', q(rd), '-drive', 'file=%s,if=none,id=nv,format=raw,cache=unsafe' % q(disk), '-device', 'nvme,drive=nv,serial=BOWTEST,logical_block_size=%d,physical_block_size=%d' % (lbs, lbs),
            '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=4 rdinit=/init ' + append]
     if not shutil.which('qemu-system-x86_64'):
-        cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', '%s:/q' % w, 'gbos-qemu'] + cmd
+        cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', '%s:/q' % w, 'dessert-qemu'] + cmd
     r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=1800)
     return r.stdout + r.stderr
 
@@ -129,10 +129,10 @@ def val(out, key):
 
 
 def shipped_tool():
-    """usb/installer/bin/gbos-bowrestore, the binary that ships, after checking it was built from tools/gbos_bowrestore.c as it is."""
+    """usb/installer/bin/dessert-bowrestore, the binary that ships, after checking it was built from tools/dessert_bowrestore.c as it is."""
     import hashlib
-    b = ROOT / 'usb' / 'installer' / 'bin' / 'gbos-bowrestore'
-    want = hashlib.sha256((HERE / 'gbos_bowrestore.c').read_bytes()).hexdigest()
+    b = ROOT / 'usb' / 'installer' / 'bin' / 'dessert-bowrestore'
+    want = hashlib.sha256((HERE / 'dessert_bowrestore.c').read_bytes()).hexdigest()
     got = subprocess.run([str(b), 'version'], capture_output=True, text=True).stdout.split()
     if got[-1:] != [want]:
         raise SystemExit('FAIL: %s is stale (built from %s, source is %s): run tools/build_bowrestore.sh' % (b, got[-1:] or '?', want[:12]))
@@ -157,7 +157,7 @@ def make_image(path, seed):
         with open(path, 'wb') as f:
             f.truncate(384 << 20)
         subprocess.run(['mkfs.ext4', '-q', '-F', '-b', '4096', '-O', '^has_journal' if seed < 0 else 'has_journal',
-                        '-L', 'GBOS_DATA', '-d', str(src), path], check=True)
+                        '-L', 'DESSERT_DATA', '-d', str(src), path], check=True)
     finally:
         shutil.rmtree(src)
 
@@ -165,10 +165,10 @@ def make_image(path, seed):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--kernel', default=str(ROOT / 'usb' / 'out' / 'BOOTX64.EFI'))
-    ap.add_argument('--busybox', default=os.environ.get('GBOS_BUSYBOX', str(ROOT.parent / 'build' / 'gbossys12' / 'files' / 'busybox')))
+    ap.add_argument('--busybox', default=os.environ.get('DESSERT_BUSYBOX', str(ROOT.parent / 'build' / 'dessertsys12' / 'files' / 'busybox')))
     a = ap.parse_args()
     if not os.path.exists(a.busybox):   # in a worktree: the main checkout's build/
-        a.busybox = '/home/david/gbos-x86/build/gbossys12/files/busybox'
+        a.busybox = '/home/david/project-dessert-x86/build/dessertsys12/files/busybox'
     os.environ['PATH'] += ':/usr/sbin:/sbin'
     for tool in ('gcc', 'mkfs.ext4', 'e2fsck') + (() if shutil.which('docker') else ('qemu-system-x86_64',)):
         if not shutil.which(tool):
@@ -181,7 +181,7 @@ def main():
         subprocess.run(['gcc', '-O2', '-static', '-o', str(W / 'dmcreate'), str(W / 'dmcreate.c')], check=True)
         files = [('bin', b'', 0o40755, 0, 0), ('dev', b'', 0o40755, 0, 0), ('dev/console', b'', 0o20600, 5, 1),
                  ('bin/busybox', pathlib.Path(a.busybox).read_bytes(), 0o100755, 0, 0),
-                 ('gbos-bowrestore', (W / 'bowrestore').read_bytes(), 0o100755, 0, 0),
+                 ('dessert-bowrestore', (W / 'bowrestore').read_bytes(), 0o100755, 0, 0),
                  ('dmcreate', (W / 'dmcreate').read_bytes(), 0o100755, 0, 0),
                  ('init', INIT.encode(), 0o100755, 0, 0)]
         rd = W / 'rd.cpio'

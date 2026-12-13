@@ -1,6 +1,6 @@
 #!/bin/sh
-# tools/install_dualboot.sh: Automated, Non-Destructive Persistent Dual-Boot Installer for gbOS86
-# Installs gbOS86 on a target disk alongside existing Windows and Linux (Ubuntu) installations.
+# tools/install_dualboot.sh: Automated, Non-Destructive Persistent Dual-Boot Installer for Project Dessert x86
+# Installs Project Dessert x86 on a target disk alongside existing Windows and Linux (Ubuntu) installations.
 # Usage: sudo tools/install_dualboot.sh --target /dev/sdX [options]
 
 set -e
@@ -30,10 +30,10 @@ Usage: sudo $0 --target <disk> [options]
 Options:
   --target <disk>        Target disk device (e.g. /dev/sda, /dev/sdb). REQUIRED.
   --efi-part <part>      EFI partition to use (default: auto-detected, e.g. /dev/sda2).
-  --sys-size <size>      Size of GBOSSYS partition (default: 12G).
-  --meta-size <size>     Size of GBOS_META partition (default: 64M).
-  --data-size <size>     Size of GBOS_DATA partition (default: 64G).
-  --reformat             Re-format existing gbOS86 partitions.
+  --sys-size <size>      Size of DESSERTSYS partition (default: 12G).
+  --meta-size <size>     Size of DESSERT_META partition (default: 64M).
+  --data-size <size>     Size of DESSERT_DATA partition (default: 64G).
+  --reformat             Re-format existing Project Dessert x86 partitions.
   --allow-internal       Allow targeting internal NVMe drives (/dev/nvme*).
   --allow-root           Allow targeting the disk holding the active root filesystem.
   --dry-run              Simulate operations without writing changes.
@@ -100,7 +100,7 @@ if [ -z "$EFI_PART" ]; then
   done
   if [ -z "$EFI_PART" ]; then
     # Fallback to partition 1 or 2 if labeled EFI / SYSTEM
-    for p in $(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2 ~ /^(EFI|SYSTEM|ESP|GBOS_EFI)$/i {print $1}'); do
+    for p in $(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2 ~ /^(EFI|SYSTEM|ESP|DESSERT_EFI)$/i {print $1}'); do
       EFI_PART="/dev/$p"
       break
     done
@@ -110,10 +110,10 @@ fi
 [ -n "$EFI_PART" ] && [ -b "$EFI_PART" ] || die "Could not identify EFI partition on $TARGET_DISK. Specify with --efi-part."
 say "EFI partition: $EFI_PART"
 
-# Check for existing GBOS partitions
-SYS_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOSSYS"{print "/dev/"$1; exit}')
-META_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOS_META"{print "/dev/"$1; exit}')
-DATA_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOS_DATA"{print "/dev/"$1; exit}')
+# Check for existing DESSERT partitions
+SYS_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERTSYS"{print "/dev/"$1; exit}')
+META_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERT_META"{print "/dev/"$1; exit}')
+DATA_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERT_DATA"{print "/dev/"$1; exit}')
 
 case "$TARGET_DISK" in
   *[0-9]) P_PREFIX="${TARGET_DISK}p";;
@@ -121,10 +121,10 @@ case "$TARGET_DISK" in
 esac
 
 if [ -n "$SYS_PART" ] && [ -n "$META_PART" ] && [ -n "$DATA_PART" ]; then
-  say "Found existing gbOS86 partitions on $TARGET_DISK:"
-  echo "  GBOSSYS:   $SYS_PART"
-  echo "  GBOS_META: $META_PART"
-  echo "  GBOS_DATA: $DATA_PART"
+  say "Found existing Project Dessert x86 partitions on $TARGET_DISK:"
+  echo "  DESSERTSYS:   $SYS_PART"
+  echo "  DESSERT_META: $META_PART"
+  echo "  DESSERT_DATA: $DATA_PART"
   ALREADY_PARTITIONED=1
 else
   ALREADY_PARTITIONED=0
@@ -132,7 +132,7 @@ fi
 
 if [ $DRY_RUN -eq 1 ]; then
   say "[DRY RUN] Target: $TARGET_DISK (partitions present: $(lsblk -no NAME "$TARGET_DISK" 2>/dev/null | tr '\n' ' '))"
-  say "[DRY RUN] Would allocate $SYS_SIZE for GBOSSYS, $META_SIZE for GBOS_META, and $DATA_SIZE for GBOS_DATA into free space."
+  say "[DRY RUN] Would allocate $SYS_SIZE for DESSERTSYS, $META_SIZE for DESSERT_META, and $DATA_SIZE for DESSERT_DATA into free space."
   exit 0
 fi
 
@@ -143,8 +143,8 @@ if [ $ALREADY_PARTITIONED -eq 0 ]; then
   lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTTYPENAME "$TARGET_DISK" 2>/dev/null
   DSERIAL=$(lsblk -dno SERIAL "$TARGET_DISK" 2>/dev/null | tr -d ' ')
   [ -n "$DSERIAL" ] || DSERIAL=$(basename "$TARGET_DISK")
-  echo "This adds GBOSSYS ($SYS_SIZE), GBOS_META ($META_SIZE) and GBOS_DATA ($DATA_SIZE) in the unallocated space, puts the kernel in $EFI_PART"
-  echo "as EFI/gbos86/BOOTX64.EFI and, when GRUB is installed on this machine, adds a menu entry to /etc/grub.d/40_custom. No existing partition is changed."
+  echo "This adds DESSERTSYS ($SYS_SIZE), DESSERT_META ($META_SIZE) and DESSERT_DATA ($DATA_SIZE) in the unallocated space, puts the kernel in $EFI_PART"
+  echo "as EFI/dessert86/BOOTX64.EFI and, when GRUB is installed on this machine, adds a menu entry to /etc/grub.d/40_custom. No existing partition is changed."
   printf 'To continue type the serial number (%s) exactly: ' "$DSERIAL"
   read -r _a
   [ "$_a" = "$DSERIAL" ] || die "Cancelled. Nothing was written to $TARGET_DISK."
@@ -153,18 +153,18 @@ fi
 # Partition if not already present
 if [ $ALREADY_PARTITIONED -eq 0 ]; then
   command -v sgdisk >/dev/null 2>&1 || die "sgdisk is required to partition $TARGET_DISK non-destructively."
-  say "Creating gbOS86 partitions non-destructively into unallocated free space..."
+  say "Creating Project Dessert x86 partitions non-destructively into unallocated free space..."
   # '0' tells sgdisk to pick the next unused partition number automatically
   sgdisk \
-    -n 0:0:+"$SYS_SIZE"  -t 0:0700 -c 0:"GBOSSYS" \
-    -n 0:0:+"$META_SIZE" -t 0:8300 -c 0:"GBOS_META" \
-    -n 0:0:+"$DATA_SIZE" -t 0:8300 -c 0:"GBOS_DATA" \
+    -n 0:0:+"$SYS_SIZE"  -t 0:0700 -c 0:"DESSERTSYS" \
+    -n 0:0:+"$META_SIZE" -t 0:8300 -c 0:"DESSERT_META" \
+    -n 0:0:+"$DATA_SIZE" -t 0:8300 -c 0:"DESSERT_DATA" \
     "$TARGET_DISK" || die "sgdisk failed to create partitions. Check if sufficient unallocated free space exists on $TARGET_DISK."
   partprobe "$TARGET_DISK" 2>/dev/null || sleep 2
 
-  SYS_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOSSYS"{print "/dev/"$1; exit}')
-  META_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOS_META"{print "/dev/"$1; exit}')
-  DATA_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="GBOS_DATA"{print "/dev/"$1; exit}')
+  SYS_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERTSYS"{print "/dev/"$1; exit}')
+  META_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERT_META"{print "/dev/"$1; exit}')
+  DATA_PART=$(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2=="DESSERT_DATA"{print "/dev/"$1; exit}')
 
   [ -n "$SYS_PART" ] && [ -n "$META_PART" ] && [ -n "$DATA_PART" ] || die "Could not resolve newly created partition device names on $TARGET_DISK"
 fi
@@ -172,56 +172,56 @@ fi
 # Format partitions
 if [ $ALREADY_PARTITIONED -eq 0 ] || [ $REFORMAT -eq 1 ]; then
   say "Formatting partitions ($SYS_PART, $META_PART, $DATA_PART)..."
-  mkfs.vfat -F 32 -n GBOSSYS "$SYS_PART"
-  mkfs.ext4 -F -L GBOS_META "$META_PART"
-  mkfs.ext4 -F -O verity -L GBOS_DATA "$DATA_PART"
+  mkfs.vfat -F 32 -n DESSERTSYS "$SYS_PART"
+  mkfs.ext4 -F -L DESSERT_META "$META_PART"
+  mkfs.ext4 -F -O verity -L DESSERT_DATA "$DATA_PART"
 fi
 
-# Populate GBOSSYS
+# Populate DESSERTSYS
 MNT_SYS=$(mktemp -d)
 trap 'umount "$MNT_SYS" 2>/dev/null; rmdir "$MNT_SYS" 2>/dev/null' EXIT INT TERM
 mount "$SYS_PART" "$MNT_SYS"
 
-# Create loopback metadata.img if physical GBOS_META partition is absent
-if [ -z "$META_PART" ] && [ ! -f "$MNT_SYS/gbos/metadata.img" ]; then
-  say "Creating loopback metadata.img (64 MB ext4) inside GBOSSYS..."
-  mkdir -p "$MNT_SYS/gbos"
-  dd if=/dev/zero of="$MNT_SYS/gbos/metadata.img" bs=1M count=64 status=none
-  mkfs.ext4 -F -q -L GBOS_META "$MNT_SYS/gbos/metadata.img"
+# Create loopback metadata.img if physical DESSERT_META partition is absent
+if [ -z "$META_PART" ] && [ ! -f "$MNT_SYS/dessert/metadata.img" ]; then
+  say "Creating loopback metadata.img (64 MB ext4) inside DESSERTSYS..."
+  mkdir -p "$MNT_SYS/dessert"
+  dd if=/dev/zero of="$MNT_SYS/dessert/metadata.img" bs=1M count=64 status=none
+  mkfs.ext4 -F -q -L DESSERT_META "$MNT_SYS/dessert/metadata.img"
 fi
 
-say "Copying system files to $SYS_PART (GBOSSYS)..."
-mkdir -p "$MNT_SYS/EFI/BOOT" "$MNT_SYS/gbos/logs"
+say "Copying system files to $SYS_PART (DESSERTSYS)..."
+mkdir -p "$MNT_SYS/EFI/BOOT" "$MNT_SYS/dessert/logs"
 [ -f "$U/out/BOOTX64.EFI" ] && cp "$U/out/BOOTX64.EFI" "$MNT_SYS/EFI/BOOT/BOOTX64.EFI"
 [ -f "$ROOT/kernel/out/busybox" ] && cp "$ROOT/kernel/out/busybox" "$MNT_SYS/busybox"
 
 # The same files and folders usb/install.sh copies to an internal disk (tools/test_build_lists.sh keeps them in step).
 for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh smartspace_rebind.sh \
-         tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh gbos.cfg \
-         crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk gbos_fp gbos_thermal_hal sysupdate.sh sysupdate.pub report.pub gbos86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh; do
-  [ -f "$U/$f" ] && cp "$U/$f" "$MNT_SYS/gbos/$f"
+         tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg \
+         crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh; do
+  [ -f "$U/$f" ] && cp "$U/$f" "$MNT_SYS/dessert/$f"
 done
 
 for d in firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem linux; do
-  [ -d "$U/$d" ] && { mkdir -p "$MNT_SYS/gbos/$d"; cp -R "$U/$d/." "$MNT_SYS/gbos/$d/"; }
+  [ -d "$U/$d" ] && { mkdir -p "$MNT_SYS/dessert/$d"; cp -R "$U/$d/." "$MNT_SYS/dessert/$d/"; }
 done
-# Latitude 7320 sensor sub-HAL built by build.sh (GBOS_SENSOR_PAYLOAD), as tools/make_gbos86_image.sh stages it.
-if [ -n "${GBOS_SENSOR_PAYLOAD:-}" ]; then sh "$ROOT/sensors/trogdor/image_payload.sh" stage "$GBOS_SENSOR_PAYLOAD" "$MNT_SYS/gbos"; fi
+# Latitude 7320 sensor sub-HAL built by build.sh (DESSERT_SENSOR_PAYLOAD), as tools/make_dessert86_image.sh stages it.
+if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then sh "$ROOT/sensors/trogdor/image_payload.sh" stage "$DESSERT_SENSOR_PAYLOAD" "$MNT_SYS/dessert"; fi
 # Ensure both '+' and non-'+' versions exist on the FAT32 filesystem
-for _m in "$MNT_SYS/gbos/modules/lib/modules/"*-gbos-whl+; do
+for _m in "$MNT_SYS/dessert/modules/lib/modules/"*-dessert-whl+; do
   if [ -d "$_m" ]; then
     _base="${_m%+}"
     [ ! -d "$_base" ] && cp -a "$_m" "$_base" 2>/dev/null || true
   fi
 done
-for _m in "$MNT_SYS/gbos/modules/lib/modules/"*-gbos-whl; do
+for _m in "$MNT_SYS/dessert/modules/lib/modules/"*-dessert-whl; do
   if [ -d "$_m" ]; then
     _plus="${_m}+"
     [ ! -d "$_plus" ] && cp -a "$_m" "$_plus" 2>/dev/null || true
   fi
 done
 
-# The system image: build it from lapis/parts (the same call as tools/make_gbos86_image.sh), unless a built one is around
+# The system image: build it from lapis/parts (the same call as tools/make_dessert86_image.sh), unless a built one is around
 SUPER=""
 for s in "$ROOT/dist" "$ROOT/build"; do [ -f "$s/super.img" ] && [ -f "$s/super.layout" ] && { SUPER=$s; break; }; done
 if [ -z "$SUPER" ]; then
@@ -235,14 +235,14 @@ if [ -z "$SUPER" ]; then
   SUPER=$ROOT/build
 fi
 say "Copying $SUPER/super.img ..."
-cp "$SUPER/super.img" "$MNT_SYS/gbos/super.img" && cp "$SUPER/super.layout" "$MNT_SYS/gbos/super.layout" || die "copying super.img failed"
+cp "$SUPER/super.img" "$MNT_SYS/dessert/super.img" && cp "$SUPER/super.layout" "$MNT_SYS/dessert/super.layout" || die "copying super.img failed"
 
-# Ensure MODE=boot in gbos.cfg
-sed -i 's/^MODE=.*/MODE=boot/' "$MNT_SYS/gbos/gbos.cfg" 2>/dev/null || true
-# Latitude 7320 cameras: build.sh passes GBOS_IPU6_CAMERA_BRIDGE=1 by default (usb/gbos.cfg keeps CAMERA_BRIDGE=0).
-if [ "${GBOS_IPU6_CAMERA_BRIDGE:-0}" = 1 ]; then
-  if grep -q '^CAMERA_BRIDGE=' "$MNT_SYS/gbos/gbos.cfg"; then sed -i 's/^CAMERA_BRIDGE=.*/CAMERA_BRIDGE=1/' "$MNT_SYS/gbos/gbos.cfg"
-  else printf '\nCAMERA_BRIDGE=1\n' >> "$MNT_SYS/gbos/gbos.cfg"; fi
+# Ensure MODE=boot in dessert.cfg
+sed -i 's/^MODE=.*/MODE=boot/' "$MNT_SYS/dessert/dessert.cfg" 2>/dev/null || true
+# Latitude 7320 cameras: build.sh passes DESSERT_IPU6_CAMERA_BRIDGE=1 by default (usb/dessert.cfg keeps CAMERA_BRIDGE=0).
+if [ "${DESSERT_IPU6_CAMERA_BRIDGE:-0}" = 1 ]; then
+  if grep -q '^CAMERA_BRIDGE=' "$MNT_SYS/dessert/dessert.cfg"; then sed -i 's/^CAMERA_BRIDGE=.*/CAMERA_BRIDGE=1/' "$MNT_SYS/dessert/dessert.cfg"
+  else printf '\nCAMERA_BRIDGE=1\n' >> "$MNT_SYS/dessert/dessert.cfg"; fi
 fi
 
 # Apply hardware auto-tailoring if enabled
@@ -250,18 +250,18 @@ if [ "$AUTO_TAILOR" = 1 ]; then
   if [ -f "$ROOT/tools/detect_hardware.sh" ]; then
     . "$ROOT/tools/detect_hardware.sh"
     detect_host_hardware
-    say "Tailoring gbos.cfg for host hardware: $DETECTED_DEVICE_MODEL ..."
-    apply_hardware_config "$MNT_SYS/gbos/gbos.cfg"
+    say "Tailoring dessert.cfg for host hardware: $DETECTED_DEVICE_MODEL ..."
+    apply_hardware_config "$MNT_SYS/dessert/dessert.cfg"
   fi
 fi
 
 # Copy kernel to EFI partition
 MNT_EFI=$(mktemp -d)
 mount "$EFI_PART" "$MNT_EFI"
-mkdir -p "$MNT_EFI/EFI/gbos86"
+mkdir -p "$MNT_EFI/EFI/dessert86"
 if [ -f "$U/out/BOOTX64.EFI" ]; then
-  cp "$U/out/BOOTX64.EFI" "$MNT_EFI/EFI/gbos86/BOOTX64.EFI"
-  say "Installed gbOS86 UEFI kernel to $EFI_PART -> EFI/gbos86/BOOTX64.EFI"
+  cp "$U/out/BOOTX64.EFI" "$MNT_EFI/EFI/dessert86/BOOTX64.EFI"
+  say "Installed Project Dessert x86 UEFI kernel to $EFI_PART -> EFI/dessert86/BOOTX64.EFI"
 fi
 umount "$MNT_EFI" && rmdir "$MNT_EFI"
 
@@ -271,7 +271,7 @@ if command -v efibootmgr >/dev/null 2>&1 && [ -d /sys/firmware/efi/efivars ]; th
   EFI_DISK=$(echo "$EFI_PART" | sed -E 's/p?[0-9]+$//')
   if ! efibootmgr 2>/dev/null | grep -q "Googlebook OS"; then
     say "Registering 'Googlebook OS' in motherboard UEFI NVRAM..."
-    efibootmgr -c -d "$EFI_DISK" -p "$EFI_NUM" -L "Googlebook OS" -l '\EFI\gbos86\BOOTX64.EFI' >/dev/null 2>&1 || true
+    efibootmgr -c -d "$EFI_DISK" -p "$EFI_NUM" -L "Googlebook OS" -l '\EFI\dessert86\BOOTX64.EFI' >/dev/null 2>&1 || true
   fi
 fi
 
@@ -279,10 +279,10 @@ fi
 if [ -d /etc/grub.d ] && command -v update-grub >/dev/null 2>&1; then
   SYS_UUID=$(blkid -s UUID -o value "$SYS_PART" 2>/dev/null || true)
   if [ -n "$SYS_UUID" ] && ! grep -q "Googlebook OS" /etc/grub.d/40_custom 2>/dev/null; then
-    say "Adding gbOS86 dual-boot menu entry to /etc/grub.d/40_custom..."
+    say "Adding Project Dessert x86 dual-boot menu entry to /etc/grub.d/40_custom..."
     cat <<GRUB_EOF >> /etc/grub.d/40_custom
 
-menuentry "Googlebook OS (gbOS86 persistent)" --class android --class gnu-linux --class os {
+menuentry "Googlebook OS (Project Dessert x86 persistent)" --class android --class gnu-linux --class os {
     insmod part_gpt
     insmod fat
     search --no-floppy --fs-uuid --set=root $SYS_UUID
@@ -294,5 +294,5 @@ GRUB_EOF
 fi
 
 sync
-say "gbOS86 persistent dual-boot installation complete!"
-echo "Reboot and select gbOS86 from GRUB or your UEFI boot menu (F12)."
+say "Project Dessert x86 persistent dual-boot installation complete!"
+echo "Reboot and select Project Dessert x86 from GRUB or your UEFI boot menu (F12)."

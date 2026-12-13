@@ -146,12 +146,12 @@ class LinuxNotifications(private val app: WaylandApp) : BridgeHandler {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setCategory(categoryOf(notification.category))
             .setGroup(linuxApp.channelId)
-            // gbOS86: Notification.Builder.setSilent is hidden; a silent Linux notification alerts once.
+            // Project Dessert x86: Notification.Builder.setSilent is hidden; a silent Linux notification alerts once.
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
             .setContentIntent(intentOf(ACTION_INVOKE, container, notification.id, LinuxNotification.DEFAULT_ACTION))
             .setDeleteIntent(intentOf(ACTION_DISMISS, container, notification.id, ""))
-            .addExtras(Bundle().apply { putString(GbosPlatform.EXTRA_SUBSTITUTE_APP_NAME, linuxApp.label) })
+            .addExtras(Bundle().apply { putString(DessertPlatform.EXTRA_SUBSTITUTE_APP_NAME, linuxApp.label) })
         notification.actions.take(MAX_BUTTONS).forEach { action ->
             builder.addAction(Notification.Action.Builder(null, action.label, intentOf(ACTION_INVOKE, container, notification.id, action.key)).build())
         }

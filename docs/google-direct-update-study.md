@@ -13,7 +13,7 @@ longer fits, a new Trusty service, a new CPU instruction). For those it must sto
 |---|---|---|---|
 | 16658739 → 16693588 (R4 → R5) | unchanged | build line only | – |
 | 16693588 → 16833189 | unchanged | build line only | – |
-| 16833189 → 17068098 | unchanged | build line + the fstab watch hash (`errors=panic` dropped, a WARN). Corrected 2026-12-10: the libcrypto originals did not change (`git diff a74fcbe~1 a74fcbe`; the laptop's port check agrees) | `GBOS_VKINTEL_SHA` pin in hook.sh (software rendering only) |
+| 16833189 → 17068098 | unchanged | build line + the fstab watch hash (`errors=panic` dropped, a WARN). Corrected 2026-12-10: the libcrypto originals did not change (`git diff a74fcbe~1 a74fcbe`; the laptop's port check agrees) | `DESSERT_VKINTEL_SHA` pin in hook.sh (software rendering only) |
 
 The patched files themselves never changed. Every port was: check that the patches still fit, then write down the new
 hashes. A machine can do that. Two of three ports were nothing but the build line.
@@ -32,7 +32,7 @@ hashes. A machine can do that. Two of three ports were nothing but the build lin
 ## 3. What the laptop already has
 
 * **Google's update and how to apply it:** the check-in offer (lab 74), the delta download (ota-hosts lift), and
-  `ota_extractor` in `gbos/installer/ota`. Lab 71 built 17068098 this way on the laptop, byte for byte.
+  `ota_extractor` in `dessert/installer/ota`. Lab 71 built 17068098 this way on the laptop, byte for byte.
 * **Google's signing certificate:** `system/etc/security/otacerts.zip` is in the running system image, and that image came
   from a set we signed. Google signs each OTA payload's metadata, which lists every partition's new size and sha256.
   Verifying that signature against otacerts gives a trust chain: our signed set → Google's cert → Google-signed
@@ -60,12 +60,12 @@ hashes. A machine can do that. Two of three ports were nothing but the build lin
    * makes `super.img` + `super.layout` (`SuperImage`).
 3. **Port check on the laptop** (a small `port_build`): root mounts the new partitions read-only and checks:
    * every `patched/MANIFEST` original. Same hash: keep. Changed: **stop** in phase 1;
-   * the anchors hook.sh depends on (the VINTF fragments it hides, the Trusty services, gbos.rc's SELinux domains) are
+   * the anchors hook.sh depends on (the VINTF fragments it hides, the Trusty services, dessert.rc's SELinux domains) are
      still where they were;
    * the watched files (audio configs, fstab) are unchanged;
    * GPU pins, only when this laptop uses software rendering (the 7320 does not, so 17068098's pin would not block it).
 
-   Any **stop** keeps the current system and says "build N needs a gbOS86 port", which is the alert we have now.
+   Any **stop** keeps the current system and says "build N needs a Project Dessert x86 port", which is the alert we have now.
 4. **Stage a local set:** the committed signed set, plus the new `super.img`, `super.layout`, and a rewritten
    `patched/MANIFEST` (build line and hashes) and `system_ext_manifest.xml` (Google's new one minus the three Trusty
    `<hal>` blocks, as `port_build.py` does). It also carries the "Google proof": the payload metadata and signature.
@@ -99,7 +99,7 @@ laptop), a new Android release or branch. The laptop stops in step 3 and the ale
 * **No ISA scan.** A build that uses a new instruction family would crash (SIGILL) and roll back.
 * **Checkpoint not proven here:** `/metadata`, vold's checkpoint, and our stage0 handling of `dm-bow` all need a hardware
   test first.
-* **Size:** the delta needs about 4 GB free on `/data` and about 3.8 GB on GBOSSYS, as the Google-delta path needs today.
+* **Size:** the delta needs about 4 GB free on `/data` and about 3.8 GB on DESSERTSYS, as the Google-delta path needs today.
 
 ## 6. Alternative: automate our side instead
 
@@ -109,31 +109,31 @@ hash-only diff, it commits and publishes a lab update with the lab key. This reu
 boot) and needs very little new code. But it still makes a lab update, and the PC (or CI holding 4 GB of Google
 partitions and the lab key) must be on.
 
-## 6b. The /data checkpoint: what gbOS86 does today (checked 2026-12-10)
+## 6b. The /data checkpoint: what Project Dessert x86 does today (checked 2026-12-10)
 
 * **Android's checkpoint never runs here.** `stage0_init.sh` mounts `/data` itself: plain ext4 made without the encrypt
-  feature, on GBOS_DATA. `hook.sh`'s fstab overlay then replaces Google's `/data` line with
-  `LABEL=gbos-data-mounted-by-stage0`. So fs_mgr/vold never see `checkpoint=block`, and `vdc checkpoint ...` has nothing
+  feature, on DESSERT_DATA. `hook.sh`'s fstab overlay then replaces Google's `/data` line with
+  `LABEL=dessert-data-mounted-by-stage0`. So fs_mgr/vold never see `checkpoint=block`, and `vdc checkpoint ...` has nothing
   to act on.
 * **The kernel has what's needed:** `CONFIG_DM_BOW=y`, `CONFIG_DM_SNAPSHOT=y`, `CONFIG_DM_USER=y`. Stage0 already runs
   Android's `dmctl` (`stage0_init.sh` `dmctl()`, linear targets for super).
 * **Options:**
-  * **A. Let Android mount `/data` again** (fstab line → GBOS_DATA with `checkpoint=block`; strip `fileencryption`, and
+  * **A. Let Android mount `/data` again** (fstab line → DESSERT_DATA with `checkpoint=block`; strip `fileencryption`, and
     strip `formattable`, which would let fs_mgr format a `/data` it cannot mount). Uses Android's own tested code
     (`vdc checkpoint startCheckpoint/commitChanges`, restore in fs_mgr). Changes the mount path of every laptop, and
     Android's retry counter must be lined up with `SYSUPDATE_ATTEMPTS`.
   * **B. dm-bow in stage0** (recommended): only while a set with a new Google build is being tried, stage0 puts a `bow`
-    target over GBOS_DATA, mounts `/data` on it, and starts the checkpoint (`bow/state` 1).
+    target over DESSERT_DATA, mounts `/data` on it, and starts the checkpoint (`bow/state` 1).
     * `boot-ok` commits it (`bow/state` 2).
     * A failed try makes the next stage0 restore the blocks before mounting, with a small static tool: a port of vold's
       `cp_restoreCheckpoint`, about 200 lines of C. This fits our try/rollback in stage0, and normal starts are unchanged.
-  * **C. dm-snapshot with the COW on GBOSSYS:** rejected. The first start of a new build recompiles apps (GBs of writes),
+  * **C. dm-snapshot with the COW on DESSERTSYS:** rejected. The first start of a new build recompiles apps (GBs of writes),
     which would not fit.
 * **Test path:** QEMU with our kernel (`kernel/isa_emu_test/run_qemu.py`) and a scratch ext4 image. Write, fail the try,
-  restore, compare hashes. Then the laptop, after a backup of GBOS_DATA.
+  restore, compare hashes. Then the laptop, after a backup of DESSERT_DATA.
 
-**Status 2026-12-10: option B is built (lab).** `usb/data_checkpoint.sh` (hook.sh), `tools/gbos_bowrestore.c` →
-`usb/installer/bin/gbos-bowrestore`, and in sysupdate.sh: `su_rollback` writes `data-action`, `boot-ok` commits live, and a
+**Status 2026-12-10: option B is built (lab).** `usb/data_checkpoint.sh` (hook.sh), `tools/dessert_bowrestore.c` →
+`usb/installer/bin/dessert-bowrestore`, and in sysupdate.sh: `su_rollback` writes `data-action`, `boot-ok` commits live, and a
 fully protected trial is no longer held. QEMU with the shipped kernel:
 * `tools/test_bow_checkpoint.py`: restore, a cut restore, commit by the tool, commit by state 2, a corrupt log rolled forward,
   and a 4K-sector disk;
@@ -174,18 +174,18 @@ from the installed `super.layout` (same names, same order). Then for each partit
 
 There is no whole-image hash (no one published one), but the bytes are the same: on Google's real 16833189 → 17068098 delta it
 made a super.img byte-identical to the feed path's (`f4970675...`, about 2 min on the PC). It refuses another key, one changed
-manifest byte, and a layout partition Google's update lacks ("needs a gbOS86 port"), with nothing left behind. The feed path now
+manifest byte, and a layout partition Google's update lacks ("needs a Project Dessert x86 port"), with nothing left behind. The feed path now
 goes through the same code (`GoogleDelta.Target`). `tools/test_google_delta.sh` (`DIRECT_ONLY=1` for only this).
 
 **Step 3, the port check on the laptop (done 2026-12-10, lab, PC and QEMU-tested).** `sysupdate.sh port-check SUPER LAYOUT
 --out DIR` mounts the new super.img's partitions read-only as stage0 does (loop devices at each partition's offset) and checks
 the following.
 
-It stops ("needs a gbOS86 port") when:
+It stops ("needs a Project Dessert x86 port") when:
 * the build is another Android release or branch, or not newer than the installed one;
 * a `patched/MANIFEST` original or watched file changed;
 * an anchor in `usb/port_anchors.txt` is gone. These are the same anchors as `port_build.py` (a test keeps the two lists in
-  step), plus the SELinux types the gbos.rc seclabels use;
+  step), plus the SELinux types the dessert.rc seclabels use;
 * a software-rendering pin no longer matches, but only when the laptop renders in software.
 
 It warns about changed APEX files (their libcrypto may stay Google's).
@@ -228,30 +228,30 @@ metadata and the gaps, which stage0 does not use (it maps partitions from super.
 MANIFEST, another base, the proof, the layout, a forged manifest, a swapped key, a set without the key).
 
 **Step 5, the app's button (done 2026-12-10, lab, PC and QEMU-tested).** When Google's update server offers the installed build
-a delta to a newer build that the gbOS86 feed does not bring (GoogleCheck keeps the offer), the Googlebook OS card says so and
+a delta to a newer build that the Project Dessert x86 feed does not bring (GoogleCheck keeps the offer), the Googlebook OS card says so and
 shows "Install build N from Google". After the modification check (a changed system is refused: the local set keeps every
 other file as it is, and boot checks that) and a confirmation, the download service:
 1. downloads Google's delta (BLOCK_OTA lifted only for it);
 2. builds super.img with `GoogleDelta.buildSuperDirect`, which also writes the new super.layout and Google's proof. On the real
    delta both are byte-identical to the published ones;
 3. asks the root service for `google-stage` (new request action, the app's own folder only). NEEDS-PORT ends with "needs a
-   gbOS86 update first" and nothing installed.
+   Project Dessert x86 update first" and nothing installed.
 
 `info` now gives the app `google_pub` and `layout`; the audit text says "installed directly from Google" for a local set.
 
 `tools/test_google_stage_qemu.py` runs it end to end on real data under our kernel, without test shortcuts: an installed 16833189
-set on a FAT32 GBOSSYS, the app's 17068098 super.img, `google-stage`, the boot switch, the commit, info and audit, and a super.img
+set on a FAT32 DESSERTSYS, the app's 17068098 super.img, `google-stage`, the boot switch, the commit, info and audit, and a super.img
 changed after staging refused at boot.
 
 Not yet on the laptop: the installed set needs `google-ota.pub` and `port_anchors.txt`, which come with the next lab update.
 Google's server must also offer a newer build than the installed one (today the laptop runs 17068098, the newest).
 
 **After a direct install (done 2026-12-10, lab, PC-tested).** Two gaps closed:
-* *Lab updates kept coming?* No: the app refused a gbOS86 update with an older Google build than the installed one. Now it
+* *Lab updates kept coming?* No: the app refused a Project Dessert x86 update with an older Google build than the installed one. Now it
   stages it with `--keep-google`. The laptop checks the update's patches against the installed build (port check, same-build
   mode), then at boot Google's kept proof against super.img, and keeps the Google build. See docs/system-update.md.
 * *Integrity:* Google's proof was deleted after the commit, and the laptop-made record had nothing to compare with. Now
-  `update/local/` keeps the proof and the signed gbOS86 set the record was made from, and the audit checks the chain: our
+  `update/local/` keeps the proof and the signed Project Dessert x86 set the record was made from, and the audit checks the chain: our
   signature on the base set, the record = that set + the Google-side lines, Google's signature, and (`--deep`) every partition.
   Found while testing: a record edited after the install also lost the link to `installed-local`, and the audit then took it
   for a plain published set. The audit now decides "local" from the kept data.

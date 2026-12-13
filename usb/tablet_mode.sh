@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Tablet mode helper for convertibles, detachables and tablets (Latitude 7320 Detachable, ThinkPad X380 Yoga, ...).
-# hook.sh starts it (service gbos_tablet_mode) after boot_completed when gbos_tablet_capable finds one.
+# hook.sh starts it (service dessert_tablet_mode) after boot_completed when dessert_tablet_capable finds one.
 #   tablet_mode.sh LOG ROTATION KEYBOARD [POINTER [EXT_KEYBOARD]]
 #     POINTER=unbind (default): detach psmouse (PS/2 touchpad/TrackPoint) in tablet mode, rebind on attach; 0: leave it.
 #     ROTATION=1: keep "cmd window fixed-to-user-rotation disabled" applied. Google's
@@ -22,20 +22,20 @@
 # Change detection: one "getevent -c 1" per switch device as a wake-up (getevent's stdout is block-buffered in a pipe,
 # so its event lines cannot be streamed), then the authoritative state from "getevent -qS"; a slow loop reconciles
 # anything missed between wake-ups. Without a switch device only the rotation part runs.
-# GBOS_TABLET_MODE_LIB=1 only defines the functions (tools/test_tablet_mode.sh).
+# DESSERT_TABLET_MODE_LIB=1 only defines the functions (tools/test_tablet_mode.sh).
 
-TM_OUT=${1:-/postinstall/gbos/logs/tablet-mode.txt}
+TM_OUT=${1:-/postinstall/dessert/logs/tablet-mode.txt}
 TM_ROTATION=${2:-0}
 TM_KEYBOARD=${3:-ime}
 TM_POINTER=${4:-unbind}
 TM_EXT_KEYBOARD=${5:-desktop}
-TM_STATE=${GBOS_TABLET_STATE_DIR:-/data/local/tmp/gbos-tablet}
-TM_RUN=${GBOS_TABLET_RUN_DIR:-/dev/gbos-tablet}
-TM_INPUT_DEVICES=${GBOS_INPUT_DEVICES:-/proc/bus/input/devices}
-TM_SYS=${GBOS_SYSFS_ROOT:-/sys}
-TM_POLL=${GBOS_TABLET_POLL:-30}
-TM_FAST_POLLS=${GBOS_TABLET_FAST_POLLS:-30}
-TM_MODE_POLL=${GBOS_TABLET_MODE_POLL:-3}
+TM_STATE=${DESSERT_TABLET_STATE_DIR:-/data/local/tmp/dessert-tablet}
+TM_RUN=${DESSERT_TABLET_RUN_DIR:-/dev/dessert-tablet}
+TM_INPUT_DEVICES=${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}
+TM_SYS=${DESSERT_SYSFS_ROOT:-/sys}
+TM_POLL=${DESSERT_TABLET_POLL:-30}
+TM_FAST_POLLS=${DESSERT_TABLET_FAST_POLLS:-30}
+TM_MODE_POLL=${DESSERT_TABLET_MODE_POLL:-3}
 
 tm_log() { echo "$(date '+%H:%M:%S') $*" >> "$TM_OUT"; }
 
@@ -254,7 +254,7 @@ tm_ext_keyboards() {
 # node; on success it leaves $TM_RUN/typed.eventN holding the candidate line, so a reused node number (another device)
 # does not match. A device that goes away ends its getevent with an error and leaves nothing.
 # The fields are split with cut/sed, never with a %%-pattern on the pipe sign: Android's mksh reads "|" in a pattern as "or", so that gave an
-# empty node and no watcher ever matched (boot 28, 2026-11-27: /dev/gbos-tablet/watch. in the avc lines).
+# empty node and no watcher ever matched (boot 28, 2026-11-27: /dev/dessert-tablet/watch. in the avc lines).
 tm_kbd_ev() { printf '%s\n' "$1" | cut -d'|' -f1; }
 tm_kbd_name() { printf '%s\n' "$1" | sed 's/^[^|]*|[^|]*|//'; }
 # Only a letter key press counts (EV_KEY, value 1, KEY_Q..KEY_P / KEY_A..KEY_L / KEY_Z..KEY_M): the keyboard interface of a
@@ -324,7 +324,7 @@ tm_mode() {
 # Desktop mode = Android's laptop device state (2: lid open, no tablet; DesktopDeviceStateProvider), requested with
 # "cmd device_state state 2" (the shell command's request token lives in system_server, so it stays after cmd exits).
 # The request is ours only while $TM_RUN/override exists; "state reset" gives the switch back to Android.
-TM_DESKTOP_STATE=${GBOS_TABLET_DESKTOP_STATE:-2}
+TM_DESKTOP_STATE=${DESSERT_TABLET_DESKTOP_STATE:-2}
 tm_override_on() {
   if _o=$(cmd device_state state "$TM_DESKTOP_STATE" 2>&1); then
     : > "$TM_RUN/override"
@@ -452,4 +452,4 @@ tm_main() {
   done
 }
 
-[ "${GBOS_TABLET_MODE_LIB:-0}" = 1 ] || tm_main
+[ "${DESSERT_TABLET_MODE_LIB:-0}" = 1 ] || tm_main

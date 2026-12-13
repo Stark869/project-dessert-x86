@@ -1,22 +1,22 @@
-# gbOS86 installer/updater for the laptop's internal disk: NVMe, eMMC or SATA (M.2 SATA / 2.5"). Sourced by stage0 for menu choice 2 (or gbos.cfg
-# MODE=install), after the stick is mounted at /gbos ($G=/gbos/gbos, log dir $L, stick partition $DEV) and drivers loaded.
+# Project Dessert x86 installer/updater for the laptop's internal disk: NVMe, eMMC or SATA (M.2 SATA / 2.5"). Sourced by stage0 for menu choice 2 (or dessert.cfg
+# MODE=install), after the stick is mounted at /dessert ($G=/dessert/dessert, log dir $L, stick partition $DEV) and drivers loaded.
 #
 # ERASES THE WHOLE TARGET DISK and lays it out as:
-#   p1 GBOS_EFI   512 MiB FAT32, EFI system partition: EFI/BOOT/BOOTX64.EFI (this kernel + stage0)
-#   p2 GBOSSYS     12 GiB FAT32: gbos/ as on the stick (super.img, hook.sh, firmware, ...)
-#   p3 GBOS_META   64 MiB ext4: Android /metadata
-#   p4 GBOS_DATA   rest   ext4: Android /data
+#   p1 DESSERT_EFI   512 MiB FAT32, EFI system partition: EFI/BOOT/BOOTX64.EFI (this kernel + stage0)
+#   p2 DESSERTSYS     12 GiB FAT32: dessert/ as on the stick (super.img, hook.sh, firmware, ...)
+#   p3 DESSERT_META   64 MiB ext4: Android /metadata
+#   p4 DESSERT_DATA   rest   ext4: Android /data
 # Nothing is written until the disk's serial number is typed (eMMC: the MMC serial, or its CID if that is empty or zero; SATA: the drive's serial). Every copied file is checked with
 # sha256 after being read back from the disk. Never returns: powers off or waits on failure.
 
 I=$G/installer
 tool() { $I/lib/ld-musl-x86_64.so.1 --library-path $I/lib $I/bin/"$@"; }
-# fat_off poweroff|reboot: leave the stick's FAT clean first (usb/stick_fat.sh: stop stage0's kmsg copier, sync, remount /gbos read-only;
+# fat_off poweroff|reboot: leave the stick's FAT clean first (usb/stick_fat.sh: stop stage0's kmsg copier, sync, remount /dessert read-only;
 # without it every power-off from here left the volume dirty). Nothing reaches the stick's logs after this.
-fat_off() { [ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && gbos_fat_release "$DEV" /gbos "$L"; "$1" -f; }
+fat_off() { [ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && dessert_fat_release "$DEV" /dessert "$L"; "$1" -f; }
 # The same read-only FAT check as a normal boot (hook.sh does not run in install mode): logs/boot-N/fat-check.txt, and a stick that is
 # dirty only because of an earlier power-off gets its flag cleared, otherwise fat_off's read-only remount cannot make it clean.
-[ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && gbos_fat_boot_check "$DEV" /gbos "$L"
+[ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && dessert_fat_boot_check "$DEV" /dessert "$L"
 TTY=/dev/tty1
 SPEECH=0; [ -f /a11y/active ] && SPEECH=1   # stage0's screen reader (usb/a11y/) is running: keep the text short and speakable
 say() {
@@ -32,8 +32,8 @@ halt_here() {
   sync
   fat_off reboot
 }
-# save_logs MOUNTED_GBOS_DIR [BOOTS]: copy the installed system's last BOOTS (default 3) boot-N log dirs to
-# this boot's log dir on the stick (gbos/logs/boot-N/nvme-logs). A file FAT can't read in full (cluster chain
+# save_logs MOUNTED_DESSERT_DIR [BOOTS]: copy the installed system's last BOOTS (default 3) boot-N log dirs to
+# this boot's log dir on the stick (dessert/logs/boot-N/nvme-logs). A file FAT can't read in full (cluster chain
 # cut short by a power-off) is copied with dd conv=noerror,sync instead of failing; the tail is then NULs.
 save_logs() {
   mkdir -p $L/nvme-logs
@@ -46,7 +46,7 @@ save_logs() {
   done
   sync
 }
-die() { halt_here "INSTALL FAILED: $*  (log: gbos/logs/boot-$N/install.log on the stick)"; }
+die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
 ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
 # check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
 # faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
@@ -76,9 +76,9 @@ super_check_stick() {
 }
 
 # Big items (system image, firmware, modules) are skipped on update when nothing about them changed since the last VERIFIED copy.
-# A "stamp" is a hash of an item's file names, sizes and modification times on the stick. It is saved on the SSD (gbos/.stamps/) only
+# A "stamp" is a hash of an item's file names, sizes and modification times on the stick. It is saved on the SSD (dessert/.stamps/) only
 # after the copy was verified, so the next update compares two short strings instead of reading ~5.5 GB twice and re-copying ~400 MB.
-# Replacing an item on the stick changes its file times, so a stale stamp cannot hide a real change. UPDATE_FULL=1 in gbos.cfg, or a
+# Replacing an item on the stick changes its file times, so a stale stamp cannot hide a real change. UPDATE_FULL=1 in dessert.cfg, or a
 # missing stamp, forces the full compare, copy and verify.
 STAMPED="super.img firmware modules"
 stamp_of() { _l=$(find "$G/$1" -type f -exec stat -c '%n %s %Y' {} + 2>/dev/null | sort); [ -n "$_l" ] || return 1; printf '%s\n' "$_l" | sha256sum | cut -d' ' -f1; }
@@ -89,31 +89,31 @@ stamp_of() { _l=$(find "$G/$1" -type f -exec stat -c '%n %s %Y' {} + 2>/dev/null
 stamp_same() {
   [ -z "$UPDATE_FULL" ] && [ "${M1_STAMPS_TRUSTED:-0}" = 1 ] || return 1
   [ "$1" = super.img ] && [ "${M1_PAIR_CHANGED:-1}" != 0 ] && return 1
-  [ -f /mnt/nsys/gbos/.stamps/$1 ] && _s=$(stamp_of $1) && [ "$(cat /mnt/nsys/gbos/.stamps/$1)" = "$_s" ]
+  [ -f /mnt/nsys/dessert/.stamps/$1 ] && _s=$(stamp_of $1) && [ "$(cat /mnt/nsys/dessert/.stamps/$1)" = "$_s" ]
 }
-stamp_save() { _s=$(stamp_of $1) && mkdir -p /mnt/nsys/gbos/.stamps && printf '%s\n' "$_s" > /mnt/nsys/gbos/.stamps/$1; }
+stamp_save() { _s=$(stamp_of $1) && mkdir -p /mnt/nsys/dessert/.stamps && printf '%s\n' "$_s" > /mnt/nsys/dessert/.stamps/$1; }
 # The system set (usb/sysupdate.sh, docs/system-update.md): after a copy, the installed system.manifest is the stick's only when it matches
 # the stick's files; an update's leftovers (state, backups, kernel copy) are dropped; then the stamps are tied to that set.
 m1_finish() {
-  [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh menu1-finish $G /mnt/nsys/gbos >> $L/install.log 2>&1
+  [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh menu1-finish $G /mnt/nsys/dessert >> $L/install.log 2>&1
   for i in $STAMPED; do stamp_save $i || say "  (could not save the update stamp for $i; the next update will do a full compare)"; done
-  [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh stamp-set /mnt/nsys/gbos >> $L/install.log 2>&1
+  [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh stamp-set /mnt/nsys/dessert >> $L/install.log 2>&1
   return 0
 }
 is_skipped() { case " $SKIP " in *" $1 "*) return 0;; esac; return 1; }
 
-# Write the installed system's gbos.cfg from the stick's: it boots normally. [DIR] = the installed gbos folder (tests).
-# The laptop's own settings are replaced. When they differ, the previous file is kept as gbos.cfg.before-update: the Updater app
+# Write the installed system's dessert.cfg from the stick's: it boots normally. [DIR] = the installed dessert folder (tests).
+# The laptop's own settings are replaced. When they differ, the previous file is kept as dessert.cfg.before-update: the Updater app
 # (Settings > Experimental > Boot options) offers to set its options back (sysupdate.sh cfg-restore). A second Update with the same stick
 # keeps that copy, because the laptop's file then equals the new one.
 write_installed_cfg() {
-  _wd=${1:-/mnt/nsys/gbos}
-  { grep -v -e '^MODE=' -e '^ACTION=' $G/gbos.cfg; echo 'MODE=boot'; } > "$_wd/gbos.cfg.part"
-  if [ -f "$_wd/gbos.cfg" ] && ! cmp -s "$_wd/gbos.cfg.part" "$_wd/gbos.cfg"; then
-    cp "$_wd/gbos.cfg" "$_wd/gbos.cfg.before-update" && say "  gbos.cfg: the laptop's boot options were kept (Updater app > Settings > Experimental can restore them)" \
-      || say "  could not save the previous gbos.cfg"
+  _wd=${1:-/mnt/nsys/dessert}
+  { grep -v -e '^MODE=' -e '^ACTION=' $G/dessert.cfg; echo 'MODE=boot'; } > "$_wd/dessert.cfg.part"
+  if [ -f "$_wd/dessert.cfg" ] && ! cmp -s "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"; then
+    cp "$_wd/dessert.cfg" "$_wd/dessert.cfg.before-update" && say "  dessert.cfg: the laptop's boot options were kept (Updater app > Settings > Experimental can restore them)" \
+      || say "  could not save the previous dessert.cfg"
   fi
-  mv -f "$_wd/gbos.cfg.part" "$_wd/gbos.cfg"
+  mv -f "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"
 }
 
 # Suppress kernel console printk mirroring so log messages are not echoed on screen
@@ -122,19 +122,19 @@ dmesg -n 1 2>/dev/null || true
 chvt 1 2>/dev/null
 clear > $TTY 2>/dev/null
 say "=============================================================="
-say " gbOS86 installer"
+say " Project Dessert x86 installer"
 say "=============================================================="
 
 # Everything this needs must be on the stick before anything is touched.
 STICKDISK=$(basename $(readlink -f /sys/class/block/${DEV##*/}/..))
 EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=GBOS_EFI 2>/dev/null)
+[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
 [ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=EFI 2>/dev/null)
 [ -b "$EFIPART" ] || EFIPART=/dev/$(ls /sys/class/block/$STICKDISK | grep -m1 "^${STICKDISK}p\?1$")
 mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null \
   || die "cannot mount the stick's EFI partition ($EFIPART)"
 KERNEL=""
-for k in /mnt/stickefi/EFI/gbos/BOOTX64.EFI /mnt/stickefi/EFI/gbos86/BOOTX64.EFI /mnt/stickefi/EFI/BOOT/BOOTX64.EFI /gbos/EFI/BOOT/BOOTX64.EFI $G/../EFI/BOOT/BOOTX64.EFI; do
+for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/BOOTX64.EFI /mnt/stickefi/EFI/BOOT/BOOTX64.EFI /dessert/EFI/BOOT/BOOTX64.EFI $G/../EFI/BOOT/BOOTX64.EFI; do
   [ -f "$k" ] && KERNEL="$k" && break
 done
 [ -f "$KERNEL" ] || die "missing EFI/BOOT/BOOTX64.EFI on the stick's EFI partition"
@@ -142,14 +142,14 @@ done
 mkdir -p /tmp && cp "$KERNEL" /tmp/BOOTX64.EFI && KERNEL=/tmp/BOOTX64.EFI
 umount /mnt/stickefi 2>/dev/null || true
 FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh"
-[ -f "$G/gbos_fp" ] && FILES="$FILES gbos_fp"
-# The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in gbos.cfg): optional, a build product that is not in git.
-[ -f "$G/gbos_thermal_hal" ] && FILES="$FILES gbos_thermal_hal"
-# The gbOS86 Updater app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
-[ -f "$G/gbos86-updater.apk" ] && FILES="$FILES gbos86-updater.apk"
-# The tagged gbos.cfg the Updater app's boot options read (deploy_stick.sh / make_gbos86_image.sh put it on the stick; sets carry it).
-[ -f "$G/gbos.cfg.default" ] && FILES="$FILES gbos.cfg.default"
-# The /data checkpoint while an update is tried (hook.sh, DATA_CHECKPOINT; its tool is installer/bin/gbos-bowrestore).
+[ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
+# The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
+[ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
+# The Project Dessert x86 Updater app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
+[ -f "$G/dessert86-updater.apk" ] && FILES="$FILES dessert86-updater.apk"
+# The tagged dessert.cfg the Updater app's boot options read (deploy_stick.sh / make_dessert86_image.sh put it on the stick; sets carry it).
+[ -f "$G/dessert.cfg.default" ] && FILES="$FILES dessert.cfg.default"
+# The /data checkpoint while an update is tried (hook.sh, DATA_CHECKPOINT; its tool is installer/bin/dessert-bowrestore).
 [ -f "$G/data_checkpoint.sh" ] && FILES="$FILES data_checkpoint.sh"
 # Google's OTA key (tools/google_ota_key.sh): sysupdate.sh google-proof checks Google's update payloads against it.
 [ -f "$G/google-ota.pub" ] && FILES="$FILES google-ota.pub"
@@ -162,33 +162,33 @@ DIRS="firmware patched audio installer kmod modules surface ksu"
 # and thermal/ an installed system silently booted without them. ipu6hal/ (Latitude 7320 images: Intel's IPU6 HAL for
 # CAMERA_INTEL_HAL, read by installer/bin/ipu6-camera-bridge.sh): never part of a system update, so the install is its only way there.
 for d in sensors camera thermal display apps ipu6hal modem linux; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
-for f in $FILES; do [ -f $G/$f ] || die "missing gbos/$f on the stick"; done
-for d in $DIRS; do [ -d $G/$d ] || die "missing gbos/$d/ on the stick"; done
-tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in gbos/installer/ don't run"
+for f in $FILES; do [ -f $G/$f ] || die "missing dessert/$f on the stick"; done
+for d in $DIRS; do [ -d $G/$d ] || die "missing dessert/$d/ on the stick"; done
+tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in dessert/installer/ don't run"
 
-# ACTION=update in gbos.cfg: don't erase anything. Save the installed system's last 3 boots of logs
-# to this boot's log dir on the stick, then bring its gbos/ files and kernel up to the stick's.
-# GBOS_DATA and GBOS_META (apps, accounts, settings) are not touched.
-# The EFI partition of the internal disk that holds $1 (GBOSSYS). The stick's own EFI partition is also labelled EFI, so a label lookup
+# ACTION=update in dessert.cfg: don't erase anything. Save the installed system's last 3 boots of logs
+# to this boot's log dir on the stick, then bring its dessert/ files and kernel up to the stick's.
+# DESSERT_DATA and DESSERT_META (apps, accounts, settings) are not touched.
+# The EFI partition of the internal disk that holds $1 (DESSERTSYS). The stick's own EFI partition is also labelled EFI, so a label lookup
 # can return the wrong one: take the EFI system partition (GPT type) from the same disk, labels only as a fallback.
 internal_efi() {
   [ -b "$1" ] || return 0
   _d=/dev/$(basename "$(readlink -f /sys/class/block/$(basename $1)/..)")
   _e=$(tool sfdisk -d $_d 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-  [ -n "$_e" ] || _e=$(findfs LABEL=GBOS_EFI 2>/dev/null)
+  [ -n "$_e" ] || _e=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
   [ -n "$_e" ] || _e=$(findfs LABEL=EFI 2>/dev/null)
   [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM 2>/dev/null)
   [ -n "$_e" ] || _e=$(findfs LABEL=ESP 2>/dev/null)
   [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM_DRV 2>/dev/null)
   echo "$_e"
 }
-# >>> grow_gbossys (tools/test_grow_gbossys.sh runs this block on loop devices)
-# Installs made before 2026-12-05 have an 8 GiB GBOSSYS. The Updater app needs a new Google build's super.img (~3.6 GiB) next to the
-# current one, which 8 GiB cannot hold, so Update (menu 1) offers to move GBOSSYS to a new 12 GiB partition: GBOS_DATA's ext4 gives
+# >>> grow_dessertsys (tools/test_grow_dessertsys.sh runs this block on loop devices)
+# Installs made before 2026-12-05 have an 8 GiB DESSERTSYS. The Updater app needs a new Google build's super.img (~3.6 GiB) next to the
+# current one, which 8 GiB cannot hold, so Update (menu 1) offers to move DESSERTSYS to a new 12 GiB partition: DESSERT_DATA's ext4 gives
 # 12 GiB from its end (resize2fs; apps and data stay, nothing is moved to a new place on the disk), the new partition is made in that
-# space (label GBOSNEW while it fills), every file is copied and compared, then the labels swap (old: GBOSOLD, new: GBOSSYS) and the
+# space (label DESSERTNEW while it fills), every file is copied and compared, then the labels swap (old: DESSERTOLD, new: DESSERTSYS) and the
 # old partition is removed (its 8 GiB become unallocated; on a dual-boot laptop Windows Disk Management can add them to C:).
-# GROW_GBOSSYS=0 in gbos.cfg never asks. A power cut at any step is finished by grow_resume at the next stick start.
+# GROW_DESSERTSYS=0 in dessert.cfg never asks. A power cut at any step is finished by grow_resume at the next stick start.
 GROW_PART=25165824   # 12 GiB in 512-byte sectors
 gp_sys() { cat /sys/class/block/$(basename $1)/$2 2>/dev/null; }
 gp_disk() { echo /dev/$(basename "$(readlink -f /sys/class/block/$(basename $1)/..)"); }
@@ -207,98 +207,98 @@ gp_delete() { # partition node: remove it from the GPT (its contents stay on the
   gp_rescan $_gd
 }
 grow_resume() {
-  _o=$(findfs LABEL=GBOSOLD 2>/dev/null); _n=$(findfs LABEL=GBOSNEW 2>/dev/null); _s=$(findfs LABEL=GBOSSYS 2>/dev/null)
+  _o=$(findfs LABEL=DESSERTOLD 2>/dev/null); _n=$(findfs LABEL=DESSERTNEW 2>/dev/null); _s=$(findfs LABEL=DESSERTSYS 2>/dev/null)
   [ -n "$_o$_n" ] || return 0
   if [ -z "$_s" ] && [ -n "$_n" ] && [ -n "$_o" ]; then
-    # GBOSNEW was complete and checked before the old one became GBOSOLD
-    say "Finishing the GBOSSYS move an earlier Update started ..."
-    tool fatlabel $_n GBOSSYS >> $L/install.log 2>&1 || die "could not label $_n GBOSSYS"
+    # DESSERTNEW was complete and checked before the old one became DESSERTOLD
+    say "Finishing the DESSERTSYS move an earlier Update started ..."
+    tool fatlabel $_n DESSERTSYS >> $L/install.log 2>&1 || die "could not label $_n DESSERTSYS"
     _s=$_n; _n=
   fi
-  [ -n "$_s" ] && [ -n "$_o" ] && { gp_delete $_o; log "grow: removed the old GBOSSYS ($_o)"; }
-  [ -z "$_s" ] && [ -n "$_o" ] && [ -z "$_n" ] && { tool fatlabel $_o GBOSSYS >> $L/install.log 2>&1; log "grow: GBOSOLD relabelled GBOSSYS (no new copy)"; }
+  [ -n "$_s" ] && [ -n "$_o" ] && { gp_delete $_o; log "grow: removed the old DESSERTSYS ($_o)"; }
+  [ -z "$_s" ] && [ -n "$_o" ] && [ -z "$_n" ] && { tool fatlabel $_o DESSERTSYS >> $L/install.log 2>&1; log "grow: DESSERTOLD relabelled DESSERTSYS (no new copy)"; }
   return 0
 }
-# $1 = GBOSSYS node (mounted rw at /mnt/nsys by the caller). Sets NSYS to the new partition when it grew; always leaves /mnt/nsys mounted rw.
-grow_gbossys() {
+# $1 = DESSERTSYS node (mounted rw at /mnt/nsys by the caller). Sets NSYS to the new partition when it grew; always leaves /mnt/nsys mounted rw.
+grow_dessertsys() {
   _ss=$(gp_sys $1 size); [ -n "$_ss" ] || return 0
   [ $_ss -lt $(( GROW_PART - 2097152 )) ] || return 0          # already about 12 GiB
   _gib=$(( _ss / 2097152 ))
-  [ "${GROW_GBOSSYS:-1}" = 0 ] && { say "  GBOSSYS is $_gib GiB (GROW_GBOSSYS=0: not grown)"; return 0; }
-  _d=$(gp_disk $1); _data=$(findfs LABEL=GBOS_DATA 2>/dev/null)
-  [ -n "$_data" ] && [ "$(gp_disk $_data)" = "$_d" ] || { say "  GBOSSYS is $_gib GiB; no GBOS_DATA on the same disk to take room from: not grown"; return 0; }
+  [ "${GROW_DESSERTSYS:-1}" = 0 ] && { say "  DESSERTSYS is $_gib GiB (GROW_DESSERTSYS=0: not grown)"; return 0; }
+  _d=$(gp_disk $1); _data=$(findfs LABEL=DESSERT_DATA 2>/dev/null)
+  [ -n "$_data" ] && [ "$(gp_disk $_data)" = "$_d" ] || { say "  DESSERTSYS is $_gib GiB; no DESSERT_DATA on the same disk to take room from: not grown"; return 0; }
   _dn=$(gp_sys $_data partition); _ds=$(gp_sys $_data start); _dz=$(gp_sys $_data size)
-  # room already made by an Update that lost power: a 12 GiB partition named GBOSSYS that is not $1, or free space right after GBOS_DATA
-  _new=$(tool sfdisk -d $_d 2>/dev/null | grep 'name="GBOSSYS"' | grep -E "size= *$GROW_PART," | cut -d' ' -f1 | grep -vx "$1" | head -n 1)
+  # room already made by an Update that lost power: a 12 GiB partition named DESSERTSYS that is not $1, or free space right after DESSERT_DATA
+  _new=$(tool sfdisk -d $_d 2>/dev/null | grep 'name="DESSERTSYS"' | grep -E "size= *$GROW_PART," | cut -d' ' -f1 | grep -vx "$1" | head -n 1)
   _next=$(tool sfdisk -d $_d 2>/dev/null | sed -n 's/.*start= *\([0-9]*\),.*/\1/p' | awk -v e=$(( _ds + _dz )) '$1 >= e' | sort -n | head -n 1)
   [ -n "$_next" ] || _next=$(( $(cat /sys/block/$(basename $_d)/size) - 2048 ))
   _gap=$(( _next - _ds - _dz ))
   say ""
-  say "This laptop's gbOS system partition (GBOSSYS) is $_gib GiB. The Updater app needs 12 GiB to install new Google builds."
+  say "This laptop's Dessert system partition (DESSERTSYS) is $_gib GiB. The Updater app needs 12 GiB to install new Google builds."
   say "The stick can grow it now: Android's data partition gives 12 GiB from its end (apps, accounts and settings stay), a new"
-  say "12 GiB GBOSSYS is made there and every file is copied and checked. About 5 to 15 minutes. Keep the charger plugged in."
+  say "12 GiB DESSERTSYS is made there and every file is copied and checked. About 5 to 15 minutes. Keep the charger plugged in."
   for _ps in ${GROW_PSU:-/sys/class/power_supply}/*; do
     [ "$(cat $_ps/type 2>/dev/null)" = Battery ] && [ "$(cat $_ps/status 2>/dev/null)" = Discharging ] && { say "  The laptop runs on battery: not grown now (plug in the charger and run Update again)."; return 0; }
   done
-  _c=$(sed -n 's/.*gbos_grow_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)   # QEMU / loop-device tests only
+  _c=$(sed -n 's/.*dessert_grow_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)   # QEMU / loop-device tests only
   if [ -n "$_c" ]; then REPLY=$_c; say "(answer taken from the kernel command line: $REPLY)"; else ask "Type GROW to grow it (anything else: update without growing): "; fi
   [ "$REPLY" = GROW ] || { say "  not grown"; return 0; }
-  umount /mnt/nsys || die "cannot unmount GBOSSYS"
+  umount /mnt/nsys || die "cannot unmount DESSERTSYS"
   if [ -z "$_new" ] && [ $_gap -lt $GROW_PART ]; then
-    say "  checking GBOS_DATA (e2fsck) ..."
-    tool e2fsck -fp $_data >> $L/install.log 2>&1; [ $? -lt 4 ] || { mount -t vfat -o noatime $1 /mnt/nsys; say "  GBOS_DATA has errors e2fsck cannot fix by itself: not grown"; return 0; }
+    say "  checking DESSERT_DATA (e2fsck) ..."
+    tool e2fsck -fp $_data >> $L/install.log 2>&1; [ $? -lt 4 ] || { mount -t vfat -o noatime $1 /mnt/nsys; say "  DESSERT_DATA has errors e2fsck cannot fix by itself: not grown"; return 0; }
     _bs=$(tool blkid -p -o export $_data 2>/dev/null | sed -n 's/^BLOCK_SIZE=//p'); [ -n "$_bs" ] || _bs=4096
     _min=$(tool resize2fs -P $_data 2>/dev/null | sed -n 's/.*minimum size of the filesystem: *//p')
     _nz=$(( (_dz - GROW_PART) / 2048 * 2048 ))
     if [ -z "$_min" ] || [ $(( _min * _bs / 512 + 8388608 )) -gt $_nz ]; then
-      mount -t vfat -o noatime $1 /mnt/nsys; say "  GBOS_DATA needs 16 GiB free (12 GiB for GBOSSYS + 4 GiB to spare): not grown"; return 0
+      mount -t vfat -o noatime $1 /mnt/nsys; say "  DESSERT_DATA needs 16 GiB free (12 GiB for DESSERTSYS + 4 GiB to spare): not grown"; return 0
     fi
-    say "  shrinking GBOS_DATA by 12 GiB (resize2fs: do not turn the laptop off) ..."
-    tool resize2fs $_data $(( _nz / 2 ))K >> $L/install.log 2>&1 || die "resize2fs failed (install.log); GBOSSYS is unchanged, run e2fsck on GBOS_DATA before using it"
-    tool e2fsck -fn $_data >> $L/install.log 2>&1 || die "GBOS_DATA fails e2fsck after resize2fs (install.log)"
-    echo ", $_nz" | tool sfdisk --force --no-reread -N $_dn $_d >> $L/install.log 2>&1 || die "sfdisk could not shrink the GBOS_DATA partition (its ext4 already fits: run Update again)"
+    say "  shrinking DESSERT_DATA by 12 GiB (resize2fs: do not turn the laptop off) ..."
+    tool resize2fs $_data $(( _nz / 2 ))K >> $L/install.log 2>&1 || die "resize2fs failed (install.log); DESSERTSYS is unchanged, run e2fsck on DESSERT_DATA before using it"
+    tool e2fsck -fn $_data >> $L/install.log 2>&1 || die "DESSERT_DATA fails e2fsck after resize2fs (install.log)"
+    echo ", $_nz" | tool sfdisk --force --no-reread -N $_dn $_d >> $L/install.log 2>&1 || die "sfdisk could not shrink the DESSERT_DATA partition (its ext4 already fits: run Update again)"
     gp_rescan $_d
     _dz=$_nz
   fi
   if [ -z "$_new" ]; then
     _ns=$(( (_ds + _dz + 2047) / 2048 * 2048 ))
-    echo "start=$_ns, size=$GROW_PART, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"GBOSSYS\"" \
-      | tool sfdisk --force --no-reread --append $_d >> $L/install.log 2>&1 || die "sfdisk could not add the new GBOSSYS partition (install.log)"
+    echo "start=$_ns, size=$GROW_PART, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"DESSERTSYS\"" \
+      | tool sfdisk --force --no-reread --append $_d >> $L/install.log 2>&1 || die "sfdisk could not add the new DESSERTSYS partition (install.log)"
     gp_rescan $_d
     _new=$(gp_find $_d $_ns)
   fi
   for _i in 1 2 3 4 5; do [ -n "$_new" ] && [ -b "$_new" ] && break; gp_rescan $_d; _new=$(gp_find $_d $_ns); done
-  [ -n "$_new" ] && [ -b "$_new" ] || die "the new GBOSSYS partition did not appear"
+  [ -n "$_new" ] && [ -b "$_new" ] || die "the new DESSERTSYS partition did not appear"
   _at=$(tool sfdisk --part-attrs $_d $(gp_sys $1 partition) 2>/dev/null)
   [ -n "$_at" ] && tool sfdisk --part-attrs $_d $(gp_sys $_new partition) "$_at" >> $L/install.log 2>&1 && gp_rescan $_d
-  say "  copying GBOSSYS to the new 12 GiB partition ($_new) ..."
-  tool mkfs.fat -F 32 -n GBOSNEW $_new >> $L/install.log 2>&1 || die "mkfs.fat $_new failed"
+  say "  copying DESSERTSYS to the new 12 GiB partition ($_new) ..."
+  tool mkfs.fat -F 32 -n DESSERTNEW $_new >> $L/install.log 2>&1 || die "mkfs.fat $_new failed"
   mkdir -p /mnt/gsys
-  mount -t vfat -o ro $1 /mnt/nsys || die "mount GBOSSYS failed"
-  mount -t vfat -o noatime $_new /mnt/gsys || die "mount the new GBOSSYS failed"
+  mount -t vfat -o ro $1 /mnt/nsys || die "mount DESSERTSYS failed"
+  mount -t vfat -o noatime $_new /mnt/gsys || die "mount the new DESSERTSYS failed"
   cp -a /mnt/nsys/. /mnt/gsys/ >> $L/install.log 2>&1 || log "grow: cp reported errors (checked below)"
   # every file must match, except unreadable old logs (FAT damage); this stick already saved the last 3 boots' logs
   (cd /mnt/nsys && find . -type f) | while read -r _f; do
     cmp -s "/mnt/nsys/$_f" "/mnt/gsys/$_f" && continue
-    case "$_f" in ./gbos/logs/*) echo "grow: log not copied: $_f" >> $L/install.log;; *) echo "grow: differs: $_f" >> $L/install.log; exit 1;; esac
-  done || die "the copy on the new partition differs (install.log); the old GBOSSYS is unchanged and still in use"
+    case "$_f" in ./dessert/logs/*) echo "grow: log not copied: $_f" >> $L/install.log;; *) echo "grow: differs: $_f" >> $L/install.log; exit 1;; esac
+  done || die "the copy on the new partition differs (install.log); the old DESSERTSYS is unchanged and still in use"
   sync; umount /mnt/gsys /mnt/nsys
-  tool fatlabel $1 GBOSOLD >> $L/install.log 2>&1 || die "could not relabel the old GBOSSYS"
-  tool fatlabel $_new GBOSSYS >> $L/install.log 2>&1 || die "could not label the new GBOSSYS (run Update again: it finishes the switch)"
+  tool fatlabel $1 DESSERTOLD >> $L/install.log 2>&1 || die "could not relabel the old DESSERTSYS"
+  tool fatlabel $_new DESSERTSYS >> $L/install.log 2>&1 || die "could not label the new DESSERTSYS (run Update again: it finishes the switch)"
   gp_delete $1
   NSYS=$_new
-  mount -t vfat -o noatime $NSYS /mnt/nsys || die "mount the new GBOSSYS failed"
-  say "  GBOSSYS is now 12 GiB ($NSYS). The old $_gib GiB are unallocated space."
-  log "grow: GBOSSYS moved to $NSYS (12 GiB); GBOS_DATA $_data now $(( _dz / 2048 )) MiB"
+  mount -t vfat -o noatime $NSYS /mnt/nsys || die "mount the new DESSERTSYS failed"
+  say "  DESSERTSYS is now 12 GiB ($NSYS). The old $_gib GiB are unallocated space."
+  log "grow: DESSERTSYS moved to $NSYS (12 GiB); DESSERT_DATA $_data now $(( _dz / 2048 )) MiB"
 }
-# <<< grow_gbossys
+# <<< grow_dessertsys
 grow_resume
-NSYS=$(findfs LABEL=GBOSSYS 2>/dev/null)
+NSYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
 NEFI=$(internal_efi $NSYS)
-NDATA=$(findfs LABEL=GBOS_DATA 2>/dev/null)
+NDATA=$(findfs LABEL=DESSERT_DATA 2>/dev/null)
 if [ -z "$ACTION" ] && [ -n "$NSYS" ] && [ -n "$NDATA" ]; then
   # An install exists: never erase it just because the stick was left in. Ask.
-  say "Found an existing gbOS86 install on the internal disk."
+  say "Found an existing Project Dessert x86 install on the internal disk."
   say "  1) Update it: keep apps, accounts and settings; save its logs to this stick"
   say "  2) Reinstall: ERASE the disk and install from scratch"
   say "  3) Only save its logs to this stick (nothing on the disk is changed)"
@@ -306,15 +306,15 @@ if [ -z "$ACTION" ] && [ -n "$NSYS" ] && [ -n "$NDATA" ]; then
   ask "choice> "
   case "$REPLY" in 1) ACTION=update;; 2) ACTION=install;; 3) ACTION=logs;; *) halt_here "Cancelled. Nothing was written.";; esac
 fi
-# ACTION=logs (menu choice 3, or ACTION=logs in gbos.cfg): read-only on the internal disk, takes seconds.
-# LOG_BOOTS in gbos.cfg = how many of the installed system's last boots to copy (default 3).
+# ACTION=logs (menu choice 3, or ACTION=logs in dessert.cfg): read-only on the internal disk, takes seconds.
+# LOG_BOOTS in dessert.cfg = how many of the installed system's last boots to copy (default 3).
 if [ "$ACTION" = logs ]; then
-  [ -n "$NSYS" ] || die "no gbos install on the internal disk (GBOSSYS not found)"
+  [ -n "$NSYS" ] || die "no dessert install on the internal disk (DESSERTSYS not found)"
   mkdir -p /mnt/nsys
-  mount -t vfat -o ro $NSYS /mnt/nsys || die "mount GBOSSYS failed"
-  [ -d /mnt/nsys/gbos/logs ] || die "the installed system has no gbos/logs"
-  say "Saving the installed system's last ${LOG_BOOTS:-3} boots of logs to the stick (gbos/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/gbos ${LOG_BOOTS:-3}
+  mount -t vfat -o ro $NSYS /mnt/nsys || die "mount DESSERTSYS failed"
+  [ -d /mnt/nsys/dessert/logs ] || die "the installed system has no dessert/logs"
+  say "Saving the installed system's last ${LOG_BOOTS:-3} boots of logs to the stick (dessert/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/dessert ${LOG_BOOTS:-3}
   umount /mnt/nsys; sync
   say ""
   say "Logs saved. Remove the USB stick and turn the laptop back on."
@@ -323,24 +323,24 @@ if [ "$ACTION" = logs ]; then
   fat_off poweroff
 fi
 if [ "${ACTION:-install}" = update ]; then
-  NSYS=$(findfs LABEL=GBOSSYS 2>/dev/null)
+  NSYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
   NEFI=$(internal_efi $NSYS)
-  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "no gbos install on the internal disk (GBOSSYS/EFI not found)"
+  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "no dessert install on the internal disk (DESSERTSYS/EFI not found)"
   mkdir -p /mnt/nsys /mnt/nefi
-  mount -t vfat -o noatime $NSYS /mnt/nsys || die "mount GBOSSYS failed"
+  mount -t vfat -o noatime $NSYS /mnt/nsys || die "mount DESSERTSYS failed"
   mount -t vfat $NEFI /mnt/nefi || die "mount EFI failed"
-  # A dual-boot install keeps its kernel in the machine's own EFI partition as EFI/gbos86/BOOTX64.EFI. An EFI partition that is not ours
-  # (not labelled GBOS_EFI) without that file is some other OS's: never write to it.
-  # An update that replaced the kernel in place (no room for two on a small ESP) and lost power can leave EFI/gbos86 without it.
-  SHARED_EFI=0; [ -f /mnt/nefi/EFI/gbos86/BOOTX64.EFI ] || [ -d /mnt/nefi/EFI/gbos86 ] && SHARED_EFI=1
-  [ "$NEFI" = "$(findfs LABEL=GBOS_EFI 2>/dev/null)" ] || [ $SHARED_EFI = 1 ] || die "$NEFI is not a gbOS86 EFI partition (no EFI/gbos86/BOOTX64.EFI); nothing was changed"
-  say "Saving the installed system's logs to the stick (gbos/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/gbos 3
+  # A dual-boot install keeps its kernel in the machine's own EFI partition as EFI/dessert86/BOOTX64.EFI. An EFI partition that is not ours
+  # (not labelled DESSERT_EFI) without that file is some other OS's: never write to it.
+  # An update that replaced the kernel in place (no room for two on a small ESP) and lost power can leave EFI/dessert86 without it.
+  SHARED_EFI=0; [ -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI ] || [ -d /mnt/nefi/EFI/dessert86 ] && SHARED_EFI=1
+  [ "$NEFI" = "$(findfs LABEL=DESSERT_EFI 2>/dev/null)" ] || [ $SHARED_EFI = 1 ] || die "$NEFI is not a Project Dessert x86 EFI partition (no EFI/dessert86/BOOTX64.EFI); nothing was changed"
+  say "Saving the installed system's logs to the stick (dessert/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/dessert 3
   # Which system sets: the stick's and the installed one (seq, Google build, commit). Refuse an older Google build over a newer one:
   # Android's /data was upgraded by the newer build and may not start on the older (a Reinstall wipes it).
   M1_STAMPS_TRUSTED=0; M1_PAIR_CHANGED=1
   if [ -f $G/sysupdate.sh ]; then
-    sh $G/sysupdate.sh menu1-check $G /mnt/nsys/gbos > /tmp/menu1-check 2>> $L/install.log
+    sh $G/sysupdate.sh menu1-check $G /mnt/nsys/dessert > /tmp/menu1-check 2>> $L/install.log
     cat /tmp/menu1-check >> $L/install.log
     m1() { sed -n "s/^$1=//p" /tmp/menu1-check | head -n 1; }
     M1_STAMPS_TRUSTED=$(m1 stamps_trusted); M1_PAIR_CHANGED=$(m1 pairing_changed)
@@ -356,28 +356,28 @@ if [ "${ACTION:-install}" = update ]; then
       [ "$REPLY" = DOWNGRADE ] || { umount /mnt/nefi /mnt/nsys 2>/dev/null; halt_here "Cancelled. Nothing was changed."; }
     fi
   fi
-  grow_gbossys $NSYS
+  grow_dessertsys $NSYS
   say "Updating the installed system (data is not touched) ..."
   SKIP=""
   for f in $FILES; do
     case " $STAMPED " in *" $f "*) if stamp_same $f; then SKIP="$SKIP $f"; say "  $f unchanged, skipped"; continue; fi;; esac
-    cmp -s $G/$f /mnt/nsys/gbos/$f && continue
+    cmp -s $G/$f /mnt/nsys/dessert/$f && continue
     [ "$f" = super.img ] && super_check_stick
-    say "  $f"; cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"
+    say "  $f"; cp $G/$f /mnt/nsys/dessert/$f || die "copy $f failed"
   done
   for d in $DIRS; do
     case " $STAMPED " in *" $d "*) if stamp_same $d; then SKIP="$SKIP $d"; say "  $d/ unchanged, skipped"; continue; fi;; esac
-    say "  $d/"; rm -rf /mnt/nsys/gbos/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/gbos && tar -xf -) || cp -r "$G/$d" /mnt/nsys/gbos/ || die "copy $d/ failed"
+    say "  $d/"; rm -rf /mnt/nsys/dessert/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/dessert && tar -xf -) || cp -r "$G/$d" /mnt/nsys/dessert/ || die "copy $d/ failed"
   done
   if [ $SHARED_EFI = 1 ]; then
-    rm -f /mnt/nefi/EFI/gbos86/BOOTX64.NEW
-    cmp -s $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI || { say "  kernel (EFI/gbos86)"; cp $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI || die "copy kernel failed"; }
+    rm -f /mnt/nefi/EFI/dessert86/BOOTX64.NEW
+    cmp -s $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || { say "  kernel (EFI/dessert86)"; cp $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || die "copy kernel failed"; }
     # Windows-side boot menu helpers (Setup-Boot-Menu.bat installs rEFInd from the refind folder next to it).
-    for _w in Setup-Boot-Menu.bat Restart-to-gbOS86.bat Install-rEFInd-Theme.bat; do
-      [ -f "$G/$_w" ] && ! cmp -s "$G/$_w" /mnt/nefi/EFI/gbos86/$_w && cp "$G/$_w" /mnt/nefi/EFI/gbos86/ 2>/dev/null || true
+    for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do
+      [ -f "$G/$_w" ] && ! cmp -s "$G/$_w" /mnt/nefi/EFI/dessert86/$_w && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
     done
-    rm -f /mnt/nefi/EFI/gbos86/Add-gbOS-to-Windows-BootMenu.bat /mnt/nefi/EFI/gbos86/gbos86ldr.efi
-    [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/gbos86/ 2>/dev/null || true
+    rm -f /mnt/nefi/EFI/dessert86/Add-Dessert-to-Windows-BootMenu.bat /mnt/nefi/EFI/dessert86/dessert86ldr.efi
+    [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
   else
     cmp -s $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || { say "  kernel"; cp $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || die "copy kernel failed"; }
   fi
@@ -385,9 +385,9 @@ if [ "${ACTION:-install}" = update ]; then
   write_installed_cfg
   sync; echo 3 > /proc/sys/vm/drop_caches
   say "Verifying ..."
-  if [ $SHARED_EFI = 1 ]; then check $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
-  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/gbos/$f; done
-  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gbos/$f; done || exit 1; done || die "verify failed"
+  if [ $SHARED_EFI = 1 ]; then check $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
+  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/dessert/$f; done
+  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/dessert/$f; done || exit 1; done || die "verify failed"
   m1_finish
   umount /mnt/nefi /mnt/nsys /mnt/stickefi 2>/dev/null || true; sync
   say ""
@@ -427,7 +427,7 @@ sata_disks() {
   done
 }
 # SATA disks are only offered when there is no NVMe/eMMC: a laptop with an NVMe and a SATA data disk keeps installing to the NVMe as
-# before. INSTALL_DISK=sda in gbos.cfg picks a SATA disk explicitly (also when there are several, or an NVMe is present).
+# before. INSTALL_DISK=sda in dessert.cfg picks a SATA disk explicitly (also when there are several, or an NVMe is present).
 internal_disks() {
   _f=$(fast_disks)
   _s=$(sata_disks)
@@ -444,7 +444,7 @@ internal_disks() {
 for i in 1 2 3 4 5 6 7 8 9 10; do mdev -s; [ -n "$(internal_disks)" ] && break; sleep 1; done
 set -- $(internal_disks)
 [ $# -ge 1 ] || [ -n "$INSTALL_DISK" ] || die "no internal NVMe, eMMC, SATA or storage disk found (block devices: $(ls /sys/block | tr '\n' ' '))"
-if [ -n "$INSTALL_DISK" ]; then   # gbos.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
+if [ -n "$INSTALL_DISK" ]; then   # dessert.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
   case " $(internal_disks) " in *" $INSTALL_DISK "*) set -- $INSTALL_DISK;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of the available disks ($(internal_disks))";; esac
 elif [ $# -gt 1 ]; then
   say ""
@@ -558,27 +558,27 @@ if [ -n "$CURRENT_PARTS" ]; then
       free_str="${free_mb} MB"
     fi
     say ""
-    say "  • [Unallocated Free Space]: about $free_str (Ready for gbOS86)"
+    say "  • [Unallocated Free Space]: about $free_str (Ready for Project Dessert x86)"
   fi
   say "--------------------------------------------------------------"
   say ""
   say "Choose Installation Mode:"
   say "  1) Dual-Boot (Recommended): Keep existing OS; install into free space"
   say "  2) Full clean install: ERASE ENTIRE DISK (Windows, Linux, all partitions)"
-  say "  3) Start Live Desktop (Test gbOS86 in RAM without saving)"
+  say "  3) Start Live Desktop (Test Project Dessert x86 in RAM without saving)"
   say "  anything else: Cancel and exit"
   say ""
-  # GBOS_INSTALL_MODE=dualboot|clean in gbos.cfg answers this question (unattended and QEMU tests); the serial is asked either way.
-  case "$GBOS_INSTALL_MODE" in dualboot|clean) REPLY=$GBOS_INSTALL_MODE; say "(mode taken from gbos.cfg: $REPLY)";; *) ask "choice [1/2/3]> ";; esac
+  # DESSERT_INSTALL_MODE=dualboot|clean in dessert.cfg answers this question (unattended and QEMU tests); the serial is asked either way.
+  case "$DESSERT_INSTALL_MODE" in dualboot|clean) REPLY=$DESSERT_INSTALL_MODE; say "(mode taken from dessert.cfg: $REPLY)";; *) ask "choice [1/2/3]> ";; esac
   case "$REPLY" in
     1|dualboot|dual-boot) INSTALL_MODE=dualboot;;
     2|clean|erase) INSTALL_MODE=clean;;
     3|live)
       say ""
       say "Configuring one-time Live Desktop boot..."
-      sed -i 's/^MODE=.*/MODE=live/' $G/gbos.cfg 2>/dev/null || true
+      sed -i 's/^MODE=.*/MODE=live/' $G/dessert.cfg 2>/dev/null || true
       sync
-      say "Rebooting into gbOS86 Live Desktop..."
+      say "Rebooting into Project Dessert x86 Live Desktop..."
       sleep 2
       fat_off reboot
       ;;
@@ -588,12 +588,12 @@ fi
 
 if [ "$INSTALL_MODE" = clean ]; then
   if [ "$T" = "$STICKDISK" ]; then
-    halt_here "Cannot clean-erase the installer media ($TD). To install gbOS86 onto this drive, choose option 1 (Dual-Boot) to install into free space."
+    halt_here "Cannot clean-erase the installer media ($TD). To install Project Dessert x86 onto this drive, choose option 1 (Dual-Boot) to install into free space."
   fi
   say ""
   say "EVERYTHING ON THIS DISK WILL BE ERASED (Windows, files, all partitions)."
   say "To continue, type the serial number exactly as shown. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*gbos_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
+  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
   if [ -n "$CONFIRM" ]; then
     REPLY=$CONFIRM; say "(serial taken from the kernel command line: $REPLY)"
   else
@@ -604,8 +604,8 @@ if [ "$INSTALL_MODE" = clean ]; then
   # Keep the old install's recent logs (best effort) before they're erased.
   if [ -n "$NSYS" ] && mkdir -p /mnt/oldsys && mount -t vfat -o ro $NSYS /mnt/oldsys 2>/dev/null; then
     mkdir -p $L/nvme-logs
-    for b in $(ls /mnt/oldsys/gbos/logs 2>/dev/null | sort -t- -k2 -n | tail -3); do cp -r /mnt/oldsys/gbos/logs/$b $L/nvme-logs/ 2>/dev/null; done
-    say "Saved the old install's logs to gbos/logs/boot-$N/nvme-logs on the stick."
+    for b in $(ls /mnt/oldsys/dessert/logs 2>/dev/null | sort -t- -k2 -n | tail -3); do cp -r /mnt/oldsys/dessert/logs/$b $L/nvme-logs/ 2>/dev/null; done
+    say "Saved the old install's logs to dessert/logs/boot-$N/nvme-logs on the stick."
     umount /mnt/oldsys
   fi
 
@@ -617,10 +617,10 @@ if [ "$INSTALL_MODE" = clean ]; then
   dd if=/dev/zero of=$TD bs=1M count=16 seek=$(( SIZE / 1048576 - 16 )) conv=fsync 2>/dev/null
   tool sfdisk --wipe always --wipe-partitions always $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed"
 label: gpt
-size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="GBOS_EFI"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="GBOSSYS"
-size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GBOS_META"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GBOS_DATA"
+size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="DESSERT_EFI"
+size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS"
+size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_META"
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
 EOF
   blockdev --rereadpt $TD 2>/dev/null; sleep 2; mdev -s
   case $T in *[0-9]) P=${TD}p;; *) P=$TD;; esac   # nvme0n1p1, mmcblk0p1, sda1
@@ -628,22 +628,22 @@ EOF
   tool sfdisk -l $TD >> $L/install.log 2>&1
 
   say "Formatting ..."
-  tool mkfs.fat -F 32 -n GBOS_EFI ${P}1 >> $L/install.log 2>&1 || die "mkfs GBOS_EFI failed"
-  tool mkfs.fat -F 32 -n GBOSSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs GBOSSYS failed"
+  tool mkfs.fat -F 32 -n DESSERT_EFI ${P}1 >> $L/install.log 2>&1 || die "mkfs DESSERT_EFI failed"
+  tool mkfs.fat -F 32 -n DESSERTSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L GBOS_META ${P}3 >> $L/install.log 2>&1 || die "mkfs GBOS_META failed"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L GBOS_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs GBOS_DATA failed"
-  tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck GBOS_META failed"
-  tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck GBOS_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_META ${P}3 >> $L/install.log 2>&1 || die "mkfs DESSERT_META failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck DESSERT_META failed"
+  tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
   TARGET_EFI=${P}1
   TARGET_SYS=${P}2
 else
-  # Dual-boot: add GBOSSYS + GBOS_DATA in the disk's free space and put the kernel in the existing EFI system partition under EFI/gbos86/.
+  # Dual-boot: add DESSERTSYS + DESSERT_DATA in the disk's free space and put the kernel in the existing EFI system partition under EFI/dessert86/.
   # Nothing that exists is erased, reformatted or overwritten; everything is checked BEFORE the first write.
   say ""
   say "Dual-boot on $TD (existing partitions are kept) ..."
-  [ -z "$(findfs LABEL=GBOSSYS 2>/dev/null)$(findfs LABEL=GBOS_DATA 2>/dev/null)" ] \
-    || die "a gbOS86 install already exists on this machine: choose Update (keeps your data) or a full clean install, never a second dual-boot"
+  [ -z "$(findfs LABEL=DESSERTSYS 2>/dev/null)$(findfs LABEL=DESSERT_DATA 2>/dev/null)" ] \
+    || die "a Project Dessert x86 install already exists on this machine: choose Update (keeps your data) or a full clean install, never a second dual-boot"
   tool sfdisk -d $TD 2>/dev/null | grep -q '^label: gpt' || die "dual-boot needs a GPT disk; $TD is not"
   # The EFI system partition: GPT type first (Windows labels it "SYSTEM", "ESP", "EFI" or nothing), the usual labels as a fallback.
   TARGET_EFI=$(tool sfdisk -d $TD 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
@@ -658,10 +658,10 @@ else
   [ "${efi_free_kb:-0}" -ge 45000 ] || die "the EFI system partition $TARGET_EFI has only $(( ${efi_free_kb:-0} / 1024 )) MB free; the kernel needs 40 MB"
   [ $free_mb -ge 21000 ] || die "only about $(( free_mb / 1024 )) GB of unallocated space on $TD; dual-boot needs 21 GB (12 GB system + 8 GB data at least). Shrink a partition in Windows/Linux first."
 
-  say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): GBOSSYS (12 GiB) and GBOS_DATA (the rest)."
-  say "Nothing existing is erased or reformatted. The kernel goes to $TARGET_EFI as EFI/gbos86/BOOTX64.EFI (no other file there is touched)."
+  say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
+  say "Nothing existing is erased or reformatted. The kernel goes to $TARGET_EFI as EFI/dessert86/BOOTX64.EFI (no other file there is touched)."
   say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*gbos_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
+  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
   if [ -n "$CONFIRM" ]; then
     REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
   else
@@ -670,15 +670,15 @@ else
   case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
 
   tool sfdisk --force --no-reread --append $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed to add the partitions (see install.log); the disk's existing partitions were not changed"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="GBOSSYS"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="GBOS_DATA"
+size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS"
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
 EOF
   tool partx -u $TD 2>/dev/null || partprobe $TD 2>/dev/null || blockdev --rereadpt $TD 2>/dev/null || true
   sleep 2; mdev -s
   for i in 1 2 3 4 5 6 7 8 9 10; do
     # The new partitions have no filesystem yet, so look them up by GPT name.
     PT=$(tool sfdisk -d $TD 2>/dev/null)
-    TARGET_SYS=$(echo "$PT" | awk '/name="GBOSSYS"/ {print $1; exit}'); TARGET_DATA=$(echo "$PT" | awk '/name="GBOS_DATA"/ {print $1; exit}')
+    TARGET_SYS=$(echo "$PT" | awk '/name="DESSERTSYS"/ {print $1; exit}'); TARGET_DATA=$(echo "$PT" | awk '/name="DESSERT_DATA"/ {print $1; exit}')
     # Ensure block device nodes exist
     for _tgt in "$TARGET_SYS" "$TARGET_DATA"; do
       [ -n "$_tgt" ] || continue
@@ -692,28 +692,28 @@ EOF
     tool partx -u $TD 2>/dev/null || partprobe $TD 2>/dev/null || true
     sleep 2; mdev -s
   done
-  [ -n "$TARGET_SYS" ] && [ -b "$TARGET_SYS" ] || die "GBOSSYS partition did not appear on $TD"
-  [ -n "$TARGET_DATA" ] && [ -b "$TARGET_DATA" ] || die "GBOS_DATA partition did not appear on $TD"
+  [ -n "$TARGET_SYS" ] && [ -b "$TARGET_SYS" ] || die "DESSERTSYS partition did not appear on $TD"
+  [ -n "$TARGET_DATA" ] && [ -b "$TARGET_DATA" ] || die "DESSERT_DATA partition did not appear on $TD"
 
-  say "Formatting the new partitions GBOSSYS ($TARGET_SYS) and GBOS_DATA ($TARGET_DATA) ..."
-  tool mkfs.fat -F 32 -n GBOSSYS $TARGET_SYS >> $L/install.log 2>&1 || die "mkfs GBOSSYS failed"
+  say "Formatting the new partitions DESSERTSYS ($TARGET_SYS) and DESSERT_DATA ($TARGET_DATA) ..."
+  tool mkfs.fat -F 32 -n DESSERTSYS $TARGET_SYS >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"   # QEMU tests only (see the clean install)
-  tool mke2fs -F -q -t ext4 $NODISCARD -L GBOS_DATA -m 0 -O verity $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs GBOS_DATA failed"
-  tool e2fsck -fn $TARGET_DATA >> $L/install.log 2>&1 || die "fsck GBOS_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool e2fsck -fn $TARGET_DATA >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
 fi
 
 # Copy, then check every file against the source after dropping the page cache.
 mkdir -p /mnt/nefi /mnt/nsys
 mount -t vfat $TARGET_EFI /mnt/nefi || die "mount EFI failed"
-mount -t vfat -o noatime $TARGET_SYS /mnt/nsys || die "mount GBOSSYS failed"
-mkdir -p /mnt/nsys/gbos/logs
+mount -t vfat -o noatime $TARGET_SYS /mnt/nsys || die "mount DESSERTSYS failed"
+mkdir -p /mnt/nsys/dessert/logs
 [ "$INSTALL_MODE" = dualboot ] || mkdir -p /mnt/nefi/EFI/BOOT
 
-# If physical GBOS_META is absent (dualboot), create loopback metadata.img inside GBOSSYS
-if [ -z "$(findfs LABEL=GBOS_META 2>/dev/null)" ] && [ ! -f /mnt/nsys/gbos/metadata.img ]; then
-  say "Creating loopback metadata.img (64 MB ext4) inside GBOSSYS..."
-  dd if=/dev/zero of=/mnt/nsys/gbos/metadata.img bs=1M count=64 2>/dev/null
-  tool mke2fs -F -q -t ext4 -L GBOS_META /mnt/nsys/gbos/metadata.img >> $L/install.log 2>&1
+# If physical DESSERT_META is absent (dualboot), create loopback metadata.img inside DESSERTSYS
+if [ -z "$(findfs LABEL=DESSERT_META 2>/dev/null)" ] && [ ! -f /mnt/nsys/dessert/metadata.img ]; then
+  say "Creating loopback metadata.img (64 MB ext4) inside DESSERTSYS..."
+  dd if=/dev/zero of=/mnt/nsys/dessert/metadata.img bs=1M count=64 2>/dev/null
+  tool mke2fs -F -q -t ext4 -L DESSERT_META /mnt/nsys/dessert/metadata.img >> $L/install.log 2>&1
 fi
 
 copy_large_file() {
@@ -749,10 +749,10 @@ copy_large_file() {
 
 say "Copying the kernel ..."
 if [ "$INSTALL_MODE" = dualboot ]; then
-  mkdir -p /mnt/nefi/EFI/gbos86
-  cp $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
-  for _w in Setup-Boot-Menu.bat Restart-to-gbOS86.bat Install-rEFInd-Theme.bat; do [ -f "$G/$_w" ] && cp "$G/$_w" /mnt/nefi/EFI/gbos86/ 2>/dev/null || true; done
-  [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/gbos86/ 2>/dev/null || true
+  mkdir -p /mnt/nefi/EFI/dessert86
+  cp $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
+  for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$G/$_w" ] && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true; done
+  [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
 fi
 # The fallback path EFI/BOOT/BOOTX64.EFI belongs to the machine's other OS on a shared EFI partition: only a clean install owns it.
 if [ "$INSTALL_MODE" = clean ]; then
@@ -761,12 +761,12 @@ fi
 
 say "Copying system image (super.img) ..."
 super_check_stick
-copy_large_file "$G/super.img" "/mnt/nsys/gbos/super.img" "System Image"
+copy_large_file "$G/super.img" "/mnt/nsys/dessert/super.img" "System Image"
 
 say "Copying system configuration and scripts ..."
 for f in $FILES; do
   [ "$f" = "super.img" ] && continue
-  cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"
+  cp $G/$f /mnt/nsys/dessert/$f || die "copy $f failed"
 done
 
 say "Copying hardware drivers and firmware ..."
@@ -778,7 +778,7 @@ _tot_mb=$(( _tot_kb / 1024 ))
 _start_used=$(df -k /mnt/nsys 2>/dev/null | awk 'NR>1 {print $3}')
 [ -z "$_start_used" ] && _start_used=0
 
-( (cd "$G" && tar -cf - $DIRS) | (cd /mnt/nsys/gbos && tar -xf -) ) &
+( (cd "$G" && tar -cf - $DIRS) | (cd /mnt/nsys/dessert && tar -xf -) ) &
 _pid=$!
 _lastq=
 while kill -0 $_pid 2>/dev/null; do
@@ -803,35 +803,35 @@ while kill -0 $_pid 2>/dev/null; do
 done
 wait $_pid || {
   say "Fallback to copying directory by directory..."
-  for d in $DIRS; do cp -r "$G/$d" /mnt/nsys/gbos/ || die "copy $d/ failed"; done
+  for d in $DIRS; do cp -r "$G/$d" /mnt/nsys/dessert/ || die "copy $d/ failed"; done
 }
 if [ $SPEECH = 1 ]; then echo "  Drivers: done" > $TTY
 else printf "\r  Drivers: [=========================] 100%% (%d/%d MB) - OK\n" "$_tot_mb" "$_tot_mb" > $TTY; fi
 echo "Drivers: copied successfully" >> $L/install.log
 
-cp /gbos/busybox /mnt/nsys/busybox 2>/dev/null
+cp /dessert/busybox /mnt/nsys/busybox 2>/dev/null
 # The installed system boots normally and can't re-run the installer.
 write_installed_cfg
 sync; echo 3 > /proc/sys/vm/drop_caches
 
 say "Verifying installation integrity ..."
-if [ "$INSTALL_MODE" = dualboot ]; then check $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
+if [ "$INSTALL_MODE" = dualboot ]; then check $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
 for f in $FILES; do
   if [ "$f" = "super.img" ]; then
     _sz_src=$(stat -c %s "$G/super.img" 2>/dev/null || echo 0)
-    _sz_dst=$(stat -c %s "/mnt/nsys/gbos/super.img" 2>/dev/null || echo 0)
+    _sz_dst=$(stat -c %s "/mnt/nsys/dessert/super.img" 2>/dev/null || echo 0)
     [ "$_sz_src" = "$_sz_dst" ] || die "verify failed: super.img size mismatch ($_sz_dst != $_sz_src)"
-    cmp -n 33554432 "$G/super.img" "/mnt/nsys/gbos/super.img" || die "verify failed: super.img header"
+    cmp -n 33554432 "$G/super.img" "/mnt/nsys/dessert/super.img" || die "verify failed: super.img header"
     # A stick image that matched its manifest is compared in full, so the copy is known to be the listed image too.
-    if [ $SUPER_OK = 1 ]; then check "$G/super.img" "/mnt/nsys/gbos/super.img"; else echo "ok super.img" >> $L/install.log; fi
+    if [ $SUPER_OK = 1 ]; then check "$G/super.img" "/mnt/nsys/dessert/super.img"; else echo "ok super.img" >> $L/install.log; fi
   else
-    check $G/$f /mnt/nsys/gbos/$f
+    check $G/$f /mnt/nsys/dessert/$f
   fi
 done
 
 for d in $DIRS; do
   _cnt_src=$(find "$G/$d" -type f | wc -l)
-  _cnt_dst=$(find "/mnt/nsys/gbos/$d" -type f | wc -l)
+  _cnt_dst=$(find "/mnt/nsys/dessert/$d" -type f | wc -l)
   [ "$_cnt_src" = "$_cnt_dst" ] || die "verify failed: $d file count mismatch"
   echo "ok $d ($_cnt_dst files)" >> $L/install.log
 done
@@ -846,10 +846,10 @@ if [ -d /sys/firmware/efi ]; then
   if [ -f "$I/bin/efibootmgr" ] && grep -q efivarfs /proc/mounts 2>/dev/null; then
     _efi_disk=$(echo "$TARGET_EFI" | sed -E 's/p?[0-9]+$//')
     _efi_part=$(echo "$TARGET_EFI" | grep -o '[0-9]*$')
-    _loader='\EFI\gbos86\BOOTX64.EFI'
+    _loader='\EFI\dessert86\BOOTX64.EFI'
     [ "$INSTALL_MODE" = clean ] && _loader='\EFI\BOOT\BOOTX64.EFI'
-    say "Registering 'Googlebook OS (gbOS86)' in motherboard UEFI NVRAM..."
-    tool efibootmgr -c -d "$_efi_disk" -p "$_efi_part" -L "Googlebook OS (gbOS86)" -l "$_loader" >> $L/install.log 2>&1 || true
+    say "Registering 'Googlebook OS (Project Dessert x86)' in motherboard UEFI NVRAM..."
+    tool efibootmgr -c -d "$_efi_disk" -p "$_efi_part" -L "Googlebook OS (Project Dessert x86)" -l "$_loader" >> $L/install.log 2>&1 || true
   else
     echo "efivarfs not supported by kernel; skipping NVRAM registration (GRUB handles dual boot)" >> $L/install.log 2>/dev/null || true
   fi
@@ -871,12 +871,12 @@ if [ "$INSTALL_MODE" = dualboot ]; then
     _mroot=$(mktemp -d)
     if mount /dev/$_p "$_mroot" 2>/dev/null || mount -t ext4 /dev/$_p "$_mroot" 2>/dev/null; then
       _grub_entry="
-# Googlebook OS (gbOS86) Persistent
-menuentry \"Googlebook OS (gbOS86)\" --class android --class os {
+# Googlebook OS (Project Dessert x86) Persistent
+menuentry \"Googlebook OS (Project Dessert x86)\" --class android --class os {
     insmod part_gpt
     insmod fat
     search --no-floppy --fs-uuid --set=root $_esp_uuid
-    linux /EFI/gbos86/BOOTX64.EFI ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
+    linux /EFI/dessert86/BOOTX64.EFI ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
 }"
       _added=0
       _custom_sourced=0
@@ -886,7 +886,7 @@ menuentry \"Googlebook OS (gbOS86)\" --class android --class os {
         if [ -d "$_gdir" ] && [ -f "$_gdir/grub.cfg" ]; then
           if grep -q "custom\.cfg" "$_gdir/grub.cfg" 2>/dev/null; then
             _custom_sourced=1
-            if ! grep -q "Googlebook OS (gbOS86)" "$_gdir/custom.cfg" 2>/dev/null; then
+            if ! grep -q "Googlebook OS (Project Dessert x86)" "$_gdir/custom.cfg" 2>/dev/null; then
               printf "%s\n" "$_grub_entry" >> "$_gdir/custom.cfg"
               _added=1
             fi
@@ -896,14 +896,14 @@ menuentry \"Googlebook OS (gbOS86)\" --class android --class os {
       # 2. Fallback for distros where grub.cfg does not source custom.cfg
       if [ $_custom_sourced -eq 0 ]; then
         if [ -f "$_mroot/etc/grub.d/40_custom" ]; then
-          if ! grep -q "Googlebook OS (gbOS86)" "$_mroot/etc/grub.d/40_custom" 2>/dev/null; then
+          if ! grep -q "Googlebook OS (Project Dessert x86)" "$_mroot/etc/grub.d/40_custom" 2>/dev/null; then
             printf "%s\n" "$_grub_entry" >> "$_mroot/etc/grub.d/40_custom"
             _added=1
           fi
         fi
         for _gdir in "$_mroot/boot/grub" "$_mroot/boot/grub2" "$_mroot/grub" "$_mroot/grub2"; do
           if [ -d "$_gdir" ] && [ -f "$_gdir/grub.cfg" ]; then
-            if ! grep -q "Googlebook OS (gbOS86)" "$_gdir/grub.cfg" 2>/dev/null; then
+            if ! grep -q "Googlebook OS (Project Dessert x86)" "$_gdir/grub.cfg" 2>/dev/null; then
               printf "%s\n" "$_grub_entry" >> "$_gdir/grub.cfg"
               _added=1
             fi
@@ -911,7 +911,7 @@ menuentry \"Googlebook OS (gbOS86)\" --class android --class os {
         done
       fi
       if [ $_added = 1 ]; then
-        say "Added gbOS86 dual-boot menu entry to GRUB on /dev/$_p."
+        say "Added Project Dessert x86 dual-boot menu entry to GRUB on /dev/$_p."
       fi
       sync
       umount "$_mroot" 2>/dev/null || true
@@ -927,17 +927,17 @@ umount /mnt/nefi /mnt/nsys /mnt/stickefi 2>/dev/null || true; sync
 say ""
 say "=============================================================="
 if [ "$INSTALL_MODE" = dualboot ]; then
-  say " gbOS86 is successfully installed on $TD alongside existing OS!"
-  say " You can now boot 'Googlebook OS (gbOS86)' from GRUB or UEFI (F12)."
+  say " Project Dessert x86 is successfully installed on $TD alongside existing OS!"
+  say " You can now boot 'Googlebook OS (Project Dessert x86)' from GRUB or UEFI (F12)."
 else
-  say " gbOS86 is successfully installed on $TD!"
-  say " Press your boot key (F12 / F9 / Esc) at the logo to select gbOS86."
+  say " Project Dessert x86 is successfully installed on $TD!"
+  say " Press your boot key (F12 / F9 / Esc) at the logo to select Project Dessert x86."
 fi
 say "=============================================================="
 log "install: complete"; sync
 say ""
 say "What would you like to do next?"
-say "  1) Reboot into gbOS86 now [Default in 30 seconds]"
+say "  1) Reboot into Project Dessert x86 now [Default in 30 seconds]"
 say "  2) Power off system"
 say ""
 # Flush any stale keystrokes (e.g. Enter pressed in previous confirmation)
@@ -954,7 +954,7 @@ case "$REPLY" in
     fat_off poweroff
     ;;
   *)
-    say "Rebooting into gbOS86..."
+    say "Rebooting into Project Dessert x86..."
     sync; sleep 2
     fat_off reboot
     ;;

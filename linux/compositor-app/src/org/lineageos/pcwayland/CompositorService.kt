@@ -95,7 +95,7 @@ class CompositorService : Service() {
 
     companion object {
         private const val TAG = "PcWayland"
-        private const val SOCKET_ROOT = "/data/misc/gbos-wayland" // gbOS86
+        private const val SOCKET_ROOT = "/data/misc/dessert-wayland" // Project Dessert x86
         private const val RETRY_MS = 5_000L
 
         @Volatile
@@ -108,7 +108,7 @@ class CompositorService : Service() {
         fun isForThisUser() = !(UserManager.isHeadlessSystemUserMode() && userId() == 0)
 
         /**
-         * Starts this service (gbOS86). Android refuses a start while the app is in the background
+         * Starts this service (Project Dessert x86). Android refuses a start while the app is in the background
          * (BackgroundServiceStartNotAllowedException, an IllegalStateException): WaylandApp starts in the background
          * when a launcher or the boot self-test reaches it first, and that refusal crashed the app (boot 71). Then
          * the next start from an activity (LaunchActivity, AppsActivity) or the terminal brings the service up.

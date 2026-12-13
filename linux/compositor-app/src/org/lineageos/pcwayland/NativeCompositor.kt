@@ -203,7 +203,7 @@ object NativeCompositor {
 
     @JvmStatic external fun nativeStop()
 
-    /** gbOS86: the GPU self-test's report, one line per test (also in logcat under gbos-gpu). */
+    /** Project Dessert x86: the GPU self-test's report, one line per test (also in logcat under dessert-gpu). */
     @JvmStatic external fun nativeProbeGpu(): String
     @JvmStatic external fun nativeAttach(window: Int, surfaceControl: SurfaceControl, width: Int, height: Int)
     @JvmStatic external fun nativeResize(window: Int, width: Int, height: Int)

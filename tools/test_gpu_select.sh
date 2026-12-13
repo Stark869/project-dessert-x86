@@ -1,7 +1,7 @@
 #!/bin/sh
 # Shell unit test of the software-GPU decision and bind logic in usb/hook.sh (fake /sys and fake /new trees, no root, no mounts).
 #   sh tools/test_gpu_select.sh
-# Pulls the gbos_gpu_* block out of hook.sh between its marker comments, so what is tested is what boots.
+# Pulls the dessert_gpu_* block out of hook.sh between its marker comments, so what is tested is what boots.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOOK=$HERE/../usb/hook.sh
@@ -33,7 +33,7 @@ mk() {
 }
 check() { # name expected(GPU_SW) cards pci [GPU_SOFTWARE]
   n=$((n+1)); mk "$3" "$4"; SYSFS=$T/sys; GPU_SOFTWARE=${5:-auto}; GPU_SW=x
-  gbos_gpu_decide 3
+  dessert_gpu_decide 3
   if [ "$GPU_SW" = "$2" ]; then echo "ok   $1 -> $GPU_SW ($(tail -n1 $T/log | cut -c1-110))"; else echo "FAIL $1: wanted $2, got $GPU_SW"; cat "$T/log"; fails=$((fails+1)); fi
 }
 AMD=0x1002:0x030000; INTEL=0x8086:0x030000; NV=0x10de:0x030200
@@ -57,13 +57,13 @@ check "vkms only"                      0 "card0:vkms"                ""
 # enable: binds only over the exact originals, skips quietly when the stick has no files
 # runenable NAME GRALLOC LIBGBM VULKAN SW_AFTER: expected 1 = bind attempted
 runenable() {
-  n=$((n+1)); rm -f "$T/log" "$T/mounts"; GPU_SW=1; gbos_gpu_enable
+  n=$((n+1)); rm -f "$T/log" "$T/mounts"; GPU_SW=1; dessert_gpu_enable
   m=$(cat "$T/mounts" 2>/dev/null)
   g=0; b=0; v=0; case "$m" in *libminigbm_gralloc.so*) g=1;; esac; case "$m" in *lib64/libgbm.so*) b=1;; esac; case "$m" in *vulkan.intel.so*) v=1;; esac
   if [ $g = $2 ] && [ $b = $3 ] && [ $v = $4 ] && [ "$GPU_SW" = $5 ]; then echo "ok   enable: $1 (gralloc=$g gbm=$b vk=$v sw=$GPU_SW)"
   else echo "FAIL enable: $1: gralloc=$g gbm=$b vk=$v sw=$GPU_SW"; cat "$T/log"; fails=$((fails+1)); fi
 }
-G=$T/gbos; NEWROOT=$T/new; mkdir -p $G/patched $NEWROOT/vendor/lib64/hw
+G=$T/dessert; NEWROOT=$T/new; mkdir -p $G/patched $NEWROOT/vendor/lib64/hw
 : > $NEWROOT/vendor/lib64/libgbm.so; : > $NEWROOT/vendor/lib64/libminigbm_gralloc.so; : > $NEWROOT/vendor/lib64/hw/vulkan.intel.so
 runenable "stick without the files (old stick)" 0 0 0 0
 : > $G/patched/libgbm.amdgpu.so; : > $G/patched/vulkan.swiftshader.so; : > $G/patched/libminigbm_gralloc.amdgpu.so
@@ -82,7 +82,7 @@ rv() { # name expected GPU_VULKAN
   n=$((n+1)); runenable_quiet; r=$(radvmount)
   if [ "$r" = "$2" ]; then echo "ok   vulkan: $1 -> $r"; else echo "FAIL vulkan: $1: wanted $2, got $r"; cat "$T/log"; fails=$((fails+1)); fi
 }
-runenable_quiet() { rm -f "$T/log" "$T/mounts"; GPU_SW=1; gbos_gpu_enable; }
+runenable_quiet() { rm -f "$T/log" "$T/mounts"; GPU_SW=1; dessert_gpu_enable; }
 mk "card0:amdgpu" "$AMD"; SYSFS=$T/sys; : > $G/patched/vulkan.swiftshader.so
 rv "amdgpu, no RADV on the stick" swiftshader
 : > $G/patched/vulkan.radv.so

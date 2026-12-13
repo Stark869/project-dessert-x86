@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host test for gbos_dmi_modules (usb/hwdetect.sh): DMI-only drivers are found from the DMI modalias, which busybox
+# Host test for dessert_dmi_modules (usb/hwdetect.sh): DMI-only drivers are found from the DMI modalias, which busybox
 # modprobe never matched (it cuts the modalias and the alias pattern at the first "."; Latitude 7320, boot 47).
 #   sh tools/test_dmi_coldplug.sh
 set -u
@@ -21,7 +21,7 @@ EOF
 
 dmi() {
   printf '%s\n' "$1" > "$T/sys/class/dmi/id/modalias"
-  GBOS_SYSFS_ROOT="$T/sys" GBOS_MODALIAS="$T/modules.alias" gbos_dmi_modules | tr '\n' ' '
+  DESSERT_SYSFS_ROOT="$T/sys" DESSERT_MODALIAS="$T/modules.alias" dessert_dmi_modules | tr '\n' ' '
 }
 
 # The Latitude 7320 Detachable's modalias from boot 47's kmsg.log.
@@ -40,10 +40,10 @@ got=$(dmi 'dmi:bvnX:svnSAMSUNGELECTRONICSCOx,LTDx:pnN150P:ct10:')
 
 # No DMI modalias: nothing, no error.
 rm -f "$T/sys/class/dmi/id/modalias"
-got=$(GBOS_SYSFS_ROOT="$T/sys" GBOS_MODALIAS="$T/modules.alias" gbos_dmi_modules) || fail "no modalias: non-zero status"
+got=$(DESSERT_SYSFS_ROOT="$T/sys" DESSERT_MODALIAS="$T/modules.alias" dessert_dmi_modules) || fail "no modalias: non-zero status"
 [ -z "$got" ] || fail "no modalias: got '$got'"
 
 # The coldplug pass hands DMI modules to modprobe, not the raw dmi: modalias.
-grep -q "grep -v '^dmi:'; gbos_dmi_modules; }" "$ROOT/usb/hwdetect.sh" || fail "gbos_coldplug_pass does not use gbos_dmi_modules"
+grep -q "grep -v '^dmi:'; dessert_dmi_modules; }" "$ROOT/usb/hwdetect.sh" || fail "dessert_coldplug_pass does not use dessert_dmi_modules"
 
 echo "test_dmi_coldplug: PASS"

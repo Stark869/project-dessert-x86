@@ -1,6 +1,6 @@
 # Latitude 7320 camera and Goodix diagnostic
 
-**Latest Live image:** `build/camera-goodix-v4l2-bounds-final-20261117/gbOS86-20261117.img`
+**Latest Live image:** `build/camera-goodix-v4l2-bounds-final-20261117/Dessert86-20261117.img`
 
 **SHA-256:** `4e0d6471afe703ea5b2f609e3b1fb819540c404edc7653b4b20abb7e37bd1c7c`
 
@@ -45,11 +45,11 @@ front OV5675 is the only camera included; the rear camera is out of scope.
 Auto-rotation was confirmed working by the user, and its configuration/assets
 are unchanged; no rotation retest is needed.
 
-If testing, collect `gbos/logs/boot-N/camera-bridge-setup.txt`,
+If testing, collect `dessert/logs/boot-N/camera-bridge-setup.txt`,
 `camera-bridge-runtime.txt`, `kmsg.log`, `stage0-dmesg.txt`, and all
 `logcat.txt*` rotations. Check that the bridge remains alive while the USB
 camera provider captures, CameraX stays available, and neutral/colored scenes
-display plausibly. Do not enroll a fingerprint; check `gbos_fp` packet,
+display plausibly. Do not enroll a fingerprint; check `dessert_fp` packet,
 firmware, registration and USB-reset logs, lazy CrosFP startup,
 duplicate-interface errors, SELinux AVCs, and whether Settings detects a
 sensor.

@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for sensor, name in (("ov5675", "i2c-OVTI5678:00"),
                          ("ov8856", "i2c-OVTI8856:00")):
         source = (tree / f"drivers/media/i2c/{sensor}.c").read_text()
-        start = source.index("\t/* gbos: wait for IPU bridge endpoint")
+        start = source.index("\t/* dessert: wait for IPU bridge endpoint")
         end = source.index(f"\t{sensor}->xvclk =", start)
         guard = source[start:end]
         assert source.index("if (!fwnode)", source.index(f"static int {sensor}_get_hwcfg")) < start
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert "acpi_device_power_manageable(adev)" in source
             assert 'power-manageable=%d' in source
             helper_start = source.index(
-                "static bool ov8856_is_gbos_7320_device")
+                "static bool ov8856_is_dessert_7320_device")
             helper_end = source.index("\n}\n", helper_start) + 3
             helper = source[helper_start:helper_end]
             assert 'dmi_match(DMI_SYS_VENDOR, "Dell Inc.")' in helper
@@ -100,18 +100,18 @@ with tempfile.TemporaryDirectory() as tmp:
             power_guard_end = power_on.index(
                 "\n\n\tret = clk_prepare_enable", power_guard_start)
             power_guard = power_on[power_guard_start:power_guard_end]
-            assert "&&\n\t    !ov8856_is_gbos_7320_device(dev)" in power_guard
+            assert "&&\n\t    !ov8856_is_dessert_7320_device(dev)" in power_guard
 
             power_off_start = source.index("static int ov8856_power_off")
             power_off_end = source.index("static int ov8856_get_hwcfg", power_off_start)
             power_off = source[power_off_start:power_off_end]
-            assert "&&\n\t    !ov8856_is_gbos_7320_device(dev)" in power_off
+            assert "&&\n\t    !ov8856_is_dessert_7320_device(dev)" in power_off
 
             hwcfg_start = source.index("static int ov8856_get_hwcfg")
             hwcfg_end = source.index("static int ov8856_", hwcfg_start + 1)
             hwcfg = source[hwcfg_start:hwcfg_end]
             assert ("if (!is_acpi_node(fwnode) || "
-                    "ov8856_is_gbos_7320_device(dev)) {") in hwcfg
+                    "ov8856_is_dessert_7320_device(dev)) {") in hwcfg
             assert "devm_gpiod_get_optional(dev, \"reset\"" in hwcfg
             assert "devm_regulator_bulk_get(dev" in hwcfg
         harness = r"""

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed-icon glyph: a laptop with an app window on its screen, the gbOS Linux apps compositor (Linux windows on Android). One colour, black like the Updater's (a white glyph comes out inverted on the Googlebook launcher, HANDOFF 2026-12-11); the lid is a frame so the launcher's background shows through the screen.
+<!-- Themed-icon glyph: a laptop with an app window on its screen, the Dessert Linux apps compositor (Linux windows on Android). One colour, black like the Updater's (a white glyph comes out inverted on the Googlebook launcher, HANDOFF 2026-12-11); the lid is a frame so the launcher's background shows through the screen.
      Same laptop as the Updater's icon (updater-app/res/drawable/ic_launcher_foreground.xml): 108dp adaptive-icon canvas, the
      laptop spans 28-80 x 34-69, inside the 66dp safe-zone circle; the glyph is centred on the display (54,48), 18dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

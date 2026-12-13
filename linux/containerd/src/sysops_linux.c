@@ -453,7 +453,7 @@ static int read_status(int fd)
 	ssize_t n = read(fd, text, ERROR_MAX);
 	if (n == 2 && !memcmp(text, "OK", 2))
 		return 0;
-	fprintf(stderr, "gbos-linuxd: start failed: %s\n", n > 0 ? text : "no answer");
+	fprintf(stderr, "dessert-linuxd: start failed: %s\n", n > 0 ? text : "no answer");
 	return -1;
 }
 
@@ -1054,7 +1054,7 @@ static void linux_sleep_ms(int ms)
 
 const struct sys_env *linux_sys_env(void)
 {
-	static const struct sys_env env = { "/data/linux", "/data/media", "/data/misc/gbos-wayland", "/sys/fs/cgroup",
+	static const struct sys_env env = { "/data/linux", "/data/media", "/data/misc/dessert-wayland", "/sys/fs/cgroup",
 					    "/proc", "/dev", "/data/system/packages.list", 0, "/data/linux/x11-bundle", "/mnt/media_rw", "/sys",
 					    "/apex/com.android.tzdata/etc/tz/tzdata", "/system/fonts", "/product/fonts" };
 	return &env;

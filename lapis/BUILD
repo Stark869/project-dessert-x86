@@ -1,4 +1,4 @@
-# The Google build gbOS86 is currently ported to. build.sh, lapis/dl.sh and tools/check_new_build.sh read this file;
+# The Google build Project Dessert x86 is currently ported to. build.sh, lapis/dl.sh and tools/check_new_build.sh read this file;
 # tools/port_build.sh --write re-derives the patches for whatever is in lapis/parts. To move to a new build see porting.md.
 BOARD=lapis
 BUILD_ID=17068098

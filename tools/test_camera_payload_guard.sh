@@ -6,7 +6,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 USB=$TMP/usb
-KREL=6.18.21-gbos-whl
+KREL=6.18.21-dessert-whl
 CONFIG=$TMP/config
 MODDIR=$USB/modules/lib/modules/$KREL
 cat > "$CONFIG" <<'EOF'

@@ -203,7 +203,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         peer.send(PortalReplies.response(request.id, responseOf(isSaved, Portal.RESPONSE_FAILED), paths))
     }
 
-    // gbOS86: capturing the display is the platform's (ScreenCaptureInternal, READ_FRAME_BUFFER): the portal answers
+    // Project Dessert x86: capturing the display is the platform's (ScreenCaptureInternal, READ_FRAME_BUFFER): the portal answers
     // that the screenshot failed.
     private fun captureScreen(): Bitmap? {
         Log.i(TAG, "portal: screenshot: not available to this app")

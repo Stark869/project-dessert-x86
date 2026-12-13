@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""gbos86.com: community site + forum. Standard library only (no pip installs on the server), SQLite storage.
+"""TODO-DOMAIN: community site + forum. Standard library only (no pip installs on the server), SQLite storage.
 
-    python3 app.py                 serve on GBOS_BIND (default 127.0.0.1:8083)
+    python3 app.py                 serve on DESSERT_BIND (default 127.0.0.1:8083)
     python3 app.py promote NAME    make a user an admin
     python3 app.py stats           print counts
     python3 app.py backup          snapshot the database to data/backups/ (a systemd timer runs this daily)
 
-Runs behind a Cloudflare tunnel (see deploy/). Data lives in GBOS_DATA (default ./data/site.db).
+Runs behind a Cloudflare tunnel (see deploy/). Data lives in DESSERT_DATA (default ./data/site.db).
 """
 import hashlib, hmac, html, http.server, json, os, re, secrets, socketserver, sqlite3, sys, threading, time
 import urllib.parse
@@ -16,10 +16,10 @@ from http import cookies
 import pages
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.environ.get('GBOS_DATA', os.path.join(HERE, 'data'))
+DATA = os.environ.get('DESSERT_DATA', os.path.join(HERE, 'data'))
 DB_PATH = os.path.join(DATA, 'site.db')
-BIND = os.environ.get('GBOS_BIND', '127.0.0.1:8083')
-BASE = os.environ.get('GBOS_BASE', 'https://gbos86.com')
+BIND = os.environ.get('DESSERT_BIND', '127.0.0.1:8083')
+BASE = os.environ.get('DESSERT_BASE', 'https://TODO-DOMAIN')
 MAX_BODY = 64 * 1024
 SESSION_DAYS = 30
 STATIC = os.path.join(HERE, 'static')
@@ -27,7 +27,7 @@ MIME = {'.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-
         '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml'}
 
 CATEGORIES = [  # slug, title, description, staff_only
-    ('announcements', 'Announcements', 'Releases, news and project status from the gbOS86 team.', 1),
+    ('announcements', 'Announcements', 'Releases, news and project status from the Project Dessert x86 team.', 1),
     ('downloads', 'Downloads & Builds', 'Building the image, flashing the stick, checksums, updates.', 0),
     ('install', 'Install Guides', 'Step-by-step help installing or updating on the internal SSD.', 0),
     ('hardware', 'Hardware Compatibility', 'Post your laptop, what works, what does not, and your hwdetect.txt.', 0),
@@ -86,12 +86,12 @@ def init_db():
     c.execute('CREATE INDEX IF NOT EXISTS users_ip ON users(ip, created)')
     for i, (slug, title, descr, staff) in enumerate(CATEGORIES):
         c.execute('INSERT OR IGNORE INTO categories(slug,title,descr,staff_only,pos) VALUES(?,?,?,?,?)', (slug, title, descr, staff, i))
-    if not c.execute("SELECT 1 FROM users WHERE name='gbOS86'").fetchone():
-        c.execute("INSERT INTO users(name,pw,created,is_admin,bio) VALUES('gbOS86','!',?,1,'Project account.')", (int(time.time()),))
-        uid = c.execute("SELECT id FROM users WHERE name='gbOS86'").fetchone()[0]
+    if not c.execute("SELECT 1 FROM users WHERE name='Dessert86'").fetchone():
+        c.execute("INSERT INTO users(name,pw,created,is_admin,bio) VALUES('Dessert86','!',?,1,'Project account.')", (int(time.time()),))
+        uid = c.execute("SELECT id FROM users WHERE name='Dessert86'").fetchone()[0]
         cat = c.execute("SELECT id FROM categories WHERE slug='announcements'").fetchone()[0]
         now = int(time.time())
-        c.execute('INSERT INTO threads(cat_id,user_id,title,created,last_post,pinned) VALUES(?,?,?,?,?,1)', (cat, uid, 'Welcome to gbOS86', now, now))
+        c.execute('INSERT INTO threads(cat_id,user_id,title,created,last_post,pinned) VALUES(?,?,?,?,?,1)', (cat, uid, 'Welcome to Project Dessert x86', now, now))
         tid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
         c.execute('INSERT INTO posts(thread_id,user_id,body,created) VALUES(?,?,?,?)', (tid, uid, pages.WELCOME_POST, now))
     c.commit()
@@ -132,11 +132,11 @@ def limited(key, n, per):
     return over
 
 
-TS_SITE = os.environ.get('GBOS_TURNSTILE_SITE', '')
-TS_SECRET = os.environ.get('GBOS_TURNSTILE_SECRET', '')
+TS_SITE = os.environ.get('DESSERT_TURNSTILE_SITE', '')
+TS_SECRET = os.environ.get('DESSERT_TURNSTILE_SECRET', '')
 pages.TURNSTILE_SITE = TS_SITE
 COMMON_PW = {'password', 'password1', 'password12', 'password123', '1234567890', '12345678910', 'qwertyuiop', 'qwerty12345', 'iloveyou123',
-             'letmein1234', 'welcome1234', 'admin12345', 'changeme123', 'passw0rd123', 'gbos86gbos86', 'googlebook1'}
+             'letmein1234', 'welcome1234', 'admin12345', 'changeme123', 'passw0rd123', 'dessert86dessert86', 'googlebook1'}
 
 
 def weak_password(pw, name):
@@ -149,7 +149,7 @@ def weak_password(pw, name):
 
 
 def captcha_ok(req):
-    """Cloudflare Turnstile check. Disabled (always True) until GBOS_TURNSTILE_SECRET is set; fails closed on errors."""
+    """Cloudflare Turnstile check. Disabled (always True) until DESSERT_TURNSTILE_SECRET is set; fails closed on errors."""
     if not TS_SECRET:
         return True
     tok = req.field('cf-turnstile-response')
@@ -278,8 +278,8 @@ def route_home(req):
                      'ORDER BY t.created DESC LIMIT 4').fetchall()
     st = {'members': c.execute("SELECT COUNT(*) FROM users WHERE pw!='!'").fetchone()[0], 'threads': c.execute('SELECT COUNT(*) FROM threads').fetchone()[0],
           'posts': c.execute('SELECT COUNT(*) FROM posts').fetchone()[0]}
-    return page(req, 'gbOS86: GooglebookOS for Non-Google PCs', pages.home(req, cats, latest, news, st),
-                desc='gbOS86 runs Google\'s Googlebook OS on ordinary Intel laptops: patched, with hardware detection for Wi-Fi, Bluetooth, sound, touchpad and display. Guides, hardware reports and a community forum.')
+    return page(req, 'Project Dessert x86: GooglebookOS for Non-Google PCs', pages.home(req, cats, latest, news, st),
+                desc='Project Dessert x86 runs Google\'s Googlebook OS on ordinary Intel laptops: patched, with hardware detection for Wi-Fi, Bluetooth, sound, touchpad and display. Guides, hardware reports and a community forum.')
 
 
 def route_forum(req):
@@ -431,7 +431,7 @@ def route_register(req):
         elif limited('reg:' + req.ip, 4, 3600): msg = 'Too many registrations from your network. Try later.'
         elif ip_accounts(req) >= 2: msg = 'Too many accounts were created from your network in the last 24 hours. Try again tomorrow.'
         elif not captcha_ok(req): msg = 'Please complete the human check and try again.'
-        elif name.lower() in ('admin', 'administrator', 'moderator', 'staff', 'root', 'support', 'gbos86'): msg = 'That username is reserved.'
+        elif name.lower() in ('admin', 'administrator', 'moderator', 'staff', 'root', 'support', 'dessert86'): msg = 'That username is reserved.'
         else:
             try:
                 db().execute('INSERT INTO users(name,pw,email,created,ip) VALUES(?,?,?,?,?)', (name, hash_pw(pw), email.lower(), int(time.time()), ip_hash(req)))
@@ -538,10 +538,10 @@ def route_sitemap(req):
     return Resp(200, body, 'application/xml')
 
 
-STATIC_PAGES = {'/hardware': ('Hardware', pages.hardware, 'Supported Intel laptops, Wi-Fi, Bluetooth, audio, touchpad and graphics for gbOS86.'),
-                '/download': ('Get gbOS86', pages.download, 'How to build the gbOS86 image from Google\'s recovery image and flash it.'),
-                '/faq': ('FAQ', pages.faq, 'Frequently asked questions about gbOS86.'),
-                '/about': ('About', pages.about, 'About gbOS86, who makes it and how it works.')}
+STATIC_PAGES = {'/hardware': ('Hardware', pages.hardware, 'Supported Intel laptops, Wi-Fi, Bluetooth, audio, touchpad and graphics for Project Dessert x86.'),
+                '/download': ('Get Project Dessert x86', pages.download, 'How to build the Project Dessert x86 image from Google\'s recovery image and flash it.'),
+                '/faq': ('FAQ', pages.faq, 'Frequently asked questions about Project Dessert x86.'),
+                '/about': ('About', pages.about, 'About Project Dessert x86, who makes it and how it works.')}
 
 
 def dispatch(req):
@@ -551,12 +551,12 @@ def dispatch(req):
         title, fn, desc = STATIC_PAGES[p]
         return page(req, title, fn(req), desc=desc, nav=p[1:])
     if p == '/guide': raise Resp(301, '', headers=[('Location', '/docs/install')])
-    if p == '/docs': return page(req, 'Install & Docs', pages.docs_index(req), nav='docs', desc='Install guide and full documentation for gbOS86: how it works, CPU emulation, hardware detection, configuration, logs, updating and building.')
+    if p == '/docs': return page(req, 'Install & Docs', pages.docs_index(req), nav='docs', desc='Install guide and full documentation for Project Dessert x86: how it works, CPU emulation, hardware detection, configuration, logs, updating and building.')
     mm = re.fullmatch(r'/docs/([a-z-]{1,30})', p)
     if mm:
         d = pages.docs_page(req, mm.group(1))
         if not d: return err(req, 404, 'No such documentation page.')
-        return page(req, d[0], d[1], nav='docs', desc='gbOS86 documentation: ' + d[0])
+        return page(req, d[0], d[1], nav='docs', desc='Project Dessert x86 documentation: ' + d[0])
     if p == '/forum': return route_forum(req)
     mm = re.fullmatch(r'/forum/c/([a-z]+)', p)
     if mm: return route_category(req, mm.group(1))
@@ -623,7 +623,7 @@ CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src '
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = 'gbos86'
+    server_version = 'dessert86'
     sys_version = ''
     timeout = 20
 
@@ -718,7 +718,7 @@ def main():
             print(t, db().execute('SELECT COUNT(*) FROM %s' % t).fetchone()[0])
         return
     host, port = BIND.rsplit(':', 1)
-    print('gbos86 site on %s' % BIND, flush=True)
+    print('dessert86 site on %s' % BIND, flush=True)
     Server((host, int(port)), Handler).serve_forever()
 
 

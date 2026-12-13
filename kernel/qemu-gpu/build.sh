@@ -1,14 +1,14 @@
 #!/bin/sh
 # Build virtio-gpu.ko (+ virtio_dma_buf.ko) for the shipped kernel, only for QEMU boot tests (tools/qemu_boot_test.py): the laptop
 # kernel has no virtual GPU driver, and Google's gralloc (minigbm) has a virtgpu backend. Built as external modules against the
-# kernel tree in the gbos-ksrc volume (/build/out must be the kernel the stick runs: same Module.symvers), so the kernel itself and
+# kernel tree in the dessert-ksrc volume (/build/out must be the kernel the stick runs: same Module.symvers), so the kernel itself and
 # usb/modules are unchanged. Output: DEST/virtio-gpu.ko, DEST/virtio_dma_buf.ko (default build/qemu-gpu).
 #   sh kernel/qemu-gpu/build.sh [DEST]
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEST=${1:-$ROOT/build/qemu-gpu}
 mkdir -p "$DEST"
-docker run --rm -v gbos-ksrc:/build -v "$DEST":/dest gbos-kbuild sh -ec '
+docker run --rm -v dessert-ksrc:/build -v "$DEST":/dest dessert-kbuild sh -ec '
   C=$(ls -d /build/inputs/clang-r* | tail -n 1)
   export PATH=$C/bin:$PATH LD_LIBRARY_PATH=$C/lib:${LD_LIBRARY_PATH:-}
   W=/build/extmod-qemu-gpu; rm -rf $W; mkdir -p $W/gpu $W/dmabuf

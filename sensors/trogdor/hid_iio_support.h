@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 gbos-x86 contributors
+ * Copyright 2026 project-dessert-x86 contributors
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once

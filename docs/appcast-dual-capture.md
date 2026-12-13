@@ -37,7 +37,7 @@ On the Pixel: **Settings → System → Developer options → Wireless debugging
 
 1. **Laptop:** turn the capture on. In the Updater app's **Boot options**, enable
    **“Log phone mirroring (App Cast)”** (the `APPCAST_DEBUG` toggle), or set
-   `APPCAST_DEBUG=1` in `gbos.cfg`. Boot the laptop into gbOS86 and reach the
+   `APPCAST_DEBUG=1` in `dessert.cfg`. Boot the laptop into Project Dessert x86 and reach the
    screen where you start phone mirroring — but don't start it yet.
 
 2. **Mac/WSL:** pair once, then start the phone capture.
@@ -63,7 +63,7 @@ On the Pixel: **Settings → System → Developer options → Wireless debugging
    `clock.txt`).
 
 5. **Laptop → stick:** boot the stick and pick **1 (Update)** so the laptop's
-   last boots copy to `gbos/logs/boot-N/nvme-logs/`, then plug the stick into the
+   last boots copy to `dessert/logs/boot-N/nvme-logs/`, then plug the stick into the
    Mac. The matching file is `logs/boot-N/appcast.txt`.
 
 6. **Hand both to Claude:** the `build/appcast-dual/<timestamp>/` folder **and**

@@ -2,7 +2,7 @@
 
 Date: 2026-12-03
 Status: draft, awaiting maintainer approval
-Scope: gbOS86 on the Latitude 7320, with the owner's own Pixel 6
+Scope: Project Dessert x86 on the Latitude 7320, with the owner's own Pixel 6
 
 ## Intent / why
 
@@ -80,7 +80,7 @@ satisfy PKIX here, which is exactly why it stays a refused anti-goal.
 
 - App Cast mirrors the Pixel's apps onto the 7320.
 - Laptop-side first: a stick-deployable change in `usb/`, mirrored in the repo,
-  behind a `gbos.cfg` knob, logging to `logs/boot-N/`, in the mould of
+  behind a `dessert.cfg` knob, logging to `logs/boot-N/`, in the mould of
   `phonehub_fix.sh`.
 - Keep a fully specified phone-side fallback ready, to use only if the evidence
   forces it.
@@ -169,7 +169,7 @@ verdict?* No tests, throwaway, reported back before any real build.
 
 **Shipping shape (whichever of 1a/1b lands):** a stick script `usb/appcast_fix.sh`
 (or an extension of `phonehub_fix.sh`), service started at boot_completed, knob
-`APPCAST_FIX` in `gbos.cfg` **defaulting off** until proven on hardware, log
+`APPCAST_FIX` in `dessert.cfg` **defaulting off** until proven on hardware, log
 `logs/boot-N/appcast.txt`, backups under `/data/local/tmp/`, added to
 `install.sh` FILES + the three copy lists, with a host test like
 `tools/test_phonehub_fix.sh`. 1c instead would be a `hook.sh`/VM change, no new

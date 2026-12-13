@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher icon foreground: a laptop with a terminal prompt (">_") on its screen, the gbOS Linux app.
+<!-- Launcher icon foreground: a laptop with a terminal prompt (">_") on its screen, the Dessert Linux app.
      Same laptop as the Updater's icon (updater-app/res/drawable/ic_launcher_foreground.xml): 108dp adaptive-icon canvas, the
      laptop spans 28-80 x 34-69, inside the 66dp safe-zone circle; the glyph is centred on the display (54,48), 18dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

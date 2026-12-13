@@ -1,10 +1,10 @@
 /*
  * The frame channel between a camera bridge (kernel/ipu6-loopback.c, or tools/ipu6hal/
- * ipu6hal_feeder.cpp for Intel's IPU6 HAL) and the gbOS libcamera plugin
- * (kernel/libcamera-gbos/gbos_ipu6.cpp), used instead of v4l2loopback when the bridge's output
+ * ipu6hal_feeder.cpp for Intel's IPU6 HAL) and the Dessert libcamera plugin
+ * (kernel/libcamera-dessert/dessert_ipu6.cpp), used instead of v4l2loopback when the bridge's output
  * argument is "channel:<camera id>".
  *
- * The bridge listens on the abstract unix socket "\0gbos-camera:<id>" (SOCK_SEQPACKET; abstract
+ * The bridge listens on the abstract unix socket "\0dessert-camera:<id>" (SOCK_SEQPACKET; abstract
  * names have no file, so no file permissions or labels are involved). One client at a time: a
  * new connection replaces the old one. While a client is connected the bridge converts frames,
  * exactly as while v4l2loopback has a reader; when it disconnects the bridge goes idle.
@@ -40,7 +40,7 @@
 #define IPU6_CHANNEL_MAGIC 0x31434247u		/* "GBC1" */
 #define IPU6_CHANNEL_VERSION 1			/* what a v1 hello says */
 #define IPU6_CHANNEL_VERSION_2 2
-#define IPU6_CHANNEL_PREFIX "gbos-camera:"
+#define IPU6_CHANNEL_PREFIX "dessert-camera:"
 #define IPU6_CHANNEL_SLOTS 4
 #define IPU6_CHANNEL_HEADER_BYTES 4096u
 #define IPU6_CHANNEL_REQUEST_WAIT_MS 300

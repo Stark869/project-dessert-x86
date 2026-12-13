@@ -48,7 +48,7 @@ import org.lineageos.pcterminal.core.Formats
 fun InstallPage(ui: TerminalUi, viewModel: TerminalViewModel) {
     var chosen by remember { mutableStateOf<DistroImage?>(null) }
     var name by remember { mutableStateOf("") }
-    // gbOS86: a finished install left the form showing its name, which the new container now holds, so it said
+    // Project Dessert x86: a finished install left the form showing its name, which the new container now holds, so it said
     // "This name is in use" while the container started (laptop, lab 87). Running then null = done: clear the
     // form. A failure keeps it (Failed comes between), to change the name and try again.
     var wasRunning by remember { mutableStateOf(false) }
@@ -87,7 +87,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogItems(
 ) {
     when (catalog) {
         Catalog.Loading -> item {
-            GbosCard {
+            DessertCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                     Supporting(stringResource(R.string.install_loading))
@@ -95,7 +95,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogItems(
             }
         }
         Catalog.Failed -> item {
-            GbosCard {
+            DessertCard {
                 Supporting(stringResource(R.string.install_list_failed))
                 FilledTonalButton(onClick = viewModel::showInstall) { Text(stringResource(R.string.action_retry)) }
             }
@@ -107,7 +107,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogItems(
 /** A distribution: its avatar and name, then one chip per release. */
 @Composable
 private fun DistroCard(group: DistroGroup, onChoose: (DistroImage) -> Unit) {
-    GbosCard {
+    DessertCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DistroAvatar(group.distro)
             Text(group.distro, style = MaterialTheme.typography.titleMedium)
@@ -123,7 +123,7 @@ private fun DistroCard(group: DistroGroup, onChoose: (DistroImage) -> Unit) {
 @Composable
 private fun NameForm(image: DistroImage, name: String, ui: TerminalUi, onName: (String) -> Unit, onInstall: () -> Unit, onBack: () -> Unit) {
     val problem = findNameProblem(name, ui.containers.map { it.name }.toSet())
-    GbosCard {
+    DessertCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DistroAvatar(image.distro, size = 48.dp)
             Column {
@@ -149,7 +149,7 @@ private fun NameForm(image: DistroImage, name: String, ui: TerminalUi, onName: (
 
 @Composable
 private fun InstallProgress(running: InstallState.Running) {
-    GbosCard {
+    DessertCard {
         Eyebrow(stringResource(R.string.install_progress))
         Text(running.name, style = MaterialTheme.typography.titleLarge)
         when (val step = running.step) {

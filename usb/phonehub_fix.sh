@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # Phone Hub / phone mirror settings that live in Android's /data (log logs/boot-N/phonehub-fix.txt). hook.sh starts it
-# (service gbos_phonehub_fix, root, seclabel u:r:shell:s0) at boot_completed; PHONEHUB_FIX=0 in gbos.cfg turns it off.
-#   phonehub_fix.sh G LOG        G = the gbos dir as Android sees it (/postinstall/gbos)
+# (service dessert_phonehub_fix, root, seclabel u:r:shell:s0) at boot_completed; PHONEHUB_FIX=0 in dessert.cfg turns it off.
+#   phonehub_fix.sh G LOG        G = the dessert dir as Android sees it (/postinstall/dessert)
 #   phonehub_fix.sh --sql        print the flag-override SQL (tests)
-# Ported from thewraith420/gbos-waydroid host/phonehub/gb-userfixes.sh steps 1-4 (MIT licence), which got Google's
+# Ported from thewraith420/dessert-waydroid host/phonehub/gb-userfixes.sh steps 1-4 (MIT licence), which got Google's
 # Cross-device link (com.google.ambient.streaming) working with a software KeyMint. Here it runs on the laptop itself,
 # every boot, and changes only what is not already set:
 #   1. user 0 (the headless system user): clear no_share_location and turn location on. Otherwise Android hides the
@@ -18,8 +18,8 @@
 #      Then Play services' shared flag snapshot for the app (read before the app's own one) is moved aside and the app's
 #      snapshot refreshed. This edits Play services' local database; nothing on Google's servers changes.
 #   4. MultideviceSettings.pb: Quick Access and App Cast preferences on.
-# phenotype.db exists only once the user has signed in and unlocked (CE storage), so it polls every GBOS_PH_POLL s (60)
-# for up to GBOS_PH_WAIT s (1800). Backups of everything it overwrites go to /data/local/tmp/gbos-phonehub/.
+# phenotype.db exists only once the user has signed in and unlocked (CE storage), so it polls every DESSERT_PH_POLL s (60)
+# for up to DESSERT_PH_WAIT s (1800). Backups of everything it overwrites go to /data/local/tmp/dessert-phonehub/.
 # The phone still verifies this laptop's attestation before it offers App Cast (app streaming), so that part is
 # expected to stay refused; the link itself (notifications, phone status) is what this is for.
 # Android's shell is mksh.
@@ -61,15 +61,15 @@ ph_check_sql() {
 
 if [ "${1:-}" = --sql ]; then ph_sql; echo "-- check"; ph_check_sql; exit 0; fi
 
-G=${1:-/postinstall/gbos}
+G=${1:-/postinstall/dessert}
 PH_OUT=${2:-$G/logs/phonehub-fix.txt}
-PH_DATA=${GBOS_PH_DATA:-/data}
-PH_W=${GBOS_PH_WORK:-$PH_DATA/local/tmp/gbos-phonehub}
-PH_WAIT=${GBOS_PH_WAIT:-1800}
-PH_POLL=${GBOS_PH_POLL:-60}
+PH_DATA=${DESSERT_PH_DATA:-/data}
+PH_W=${DESSERT_PH_WORK:-$PH_DATA/local/tmp/dessert-phonehub}
+PH_WAIT=${DESSERT_PH_WAIT:-1800}
+PH_POLL=${DESSERT_PH_POLL:-60}
 
 ph_log() { echo "$(date '+%H:%M:%S') $*" >> "$PH_OUT"; }
-ph_tool() { CLASSPATH=$PH_W/phonehub-tool.jar app_process /system/bin org.gbos86.phonehub.Main "$@"; }
+ph_tool() { CLASSPATH=$PH_W/phonehub-tool.jar app_process /system/bin org.dessert86.phonehub.Main "$@"; }
 ph_stamp() { date '+%Y%m%d-%H%M%S'; }
 
 mkdir -p "$PH_W" "${PH_OUT%/*}" 2>/dev/null

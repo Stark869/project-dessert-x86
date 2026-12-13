@@ -1,10 +1,10 @@
 #!/system/bin/sh
 # Capture the live Android sensor HAL configuration, IIO access/data, and framework enumeration.
-OUT=${1:-/postinstall/gbos/logs/sensors.txt}
+OUT=${1:-/postinstall/dessert/logs/sensors.txt}
 IIO_SYSFS=${SENSORDIAG_IIO_SYSFS:-/sys/bus/iio/devices}
 IIO_DEV=${SENSORDIAG_DEV_DIR:-/dev}
 HID_SYSFS=${SENSORDIAG_HID_SYSFS:-/sys/bus/hid/devices}
-CFG=${SENSORDIAG_CFG:-/postinstall/gbos/gbos.cfg}
+CFG=${SENSORDIAG_CFG:-/postinstall/dessert/dessert.cfg}
 
 probe_accel() (
   d=$1
@@ -59,7 +59,7 @@ probe_accel() (
     }
     i=$((i + 1))
   done
-  tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/gbos-iio-sample.XXXXXX") || {
+  tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/dessert-iio-sample.XXXXXX") || {
     echo "ERROR: cannot create temporary sample file"; exit 1;
   }
   changed=1
@@ -191,7 +191,7 @@ probe_accel_motion() (
     [ "$duration" -gt 0 ] && [ "$count" -gt 0 ] || {
       echo "ERROR: invalid continuous trace limits"; exit 1;
     }
-    phase_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/gbos-iio-continuous.XXXXXX") || {
+    phase_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/dessert-iio-continuous.XXXXXX") || {
       echo "ERROR: cannot create temporary continuous trace"; exit 1;
     }
     echo "MOTION_CONTINUOUS start realtime=$(date '+%s.%N') uptime=$(cat /proc/uptime) duration=${duration}s max_scans=$count"
@@ -214,13 +214,13 @@ probe_accel_motion() (
   phase_seconds=${SENSORDIAG_MOTION_PHASE_SECONDS:-10}
   case "$delay" in ''|*[!0-9]*) echo "ERROR: invalid motion probe delay"; exit 1;; esac
   case "$phase_seconds" in ''|*[!0-9]*) echo "ERROR: invalid motion phase duration"; exit 1;; esac
-  input_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/gbos-iio-input.XXXXXX") || {
+  input_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/dessert-iio-input.XXXXXX") || {
     echo "ERROR: cannot create temporary input event file"; exit 1;
   }
-  input_err=$(mktemp "${TMPDIR:-/data/local/tmp}/gbos-iio-input-error.XXXXXX") || {
+  input_err=$(mktemp "${TMPDIR:-/data/local/tmp}/dessert-iio-input-error.XXXXXX") || {
     echo "ERROR: cannot create temporary input error file"; exit 1;
   }
-  input_dir=$(mktemp -d "${TMPDIR:-/data/local/tmp}/gbos-iio-input-pipe.XXXXXX") || {
+  input_dir=$(mktemp -d "${TMPDIR:-/data/local/tmp}/dessert-iio-input-pipe.XXXXXX") || {
     echo "ERROR: cannot create temporary input pipe directory"; exit 1;
   }
   mkfifo "$input_dir/events" || {
@@ -253,7 +253,7 @@ probe_accel_motion() (
       echo "ERROR: cannot read uptime"; exit 1;
     }
     echo "MOTION_PHASE $phase/6 start realtime=$(date '+%s.%N') uptime=$(cat /proc/uptime); pose=$pose"
-    phase_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/gbos-iio-phase.XXXXXX") || {
+    phase_tmp=$(mktemp "${TMPDIR:-/data/local/tmp}/dessert-iio-phase.XXXXXX") || {
       echo "ERROR: cannot create temporary phase file"; exit 1;
     }
     dd_status=0

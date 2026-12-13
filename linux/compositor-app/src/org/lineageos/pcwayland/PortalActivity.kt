@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import org.gbos86.ui.M3
+import org.dessert86.ui.M3
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
@@ -99,7 +99,7 @@ class PortalActivity : Activity() {
     }
 
     private fun ask(request: PortalRequest.Access) {
-        // gbOS86: the Updater's MD3 dialog. Deny, Back or a tap outside close it: onDestroy answers false.
+        // Project Dessert x86: the Updater's MD3 dialog. Deny, Back or a tap outside close it: onDestroy answers false.
         M3.dialog(
             this, request.title, listOf(request.subtitle, request.body).filter { it.isNotBlank() }.joinToString("\n\n"),
             request.grantLabel.ifEmpty { getString(R.string.portal_access_grant) }, { answer(true) },

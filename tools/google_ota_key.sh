@@ -1,9 +1,9 @@
 #!/bin/sh
-# Write gbos/google-ota.pub (usb/google-ota.pub) from Google's OTA certificate: the key that signs Googlebook OS update payloads.
+# Write dessert/google-ota.pub (usb/google-ota.pub) from Google's OTA certificate: the key that signs Googlebook OS update payloads.
 # sysupdate.sh google-proof checks Google's OTA payload metadata against it (docs/google-direct-update-study.md, phase 1); it ships in
 # our signed set, so the trust chain is: our key -> this file -> Google's signature -> each partition's sha256.
 #   tools/google_ota_key.sh [SYSTEM_IMG|OTACERTS_ZIP] [OUT]   default: lapis/parts/system_a.img of the main checkout, usb/google-ota.pub
-# Refuses unless otacerts.zip holds exactly one RSA certificate. Needs docker (gbos-erofs) for a system image, python3, openssl.
+# Refuses unless otacerts.zip holds exactly one RSA certificate. Needs docker (dessert-erofs) for a system image, python3, openssl.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 MAIN=$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir)/.." && pwd)
@@ -13,7 +13,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 case "$SRC" in
   *.zip) cp "$SRC" "$T/otacerts.zip";;
   *) d=$(cd "$(dirname "$SRC")" && pwd)
-     docker run --rm -v "$d:/w:ro" gbos-erofs dump.erofs --path=/system/etc/security/otacerts.zip --cat "/w/$(basename "$SRC")" > "$T/otacerts.zip";;
+     docker run --rm -v "$d:/w:ro" dessert-erofs dump.erofs --path=/system/etc/security/otacerts.zip --cat "/w/$(basename "$SRC")" > "$T/otacerts.zip";;
 esac
 python3 -I - "$T/otacerts.zip" "$T" <<'PY'
 import sys, zipfile

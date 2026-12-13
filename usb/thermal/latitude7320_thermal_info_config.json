@@ -1,6 +1,6 @@
 {
     "version": "1.7.0",
-    "comment": "gbOS86 Dell Latitude 7320 Detachable: monitoring only. Zones are the ACPI DTT participants (thermal zone types on Linux); thresholds follow Dell's ACPI trip points read on 2026-11-18 (passive -> LIGHT, just below hot -> EMERGENCY). No power-cap, fan or charge-limit control and no SHUTDOWN level: the firmware and kernel critical trips handle emergencies, Intel DTT-style power limiting stays with the firmware.",
+    "comment": "Project Dessert x86 Dell Latitude 7320 Detachable: monitoring only. Zones are the ACPI DTT participants (thermal zone types on Linux); thresholds follow Dell's ACPI trip points read on 2026-11-18 (passive -> LIGHT, just below hot -> EMERGENCY). No power-cap, fan or charge-limit control and no SHUTDOWN level: the firmware and kernel critical trips handle emergencies, Intel DTT-style power limiting stays with the firmware.",
     "Sensors": [
         { "Name": "TSKN", "Type": "UNKNOWN" },
         { "Name": "TCPU", "Type": "UNKNOWN" },

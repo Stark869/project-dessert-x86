@@ -11,9 +11,9 @@
 # Prints what it found and, for a newer build, the exact steps from porting.md. Downloads nothing but headers, the small catalog and two HTML pages.
 #   tools/check_new_build.sh [BUILD_ID]
 . "$(dirname "$0")/../lapis/BUILD"
-UA="gbos86-check/1"
+UA="dessert86-check/1"
 head_of() { curl -sIL -A "$UA" --max-time 20 "$1" 2>/dev/null; }
-CATALOG=${GBOS_RECOVERY_CATALOG:-https://dl.google.com/dl/edgedl/device/recovery/production_recovery.json}
+CATALOG=${DESSERT_RECOVERY_CATALOG:-https://dl.google.com/dl/edgedl/device/recovery/production_recovery.json}
 echo "pinned: $BOARD $BUILD_ID ($VERSION)"
 # Google's catalog: one line per $BOARD entry: "<build id> <channel> <date> <build identifier> <url>"
 CAT=$(curl -s -A "$UA" --max-time 25 "$CATALOG" 2>/dev/null | python3 -I -c '

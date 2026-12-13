@@ -1,4 +1,4 @@
-// gbOS86: android_get_control_socket of AOSP's libcutils: init passes a socket it created for a service
+// Project Dessert x86: android_get_control_socket of AOSP's libcutils: init passes a socket it created for a service
 // ("socket NAME ..." in the .rc) as the fd number in the environment variable ANDROID_SOCKET_NAME.
 #pragma once
 #include <stdlib.h>

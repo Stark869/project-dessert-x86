@@ -11,7 +11,7 @@ cp "$TMP/a/sub/driver.ko" "$TMP/b/sub/driver.ko"
 id() { sh "$ROOT/kernel/module_build_id.sh" "$TMP/kernel" "$1"; }
 first=$(id "$TMP/a")
 [ "$first" = "$(id "$TMP/b")" ]
-printf '%s\n' "$first" > "$TMP/a/gbos-build-id"
+printf '%s\n' "$first" > "$TMP/a/dessert-build-id"
 [ "$first" = "$(id "$TMP/a")" ]
 printf 'new module\n' > "$TMP/a/sub/new.ko"
 [ "$first" != "$(id "$TMP/a")" ]

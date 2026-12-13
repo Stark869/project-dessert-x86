@@ -25,16 +25,16 @@ if [ "\$n" -ge 2 ]; then echo "Clear LSKF for packageName: \$3, status: success"
 EOF
 chmod +x "$T/bin/logcat" "$T/bin/cmd"
 
-PATH=$T/bin:$PATH GBOS_ROR_WAIT=0 sh "$ROOT/usb/ror_clear.sh" "$T/out"
+PATH=$T/bin:$PATH DESSERT_ROR_WAIT=0 sh "$ROOT/usb/ror_clear.sh" "$T/out"
 [ "$(cat "$T/calls")" = "recovery clear-lskf com.google.android.gms
 recovery clear-lskf com.google.android.gms" ] || fail "unexpected cmd calls: $(cat "$T/calls")"
 grep -q 'com.google.android.gms prepared resume on reboot: cleared (attempt 2)' "$T/out" || fail "no cleared line"
 grep -q 'ignored a request line with an odd package name' "$T/out" || fail "odd package name not ignored"
 
-# Every attempt fails: gives up after GBOS_ROR_TRIES and says so.
+# Every attempt fails: gives up after DESSERT_ROR_TRIES and says so.
 : > "$T/calls"; : > "$T/out"
 printf '#!/bin/sh\necho "$*" >> "%s/calls"; echo "status: failure"\n' "$T" > "$T/bin/cmd"
-PATH=$T/bin:$PATH GBOS_ROR_WAIT=0 GBOS_ROR_TRIES=3 sh "$ROOT/usb/ror_clear.sh" "$T/out"
+PATH=$T/bin:$PATH DESSERT_ROR_WAIT=0 DESSERT_ROR_TRIES=3 sh "$ROOT/usb/ror_clear.sh" "$T/out"
 [ "$(grep -c 'clear-lskf com.google.android.gms' "$T/calls")" = 3 ] || fail "expected 3 attempts"
 grep -q 'clear FAILED after 3 attempts' "$T/out" || fail "no failure line"
 echo ROR_CLEAR_TEST_PASS

@@ -46,7 +46,7 @@ class OpenProvider : ContentProvider() {
     }
 
     companion object {
-        private const val AUTHORITY = "org.gbos86.wayland.open"
+        private const val AUTHORITY = "org.dessert86.wayland.open"
         private const val READ = "r"
         private const val MAX_SHARES = 64
 

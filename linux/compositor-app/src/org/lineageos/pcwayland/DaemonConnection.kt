@@ -33,7 +33,7 @@ class LocalSocketTransport(private val socket: LocalSocket) : DaemonTransport<Fi
 }
 
 object DaemonConnection {
-    private const val SOCKET = "gbos-linuxd" // gbOS86: /dev/socket/gbos-linuxd
+    private const val SOCKET = "dessert-linuxd" // Project Dessert x86: /dev/socket/dessert-linuxd
 
     /** Runs [use] with a fresh connection; null when the daemon cannot be reached. */
     fun <T> withClient(use: (DaemonClient<FileDescriptor>) -> T): T? {

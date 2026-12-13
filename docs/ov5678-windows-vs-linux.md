@@ -123,13 +123,13 @@ ASan/UBSan and the docker suite pass.
   defect-pixel correction, clearing them would avoid Bayer-assumption correction on RGB-IR sites,
   which may help colour. It would also leave hot pixels uncorrected, and the bridge has no
   defect-pixel stage of its own.
-  - `camera_7320.py` adds the `ov5675` module parameter `gbos_windows_isp`. It is writable at
+  - `camera_7320.py` adds the `ov5675` module parameter `dessert_windows_isp`. It is writable at
     runtime and read at every stream start. When set, the driver writes the three Windows values
     after the mode table, only on DMI `Latitude 7320 Detachable` / `i2c-OVTI5678:00`.
   - On every stream start the driver logs the values in effect:
-    `gbos: Windows ISP values on|off: 0x5000=.. 0x3d8c=.. 0x3d8d=..` (kernel log).
-  - The bridge launcher sets the parameter from `OV5678_WINDOWS_ISP=1` in `gbos.cfg`.
-  - Only `ov5675.ko` was rebuilt, from `gbos-ksrc` (the tree of the deployed kernel #61; bzImage
+    `dessert: Windows ISP values on|off: 0x5000=.. 0x3d8c=.. 0x3d8d=..` (kernel log).
+  - The bridge launcher sets the parameter from `OV5678_WINDOWS_ISP=1` in `dessert.cfg`.
+  - Only `ov5675.ko` was rebuilt, from `dessert-ksrc` (the tree of the deployed kernel #61; bzImage
     unchanged). It is stripped and signed with that tree's key, and its symbol CRCs match the
     deployed module.
   - Because the sensor streams until reboot, each setting needs its own boot.

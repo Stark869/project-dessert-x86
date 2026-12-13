@@ -5,7 +5,7 @@
 # DP/HDMI keep it. Idempotent.
 set -e
 cd /build/src/drivers/gpu/drm/i915/display
-grep -q 'gbos: no Colorspace property on eDP' intel_dp.c && { echo already; exit 0; }
+grep -q 'dessert: no Colorspace property on eDP' intel_dp.c && { echo already; exit 0; }
 [ "$(grep -c '^		intel_attach_dp_colorspace_property(&connector->base);$' intel_dp.c)" = 1 ] || { echo "anchor mismatch"; exit 1; }
-sed -i 's/^		intel_attach_dp_colorspace_property(&connector->base);$/		if (!intel_dp_is_edp(intel_dp))	\/* gbos: no Colorspace property on eDP *\/\n\t\t\tintel_attach_dp_colorspace_property(\&connector->base);/' intel_dp.c
-grep -n -B3 -A2 'gbos: no Colorspace property on eDP' intel_dp.c
+sed -i 's/^		intel_attach_dp_colorspace_property(&connector->base);$/		if (!intel_dp_is_edp(intel_dp))	\/* dessert: no Colorspace property on eDP *\/\n\t\t\tintel_attach_dp_colorspace_property(\&connector->base);/' intel_dp.c
+grep -n -B3 -A2 'dessert: no Colorspace property on eDP' intel_dp.c

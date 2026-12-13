@@ -17,7 +17,7 @@ bool hasState(const Configure& c, uint32_t state) {
 
 static void theGlobalsAreAdvertised() {
     FakeScene scene;
-    // gbOS86: a GPU whose EGL imports dmabufs (without one there is no zwp_linux_dmabuf_v1, test_wl_dmabuf).
+    // Project Dessert x86: a GPU whose EGL imports dmabufs (without one there is no zwp_linux_dmabuf_v1, test_wl_dmabuf).
     pcwl::ServerConfig config;
     config.eglFormats = {{pcwl::kDrmArgb8888, 0}};
     pcwl::Server server(scene, config);

@@ -288,7 +288,7 @@ jstring nativeStart(JNIEnv* env, jclass, jstring socketRoot, jint user, jfloat d
     options.config.displayHeightPx = height;
     options.config.refreshMilliHz = refreshMilliHz;
     options.config.renderDevice = findRenderDevice(stringOf(env, renderNode));
-    // gbOS86: dmabuf only when the self-test (android/gpu_probe.cc) brought a gralloc buffer back through the importer:
+    // Project Dessert x86: dmabuf only when the self-test (android/gpu_probe.cc) brought a gralloc buffer back through the importer:
     // the formats it proved, plus whatever EGL lists (nothing with ANGLE). Without it Linux apps use wl_shm.
     const GpuProbe& probe = probeGpu();
     if (probe.isUsable()) {
@@ -306,7 +306,7 @@ jstring nativeStart(JNIEnv* env, jclass, jstring socketRoot, jint user, jfloat d
     return nullptr;
 }
 
-// gbOS86: the GPU self-test's report (gbos-gpu in logcat), for the boot check (GpuProbeReceiver).
+// Project Dessert x86: the GPU self-test's report (dessert-gpu in logcat), for the boot check (GpuProbeReceiver).
 jstring nativeProbeGpu(JNIEnv* env, jclass) { return env->NewStringUTF(probeGpu().report.c_str()); }
 
 void nativeStop(JNIEnv*, jclass) {

@@ -80,7 +80,7 @@ def main():
         flags.extend(("-isystem", str(path)))
     flags.extend(includes)
 
-    with tempfile.TemporaryDirectory(prefix="gbos-sensor-build-") as temp:
+    with tempfile.TemporaryDirectory(prefix="dessert-sensor-build-") as temp:
         objects = []
         for source in sources + generated_sources:
             obj = Path(temp) / (source.stem + ".o")

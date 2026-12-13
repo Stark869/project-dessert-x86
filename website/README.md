@@ -1,6 +1,6 @@
-# gbos86.com
+# TODO-DOMAIN
 
-Community site and forum for gbOS86. Python 3 standard library only (no pip, no build step), SQLite storage.
+Community site and forum for Project Dessert x86. Python 3 standard library only (no pip, no build step), SQLite storage.
 
 | Path | What |
 |---|---|
@@ -10,24 +10,24 @@ Community site and forum for gbOS86. Python 3 standard library only (no pip, no 
 | `static/` | CSS, JS, logo (`logo.png` from the project logo), favicons, social card |
 | `deploy/` | `deploy.sh`, systemd units (service + daily DB backup timer) |
 
-## What is stored (on the VPS, `/var/www/gbos86/data/`)
+## What is stored (on the VPS, `/var/www/dessert86/data/`)
 `site.db` (SQLite): members (scrypt password hash, optional email), sessions, forum categories/threads/posts, **contact-form
-messages**. `secret.key` (CSRF secret), `backups/` (daily snapshots, newest 14). The directory is owned by `gbos86web`, mode 750.
+messages**. `secret.key` (CSRF secret), `backups/` (daily snapshots, newest 14). The directory is owned by `dessert86web`, mode 750.
 
 ## Run locally
-    GBOS_DATA=/tmp/gb GBOS_BIND=127.0.0.1:8083 python3 website/app.py
+    DESSERT_DATA=/tmp/gb DESSERT_BIND=127.0.0.1:8083 python3 website/app.py
 
 ## Deploy
-    HOST=user@server SSH_KEY=~/.ssh/key website/deploy/deploy.sh      # rsync -> /var/www/gbos86, installs gbos86web.service + backup timer, restarts
+    HOST=user@server SSH_KEY=~/.ssh/key website/deploy/deploy.sh      # rsync -> /var/www/dessert86, installs dessert86web.service + backup timer, restarts
 
 The service listens on **127.0.0.1:8083** only and is published through a Cloudflare tunnel (any reverse proxy works the same way).
 Add to the tunnel's `ingress:` (before the final `http_status:404` rule) and restart `cloudflared`, then add DNS records for
-`gbos86.com` and `www` that point at the tunnel
-(`cloudflared tunnel route dns <tunnel> gbos86.com`, or CNAME `<tunnel-id>.cfargotunnel.com` in the Cloudflare dashboard):
+`TODO-DOMAIN` and `www` that point at the tunnel
+(`cloudflared tunnel route dns <tunnel> TODO-DOMAIN`, or CNAME `<tunnel-id>.cfargotunnel.com` in the Cloudflare dashboard):
 
-    - hostname: gbos86.com
+    - hostname: TODO-DOMAIN
       service: http://127.0.0.1:8083
-    - hostname: www.gbos86.com
+    - hostname: www.TODO-DOMAIN
       service: http://127.0.0.1:8083
 
 TLS is terminated by Cloudflare; the app sets `Secure` cookies when it sees `X-Forwarded-Proto: https`/`CF-Visitor`.
@@ -35,7 +35,7 @@ TLS is terminated by Cloudflare; the app sets `Secure` cookies when it sees `X-F
 ## Admin
 Register an account on the site, then on the VPS:
 
-    sudo -u gbos86web env GBOS_DATA=/var/www/gbos86/data python3 /var/www/gbos86/app.py promote YOURNAME
+    sudo -u dessert86web env DESSERT_DATA=/var/www/dessert86/data python3 /var/www/dessert86/app.py promote YOURNAME
 
 Admins can start threads in Announcements, pin/lock/delete threads, delete posts, and read contact messages at `/admin`.
 `app.py stats` prints counts; `app.py backup` snapshots the DB.

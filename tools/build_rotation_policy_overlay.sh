@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build (or, with --check, verify) the Latitude 7320 rotation-policy overlay usb/display/gbos-latitude7320-rotation-policy.apk
+# Build (or, with --check, verify) the Latitude 7320 rotation-policy overlay usb/display/dessert-latitude7320-rotation-policy.apk
 # (static overlay of android, priority 100, only config_supportAutoRotation=true) from sensors/trogdor/display-policy/
 # with tools/build_static_rro.py (no aapt2/apksigner or framework-res needed; needs python3 with the `cryptography`
 # package). The package name and priority are read from display-policy/AndroidManifest.xml. The APK is committed;
@@ -11,7 +11,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SRC=$ROOT/sensors/trogdor/display-policy
 MANIFEST=$SRC/AndroidManifest.xml
 VALUES=$SRC/res/values/config.xml
-APK=$ROOT/usb/display/gbos-latitude7320-rotation-policy.apk
+APK=$ROOT/usb/display/dessert-latitude7320-rotation-policy.apk
 PKG=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' "$MANIFEST")
 PRIORITY=$(sed -n 's/.*android:priority="\([0-9]*\)".*/\1/p' "$MANIFEST")
 [ -n "$PKG" ] && [ -n "$PRIORITY" ] || { echo "cannot read package/priority from $MANIFEST" >&2; exit 1; }

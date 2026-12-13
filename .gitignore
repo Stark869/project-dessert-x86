@@ -13,7 +13,7 @@
 !/usb/bootdisk.img
 *.apex
 
-# Kernel build trees (the build itself lives in the gbos-ksrc docker volume)
+# Kernel build trees (the build itself lives in the dessert-ksrc docker volume)
 /kernel/out/
 /kernel/out_isa/
 /kernel/isa_emu_test/t
@@ -38,7 +38,7 @@
 /gatekeeper/libs/
 /gatekeeper/soft_gk
 /fingerprint/libs/
-/fingerprint/gbos_fp
+/fingerprint/dessert_fp
 /fingerprint/goodix_test
 *.o
 __pycache__/
@@ -47,10 +47,10 @@ __pycache__/
 *.log
 *.done
 
-# Built gbOS86 images (Google OS inside: never commit or share)
+# Built Project Dessert x86 images (Google OS inside: never commit or share)
 /dist/
 
-# gbOS86 generic-hardware payload, regenerated (not committed: ~300 MB firmware, ~1 GB-class module tree):
+# Project Dessert x86 generic-hardware payload, regenerated (not committed: ~300 MB firmware, ~1 GB-class module tree):
 #   tools/fetch_firmware.sh        -> usb/firmware/** (linux-firmware + sof-bin subset; FIRMWARE_SOURCE.txt records versions)
 #   kernel/isa_emu_patch/build_generic*.sh -> usb/modules/ (full depmod'ed module tree)
 # Files that were already tracked (iwlwifi-9000 ucode, ibt-17-16-1, regulatory.db) stay tracked.
@@ -86,14 +86,14 @@ ov5678_ccm.txt
 ov8856_ccm.txt
 ov8856_lsc.txt
 ov5678_lsc.txt
-# The gbOS86 Updater app, built by updater-app/build.sh (a test-key build must never be committed: Android only updates an app
+# The Project Dessert x86 Updater app, built by updater-app/build.sh (a test-key build must never be committed: Android only updates an app
 # signed with the same key). Whether release builds are committed is the maintainer's call.
-/usb/gbos86-updater.apk
-/usb/gbos86-updater.apk.idsig
+/usb/dessert86-updater.apk
+/usb/dessert86-updater.apk.idsig
 
 # open thermal HAL: build product of thermal/build.sh (Docker + NDK), not committed
-/usb/gbos_thermal_hal
+/usb/dessert_thermal_hal
 /thermal/out/
 /modem/out/
-# gbOS Linux X11 bundle: built and packed (linux/pack_x11_bundle.sh), too big for git
+# Dessert Linux X11 bundle: built and packed (linux/pack_x11_bundle.sh), too big for git
 usb/linux/x11-bundle.tar.gz

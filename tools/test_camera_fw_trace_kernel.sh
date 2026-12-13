@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run in an isolated privileged test container with tracefs and Python available.
 set -eu
-group=gboscamera_test$$
+group=dessertcamera_test$$
 mountpoint=$(mktemp -d)
 instance=
 send=0

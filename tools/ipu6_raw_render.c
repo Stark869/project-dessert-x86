@@ -5,7 +5,7 @@
  *
  *   ipu6_raw_render [--gpu] DUMP_PREFIX CALIBRATION_DIR OUT.yuyv
  *       DUMP_PREFIX: e.g. build/boot-logs/boot-20/raw-ov5678-1 (without extension)
- *       CALIBRATION_DIR: the stick's gbos/camera (proprietary; local only)
+ *       CALIBRATION_DIR: the stick's dessert/camera (proprietary; local only)
  *   ipu6_raw_render --self-test
  *
  * Built at the dump's output size: gcc -DOUT_WIDTH=W -DOUT_HEIGHT=H (tools/ipu6_raw_render.sh

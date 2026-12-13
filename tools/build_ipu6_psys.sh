@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build Intel's out-of-tree IPU6 PSYS driver (the IPU6 processing system: /dev/ipu-psys0, used by
-# Intel's IPU6 camera HAL) for the gbOS86 kernel in the gbos-ksrc docker volume, strip it and sign
+# Intel's IPU6 camera HAL) for the Project Dessert x86 kernel in the dessert-ksrc docker volume, strip it and sign
 # it with that tree's module key. The in-tree ISYS (intel-ipu6, intel-ipu6-isys) already creates
 # the "intel_ipu6.psys" auxiliary device and exports what PSYS needs (namespace INTEL_IPU6), so
 # for kernels >= 6.10 only the psys/ folder of intel/ipu6-drivers is built (Intel's README).
@@ -25,7 +25,7 @@ PSYS=drivers/media/pci/intel/ipu6/psys
 [ -f "$SRC/$PSYS/ipu6-psys.c" ] || { echo "no $SRC/$PSYS (clone intel/ipu6-drivers there)" >&2; exit 1; }
 
 tar -C "$SRC" -cf - "$PSYS" include/uapi/linux/ipu-psys.h |
-docker run --rm -i --network none -v gbos-ksrc:/build gbos-kbuild sh -c '
+docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
 	set -e
 	rm -rf /build/psys && mkdir -p /build/psys/inc/uapi/linux && cd /build/psys && tar xf -
 	cp include/uapi/linux/ipu-psys.h inc/uapi/linux/
@@ -43,8 +43,8 @@ docker run --rm -i --network none -v gbos-ksrc:/build gbos-kbuild sh -c '
 	echo "$(cat /build/out/include/config/kernel.release) #$(cat /build/out/.version)" > /build/psys/kernel
 	echo "kernel: $(cat /build/psys/kernel)" >&2
 '
-docker run --rm -v gbos-ksrc:/build gbos-kbuild cat /build/psys/out.ko > "$OUT.tmp"
+docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/psys/out.ko > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
-docker run --rm -v gbos-ksrc:/build gbos-kbuild cat /build/psys/kernel > "$OUT.kernel"
+docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/psys/kernel > "$OUT.kernel"
 modinfo "$OUT" | grep -E '^(vermagic|depends|alias|sig_key):'
 sha256sum "$OUT"

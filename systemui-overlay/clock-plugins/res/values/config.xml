@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Static overlay of Google's SystemUI (target com.android.systemui), built by tools/build_systemui_clocks_overlay.sh into
-     usb/display/gbos-systemui-clocks.apk and placed in /vendor/overlay by hook.sh (gbos_systemui_clocks_overlay).
+     usb/display/dessert-systemui-clocks.apk and placed in /vendor/overlay by hook.sh (dessert_systemui_clocks_overlay).
      Settings > Wallpaper & style > Lock screen offers Google's clock faces, which are SystemUI plugin apps in
      /system_ext/priv-app/SystemUIClocks-* (action com.android.systemui.action.PLUGIN_CLOCK_PROVIDER). SystemUI loads a
      plugin on a user build only when its package is in config_pluginAllowlist (PluginsModule.providesPackageConfig), and

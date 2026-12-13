@@ -54,8 +54,8 @@ chmod +x "$T/bin/sleep" "$T/bin/dumpsys"
 run() {
   echo 0 > "$T/poll"; : > "$T/out"; echo 0 > "$T/sys/power/suspend_stats/success"
   echo 0 > "$T/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us"; echo 0 > "$T/dbg/pmc_core/slp_s0_residency_usec"
-  PATH="$T/bin:$PATH" GBOS_SYSFS_ROOT="$T/sys" GBOS_DEBUGFS="$T/dbg" GBOS_SLEEP_NO_MOUNT=1 GBOS_PROC_UPTIME="$T/uptime" GBOS_SLEEP_TMP="$T/tmp" \
-    GBOS_SLEEP_FIRST=60 GBOS_SLEEP_EVERY=300 GBOS_SLEEP_MAX_DUMPS=2 GBOS_SLEEP_LOOPS=$(wc -l < "$T/timeline") \
+  PATH="$T/bin:$PATH" DESSERT_SYSFS_ROOT="$T/sys" DESSERT_DEBUGFS="$T/dbg" DESSERT_SLEEP_NO_MOUNT=1 DESSERT_PROC_UPTIME="$T/uptime" DESSERT_SLEEP_TMP="$T/tmp" \
+    DESSERT_SLEEP_FIRST=60 DESSERT_SLEEP_EVERY=300 DESSERT_SLEEP_MAX_DUMPS=2 DESSERT_SLEEP_LOOPS=$(wc -l < "$T/timeline") \
     sh "$ROOT/usb/sleepdiag.sh" "$T/out"
 }
 
@@ -121,19 +121,19 @@ Awake 900 2 500
 EOF2
 echo 0 > "$T/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us"
 echo 0 > "$T/poll"; : > "$T/out"; echo 0 > "$T/sys/power/suspend_stats/success"
-PATH="$T/bin:$PATH" GBOS_SYSFS_ROOT="$T/sys" GBOS_DEBUGFS="$T/dbg" GBOS_SLEEP_NO_MOUNT=1 GBOS_PROC_UPTIME="$T/uptime" GBOS_SLEEP_TMP="$T/tmp" \
-  GBOS_SLEEP_LOOPS=3 sh "$ROOT/usb/sleepdiag.sh" "$T/out"
+PATH="$T/bin:$PATH" DESSERT_SYSFS_ROOT="$T/sys" DESSERT_DEBUGFS="$T/dbg" DESSERT_SLEEP_NO_MOUNT=1 DESSERT_PROC_UPTIME="$T/uptime" DESSERT_SLEEP_TMP="$T/tmp" \
+  DESSERT_SLEEP_LOOPS=3 sh "$ROOT/usb/sleepdiag.sh" "$T/out"
 grep -q "S0ix meanwhile: LPIT system residency +0 ms, pmc_core SLP_S0 n/a" "$T/out" || fail "n/a counter"
 grep -q "PMC0:SPI" "$T/out" || fail "substate requirements not recorded"
 
 # 3) wiring
-grep -q 'service gbos_sleepdiag /system/bin/sh /postinstall/gbos/sleepdiag.sh /postinstall/gbos/logs/boot-$N/sleep.txt' "$ROOT/usb/hook.sh" || fail "hook service"
-grep -q '^\$GBOS_SLEEPDIAG_START$' "$ROOT/usb/hook.sh" || fail "hook start line"
+grep -q 'service dessert_sleepdiag /system/bin/sh /postinstall/dessert/sleepdiag.sh /postinstall/dessert/logs/boot-$N/sleep.txt' "$ROOT/usb/hook.sh" || fail "hook service"
+grep -q '^\$DESSERT_SLEEPDIAG_START$' "$ROOT/usb/hook.sh" || fail "hook start line"
 grep -q 'SLEEP_DIAG:-${DEBUG_LOGS:-0}}" = 1 ]' "$ROOT/usb/hook.sh" || fail "SLEEP_DIAG switch (default = DEBUG_LOGS)"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_gbos86_image.sh tools/install_dualboot.sh; do
+for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh tools/install_dualboot.sh; do
   grep -q 'sleepdiag.sh' "$ROOT/$f" || fail "sleepdiag.sh missing from $f"
 done
-sed -n '/^service gbos_sleepdiag/,/^$/p' "$ROOT/usb/hook.sh" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
+sed -n '/^service dessert_sleepdiag/,/^$/p' "$ROOT/usb/hook.sh" | grep -q 'seclabel u:r:shell:s0' || fail "seclabel"
 sh -n "$ROOT/usb/sleepdiag.sh"
 # Android's /system/bin/sh is mksh: a "|" inside a ${var%pattern} is alternation there (boot 28)
 ! grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(%%?|##?)[^}]*\|' "$ROOT/usb/sleepdiag.sh" || fail "a | inside a \${...} pattern (mksh alternation)"

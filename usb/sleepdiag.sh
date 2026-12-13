@@ -1,10 +1,10 @@
 #!/system/bin/sh
 # What keeps the system awake after the screen goes off (log logs/boot-N/sleep.txt). hook.sh starts it (service
-# gbos_sleepdiag) at boot_completed; SLEEP_DIAG=0 in gbos.cfg turns it off.
+# dessert_sleepdiag) at boot_completed; SLEEP_DIAG=0 in dessert.cfg turns it off.
 #   sleepdiag.sh LOG
-# Every GBOS_SLEEP_POLL s (10) it reads PowerManager's wakefulness. While the screen is off and the kernel has not
-# suspended since it went off (/sys/power/suspend_stats/success unchanged), it records, GBOS_SLEEP_FIRST s (60) after
-# the screen-off and then every GBOS_SLEEP_EVERY s (300), at most GBOS_SLEEP_MAX_DUMPS (8) times per screen-off:
+# Every DESSERT_SLEEP_POLL s (10) it reads PowerManager's wakefulness. While the screen is off and the kernel has not
+# suspended since it went off (/sys/power/suspend_stats/success unchanged), it records, DESSERT_SLEEP_FIRST s (60) after
+# the screen-off and then every DESSERT_SLEEP_EVERY s (300), at most DESSERT_SLEEP_MAX_DUMPS (8) times per screen-off:
 #   PowerManager's wake locks and suspend blockers (dumpsys power), the native wake locks held (dumpsys
 #   suspend_control_internal), the active kernel wakeup sources (/sys/class/wakeup), the running jobs (dumpsys
 #   jobscheduler: a job holds JobScheduler's wake lock until it finishes or times out, boot-43's 30 min) and the
@@ -13,19 +13,19 @@
 #   time = something kept the SoC out of its deepest state: then pmc_core's per-IP substate requirements are recorded.
 # Android's shell is mksh: no "|" inside ${...} patterns here.
 
-SD_OUT=${1:-/postinstall/gbos/logs/sleep.txt}
-SD_SYS=${GBOS_SYSFS_ROOT:-/sys}
-SD_POLL=${GBOS_SLEEP_POLL:-10}
-SD_FIRST=${GBOS_SLEEP_FIRST:-60}
-SD_EVERY=${GBOS_SLEEP_EVERY:-300}
-SD_MAX=${GBOS_SLEEP_MAX_DUMPS:-8}
-SD_DBG=${GBOS_DEBUGFS:-/sys/kernel/debug}
-SD_LOOPS=${GBOS_SLEEP_LOOPS:-0}		# tests: stop after this many polls (0 = never)
+SD_OUT=${1:-/postinstall/dessert/logs/sleep.txt}
+SD_SYS=${DESSERT_SYSFS_ROOT:-/sys}
+SD_POLL=${DESSERT_SLEEP_POLL:-10}
+SD_FIRST=${DESSERT_SLEEP_FIRST:-60}
+SD_EVERY=${DESSERT_SLEEP_EVERY:-300}
+SD_MAX=${DESSERT_SLEEP_MAX_DUMPS:-8}
+SD_DBG=${DESSERT_DEBUGFS:-/sys/kernel/debug}
+SD_LOOPS=${DESSERT_SLEEP_LOOPS:-0}		# tests: stop after this many polls (0 = never)
 
 sd_log() { echo "$(date '+%H:%M:%S') $*" >> "$SD_OUT"; }
 
 # Seconds since boot, suspended time included (/proc/uptime is CLOCK_BOOTTIME).
-sd_now() { awk '{ printf "%d\n", $1 }' "${GBOS_PROC_UPTIME:-/proc/uptime}" 2>/dev/null; }
+sd_now() { awk '{ printf "%d\n", $1 }' "${DESSERT_PROC_UPTIME:-/proc/uptime}" 2>/dev/null; }
 
 sd_wakefulness() {
   dumpsys power 2>/dev/null | sed -n 's/^ *mWakefulness=\([A-Za-z]*\).*/\1/p' | head -n 1
@@ -39,7 +39,7 @@ sd_suspends() {
 # S0ix residency so far in microseconds: "LPIT SLP_S0" ("-" where the counter does not exist). LPIT comes from the ACPI
 # table (no driver needed); SLP_S0 from intel_pmc_core (kernel #65+), in debugfs (mounted here if it is not yet).
 sd_s0ix() {
-  [ -d "$SD_DBG/pmc_core" ] || [ "${GBOS_SLEEP_NO_MOUNT:-0}" = 1 ] || mount -t debugfs debugfs "$SD_DBG" 2>/dev/null
+  [ -d "$SD_DBG/pmc_core" ] || [ "${DESSERT_SLEEP_NO_MOUNT:-0}" = 1 ] || mount -t debugfs debugfs "$SD_DBG" 2>/dev/null
   _l=$(cat "$SD_SYS/devices/system/cpu/cpuidle/low_power_idle_system_residency_us" 2>/dev/null)
   _p=$(cat "$SD_DBG/pmc_core/slp_s0_residency_usec" 2>/dev/null)
   echo "${_l:--} ${_p:--}"
@@ -70,7 +70,7 @@ sd_section() {
 }
 
 sd_dump() {
-  _t=${GBOS_SLEEP_TMP:-/dev/gbos-sleepdiag}
+  _t=${DESSERT_SLEEP_TMP:-/dev/dessert-sleepdiag}
   mkdir -p "$_t" 2>/dev/null
   dumpsys power > "$_t/power" 2>&1
   dumpsys jobscheduler > "$_t/jobs" 2>&1
@@ -90,7 +90,7 @@ sd_dump() {
   rm -f "$_t/power" "$_t/jobs"
 }
 
-[ "${GBOS_SLEEPDIAG_LIB:-0}" = 1 ] && return 0 2>/dev/null
+[ "${DESSERT_SLEEPDIAG_LIB:-0}" = 1 ] && return 0 2>/dev/null
 
 sd_log "sleep diagnostics: first record ${SD_FIRST} s after a screen-off without a kernel suspend, then every ${SD_EVERY} s (max ${SD_MAX})"
 sd_state=Awake; sd_off=0; sd_s0=0; sd_next=0; sd_dumps=0; sd_loop=0

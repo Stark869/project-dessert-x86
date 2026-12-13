@@ -1,4 +1,4 @@
-// gbOS86 open thermal HAL: android.hardware.thermal.IThermal/default (AIDL version 3), NDK backend.
+// Project Dessert x86 open thermal HAL: android.hardware.thermal.IThermal/default (AIDL version 3), NDK backend.
 //
 // Stands in for Google's Pixel thermal HAL, which on a laptop with no (or different) thermal zones
 // logged thousands of failed sensor reads. This one reads /sys/class/thermal directly, and when
@@ -6,7 +6,7 @@
 //
 // Written from the public IThermal.aidl and AOSP's example HAL (hardware/interfaces/thermal/aidl/
 // default); no code from Google's closed binary. It only reports: it never throttles anything.
-#define LOG_TAG "gbos-thermal-hal"
+#define LOG_TAG "dessert-thermal-hal"
 
 #include <aidl/android/hardware/thermal/BnThermal.h>
 #include <android/log.h>
@@ -24,10 +24,10 @@
 #include "binder_platform.h"
 #include "zones.h"
 
-// GBOS_THERMAL_TRACE=1 in the environment also prints every log line (and the steps of main) to stderr, for the
+// DESSERT_THERMAL_TRACE=1 in the environment also prints every log line (and the steps of main) to stderr, for the
 // QEMU test where there is no logd to read them from.
 static bool Trace() {
-    static const bool on = getenv("GBOS_THERMAL_TRACE") != nullptr;
+    static const bool on = getenv("DESSERT_THERMAL_TRACE") != nullptr;
     return on;
 }
 #define LOGI(...) do { __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__); if (Trace()) { fprintf(stderr, "hal: " __VA_ARGS__); fputc('\n', stderr); } } while (0)
@@ -37,7 +37,7 @@ static bool Trace() {
 namespace aidl::android::hardware::thermal {
 namespace {
 
-namespace gt = gbos_thermal;
+namespace gt = dessert_thermal;
 
 // zones.h repeats these numbers so it can be built without AIDL; make sure they never drift.
 static_assert(static_cast<int>(TemperatureType::CPU) == gt::kCpu);
@@ -264,8 +264,8 @@ int main(int argc, char** argv) {
 
     if (Trace()) __android_log_set_logger(__android_log_stderr_logger);  // libbinder's own log lines too
     STEP("start");
-    auto zones = gbos_thermal::ReadZones(root);
-    auto cdevs = gbos_thermal::ReadCooling(root);
+    auto zones = dessert_thermal::ReadZones(root);
+    auto cdevs = dessert_thermal::ReadCooling(root);
     if (zones.empty()) {
         LOGI("no readable thermal zones under %s: reporting empty lists, nothing to poll", root.c_str());
     } else {

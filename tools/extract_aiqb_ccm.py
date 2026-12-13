@@ -5,8 +5,8 @@ colour-correction matrices and, with --lsc, lens-shading gain grids.
 The tuning file ships with the Windows camera driver (for the Latitude 7320 front camera:
 DriverStore\\FileRepository\\ov5678.inf_amd64_*\\OV5678_0BF501T3_TGL.aiqb). It is proprietary,
 so neither it nor the extracted tables belong in this public repository: run this locally and
-copy the output to the stick as gbos/camera/ov5678_ccm.txt and gbos/camera/ov5678_lsc.txt (the
-camera bridge loads gbos/camera/ from there).
+copy the output to the stick as dessert/camera/ov5678_ccm.txt and dessert/camera/ov5678_lsc.txt (the
+camera bridge loads dessert/camera/ from there).
 
 Layout found by inspection (no public format description was used): a colour-matrix table is a
 run of 920-byte records, one per calibrated illuminant:

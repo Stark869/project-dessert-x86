@@ -38,54 +38,54 @@ prop() { grep '^ro.dalvik.vm.native.bridge=' "$T/new/system/build.prop" | cut -d
 both="libhoudini.so libndk_translation.so"
 
 unset NATIVE_BRIDGE
-mk GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "auto on Intel keeps Houdini" '[ "$(prop)" = libhoudini.so ]'
-mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "auto on AMD switches to Berberis" '[ "$(prop)" = libndk_translation.so ] && grep -q "switched to libndk_translation.so in /system/build.prop" "$T/log"'
 check "other prop lines are kept" 'grep -q "^ro.foo=1$" "$T/new/system/build.prop" && grep -q "^ro.bar=2$" "$T/new/system/build.prop"'
 NATIVE_BRIDGE=ndk
-mk GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "NATIVE_BRIDGE=ndk on Intel switches to Berberis" '[ "$(prop)" = libndk_translation.so ]'
 NATIVE_BRIDGE=houdini
-mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "NATIVE_BRIDGE=houdini on AMD keeps Houdini" '[ "$(prop)" = libhoudini.so ]'
-mk GenuineIntel libndk_translation.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libndk_translation.so "$both"; dessert_native_bridge_apply "$T/new"
 check "NATIVE_BRIDGE=houdini switches an image whose default is Berberis" '[ "$(prop)" = libhoudini.so ]'
 NATIVE_BRIDGE=ndk
-mk AuthenticAMD libhoudini.so libhoudini.so; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so libhoudini.so; dessert_native_bridge_apply "$T/new"
 check "a missing library is never switched to" '[ "$(prop)" = libhoudini.so ] && grep -q "not in this image" "$T/log"'
 NATIVE_BRIDGE=bogus
-mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "an unknown value acts as auto" '[ "$(prop)" = libndk_translation.so ]'
 
 
-# libnb (gbos/libnb.so present): Houdini is loaded through it
+# libnb (dessert/libnb.so present): Houdini is loaded through it
 echo ELF > "$G/libnb.so"; unset NATIVE_BRIDGE LIBNB MOUNT_FAIL
 rc() { grep '^on property:ro.dalvik.vm.native.bridge=' "$T/new/system/etc/init/init.houdini.rc" | cut -d= -f2; }
-mk GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "auto on Intel with libnb.so: bridge is libnb.so" '[ "$(prop)" = libnb.so ]'
 check "libnb.so is overlaid into /system_ext/lib64" 'cmp -s "$G/libnb.so" "$T/new/system_ext/lib64/libnb.so" && grep -q "overlay $T/new/system_ext/lib64" "$T/mounts"'
 check "Houdini binfmt rc follows the new bridge name" '[ "$(rc)" = libnb.so ] && grep -q "copy /etc/houdini/binfmt_misc/arm64_exe" "$T/new/system/etc/init/init.houdini.rc"'
 check "libnb staging is logged" 'grep -q "libnb.so .* staged in /system_ext/lib64" "$T/log"'
-mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "auto on AMD still picks Berberis, no libnb" '[ "$(prop)" = libndk_translation.so ] && [ ! -f "$T/new/system_ext/lib64/libnb.so" ] && [ "$(rc)" = libhoudini.so ]'
 NATIVE_BRIDGE=houdini
-mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "NATIVE_BRIDGE=houdini on AMD uses libnb" '[ "$(prop)" = libnb.so ]'
-mk GenuineIntel libndk_translation.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libndk_translation.so "$both"; dessert_native_bridge_apply "$T/new"
 check "an image whose default is Berberis switches to libnb" '[ "$(prop)" = libnb.so ]'
 unset NATIVE_BRIDGE; LIBNB=0
-mk GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "LIBNB=0 keeps plain Houdini" '[ "$(prop)" = libhoudini.so ] && [ ! -f "$T/new/system_ext/lib64/libnb.so" ] && [ "$(rc)" = libhoudini.so ] && grep -q "LIBNB=0" "$T/log"'
 unset LIBNB; MOUNT_FAIL=overlay
-mk GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
 check "a failed overlay falls back to plain Houdini" '[ "$(prop)" = libhoudini.so ] && [ "$(rc)" = libhoudini.so ] && grep -q "overlay on /system_ext/lib64 failed" "$T/log"'
 unset MOUNT_FAIL
-mk GenuineIntel libhoudini.so libndk_translation.so; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libhoudini.so libndk_translation.so; dessert_native_bridge_apply "$T/new"
 check "no libhoudini.so in the image: nothing staged" '[ "$(prop)" = libhoudini.so ] && [ ! -f "$T/new/system_ext/lib64/libnb.so" ]'
-mk GenuineIntel libnb.so "$both"; gbos_native_bridge_apply "$T/new"
+mk GenuineIntel libnb.so "$both"; dessert_native_bridge_apply "$T/new"
 check "a prop already naming libnb.so stays" '[ "$(prop)" = libnb.so ]'
-printf 'ro.dalvik.vm.native.bridge=0\n' > "$T/new/system/build.prop"; gbos_native_bridge_apply "$T/new"
+printf 'ro.dalvik.vm.native.bridge=0\n' > "$T/new/system/build.prop"; dessert_native_bridge_apply "$T/new"
 check "a bridge switched off (=0) is never switched on" '[ "$(prop)" = 0 ]'
 
 [ "$fails" = 0 ] && echo NATIVE_BRIDGE_TEST_PASS || { echo "$fails check(s) failed"; exit 1; }

@@ -17,7 +17,7 @@ bad() { echo "FAIL $*"; fails=$((fails+1)); }
 # a usb/ tree like the one build.sh leaves: the repository's files + downloaded modules (faked) + a stick script with CRLF
 cp -R "$ROOT/usb" "$T/usb"
 for d in firmware patched audio installer kmod modules surface ksu thermal display modem linux; do mkdir -p "$T/usb/$d"; done
-M="$T/usb/modules/lib/modules/6.18.21-gbos-whl+"; mkdir -p "$M/kernel/drivers/iio/accel"
+M="$T/usb/modules/lib/modules/6.18.21-dessert-whl+"; mkdir -p "$M/kernel/drivers/iio/accel"
 echo fake > "$M/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko"; echo dep > "$M/modules.dep"
 printf '#!/bin/sh\r\necho crlf\r\n' > "$T/usb/hook.sh"
 mkdir -p "$T/usb/firmware/Long Name Dir"; printf 'x%.0s' $(seq 1 5000) > "$T/usb/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin"
@@ -48,44 +48,44 @@ check_fat() { # fatfile label what
 if build standard 0; then
   IMG=$(tail -1 "$T/build-standard.log")
   sfdisk --verify "$IMG" >/dev/null 2>&1 && ok "standard: GPT verifies" || bad "standard: sfdisk --verify"
-  sfdisk -d "$IMG" | grep -q 'name="gbOS86 EFI"' && sfdisk -d "$IMG" | grep -q 'start= *526336, size= *12582912, type=EBD0A0A2' \
-    && ok "standard: partitions as make_gbos86_image.sh lays them out" || { bad "standard: partition table"; sfdisk -d "$IMG"; }
+  sfdisk -d "$IMG" | grep -q 'name="Project Dessert x86 EFI"' && sfdisk -d "$IMG" | grep -q 'start= *526336, size= *12582912, type=EBD0A0A2' \
+    && ok "standard: partitions as make_dessert86_image.sh lays them out" || { bad "standard: partition table"; sfdisk -d "$IMG"; }
   part "$IMG" 1 "$T/p1.fat"; part "$IMG" 2 "$T/p2.fat"
-  check_fat "$T/p1.fat" EFI "standard p1"; check_fat "$T/p2.fat" GBOS "standard p2"
+  check_fat "$T/p1.fat" EFI "standard p1"; check_fat "$T/p2.fat" DESSERT "standard p2"
   mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/BOOTX64.EFI "$T/efi" && cmp -s "$T/efi" "$ROOT/usb/out/BOOTX64.EFI" \
     && ok "standard: kernel on the EFI partition" || bad "standard: BOOTX64.EFI differs"
   rm -rf "$T/out"; mkdir "$T/out"; mcopy -s -n -i "$T/p2.fat" ::/ "$T/out/" 2>"$T/mcopy.err" || { bad "mcopy -s"; cat "$T/mcopy.err"; }
-  cmp -s "$T/out/gbos/super.img" "$T/super.img" && ok "standard: super.img intact (300 MB, mostly holes)" || bad "super.img differs"
-  cmp -s "$T/out/EFI/BOOT/BOOTX64.EFI" "$ROOT/usb/out/BOOTX64.EFI" && ok "standard: GBOS/EFI/BOOT copy" || bad "GBOS/EFI/BOOT copy"
-  grep -qx 'MODE=install' "$T/out/gbos/gbos.cfg" || grep -qx 'MODE=ask' "$T/out/gbos/gbos.cfg" \
+  cmp -s "$T/out/dessert/super.img" "$T/super.img" && ok "standard: super.img intact (300 MB, mostly holes)" || bad "super.img differs"
+  cmp -s "$T/out/EFI/BOOT/BOOTX64.EFI" "$ROOT/usb/out/BOOTX64.EFI" && ok "standard: DESSERT/EFI/BOOT copy" || bad "DESSERT/EFI/BOOT copy"
+  grep -qx 'MODE=install' "$T/out/dessert/dessert.cfg" || grep -qx 'MODE=ask' "$T/out/dessert/dessert.cfg" \
     && ok "standard: MODE=ask/install" || bad "standard: MODE"
-  grep -qx 'DENSITY=160' "$T/out/gbos/gbos.cfg" && ok "standard: --set DENSITY=160 applied" || bad "--set not applied"
-  cmp -s "$T/out/gbos/gbos.cfg.default" "$ROOT/usb/gbos.cfg" && ok "standard: gbos.cfg.default as shipped" || bad "gbos.cfg.default"
-  [ "$(od -An -c "$T/out/gbos/hook.sh" | grep -c '\\r')" = 0 ] && grep -qx 'echo crlf' "$T/out/gbos/hook.sh" \
+  grep -qx 'DENSITY=160' "$T/out/dessert/dessert.cfg" && ok "standard: --set DENSITY=160 applied" || bad "--set not applied"
+  cmp -s "$T/out/dessert/dessert.cfg.default" "$ROOT/usb/dessert.cfg" && ok "standard: dessert.cfg.default as shipped" || bad "dessert.cfg.default"
+  [ "$(od -An -c "$T/out/dessert/hook.sh" | grep -c '\\r')" = 0 ] && grep -qx 'echo crlf' "$T/out/dessert/hook.sh" \
     && ok "standard: CRLF stick script converted to LF" || bad "hook.sh still has CR"
   grep -q "$(printf '\r')" "$T/out/Setup-Boot-Menu.bat" && cmp -s "$T/out/Setup-Boot-Menu.bat" "$ROOT/usb/Setup-Boot-Menu.bat" \
     && ok "standard: .bat kept byte-identical (CRLF)" || bad ".bat changed"
-  V='gbos/a11y/share/espeak-ng-data/voices/!v/Alicia'
-  if [ -f "$T/usb/${V#gbos/}" ]; then
-    cmp -s "$T/out/$V" "$T/usb/${V#gbos/}" && ok "standard: data committed with CRLF (espeak voice) unchanged" || bad "$V changed"
+  V='dessert/a11y/share/espeak-ng-data/voices/!v/Alicia'
+  if [ -f "$T/usb/${V#dessert/}" ]; then
+    cmp -s "$T/out/$V" "$T/usb/${V#dessert/}" && ok "standard: data committed with CRLF (espeak voice) unchanged" || bad "$V changed"
   fi
-  [ -f "$T/out/gbos/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin" ] && \
-    [ "$(wc -c < "$T/out/gbos/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin")" = 5000 ] \
+  [ -f "$T/out/dessert/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin" ] && \
+    [ "$(wc -c < "$T/out/dessert/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin")" = 5000 ] \
     && ok "standard: long names with spaces and dots" || bad "long file name"
-  [ "$(ls "$T/out/gbos/firmware" | grep -c '^same_prefix_file_')" = 40 ] && ok "standard: 40 names sharing a prefix (~N aliases)" \
+  [ "$(ls "$T/out/dessert/firmware" | grep -c '^same_prefix_file_')" = 40 ] && ok "standard: 40 names sharing a prefix (~N aliases)" \
     || bad "short-name aliases collide"
-  [ -f "$T/out/gbos/modules/lib/modules/6.18.21-gbos-whl/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko" ] && \
-    [ -f "$T/out/gbos/modules/lib/modules/6.18.21-gbos-whl+/modules.dep" ] && ok "standard: module tree under both release names" \
+  [ -f "$T/out/dessert/modules/lib/modules/6.18.21-dessert-whl/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko" ] && \
+    [ -f "$T/out/dessert/modules/lib/modules/6.18.21-dessert-whl+/modules.dep" ] && ok "standard: module tree under both release names" \
     || bad "module tree alias"
-  [ -d "$T/out/gbos/logs" ] && [ -f "$T/out/busybox" ] && [ -f "$T/out/README.txt" ] && ok "standard: logs/, busybox, README.txt" \
+  [ -d "$T/out/dessert/logs" ] && [ -f "$T/out/busybox" ] && [ -f "$T/out/README.txt" ] && ok "standard: logs/, busybox, README.txt" \
     || bad "top-level files"
-  # every repository file the image script copies is there, unchanged (apart from the CRLF fix and gbos.cfg)
-  n=0; for f in install.sh stage0_init.sh apex_patch.sh soft_gk gbos_fp bootdisk.img libkm_compat.so; do
+  # every repository file the image script copies is there, unchanged (apart from the CRLF fix and dessert.cfg)
+  n=0; for f in install.sh stage0_init.sh apex_patch.sh soft_gk dessert_fp bootdisk.img libkm_compat.so; do
     [ -f "$T/usb/$f" ] || continue
     case $f in stage0_init.sh) continue;; esac  # in the initramfs, not copied to the stick
-    cmp -s "$T/out/gbos/$f" "$T/usb/$f" || { bad "gbos/$f differs"; n=1; }
+    cmp -s "$T/out/dessert/$f" "$T/usb/$f" || { bad "dessert/$f differs"; n=1; }
   done; [ $n = 0 ] && ok "standard: payload files byte-identical"
-  diff -r "$T/usb/installer" "$T/out/gbos/installer" >/dev/null && diff -r "$T/usb/patched" "$T/out/gbos/patched" >/dev/null \
+  diff -r "$T/usb/installer" "$T/out/dessert/installer" >/dev/null && diff -r "$T/usb/patched" "$T/out/dessert/patched" >/dev/null \
     && ok "standard: installer/ and patched/ trees identical" || bad "installer/patched trees differ"
   rm -f "$IMG" "$T/p1.fat" "$T/p2.fat"; rm -rf "$T/out"
 else bad "standard build"; cat "$T/build-standard.log"; fi
@@ -94,22 +94,22 @@ else bad "standard build"; cat "$T/build-standard.log"; fi
 if build looper 2; then
   IMG=$(tail -1 "$T/build-looper.log")
   sfdisk --verify "$IMG" >/dev/null 2>&1 && ok "looper: GPT verifies" || bad "looper: sfdisk --verify"
-  for nm in GBOS_EFI GBOSSYS GBOS_META GBOS_DATA; do sfdisk -d "$IMG" | grep -q "name=\"$nm\"" || bad "looper: no partition $nm"; done
-  sfdisk -d "$IMG" | grep -q 'size= *25165824, type=EBD0A0A2.*name="GBOSSYS"' && ok "looper: GBOSSYS 12 GiB (as install.sh; room for a second super.img)" \
-    || bad "looper: GBOSSYS is not 12 GiB"
+  for nm in DESSERT_EFI DESSERTSYS DESSERT_META DESSERT_DATA; do sfdisk -d "$IMG" | grep -q "name=\"$nm\"" || bad "looper: no partition $nm"; done
+  sfdisk -d "$IMG" | grep -q 'size= *25165824, type=EBD0A0A2.*name="DESSERTSYS"' && ok "looper: DESSERTSYS 12 GiB (as install.sh; room for a second super.img)" \
+    || bad "looper: DESSERTSYS is not 12 GiB"
   part "$IMG" 1 "$T/p1.fat"; part "$IMG" 2 "$T/p2.fat"; part "$IMG" 3 "$T/p3"; part "$IMG" 4 "$T/p4"
-  check_fat "$T/p1.fat" GBOS_EFI "looper p1"; check_fat "$T/p2.fat" GBOSSYS "looper p2"
-  mcopy -n -i "$T/p2.fat" ::/gbos/gbos.cfg "$T/cfg" && grep -qx 'MODE=boot' "$T/cfg" && ok "looper: MODE=boot" || bad "looper: MODE"
+  check_fat "$T/p1.fat" DESSERT_EFI "looper p1"; check_fat "$T/p2.fat" DESSERTSYS "looper p2"
+  mcopy -n -i "$T/p2.fat" ::/dessert/dessert.cfg "$T/cfg" && grep -qx 'MODE=boot' "$T/cfg" && ok "looper: MODE=boot" || bad "looper: MODE"
   if [ -f "$ROOT/usb/installer/bin/resize2fs" ]; then
-    mcopy -n -i "$T/p2.fat" ::/gbos/installer/bin/resize2fs "$T/rz" && cmp -s "$T/rz" "$ROOT/usb/installer/bin/resize2fs" \
-      && ok "looper: resize2fs on the stick (hook.sh DATA_GROW)" || bad "looper: resize2fs missing from gbos/installer/bin"
+    mcopy -n -i "$T/p2.fat" ::/dessert/installer/bin/resize2fs "$T/rz" && cmp -s "$T/rz" "$ROOT/usb/installer/bin/resize2fs" \
+      && ok "looper: resize2fs on the stick (hook.sh DATA_GROW)" || bad "looper: resize2fs missing from dessert/installer/bin"
   fi
-  e2fsck -fn "$T/p3" >/dev/null 2>&1 && ok "looper: GBOS_META e2fsck clean" || { bad "GBOS_META e2fsck"; e2fsck -fn "$T/p3"; }
-  e2fsck -fn "$T/p4" >/dev/null 2>&1 && ok "looper: GBOS_DATA e2fsck clean" || { bad "GBOS_DATA e2fsck"; e2fsck -fn "$T/p4"; }
-  [ "$(dd if="$T/p4" bs=1 skip=1144 count=9 status=none)" = GBOS_DATA ] && ok "looper: ext4 label GBOS_DATA (stage0 ext4_label)" \
-    || bad "GBOS_DATA label"
+  e2fsck -fn "$T/p3" >/dev/null 2>&1 && ok "looper: DESSERT_META e2fsck clean" || { bad "DESSERT_META e2fsck"; e2fsck -fn "$T/p3"; }
+  e2fsck -fn "$T/p4" >/dev/null 2>&1 && ok "looper: DESSERT_DATA e2fsck clean" || { bad "DESSERT_DATA e2fsck"; e2fsck -fn "$T/p4"; }
+  [ "$(dd if="$T/p4" bs=1 skip=1144 count=9 status=none)" = DESSERT_DATA ] && ok "looper: ext4 label DESSERT_DATA (stage0 ext4_label)" \
+    || bad "DESSERT_DATA label"
   dumpe2fs -h "$T/p4" 2>/dev/null | grep -q 'features:.*has_journal.*extent.*verity' && ok "looper: journal, extents, verity" \
-    || bad "GBOS_DATA features"
+    || bad "DESSERT_DATA features"
   dumpe2fs -h "$T/p4" 2>/dev/null | grep -q '^Reserved block count: *0$' && ok "looper: -m 0 on /data" || bad "reserved blocks"
   truncate -s 5G "$T/p4" && resize2fs "$T/p4" >/dev/null 2>&1 && e2fsck -fn "$T/p4" >/dev/null 2>&1 \
     && ok "looper: /data grows with resize2fs (hook.sh DATA_GROW)" || bad "resize2fs grow"

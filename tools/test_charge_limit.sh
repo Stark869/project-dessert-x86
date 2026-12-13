@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shell unit test of gbos_charge_limit (usb/hook.sh, CHARGE_LIMIT in gbos.cfg) against fake /sys/class/power_supply trees (no root,
+# Shell unit test of dessert_charge_limit (usb/hook.sh, CHARGE_LIMIT in dessert.cfg) against fake /sys/class/power_supply trees (no root,
 # nothing touches the machine). The function is pulled out of hook.sh between its marker comments, so what is tested is what boots.
 #   sh tools/test_charge_limit.sh        (also: busybox sh tools/test_charge_limit.sh)    Prints CHARGE_LIMIT_TEST_PASS.
 set -u
@@ -27,7 +27,7 @@ fresh() { rm -rf "$T/ps" "$T/log"; PS=$T/ps; mkdir -p "$PS/AC"; echo Mains > "$P
 
 # Dell: start, end and the Custom mode
 fresh; battery BAT0 50 100 '[Standard] Adaptive Custom'
-gbos_charge_limit 80 "$PS" 1; wait
+dessert_charge_limit 80 "$PS" 1; wait
 is "$PS/BAT0/charge_control_end_threshold" 80 "Dell: end threshold 80"
 is "$PS/BAT0/charge_control_start_threshold" 75 "Dell: start threshold 75 (5 below)"
 is "$PS/BAT0/charge_types" Custom "Dell: Custom mode selected"
@@ -36,28 +36,28 @@ grep -q "hook: charge limit BAT0: end 80%, start 75%" "$T/log" && ok "Dell: logg
 
 # Dell, 100: back to Standard, start untouched
 fresh; battery BAT0 75 80 'Standard Adaptive [Custom]'
-gbos_charge_limit 100 "$PS" 1; wait
+dessert_charge_limit 100 "$PS" 1; wait
 is "$PS/BAT0/charge_types" Standard "100: Standard mode selected"
 is "$PS/BAT0/charge_control_end_threshold" 100 "100: end threshold 100"
 is "$PS/BAT0/charge_control_start_threshold" 75 "100: start threshold untouched"
 
 # ThinkPad-like: thresholds, no charge_types (the file must not appear)
 fresh; battery BAT0 0 100
-gbos_charge_limit 60 "$PS" 1; wait
+dessert_charge_limit 60 "$PS" 1; wait
 is "$PS/BAT0/charge_control_end_threshold" 60 "ThinkPad: end threshold 60"
 is "$PS/BAT0/charge_control_start_threshold" 55 "ThinkPad: start threshold 55"
 [ -e "$PS/BAT0/charge_types" ] && bad "ThinkPad: charge_types created" || ok "ThinkPad: no charge_types written"
 
 # Only an end threshold (huawei-wmi, lg-laptop): no start file appears
 fresh; battery BAT1 - 100
-gbos_charge_limit 90 "$PS" 1; wait
+dessert_charge_limit 90 "$PS" 1; wait
 is "$PS/BAT1/charge_control_end_threshold" 90 "end-only: end threshold 90"
 [ -e "$PS/BAT1/charge_control_start_threshold" ] && bad "end-only: start file created" || ok "end-only: no start threshold written"
 
 # Unset, out of range, not a number: nothing written
 for v in '' 49 101 abc 8O; do
   fresh; battery BAT0 50 100 '[Standard] Adaptive Custom'
-  gbos_charge_limit "$v" "$PS" 1; wait
+  dessert_charge_limit "$v" "$PS" 1; wait
   if [ "$(cat "$PS/BAT0/charge_control_end_threshold")" = 100 ] && [ "$(cat "$PS/BAT0/charge_types")" = '[Standard] Adaptive Custom' ]; then
     ok "CHARGE_LIMIT='$v' changes nothing"
   else bad "CHARGE_LIMIT='$v' changed the battery"; fi
@@ -66,20 +66,20 @@ done
 
 # The vendor driver binds after hook.sh: the background retry applies it
 fresh; mkdir -p "$PS/BAT0"; echo Battery > "$PS/BAT0/type"
-gbos_charge_limit 80 "$PS" 5
+dessert_charge_limit 80 "$PS" 5
 ( sleep 1; echo 50 > "$PS/BAT0/charge_control_start_threshold"; echo 100 > "$PS/BAT0/charge_control_end_threshold" ) &
 wait
 is "$PS/BAT0/charge_control_end_threshold" 80 "late driver: applied by the retry"
 
 # No driver at all: one log line after the wait, nothing created
 fresh; mkdir -p "$PS/BAT0"; echo Battery > "$PS/BAT0/type"
-gbos_charge_limit 80 "$PS" 1; wait
+dessert_charge_limit 80 "$PS" 1; wait
 grep -q "no battery with charge_control_end_threshold" "$T/log" && ok "no driver: logged" || bad "no driver: not logged"
 [ -e "$PS/BAT0/charge_control_end_threshold" ] && bad "no driver: threshold file created" || ok "no driver: nothing created"
 
-# Wiring: hook.sh calls it with the gbos.cfg value; gbos.cfg offers it in the Updater app
-grep -q '^gbos_charge_limit "${CHARGE_LIMIT:-}"$' "$U/hook.sh" && ok "hook.sh calls gbos_charge_limit" || bad "hook.sh does not call gbos_charge_limit"
-grep -q '^#@option CHARGE_LIMIT$' "$U/gbos.cfg" && ok "gbos.cfg has the CHARGE_LIMIT option" || bad "gbos.cfg lacks the CHARGE_LIMIT option"
+# Wiring: hook.sh calls it with the dessert.cfg value; dessert.cfg offers it in the Updater app
+grep -q '^dessert_charge_limit "${CHARGE_LIMIT:-}"$' "$U/hook.sh" && ok "hook.sh calls dessert_charge_limit" || bad "hook.sh does not call dessert_charge_limit"
+grep -q '^#@option CHARGE_LIMIT$' "$U/dessert.cfg" && ok "dessert.cfg has the CHARGE_LIMIT option" || bad "dessert.cfg lacks the CHARGE_LIMIT option"
 
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo CHARGE_LIMIT_TEST_PASS || exit 1

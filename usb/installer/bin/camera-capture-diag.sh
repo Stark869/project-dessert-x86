@@ -2,7 +2,7 @@
 # Opt-in live-USB diagnostic; records metadata only, never raw image data.
 out=$1
 sensor=$2
-helper=/postinstall/gbos/installer/bin/camera-capture-probe
+helper=/postinstall/dessert/installer/bin/camera-capture-probe
 {
     date
     echo "== bounded IPU6 raw capture diagnostic"
@@ -26,7 +26,7 @@ helper=/postinstall/gbos/installer/bin/camera-capture-probe
     echo "== kernel messages before capture"
     dmesg | grep -iE 'ov5675|ov8856|ipu6|i2c|tps68470' | tail -100
     echo "== $sensor capture (45-second watchdog)"
-    trace=/postinstall/gbos/installer/bin/camera-fw-trace.sh
+    trace=/postinstall/dessert/installer/bin/camera-fw-trace.sh
     if [ "$sensor" = ov5675 ] && [ -f "$trace" ]; then
         /system/bin/sh "$trace" "$helper" "$sensor"
     else

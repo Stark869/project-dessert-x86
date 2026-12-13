@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# mixdiag.sh N: sound diagnostics of boot-N, run by the gbos_audiodiag service 60 s after boot. Writes logs/boot-N/mixer.txt:
+# mixdiag.sh N: sound diagnostics of boot-N, run by the dessert_audiodiag service 60 s after boot. Writes logs/boot-N/mixer.txt:
 # the ALSA mixer controls of card 0, the UCM / SoundWire files in the image, and the card tree. Uses the optional static
 # audio/tinymix when present, otherwise the bundled a11y amixer and musl loader.
 N=$1
-G=${GBOS_AUDIO_DIAG_ROOT:-/postinstall/gbos}
-L=${GBOS_AUDIO_DIAG_LOG_ROOT:-$G/logs/boot-$N}
+G=${DESSERT_AUDIO_DIAG_ROOT:-/postinstall/dessert}
+L=${DESSERT_AUDIO_DIAG_LOG_ROOT:-$G/logs/boot-$N}
 T=$G/audio/tinymix
 A=$G/a11y
 {

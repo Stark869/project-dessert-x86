@@ -10,14 +10,14 @@ in --from, and that one is used. A delta package (~120 MB) needs --from to be ex
   --from  source partition set (default lapis/parts: NAME_a.img files from tools/fetch_google_parts.py)
   --out   where the new set goes (default lapis/parts-<new build number>), same NAME_a.img names, so build.sh /
           port_build.sh take it like a set cut from a recovery image
-  --partitions  default: system, vendor, product, system_ext, system_dlkm, vendor_dlkm (the ones gbOS86 uses)
+  --partitions  default: system, vendor, product, system_ext, system_dlkm, vendor_dlkm (the ones Project Dessert x86 uses)
 
 Every partition is checked twice: the source's sha256 must be the one the delta was made from (else nothing is applied),
 and the result's sha256 must be the one in the payload manifest. The package itself comes over HTTPS from Google and,
 when its file name is a 40-hex SHA-1 (Google's ota-api names), that SHA-1 is checked too.
 
 The patching is done by AOSP's own ota_extractor (update_engine's code, so every delta operation Google uses works), from
-the otatools.zip of a pinned AOSP CI build (~520 MB, ci.android.com, cached in build/ota/), run in the gbos-erofs container
+the otatools.zip of a pinned AOSP CI build (~520 MB, ci.android.com, cached in build/ota/), run in the dessert-erofs container
 with no network. Idea from Project Churro (tools/updater/ota-update.sh); our own code.
 """
 import argparse, hashlib, os, re, shutil, subprocess, sys, urllib.request, zipfile
@@ -205,7 +205,7 @@ def main():
         uid = '%d:%d' % (os.getuid(), os.getgid())
         r = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '-u', uid,
                             '-v', '%s:/ot:ro%s' % (ot, Z), '-v', '%s:/pkg.zip:ro%s' % (os.path.abspath(pkg), Z),
-                            '-v', '%s:/w%s' % (work, Z), 'gbos-erofs',
+                            '-v', '%s:/w%s' % (work, Z), 'dessert-erofs',
                             '/ot/bin/ota_extractor', '--payload', '/pkg.zip', '--payload_offset', str(off),
                             '--input_dir', '/w/in', '--output_dir', '/w/out', '--partitions', p],
                            capture_output=True, text=True)

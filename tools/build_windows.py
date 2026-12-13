@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""build_windows.py: build the flashable gbOS86 image with Python alone: no WSL, docker, sh or admin rights. Made for Windows
-(run build.cmd), and works the same on macOS/Linux. It does what ./build.sh + tools/make_gbos86_image.sh do, with the docker
+"""build_windows.py: build the flashable Project Dessert x86 image with Python alone: no WSL, docker, sh or admin rights. Made for Windows
+(run build.cmd), and works the same on macOS/Linux. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
 steps replaced: busybox comes straight from Debian's archive, and the GPT, FAT32 and ext4 file systems are written by
 tools/imgfs.py instead of sfdisk/mkfs.fat/mcopy/mke2fs.
 
   build.cmd                        menu (standard or persistent image)
-  build.cmd --standard             dist/gbOS86-YYYYMMDD.img        (live USB installer, MODE=ask/install)
+  build.cmd --standard             dist/Dessert86-YYYYMMDD.img        (live USB installer, MODE=ask/install)
   build.cmd --looper [--data-size 8]
-                                   dist/gbOS86-looper-YYYYMMDD.img (persistent /data on the stick, MODE=boot)
+                                   dist/Dessert86-looper-YYYYMMDD.img (persistent /data on the stick, MODE=boot)
   build.cmd --dry-run              show what would be downloaded, change nothing
   build.cmd -y                     don't ask before downloading
-  build.cmd --set KEY=value        set a gbos.cfg key in this image only (repeatable; same as GBOS_CFG_SET)
-  build.cmd --debug-logs           full logcat and verbose diagnostics (GBOS_DEBUG_LOGS=1)
-  build.cmd --no-camera-bridge     leave the Latitude 7320 cameras off (GBOS_IPU6_CAMERA_BRIDGE=0)
+  build.cmd --set KEY=value        set a dessert.cfg key in this image only (repeatable; same as DESSERT_CFG_SET)
+  build.cmd --debug-logs           full logcat and verbose diagnostics (DESSERT_DEBUG_LOGS=1)
+  build.cmd --no-camera-bridge     leave the Latitude 7320 cameras off (DESSERT_IPU6_CAMERA_BRIDGE=0)
 
 Not available here (they need docker or Linux disk tools; use ./build.sh on Linux/macOS for them): --auto host tailoring,
---dualboot, the experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed usb/gbos_fp is used).
+--dualboot, the experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed usb/dessert_fp is used).
 Needs: Python 3.8+ (python.org), about 35 GB free disk. Flash the result with Rufus (DD mode) or balenaEtcher.
 """
 import argparse, datetime, hashlib, lzma, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
@@ -81,7 +81,7 @@ def kernel_release(efi):
         data = open(efi, 'rb').read()
     except OSError:
         return ''
-    m = re.search(rb'([0-9]+\.[0-9]+\.[0-9]+-gbos-whl\+?) \(', data)
+    m = re.search(rb'([0-9]+\.[0-9]+\.[0-9]+-dessert-whl\+?) \(', data)
     return m.group(1).decode() if m else ''
 
 
@@ -95,7 +95,7 @@ def fetch(url, dest, want_sha, tries=5):
         os.rename(dest, part)  # a finished download that failed its check before: resume/verify it
     for attempt in range(1, tries + 1):
         have = os.path.getsize(part) if os.path.exists(part) else 0
-        req = urllib.request.Request(url, headers={'User-Agent': 'gbos86-build', **({'Range': 'bytes=%d-' % have} if have else {})})
+        req = urllib.request.Request(url, headers={'User-Agent': 'dessert86-build', **({'Range': 'bytes=%d-' % have} if have else {})})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 if have and r.status != 206:
@@ -247,7 +247,7 @@ def fetch_busybox(dest):
     tmp = tempfile.mkdtemp(prefix='busybox.', dir=os.path.join(ROOT, 'build'))
     try:
         idx = '%s/dists/%s/main/binary-amd64/Packages.xz' % (DEBIAN, DEBIAN_SUITE)
-        with urllib.request.urlopen(urllib.request.Request(idx, headers={'User-Agent': 'gbos86-build'}), timeout=120) as r:
+        with urllib.request.urlopen(urllib.request.Request(idx, headers={'User-Agent': 'dessert86-build'}), timeout=120) as r:
             packages = lzma.decompress(r.read()).decode('utf-8', 'replace')
         stanza = next((s for s in packages.split('\n\n') if re.search(r'(?m)^Package: busybox-static$', s)), None)
         if not stanza:
@@ -375,7 +375,7 @@ def text_lf(path):
     return open(path, 'rb').read().replace(b'\r\n', b'\n')
 
 
-# ---------------------------------------------------------------- gbos.cfg
+# ---------------------------------------------------------------- dessert.cfg
 
 def cfg_set(cfg, key, value, note=None):
     if re.search(r'(?m)^%s=' % re.escape(key), cfg):
@@ -383,14 +383,14 @@ def cfg_set(cfg, key, value, note=None):
     else:
         cfg += ('\n# %s\n' % note if note else '\n') + '%s=%s\n' % (key, value)
     if not re.search(r'(?m)^%s=%s$' % (re.escape(key), re.escape(value)), cfg):
-        die('failed to set %s=%s in gbos.cfg' % (key, value))
+        die('failed to set %s=%s in dessert.cfg' % (key, value))
     return cfg
 
 
 # ---------------------------------------------------------------- image
 
 def stage_tree(usb, args, super_img, super_layout):
-    """The file trees of the image's two FAT partitions, as tools/make_gbos86_image.sh stages them."""
+    """The file trees of the image's two FAT partitions, as tools/make_dessert86_image.sh stages them."""
     git_set, git_ok = crlf_files(usb)
     fixed = []
 
@@ -414,21 +414,21 @@ def stage_tree(usb, args, super_img, super_layout):
     G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(super_layout)}
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
               'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'smartspace_rebind.sh', 'tablet_mode.sh',
-              'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'gbos.cfg',
-              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'gbos_fp',
-              'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'gbos86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
-              'phonehub-tool.jar', 'ror_clear.sh', 'Setup-Boot-Menu.bat', 'Restart-to-gbOS86.bat', 'Install-rEFInd-Theme.bat',
-              'gbos_thermal_hal']:
+              'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
+              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp',
+              'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
+              'phonehub-tool.jar', 'ror_clear.sh', 'Setup-Boot-Menu.bat', 'Restart-to-Dessert86.bat', 'Install-rEFInd-Theme.bat',
+              'dessert_thermal_hal']:
         p = os.path.join(usb, f)
         if os.path.isfile(p):
             G[f] = src(p)
-    cfg_default = G['gbos.cfg']
-    G['gbos.cfg.default'] = cfg_default  # the tagged gbos.cfg as shipped, for the Updater app's boot options
+    cfg_default = G['dessert.cfg']
+    G['dessert.cfg.default'] = cfg_default  # the tagged dessert.cfg as shipped, for the Updater app's boot options
     for d in ['firmware', 'patched', 'audio', 'installer', 'kmod', 'modules', 'surface', 'ksu', 'thermal', 'display', 'modem',
               'linux']:
         p = os.path.join(usb, d)
         if not os.path.isdir(p):
-            die('missing %s (tools/make_gbos86_image.sh needs it too)' % p)
+            die('missing %s (tools/make_dessert86_image.sh needs it too)' % p)
         G[d] = dir_tree(p)
     if os.path.isdir(os.path.join(usb, 'a11y', 'bin')):
         G['a11y'] = dir_tree(os.path.join(usb, 'a11y'))
@@ -443,16 +443,16 @@ def stage_tree(usb, args, super_img, super_layout):
     if os.path.isdir(os.path.join(usb, 'ipu6hal')):
         G['ipu6hal'] = dir_tree(os.path.join(usb, 'ipu6hal'))
         print('   Intel camera HAL: included (ipu6hal/: %s)' % ' '.join(sorted(G['ipu6hal'])))
-    # both the '+' and the plain kernel release name (hwdetect binds gbos/modules/lib/modules/$(uname -r)); FAT has no symlinks
+    # both the '+' and the plain kernel release name (hwdetect binds dessert/modules/lib/modules/$(uname -r)); FAT has no symlinks
     mods = G['modules'].get('lib', {}).get('modules', {})
     for name in list(mods):
-        if name.endswith('-gbos-whl+') and name[:-1] not in mods:
+        if name.endswith('-dessert-whl+') and name[:-1] not in mods:
             mods[name[:-1]] = mods[name]
-        elif name.endswith('-gbos-whl') and name + '+' not in mods:
+        elif name.endswith('-dessert-whl') and name + '+' not in mods:
             mods[name + '+'] = mods[name]
     G['logs'] = {}
 
-    # gbos.cfg for this image
+    # dessert.cfg for this image
     cfg = (cfg_default.data if cfg_default.data is not None else open(cfg_default.path, 'rb').read()).decode('utf-8')
     if args.type == 'looper':
         cfg = cfg_set(cfg, 'MODE', 'boot')
@@ -472,23 +472,23 @@ def stage_tree(usb, args, super_img, super_layout):
         k, sep, v = kv.partition('=')
         if not sep or not re.fullmatch(r'[A-Z0-9_]+', k) or not re.fullmatch(r'[A-Za-z0-9._,:+-]*', v):
             die("--set: bad 'KEY=value': %s" % kv)
-        cfg = cfg_set(cfg, k, v, 'Set for this image (GBOS_CFG_SET)')
-        print('   gbos.cfg: %s=%s (GBOS_CFG_SET)' % (k, v))
-    G['gbos.cfg'] = imgfs.FileSource(data=cfg.encode('utf-8'))
+        cfg = cfg_set(cfg, k, v, 'Set for this image (DESSERT_CFG_SET)')
+        print('   dessert.cfg: %s=%s (DESSERT_CFG_SET)' % (k, v))
+    G['dessert.cfg'] = imgfs.FileSource(data=cfg.encode('utf-8'))
 
     if args.type == 'looper':
-        readme = ('gbOS86: Persistent image (looper mode).\nPre-configured with persistent ext4 /metadata and /data (%d GB sparse '
-                  'userdata partition).\nBoots directly into Android (MODE=boot).\nSettings: gbos/gbos.cfg. Logs: gbos/logs/boot-N/.\n'
+        readme = ('Project Dessert x86: Persistent image (looper mode).\nPre-configured with persistent ext4 /metadata and /data (%d GB sparse '
+                  'userdata partition).\nBoots directly into Android (MODE=boot).\nSettings: dessert/dessert.cfg. Logs: dessert/logs/boot-N/.\n'
                   % args.data_size)
     else:
-        readme = ('gbOS86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, '
-                  'i5-8365U).\nBoot this USB (F12 at the Dell logo) for the gbOS86 menu:\n  1) live from USB   2) install or update '
-                  'on the internal SSD   3) boot the installed system\nSettings: gbos/gbos.cfg (MODE, DENSITY, RESOLUTION, HWDETECT '
-                  '...). Logs: gbos/logs/boot-N/ (hwdetect.txt = what was detected).\n')
-    top = {'EFI': {'BOOT': {'BOOTX64.EFI': imgfs.FileSource(efi)}}, 'gbos': G,
+        readme = ('Project Dessert x86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, '
+                  'i5-8365U).\nBoot this USB (F12 at the Dell logo) for the Project Dessert x86 menu:\n  1) live from USB   2) install or update '
+                  'on the internal SSD   3) boot the installed system\nSettings: dessert/dessert.cfg (MODE, DENSITY, RESOLUTION, HWDETECT '
+                  '...). Logs: dessert/logs/boot-N/ (hwdetect.txt = what was detected).\n')
+    top = {'EFI': {'BOOT': {'BOOTX64.EFI': imgfs.FileSource(efi)}}, 'dessert': G,
            'busybox': imgfs.FileSource(os.path.join(ROOT, 'kernel', 'out', 'busybox')),
            'README.txt': imgfs.FileSource(data=readme.encode())}
-    for w in ['Setup-Boot-Menu.bat', 'Restart-to-gbOS86.bat', 'Install-rEFInd-Theme.bat']:
+    for w in ['Setup-Boot-Menu.bat', 'Restart-to-Dessert86.bat', 'Install-rEFInd-Theme.bat']:
         if os.path.isfile(os.path.join(usb, w)):
             top[w] = imgfs.FileSource(os.path.join(usb, w))
     if os.path.isdir(os.path.join(usb, 'refind')):
@@ -500,20 +500,20 @@ def stage_tree(usb, args, super_img, super_layout):
 
 
 def make_image(usb, args, super_img, super_layout):
-    name = ('gbOS86-looper-' if args.type == 'looper' else 'gbOS86-') + datetime.date.today().strftime('%Y%m%d')
+    name = ('Dessert86-looper-' if args.type == 'looper' else 'Dessert86-') + datetime.date.today().strftime('%Y%m%d')
     out = os.path.join(ROOT, 'dist')
     os.makedirs(out, exist_ok=True)
     img = os.path.join(out, name + '.img')
     say('assembling files (%s mode)' % args.type)
     efi_tree, sys_tree = stage_tree(usb, args, super_img, super_layout)
     if args.type == 'looper':
-        parts = [('GBOS_EFI', imgfs.ESP_TYPE, 512, 'fat', efi_tree), ('GBOSSYS', imgfs.BASIC_DATA_TYPE, 12288, 'fat', sys_tree),
-                 ('GBOS_META', imgfs.LINUX_FS_TYPE, 64, 'ext4', None),
-                 ('GBOS_DATA', imgfs.LINUX_FS_TYPE, args.data_size * 1024, 'ext4', None)]
-        labels = {'GBOS_EFI': 'GBOS_EFI', 'GBOSSYS': 'GBOSSYS'}
+        parts = [('DESSERT_EFI', imgfs.ESP_TYPE, 512, 'fat', efi_tree), ('DESSERTSYS', imgfs.BASIC_DATA_TYPE, 12288, 'fat', sys_tree),
+                 ('DESSERT_META', imgfs.LINUX_FS_TYPE, 64, 'ext4', None),
+                 ('DESSERT_DATA', imgfs.LINUX_FS_TYPE, args.data_size * 1024, 'ext4', None)]
+        labels = {'DESSERT_EFI': 'DESSERT_EFI', 'DESSERTSYS': 'DESSERTSYS'}
     else:
-        parts = [('gbOS86 EFI', imgfs.ESP_TYPE, 256, 'fat', efi_tree), ('gbOS86', imgfs.BASIC_DATA_TYPE, 6144, 'fat', sys_tree)]
-        labels = {'gbOS86 EFI': 'EFI', 'gbOS86': 'GBOS'}
+        parts = [('Project Dessert x86 EFI', imgfs.ESP_TYPE, 256, 'fat', efi_tree), ('Project Dessert x86', imgfs.BASIC_DATA_TYPE, 6144, 'fat', sys_tree)]
+        labels = {'Project Dessert x86 EFI': 'EFI', 'Project Dessert x86': 'DESSERT'}
     need = imgfs.tree_size(sys_tree)
     avail = parts[1][2] * MiB * 99 // 100
     if need > avail:
@@ -542,7 +542,7 @@ def make_image(usb, args, super_img, super_layout):
                 print('\r   %-10s FAT32 %5d MiB, %d KiB clusters, %d MiB free' % (labels[pname], mb, info['cluster_bytes'] // 1024,
                                                                                 info['free_bytes'] // MiB))
             else:
-                data = pname == 'GBOS_DATA'
+                data = pname == 'DESSERT_DATA'
                 info = imgfs.write_ext4(disk, off, mb * MiB, pname, reserved_pct=0 if data else 5, verity=data)
                 print('   %-10s ext4  %5d MiB, %d inodes, %d MiB journal' % (pname, mb, info['inodes'],
                                                                          info['journal_blocks'] * 4096 // MiB))
@@ -559,7 +559,7 @@ def make_image(usb, args, super_img, super_layout):
 # ---------------------------------------------------------------- main
 
 def main():
-    ap = argparse.ArgumentParser(description='Build the gbOS86 USB image without docker/WSL.',
+    ap = argparse.ArgumentParser(description='Build the Project Dessert x86 USB image without docker/WSL.',
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split('\n\n', 1)[1])
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--standard', dest='type', action='store_const', const='standard')
@@ -568,10 +568,10 @@ def main():
                     help='GB for /data in the looper image (default 8; it grows to fill the stick at first boot)')
     ap.add_argument('-y', '--yes', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--set', action='append', default=os.environ.get('GBOS_CFG_SET', '').split(), metavar='KEY=value')
-    ap.add_argument('--debug-logs', action='store_true', default=os.environ.get('GBOS_DEBUG_LOGS') == '1')
+    ap.add_argument('--set', action='append', default=os.environ.get('DESSERT_CFG_SET', '').split(), metavar='KEY=value')
+    ap.add_argument('--debug-logs', action='store_true', default=os.environ.get('DESSERT_DEBUG_LOGS') == '1')
     ap.add_argument('--no-camera-bridge', dest='camera_bridge', action='store_false',
-                    default=os.environ.get('GBOS_IPU6_CAMERA_BRIDGE', '1') == '1')
+                    default=os.environ.get('DESSERT_IPU6_CAMERA_BRIDGE', '1') == '1')
     for opt in ('--auto', '--host', '--dualboot', '--dual-boot'):
         ap.add_argument(opt, action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--target', help=argparse.SUPPRESS)
@@ -638,8 +638,8 @@ def main():
         say('everything is already downloaded')
     print('Image: %s%s' % (args.type, ', /data %d GB' % args.data_size if args.type == 'looper' else ''))
     print('Latitude 7320 cameras: %s' % ('on (--no-camera-bridge to leave them off)' if args.camera_bridge else 'off'))
-    print('Fingerprint HAL: the committed usb/gbos_fp (rebuilding it needs docker: ./build.sh)'
-          if os.path.isfile(os.path.join(usb, 'gbos_fp')) else 'Fingerprint HAL: not included (no usb/gbos_fp)')
+    print('Fingerprint HAL: the committed usb/dessert_fp (rebuilding it needs docker: ./build.sh)'
+          if os.path.isfile(os.path.join(usb, 'dessert_fp')) else 'Fingerprint HAL: not included (no usb/dessert_fp)')
     free = shutil.disk_usage(ROOT).free
     if free < 36e9:
         print('\nWARNING: only %d GB free here; about 35 GB are needed.' % (free // 10**9))
@@ -669,7 +669,7 @@ def main():
         if not check_parts(parts_dir, pin):
             shutil.rmtree(parts_dir, ignore_errors=True)
             os.remove(zpath)
-            die("Google's recovery image does not hold the partitions this version of gbOS86 was made for "
+            die("Google's recovery image does not hold the partitions this version of Project Dessert x86 was made for "
                 '(lapis/parts.sha256): deleted it; run again, and report it if it happens again')
         if os.environ.get('KEEP_ZIP') != '1':
             os.remove(zpath)

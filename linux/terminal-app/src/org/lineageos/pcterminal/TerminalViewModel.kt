@@ -92,7 +92,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val cpuReadings = mutableMapOf<String, CpuReading>()
     private var backupClient: ContainerClient<FileDescriptor>? = null
 
-    // gbOS86: getUserName needs MANAGE_USERS/QUERY_USERS, which CapivaOS had as a system app and this one is not:
+    // Project Dessert x86: getUserName needs MANAGE_USERS/QUERY_USERS, which CapivaOS had as a system app and this one is not:
     // it threw in the constructor and the app closed on start (laptop, boot 70). Without it: the default name.
     val userName: String = Names.buildUserName(
         runCatching { application.getSystemService(UserManager::class.java)?.userName }.getOrNull().orEmpty(),
@@ -207,7 +207,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
      */
     private fun startCompositor() {
         val intent = Intent().setClassName(COMPOSITOR_PACKAGE, COMPOSITOR_SERVICE)
-        // gbOS86: null = not found (the other app missing, invisible or not exported); logged instead of lost.
+        // Project Dessert x86: null = not found (the other app missing, invisible or not exported); logged instead of lost.
         runCatching { getApplication<Application>().startService(intent) }
             .onSuccess { if (it == null) Log.w("PcTerminal", "compositor: $COMPOSITOR_PACKAGE/$COMPOSITOR_SERVICE not found") }
             .onFailure { Log.w("PcTerminal", "compositor: start refused: $it") }
@@ -477,5 +477,5 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-private const val COMPOSITOR_PACKAGE = "org.gbos86.wayland" // gbOS86 (phase 2)
+private const val COMPOSITOR_PACKAGE = "org.dessert86.wayland" // Project Dessert x86 (phase 2)
 private const val COMPOSITOR_SERVICE = "org.lineageos.pcwayland.CompositorService"

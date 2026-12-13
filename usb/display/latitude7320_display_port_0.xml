@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- gbOS86 display device config for the Dell Latitude 7320 Detachable's built-in panel (eDP, display port 0).
+<!-- Project Dessert x86 display device config for the Dell Latitude 7320 Detachable's built-in panel (eDP, display port 0).
      hook.sh copies it to /vendor/etc/displayconfig/display_port_0.xml (only with the Latitude 7320 sensor HAL,
      whose "als" light sensor feeds it). Google ships display_port_1..10.xml and per-panel display_id_*.xml for
      its own hardware but no port 0, so without this file the panel uses config.xml values (boot-13 display.txt:
      DisplayDeviceConfig{mLoadedFrom=<config.xml>}). AOSP's DisplayDeviceConfig falls back to config.xml for
      what a file leaves out, so this file only adds auto-brightness. There is no screenBrightnessMap: brightness
      stays in backlight units (0..1, linear, as now), and the curve below is in those units.
-     Auto-brightness also needs config_automatic_brightness_available=true (usb/display/gbos-latitude7320-brightness.apk).
+     Auto-brightness also needs config_automatic_brightness_available=true (usb/display/dessert-latitude7320-brightness.apk).
 
      Curve (lux -> backlight fraction): about 0.09 * lux^0.27 from 2 to 8000 lux, 0.04 in the dark.
      - Typical indoor light (250-300 lux) lands at 0.40-0.43, next to the framework's default brightness

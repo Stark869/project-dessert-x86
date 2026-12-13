@@ -28,7 +28,7 @@ def fmt(v):
     return ("%g" % v)
 
 def ini(name, eq, drc):
-    out = ["; gbOS86 Latitude 7320 Detachable speaker profile: %s (written by tools/gen_speaker_dsp.py, do not edit)" % name,
+    out = ["; Project Dessert x86 Latitude 7320 Detachable speaker profile: %s (written by tools/gen_speaker_dsp.py, do not edit)" % name,
            "[src]", "label=source", "device=speaker", "output_0={w0:0}", "output_1={w0:1}", "",
            "[eq]", "label=eq2", "input_0={w0:0}", "input_1={w0:1}", "output_2={w1:0}", "output_3={w1:1}"]
     vals = []

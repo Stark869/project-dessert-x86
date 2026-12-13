@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """imgfs.py: write a GPT disk image with FAT32 and ext4 partitions in pure Python (no mkfs.fat, mcopy, sfdisk, mke2fs, root or
-docker), so tools/build_windows.py can build the gbOS86 USB image on Windows. Only what the image needs is implemented:
+docker), so tools/build_windows.py can build the Project Dessert x86 USB image on Windows. Only what the image needs is implemented:
 
   Disk(path, size)              sparse image file (sparse on NTFS too), write(offset, bytes)
   write_gpt(disk, parts)        protective MBR + primary/backup GPT; parts = [(name, type_guid, start_lba, sectors)]

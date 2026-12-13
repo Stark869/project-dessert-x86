@@ -4,13 +4,13 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 PARTS=${1:-$ROOT/lapis/parts}
 PARTS=$(CDPATH= cd -- "$PARTS" && pwd)
-BUILD_IMAGE=${GBOS_FP_BUILD_IMAGE:-gbos-kbuild}
-BUILD_VOLUME=${GBOS_FP_BUILD_VOLUME:-gbos-ksrc}
-CLANG_DIR=${GBOS_FP_CLANG_DIR:-/build/inputs/clang-r584948b}
+BUILD_IMAGE=${DESSERT_FP_BUILD_IMAGE:-dessert-kbuild}
+BUILD_VOLUME=${DESSERT_FP_BUILD_VOLUME:-dessert-ksrc}
+CLANG_DIR=${DESSERT_FP_CLANG_DIR:-/build/inputs/clang-r584948b}
 
 [ -s "$PARTS/system_a.img" ] || { echo "missing $PARTS/system_a.img" >&2; exit 1; }
-docker image inspect gbos-erofs >/dev/null 2>&1 || {
-  echo "missing local gbos-erofs image; build it with tools/erofs-docker before building the fingerprint HAL" >&2
+docker image inspect dessert-erofs >/dev/null 2>&1 || {
+  echo "missing local dessert-erofs image; build it with tools/erofs-docker before building the fingerprint HAL" >&2
   exit 1
 }
 docker image inspect "$BUILD_IMAGE" >/dev/null 2>&1 || {
@@ -23,13 +23,13 @@ docker volume inspect "$BUILD_VOLUME" >/dev/null 2>&1 || {
 }
 
 mkdir -p "$ROOT/build"
-WORK=$(mktemp -d "$ROOT/build/gbos-fp.XXXXXX")
+WORK=$(mktemp -d "$ROOT/build/dessert-fp.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$WORK/libs"
 PARTS_UID=$(id -u):$(id -g)
 
 docker run --rm --pull=never --user "$PARTS_UID" \
-  -v "$PARTS:/parts:ro" -v "$WORK:/work" gbos-erofs \
+  -v "$PARTS:/parts:ro" -v "$WORK:/work" dessert-erofs \
   /bin/sh -ec '
     mkdir -p /work/system /work/runtime-apex /work/runtime
     fsck.erofs --extract=/work/system --force /parts/system_a.img >/dev/null
@@ -45,7 +45,7 @@ docker run --rm --pull=never --user "$PARTS_UID" \
 docker run --rm --pull=never --user "$PARTS_UID" \
   -v "$ROOT:/src" -v "$WORK/libs:/libs:ro" -v "$BUILD_VOLUME:/build:ro" \
   -w /src/fingerprint \
-  -e CLANG_DIR="$CLANG_DIR" -e LIB_DIR=/libs -e OUTPUT=/src/usb/gbos_fp \
+  -e CLANG_DIR="$CLANG_DIR" -e LIB_DIR=/libs -e OUTPUT=/src/usb/dessert_fp \
   "$BUILD_IMAGE" bash ./build.sh
 
-[ -s "$ROOT/usb/gbos_fp" ] || { echo "fingerprint HAL build produced no binary" >&2; exit 1; }
+[ -s "$ROOT/usb/dessert_fp" ] || { echo "fingerprint HAL build produced no binary" >&2; exit 1; }

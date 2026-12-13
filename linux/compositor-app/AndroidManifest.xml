@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- gbOS86: org.gbos86.wayland "gbOS Linux apps", an ordinary app (Google's platform key is not ours). gbos-linuxd
+<!-- Project Dessert x86: org.dessert86.wayland "Dessert Linux apps", an ordinary app (Google's platform key is not ours). dessert-linuxd
      answers it because hook.sh names it as the compositor package, and gives this app's uid the Wayland folder
-     /data/misc/gbos-wayland/<user>. Upstream (CapivaOS):
+     /data/misc/dessert-wayland/<user>. Upstream (CapivaOS):
      Linux apps: the Wayland compositor of LineageOS for PCs. Every Linux window is its own Activity
      (own task, freeform, Android's caption); the launcher entry lists the containers' apps.
      System uid: pc-containerd only talks to root and the system uid of each user (uid % 100000 == 1000),
@@ -24,7 +24,7 @@
     <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
 
     <!-- Linux apps made for a terminal open in a new Terminal tab (PcTerminal's RunActivity). -->
-    <uses-permission android:name="org.gbos86.linux.permission.RUN" />
+    <uses-permission android:name="org.dessert86.linux.permission.RUN" />
 
     <!-- The containers' microphone (MicIn): recorded only while a Linux app captures, with Android's indicator. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -37,15 +37,15 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
 
-    <!-- gbOS86: who may start CompositorService: apps signed with this app's key (gbOS Linux). gbOS Linux declares it
+    <!-- Project Dessert x86: who may start CompositorService: apps signed with this app's key (Dessert Linux). Dessert Linux declares it
          too, so it is granted whichever of the two apps is installed first. -->
     <permission
-        android:name="org.gbos86.wayland.permission.START_COMPOSITOR"
+        android:name="org.dessert86.wayland.permission.START_COMPOSITOR"
         android:protectionLevel="signature" />
 
     <!-- SystemUI shows the containers' tray icons through TrayService. -->
     <permission
-        android:name="org.gbos86.wayland.permission.TRAY"
+        android:name="org.dessert86.wayland.permission.TRAY"
         android:protectionLevel="signature" />
 
     <application
@@ -71,8 +71,8 @@
             </intent-filter>
         </activity>
 
-        <!-- gbOS86: CapivaOS declared 39 more launcher aliases (LinuxApps1-39) to hold more shortcuts, which its own
-             Launcher3 hid. Google's launcher showed each as a "gbOS Linux apps" icon, so they are gone: the shortcuts
+        <!-- Project Dessert x86: CapivaOS declared 39 more launcher aliases (LinuxApps1-39) to hold more shortcuts, which its own
+             Launcher3 hid. Google's launcher showed each as a "Dessert Linux apps" icon, so they are gone: the shortcuts
              (long press on the icon) hold what ShortcutManager allows for one activity, and this screen lists every app. -->
         <!-- One per Linux window (xdg_toplevel), each in its own task. -->
         <activity
@@ -261,7 +261,7 @@
         <!-- A picture copied in a Linux app, handed to Android's clipboard as a content URI. -->
         <provider
             android:name=".ClipProvider"
-            android:authorities="org.gbos86.wayland.clip"
+            android:authorities="org.dessert86.wayland.clip"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -271,26 +271,26 @@
         <!-- The Linux apps that open a file type, for Files' "Open with" (LinuxAppsProvider). -->
         <provider
             android:name=".LinuxAppsProvider"
-            android:authorities="org.gbos86.wayland.apps"
+            android:authorities="org.dessert86.wayland.apps"
             android:exported="true"
             android:readPermission="android.permission.ACCESS_SHORTCUTS" />
 
         <provider
             android:name=".OpenProvider"
-            android:authorities="org.gbos86.wayland.open"
+            android:authorities="org.dessert86.wayland.open"
             android:exported="true" />
 
-        <!-- gbOS86: exported for gbOS Linux (org.gbos86.linux), whose terminal starts it when a shell opens. Not
+        <!-- Project Dessert x86: exported for Dessert Linux (org.dessert86.linux), whose terminal starts it when a shell opens. Not
              exported, a start from that other app was answered "not found" (boot 72). Signature only. -->
         <service
             android:name=".CompositorService"
             android:exported="true"
-            android:permission="org.gbos86.wayland.permission.START_COMPOSITOR" />
+            android:permission="org.dessert86.wayland.permission.START_COMPOSITOR" />
 
         <service
             android:name=".TrayService"
             android:exported="true"
-            android:permission="org.gbos86.wayland.permission.TRAY" />
+            android:permission="org.dessert86.wayland.permission.TRAY" />
 
         <receiver
             android:name=".BootReceiver"
@@ -301,8 +301,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- gbOS86: the GPU self-test at boot (linux/linux_check.sh, as root, through am broadcast): its report goes to logcat
-             under gbos-gpu and into logs/boot-N/linux.txt. Only callers holding DUMP (shell, root) can send it. -->
+        <!-- Project Dessert x86: the GPU self-test at boot (linux/linux_check.sh, as root, through am broadcast): its report goes to logcat
+             under dessert-gpu and into logs/boot-N/linux.txt. Only callers holding DUMP (shell, root) can send it. -->
         <receiver
             android:name=".GpuProbeReceiver"
             android:exported="true"

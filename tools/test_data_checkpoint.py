@@ -4,9 +4,9 @@ against the real kernel in QEMU, over several starts that share one disk.
 
     tools/test_data_checkpoint.py [--kernel usb/out/BOOTX64.EFI]        prints DATA_CHECKPOINT_TEST_PASS
 
-Disk 1 is a partitioned NVMe disk whose partition 1 is GBOS_DATA (ext4 made here). Disk 2 holds the GBOSSYS side (update/, the
+Disk 1 is a partitioned NVMe disk whose partition 1 is DESSERT_DATA (ext4 made here). Disk 2 holds the DESSERTSYS side (update/, the
 tool, data_checkpoint.sh) so the records survive from one start to the next. Each start runs what stage0 runs: hook.sh's two calls
-(gbos_dcp_settle, gbos_dcp_arm), then stage0_init.sh's own `mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data`. dmctl is
+(dessert_dcp_settle, dessert_dcp_arm), then stage0_init.sh's own `mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data`. dmctl is
 Google's own: system_a.img (default lapis/parts of the main checkout, never in git) is a third disk mounted at /new and dmctl is
 stage0_init.sh's dmctl() line, as on the laptop (lab 75 failed there on dmctl's argument form, which a stand-in had accepted).
 Without the image (--system none) a strict stand-in checks Android's grammar instead. Everything else is the shipped code.
@@ -31,10 +31,10 @@ STEP=$(arg dcstep)
 # the two disks by serial (the kernel may number them either way)
 NC=$(arg dcdisks)
 for i in $(seq 1 100); do mdev -s; ls /dev/nvme?n1p1 >/dev/null 2>&1 && [ $(ls /sys/class/nvme | wc -l) = $NC ] && break; sleep 0.1; done
-for c in /sys/class/nvme/nvme*; do case $(cat $c/serial) in DATA*) DD=${c##*/}n1;; GBOS*) GD=${c##*/}n1;; SYS*) SD=${c##*/}n1;; esac; done
-DATA=/dev/${DD}p1; echo "DC_DISKS data=$DATA gbos=/dev/$GD"
+for c in /sys/class/nvme/nvme*; do case $(cat $c/serial) in DATA*) DD=${c##*/}n1;; DESSERT*) GD=${c##*/}n1;; SYS*) SD=${c##*/}n1;; esac; done
+DATA=/dev/${DD}p1; echo "DC_DISKS data=$DATA dessert=/dev/$GD"
 mount -t ext4 /dev/$GD /g || { echo "DC_ERROR g"; poweroff -f; }
-G=/g/gbos; L=/g/logs; mkdir -p $L $G/update; FROM=nvme; N=$(arg dcboot)
+G=/g/dessert; L=/g/logs; mkdir -p $L $G/update; FROM=nvme; N=$(arg dcboot)
 log() { echo "LOG $*"; }
 mkdir -p /dev/mapper; [ -c /dev/mapper/control ] || mknod /dev/mapper/control c 10 236; [ -c /dev/device-mapper ] || mknod -m 600 /dev/device-mapper c 10 236
 if [ -n "$SD" ]; then
@@ -59,8 +59,8 @@ case $STEP in
     mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data && echo extra > /new/data/extra && sync && echo "DC_M $(man)" && umount /new/data;;
   *)
     . $G/data_checkpoint.sh
-    gbos_dcp_settle; echo "DC_SETTLE_RC $?"
-    gbos_dcp_arm
+    dessert_dcp_settle; echo "DC_SETTLE_RC $?"
+    dessert_dcp_arm
     mount -t ext4 -o noatime,nosuid,nodev $DATA /new/data || echo "DC_ERROR mount"
     grep " /new/data " /proc/mounts | sed 's/^/DC_MOUNT /'
     echo "DC_M $(man)"
@@ -71,7 +71,7 @@ case $STEP in
     for b in /sys/block/dm-*; do [ -f $b/bow/state ] && echo "DC_BOW $(cat $b/dm/name) $(cat $b/bow/state)"; done
     umount /new/data;;
 esac
-/gbos-bowrestore status $DATA | sed 's/^/DC_STATUS /'
+/dessert-bowrestore status $DATA | sed 's/^/DC_STATUS /'
 for f in data-checkpoint data-protected data-action; do [ -f $G/update/$f ] && echo "DC_FILE $f $(cat $G/update/$f | tr '\n' ' ')"; done
 umount /g; sync
 echo DC_DONE
@@ -82,7 +82,7 @@ poweroff -f
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--kernel', default=str(ROOT / 'usb' / 'out' / 'BOOTX64.EFI'))
-    ap.add_argument('--busybox', default='/home/david/gbos-x86/build/gbossys12/files/busybox')
+    ap.add_argument('--busybox', default='/home/david/project-dessert-x86/build/dessertsys12/files/busybox')
     main_co = pathlib.Path(subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                           capture_output=True, text=True).stdout.strip() or ROOT / '.git').parent
     ap.add_argument('--system', default=str(main_co / 'lapis' / 'parts' / 'system_a.img'), help="Google's system_a.img, or none")
@@ -96,7 +96,7 @@ def main():
         subprocess.run(['gcc', '-O2', '-static', '-o', str(W / 'dmcreate'), str(W / 'dmcreate.c')], check=True)
         files = [('bin', b'', 0o40755, 0, 0), ('dev', b'', 0o40755, 0, 0), ('dev/console', b'', 0o20600, 5, 1),
                  ('bin/busybox', pathlib.Path(a.busybox).read_bytes(), 0o100755, 0, 0),
-                 ('gbos-bowrestore', (W / 'bowrestore').read_bytes(), 0o100755, 0, 0),
+                 ('dessert-bowrestore', (W / 'bowrestore').read_bytes(), 0o100755, 0, 0),
                  ('dmcreate', (W / 'dmcreate').read_bytes(), 0o100755, 0, 0), ('init', INIT.encode(), 0o100755, 0, 0)]
         dl = [l for l in (ROOT / 'usb' / 'stage0_init.sh').read_text().splitlines() if l.startswith('dmctl() {')]
         assert len(dl) == 1, 'stage0_init.sh: no single dmctl() line'
@@ -115,9 +115,9 @@ def main():
             subprocess.run(['dd', 'if=%s' % (W / 'fs.tmp'), 'of=%s' % data, 'bs=1M', 'seek=1', 'conv=notrunc', 'status=none'], check=True)
             os.unlink(W / 'fs.tmp')
             gd = W / 'gsrc'; shutil.rmtree(gd, ignore_errors=True)
-            (gd / 'gbos' / 'update').mkdir(parents=True); (gd / 'gbos' / 'installer' / 'bin').mkdir(parents=True)
-            shutil.copy(ROOT / 'usb' / 'data_checkpoint.sh', gd / 'gbos' / 'data_checkpoint.sh')
-            shutil.copy(W / 'bowrestore', gd / 'gbos' / 'installer' / 'bin' / 'gbos-bowrestore')
+            (gd / 'dessert' / 'update').mkdir(parents=True); (gd / 'dessert' / 'installer' / 'bin').mkdir(parents=True)
+            shutil.copy(ROOT / 'usb' / 'data_checkpoint.sh', gd / 'dessert' / 'data_checkpoint.sh')
+            shutil.copy(W / 'bowrestore', gd / 'dessert' / 'installer' / 'bin' / 'dessert-bowrestore')
             shutil.copy(ROOT / 'usb' / 'sysupdate.sh', gd / 'sysupdate.sh')
             with open(g, 'wb') as f:
                 f.truncate(16 << 20)
@@ -126,13 +126,13 @@ def main():
 
         def start(data, g, step, boot, state=None, action=None, minmb=8):
             # the engine's part, done here between starts: update/state, update/data-action (debugfs writes into disk 2)
-            cmds = ['rm /gbos/update/state', 'rm /gbos/update/data-action']
+            cmds = ['rm /dessert/update/state', 'rm /dessert/update/data-action']
             tmp = W / 'st.tmp'
             if state:
-                tmp.write_text('gbos86-update-state 1\nphase=trying\nset=%s\ntries=%d\nboots=%s\n' % state)
-                cmds.append('write %s /gbos/update/state' % tmp)
+                tmp.write_text('dessert86-update-state 1\nphase=trying\nset=%s\ntries=%d\nboots=%s\n' % state)
+                cmds.append('write %s /dessert/update/state' % tmp)
             if action:
-                (W / 'act.tmp').write_text(action + '\n'); cmds.append('write %s /gbos/update/data-action' % (W / 'act.tmp'))
+                (W / 'act.tmp').write_text(action + '\n'); cmds.append('write %s /dessert/update/data-action' % (W / 'act.tmp'))
             subprocess.run(['debugfs', '-w', '-f', '-', str(g)], input='\n'.join(cmds) + '\n', text=True, capture_output=True)
             def q(p):
                 return '/q/' + os.path.basename(p)
@@ -140,11 +140,11 @@ def main():
             if sysimg:
                 vols += ['-v', '%s:/s:ro' % sysimg.parent]
                 sysargs = ['-drive', 'file=/s/%s,if=none,id=d2,format=raw,readonly=on' % sysimg.name, '-device', 'nvme,drive=d2,serial=SYS']
-            cmd = ['docker', 'run', '--rm', '--network', 'none'] + vols + ['gbos-qemu', 'qemu-system-x86_64', '-machine', 'q35',
+            cmd = ['docker', 'run', '--rm', '--network', 'none'] + vols + ['dessert-qemu', 'qemu-system-x86_64', '-machine', 'q35',
                    '-cpu', 'max', '-m', '1024', '-smp', '2', '-nographic', '-no-reboot', '-nic', 'none', '-kernel', q(W / 'kernel.efi'),
                    '-initrd', q(W / 'rd.cpio'),
                    '-drive', 'file=%s,if=none,id=d0,format=raw,cache=unsafe' % q(data), '-device', 'nvme,drive=d0,serial=DATA',
-                   '-drive', 'file=%s,if=none,id=d1,format=raw,cache=unsafe' % q(g), '-device', 'nvme,drive=d1,serial=GBOS'] + sysargs + [
+                   '-drive', 'file=%s,if=none,id=d1,format=raw,cache=unsafe' % q(g), '-device', 'nvme,drive=d1,serial=DESSERT'] + sysargs + [
                    '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=4 rdinit=/init dcstep=%s dcboot=%d dcmin=%d dcdisks=%d'
                    % (step, boot, minmb, 3 if sysimg else 2)]
             out = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=1800).stdout
@@ -172,7 +172,7 @@ def main():
         d, g = make_disks('rb')
         o1 = start(d, g, 'try', 5, state=(S, 1, '5'))
         A, B = v(o1, 'DC_M'), v(o1, 'DC_W')
-        started = 'data checkpoint: started on /dev/nvme' in o1 and 'dm-0' in v(o1, 'DC_MOUNT') and v(o1, 'DC_BOW') == 'gbos-data 1'
+        started = 'data checkpoint: started on /dev/nvme' in o1 and 'dm-0' in v(o1, 'DC_MOUNT') and v(o1, 'DC_BOW') == 'dessert-data 1'
         rec = v(o1, 'DC_FILE data-checkpoint')
         o2 = start(d, g, 'after', 6, action='restore')
         report('rollback', started and v(o2, 'DC_M') == A and A != B and 'restore (the update was rolled back)' in o2
@@ -182,7 +182,7 @@ def main():
         d, g = make_disks('rt')
         o1 = start(d, g, 'try', 5, state=(S, 1, '5')); A = v(o1, 'DC_M')
         o2 = start(d, g, 'try2', 6, state=(S, 2, '5 6'))
-        again = v(o2, 'DC_M') == A and 'trying again from the data before it' in o2 and v(o2, 'DC_BOW') == 'gbos-data 1'
+        again = v(o2, 'DC_M') == A and 'trying again from the data before it' in o2 and v(o2, 'DC_BOW') == 'dessert-data 1'
         o3 = start(d, g, 'after', 7, action='restore')
         report('failed try retried, then rolled back', again and v(o3, 'DC_M') == A and v(o2, 'DC_FILE data-protected') == '5 6' and fsck(d),
                'second try started from the data before the first: %s; after rollback: %s' % (again, 'before the tries' if v(o3, 'DC_M') == A else 'WRONG'))
@@ -190,7 +190,7 @@ def main():
         d, g = make_disks('ok')
         o1 = start(d, g, 'tryok', 5, state=(S, 1, '5')); B = v(o1, 'DC_W')
         o2 = start(d, g, 'after', 6)
-        report('confirmed by boot-ok', 'data checkpoint committed (dm-0)' in o1 and v(o1, 'DC_BOW') == 'gbos-data 2' and v(o2, 'DC_M') == B
+        report('confirmed by boot-ok', 'data checkpoint committed (dm-0)' in o1 and v(o1, 'DC_BOW') == 'dessert-data 2' and v(o2, 'DC_M') == B
                and 'no checkpoint left' in o2 and not v(o2, 'DC_FILE data-checkpoint') and fsck(d), 'kept the try\'s data: %s' % (v(o2, 'DC_M') == B))
         # 4. an older set mounts /data in between: a later restore request is refused (kept instead)
         d, g = make_disks('pl')

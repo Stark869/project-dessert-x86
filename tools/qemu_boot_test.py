@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""qemu_boot_test.py: boot the whole gbOS86 system (shipped kernel, stage0, hook.sh, Google's Android) in QEMU, to catch a broken
+"""qemu_boot_test.py: boot the whole Project Dessert x86 system (shipped kernel, stage0, hook.sh, Google's Android) in QEMU, to catch a broken
 boot before a stick test on the laptop.
 
     tools/qemu_boot_test.py [--usb DIR] [--image IMG] [--timeout S] [--mem MB] [--keep]
@@ -7,21 +7,21 @@ boot before a stick test on the laptop.
 What it does:
   1. kernel/qemu-gpu/build.sh: virtio-gpu.ko for the shipped kernel (the laptop kernel has no virtual GPU driver; Google's gralloc
      has a virtio-gpu backend). Only the test's copy of the stick tree gets it (modules/.../extra, depmod); usb/ is unchanged.
-  2. tools/make_gbos86_image.sh --type looper (persistent image: GBOSSYS + /metadata + /data, MODE=boot, DEBUG_LOGS=1), or --image.
-  3. QEMU (gbos-qemu docker image, KVM needed): q35, -cpu host, virtio-gpu, the image as an NVMe disk, usb keyboard/tablet, no network,
+  2. tools/make_dessert86_image.sh --type looper (persistent image: DESSERTSYS + /metadata + /data, MODE=boot, DEBUG_LOGS=1), or --image.
+  3. QEMU (dessert-qemu docker image, KVM needed): q35, -cpu host, virtio-gpu, the image as an NVMe disk, usb keyboard/tablet, no network,
      the kernel from usb/out/BOOTX64.EFI.
-  4. Reads the guest's own logs on GBOSSYS while it runs (mtools, read-only) until init processes sys.boot_completed=1.
+  4. Reads the guest's own logs on DESSERTSYS while it runs (mtools, read-only) until init processes sys.boot_completed=1.
 Checks: boot completed in time; the running kernel is usb/out's; hook's PATCH-STATUS has 0 not applied; software rendering chose
 SwiftShader on virtio-gpu; system_server started once; no "FATAL EXCEPTION IN SYSTEM PROCESS"; the screen is not black (screendump).
-Prints QEMU_BOOT_TEST_PASS. Work folder: build/qemu-boot (logs/, screen.png). Needs docker with gbos-kbuild + gbos-ksrc (step 1),
-alpine (steps 2, 4), gbos-qemu, /dev/kvm, ~10 GB free and ~5 GB of RAM for the guest (default 4608 MB; WSL with 8 GB has 7).
+Prints QEMU_BOOT_TEST_PASS. Work folder: build/qemu-boot (logs/, screen.png). Needs docker with dessert-kbuild + dessert-ksrc (step 1),
+alpine (steps 2, 4), dessert-qemu, /dev/kvm, ~10 GB free and ~5 GB of RAM for the guest (default 4608 MB; WSL with 8 GB has 7).
 """
 import argparse, os, re, shutil, struct, subprocess, sys, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 W = os.path.join(ROOT, 'build', 'qemu-boot')
-NAME = 'gbos-qemu-boot'
+NAME = 'dessert-qemu-boot'
 FAIL = []
 
 
@@ -51,7 +51,7 @@ def gpt(img):
 
 
 def guest_file(img, off, path):
-    """A file from the guest's GBOSSYS (FAT) while it runs: read-only, may lag behind the guest's cache."""
+    """A file from the guest's DESSERTSYS (FAT) while it runs: read-only, may lag behind the guest's cache."""
     r = subprocess.run(['docker', 'run', '--rm', '-v', '%s:/q/i.img:ro' % img, 'alpine:latest', 'sh', '-c',
                         'apk add -q mtools >/dev/null 2>&1; echo \'drive x: file="/q/i.img" offset=%d\' > /tmp/m; '
                         'MTOOLSRC=/tmp/m mtype "x:%s"' % (off, path)], capture_output=True)
@@ -110,22 +110,22 @@ def main():
         for k in ('virtio-gpu.ko', 'virtio_dma_buf.ko'):
             shutil.copy(os.path.join(gpu, k), extra)
         run(['depmod', '-b', os.path.join(tree, 'modules'), rel])
-        print('== looper image (tools/make_gbos86_image.sh)', flush=True)
+        print('== looper image (tools/make_dessert86_image.sh)', flush=True)
         out = os.path.join(W, 'img')
-        env = dict(os.environ, GBOS_USB_SOURCE=tree, GBOS_CFG_SET='DEBUG_LOGS=1')
-        run(['sh', os.path.join(ROOT, 'tools', 'make_gbos86_image.sh'), '--type', 'looper', '--data-size', '16', out], env=env,
+        env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET='DEBUG_LOGS=1')
+        run(['sh', os.path.join(ROOT, 'tools', 'make_dessert86_image.sh'), '--type', 'looper', '--data-size', '16', out], env=env,
             stdout=open(os.path.join(W, 'image.log'), 'w'), stderr=subprocess.STDOUT)
         img = sorted(f for f in (os.path.join(out, x) for x in os.listdir(out)) if f.endswith('.img'))[-1]
     disk = os.path.join(W, 'run.img')
     run(['cp', '--sparse=always', img, disk])
-    off = gpt(disk)['GBOSSYS']
+    off = gpt(disk)['DESSERTSYS']
     shutil.copy(kernel, os.path.join(W, 'BOOTX64.EFI'))
     for f in ('serial.log', 'screen.ppm', 'screen.png'):
         if os.path.exists(os.path.join(W, f)):
             os.unlink(os.path.join(W, f))
     subprocess.run(['docker', 'rm', '-f', NAME], capture_output=True)
     print('== QEMU (%d MB, KVM, virtio-gpu, NVMe)' % a.mem, flush=True)
-    run(['docker', 'run', '-d', '--name', NAME, '--device', '/dev/kvm', '-v', '%s:/q' % W, 'gbos-qemu', 'qemu-system-x86_64',
+    run(['docker', 'run', '-d', '--name', NAME, '--device', '/dev/kvm', '-v', '%s:/q' % W, 'dessert-qemu', 'qemu-system-x86_64',
          '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', str(a.mem), '-smp', '4', '-vga', 'none', '-device', 'virtio-gpu-pci',
          '-display', 'none', '-drive', 'file=/q/run.img,if=none,id=nv,format=raw', '-device', 'nvme,drive=nv,serial=QEMU-NVME-0001',
          '-device', 'qemu-xhci', '-device', 'usb-kbd', '-device', 'usb-tablet', '-nic', 'none', '-kernel', '/q/BOOTX64.EFI',
@@ -137,21 +137,21 @@ def main():
             time.sleep(20)
             running = subprocess.run(['docker', 'inspect', '-f', '{{.State.Running}} {{.State.OOMKilled}}', NAME],
                                      capture_output=True, text=True).stdout.split()
-            kmsg = guest_file(disk, off, '/gbos/logs/boot-1/kmsg.log')
+            kmsg = guest_file(disk, off, '/dessert/logs/boot-1/kmsg.log')
             if 'processing action (sys.boot_completed=1)' in kmsg:
                 done = True
                 break
             if running[:1] != ['true']:
                 check('QEMU kept running', False, 'out of memory: lower --mem' if running[1:] == ['true'] else 'it stopped')
                 break
-            print('  %3d s: %s' % (time.time() - t0, 'Android starting' if 'gbos-stage0: hook:' in kmsg else 'stage0'), flush=True)
+            print('  %3d s: %s' % (time.time() - t0, 'Android starting' if 'dessert-stage0: hook:' in kmsg else 'stage0'), flush=True)
         check('boot completed (sys.boot_completed=1) in %d s' % (time.time() - t0), done)
         if done:
-            time.sleep(30)   # the home screen, and gbos_sync copies the logs
+            time.sleep(30)   # the home screen, and dessert_sync copies the logs
             frac = screendump(os.path.join(W, 'screen.png'))
             check('the screen shows something (%.0f %% of sampled pixels lit; build/qemu-boot/screen.png)' % (frac * 100), frac > 0.05)
-        stage0 = guest_file(disk, off, '/gbos/logs/boot-1/stage0-dmesg.txt')
-        logcat = ''.join(guest_file(disk, off, '/gbos/logs/boot-1/logcat.txt%s' % s) for s in ('.02', '.01', ''))
+        stage0 = guest_file(disk, off, '/dessert/logs/boot-1/stage0-dmesg.txt')
+        logcat = ''.join(guest_file(disk, off, '/dessert/logs/boot-1/logcat.txt%s' % s) for s in ('.02', '.01', ''))
         logs = os.path.join(W, 'logs')
         os.makedirs(logs, exist_ok=True)
         for n, t in (('kmsg.log', kmsg), ('stage0-dmesg.txt', stage0), ('logcat.txt', logcat)):

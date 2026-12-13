@@ -1,7 +1,7 @@
 #!/bin/busybox sh
 # PID 1 of modem/qemu_test.sh's guest (after thermal/qemu_init.sh): mounts Google's system, vendor and runtime APEX read-only,
-# declares the GNSS HAL with hook.sh's own gbos_gps_mounts (gps.sh here), runs Android's servicemanager, our HAL and a client.
-# Case fake: fake_modemd feeds NMEA. Case real: the real gbos_modemd (no modem in QEMU). Prints QEMU_* markers.
+# declares the GNSS HAL with hook.sh's own dessert_gps_mounts (gps.sh here), runs Android's servicemanager, our HAL and a client.
+# Case fake: fake_modemd feeds NMEA. Case real: the real dessert_modemd (no modem in QEMU). Prints QEMU_* markers.
 export PATH=/bin:/sbin
 /bin/busybox --install -s /bin
 mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t tmpfs tmpfs /dev
@@ -26,15 +26,15 @@ mount --rbind /dev $R/dev; mount -t proc proc $R/proc; mount -t sysfs sysfs $R/s
 mount -t selinuxfs selinuxfs $R/sys/fs/selinux 2>&1 || echo "QEMU_NOTE no selinuxfs"
 mount -t tmpfs tmpfs $R/data || fail data
 mkdir -p $R/dev/socket
-cp /gbos_gnss /gbos_modemd /gnss_test_client /gnss_test_props /fake_modemd $R/data/ && chmod 755 $R/data/*
+cp /dessert_gnss /dessert_modemd /gnss_test_client /gnss_test_props /fake_modemd $R/data/ && chmod 755 $R/data/*
 echo "QEMU_SYSTEM_READY"
 
 # hook.sh's GPS block, as the laptop runs it on /new
 log() { echo "QEMU_HOOKLOG $*"; }
 . /gps.sh
-GBOS_GPS_RC=queued
+DESSERT_GPS_RC=queued
 grep -c 'unavailable-feature name="android.hardware.location.gps"' $R/system/etc/permissions/features.xml | sed 's/^/QEMU_FEATURE_UNAVAILABLE_BEFORE /'
-gbos_gps_mounts $R /tmp/gbos-vintf; echo "QEMU_MOUNTS_RC $?"
+dessert_gps_mounts $R /tmp/dessert-vintf; echo "QEMU_MOUNTS_RC $?"
 ls $R/vendor/etc/vintf/manifest | wc -l | sed 's/^/QEMU_VINTF_FILES /'
 grep -c 'unavailable-feature name="android.hardware.location.gps"' $R/system/etc/permissions/features.xml | sed 's/^/QEMU_FEATURE_UNAVAILABLE_AFTER /'
 grep -c '<feature name="android.hardware.location.gps" />' $R/system/etc/permissions/features.xml | sed 's/^/QEMU_FEATURE_GPS /'
@@ -45,7 +45,7 @@ chroot $R /data/gnss_test_props && echo "QEMU_PROPS_OK" || echo "QEMU_NOTE prope
 chroot $R /system/bin/servicemanager &
 sleep 3
 kill -0 $! 2>/dev/null && echo "QEMU_SERVICEMANAGER_UP" || fail "servicemanager exited"
-chroot $R /data/gbos_gnss &
+chroot $R /data/dessert_gnss &
 HAL=$!
 
 echo "QEMU_CASE_BEGIN fake"
@@ -59,13 +59,13 @@ echo "QEMU_CASE_END fake"
 
 echo "QEMU_CASE_BEGIN real"
 rm -f $R/dev/socket/pc_modemd
-chroot $R /data/gbos_modemd &
+chroot $R /data/dessert_modemd &
 D=$!
 sleep 2
 kill -0 $D 2>/dev/null && echo "QEMU_MODEMD_UP" || echo "QEMU_MODEMD_DIED"
 GNSS_TEST_SECONDS=3 timeout 60 chroot $R /data/gnss_test_client
 echo "QEMU_CLIENT_EXIT $?"
-timeout 20 chroot $R /data/gbos_modemd --report | sed 's/^/REPORT /'
+timeout 20 chroot $R /data/dessert_modemd --report | sed 's/^/REPORT /'
 kill $D; wait $D 2>/dev/null
 echo "QEMU_CASE_END real"
 kill -0 $HAL 2>/dev/null && echo "QEMU_HAL_ALIVE" || echo "QEMU_HAL_DIED"

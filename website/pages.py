@@ -1,4 +1,4 @@
-"""HTML for gbos86.com. Everything user-supplied goes through html.escape (e())."""
+"""HTML for TODO-DOMAIN. Everything user-supplied goes through html.escape (e())."""
 import html, os, re, time, urllib.parse
 import laptops
 
@@ -72,8 +72,8 @@ NAV = [('docs', 'Install &amp; Docs', '/docs'), ('hardware', 'Hardware', '/hardw
 
 
 def layout(req, title, body, desc='', nav=''):
-    full = 'gbOS86' if title.startswith('gbOS86') else title + ' | gbOS86'
-    desc = desc or 'gbOS86: GooglebookOS for non-Google PCs. Patched, with hardware detection for Intel 6th-gen and newer laptops.'
+    full = 'Project Dessert x86' if title.startswith('Project Dessert x86') else title + ' | Project Dessert x86'
+    desc = desc or 'Project Dessert x86: GooglebookOS for non-Google PCs. Patched, with hardware detection for Intel 6th-gen and newer laptops.'
     links = ''.join('<a href="%s"%s>%s</a>' % (u, ' class="on"' if k == nav else '', t) for k, t, u in NAV)
     if req.user:
         acct = ('<a class="user" href="/u/%s">%s</a>%s<form method="post" action="/logout" class="inline">%s<button class="link">Log out</button></form>'
@@ -84,7 +84,7 @@ def layout(req, title, body, desc='', nav=''):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s</title><meta name="description" content="%s">
 <meta property="og:title" content="%s"><meta property="og:description" content="%s"><meta property="og:type" content="website">
-<meta property="og:image" content="https://gbos86.com/static/og.png"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://TODO-DOMAIN/static/og.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b5fff"><link rel="icon" href="/static/favicon.png"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/site.css?v=%s"></head><body>
 <header class="top"><div class="wrap bar">
@@ -93,22 +93,22 @@ def layout(req, title, body, desc='', nav=''):
 <nav class="main" id="nav">%s</nav>
 <div class="acct" id="acct">%s</div></div></header>
 <main class="wrap">%s</main>
-<footer><div class="wrap foot"><div><strong>gbOS86</strong> GooglebookOS for Non-Google PCs<br>
+<footer><div class="wrap foot"><div><strong>Project Dessert x86</strong> GooglebookOS for Non-Google PCs<br>
 <span class="mut">Community project. Not affiliated with or endorsed by Google. Android and Chrome are trademarks of Google LLC.</span></div>
-<div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a><a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
+<div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a><a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
 <script src="/static/site.js?v=%s" defer></script></body></html>''' % (e(full), e(desc), e(full), e(desc), CSS_V, links, acct, body.replace('<!--CAP-->', captcha()), JS_V)
 
 
-WELCOME_POST = '''Welcome to the gbOS86 community.
+WELCOME_POST = '''Welcome to the Project Dessert x86 community.
 
-gbOS86 runs Google's Googlebook OS on ordinary Intel laptops. It boots from a USB stick (live), installs to the internal SSD, or updates an existing install without touching your data.
+Project Dessert x86 runs Google's Googlebook OS on ordinary Intel laptops. It boots from a USB stick (live), installs to the internal SSD, or updates an existing install without touching your data.
 
-**What works today:** Intel 6th gen and newer, Intel graphics, boot-time hardware detection for Wi-Fi, Bluetooth, sound, touchpad, brightness and display. Twenty-one machines have been tried so far (Dell Latitude 5300, Acer Aspire Lite AL15-52, HP Envy 13, ThinkPad T470 and Intel NUC8BEH work; others partly or not yet): https://gbos86.com/hardware. Your reports matter.
+**What works today:** Intel 6th gen and newer, Intel graphics, boot-time hardware detection for Wi-Fi, Bluetooth, sound, touchpad, brightness and display. Twenty-one machines have been tried so far (Dell Latitude 5300, Acer Aspire Lite AL15-52, HP Envy 13, ThinkPad T470 and Intel NUC8BEH work; others partly or not yet): https://TODO-DOMAIN/hardware. Your reports matter.
 
 **How to help**
-- Read the install guide: https://gbos86.com/docs/install
+- Read the install guide: https://TODO-DOMAIN/docs/install
 - Post your laptop and your `hwdetect.txt` in Hardware Compatibility
-- Report bugs in Support with the logs from `gbos/logs/boot-N/`
+- Report bugs in Support with the logs from `dessert/logs/boot-N/`
 
 Be kind, be specific, attach logs.'''
 
@@ -123,10 +123,10 @@ def home(req, cats, latest, news, st):
 <section class="hero"><div class="hero-text">
 <p class="eyebrow">GooglebookOS for Non-Google PCs</p>
 <h1>Run Googlebook OS on the laptop you already own.</h1>
-<p class="lead">gbOS86 is a patched, hardware-detecting build of Google's Googlebook OS for Intel 6th-gen and newer laptops. Boot it from a USB stick, or install it to the SSD.</p>
-<div class="cta"><a class="btn" href="/docs/install">Install guide</a><a class="btn ghost" href="/hardware">Is my laptop supported?</a><a class="btn ghost" href="/forum">Community forum</a><a class="btn ghost" href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Join Discord</a><a class="btn ghost" href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">GitHub</a></div>
+<p class="lead">Project Dessert x86 is a patched, hardware-detecting build of Google's Googlebook OS for Intel 6th-gen and newer laptops. Boot it from a USB stick, or install it to the SSD.</p>
+<div class="cta"><a class="btn" href="/docs/install">Install guide</a><a class="btn ghost" href="/hardware">Is my laptop supported?</a><a class="btn ghost" href="/forum">Community forum</a><a class="btn ghost" href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Join Discord</a><a class="btn ghost" href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a></div>
 <ul class="chips"><li>SHA-NI / VNNI / GFNI / VAES patched</li><li>Auto-detects Wi-Fi, Bluetooth, sound, touchpad</li><li>Live USB, install or update</li></ul>
-</div><div class="hero-art"><img src="/static/logo.png" alt="gbOS86 logo: a laptop running Googlebook OS" width="420" height="420"></div></section>
+</div><div class="hero-art"><img src="/static/logo.png" alt="Project Dessert x86 logo: a laptop running Googlebook OS" width="420" height="420"></div></section>
 
 <section class="demo card"><div class="demo-text"><p class="eyebrow">Running on a Dell Latitude 5300</p><h2>See it running</h2>
 <p>Googlebook OS running on a Dell Latitude 5300 business laptop (Intel i5-8365U): the desktop and taskbar, the Bluetooth and Wi-Fi quick settings, the touchpad and keyboard.</p>
@@ -134,7 +134,7 @@ def home(req, cats, latest, news, st):
 <video controls preload="metadata" playsinline poster="/static/demo-poster.jpg" width="320" height="568"><source src="/static/demo.mp4" type="video/mp4">Your browser can't play this video. <a href="/static/demo.mp4">Download it</a>.</video></section>
 
 <section class="grid3">
-<div class="card"><h3>Patched for your CPU</h3><p>Google's OS expects instructions older chips lack. gbOS86 emulates them in the kernel and pre-patches the hot libraries, so boot and Play Store installs stay fast.</p></div>
+<div class="card"><h3>Patched for your CPU</h3><p>Google's OS expects instructions older chips lack. Project Dessert x86 emulates them in the kernel and pre-patches the hot libraries, so boot and Play Store installs stay fast.</p></div>
 <div class="card"><h3>Generic hardware support</h3><p>Every boot reads your devices and loads the right drivers: Intel, Realtek, MediaTek, Qualcomm and Broadcom Wi-Fi, Bluetooth, HDA and SOF audio, I2C and PS/2 touchpads, laptop hotkeys, backlight.</p></div>
 <div class="card"><h3>Safe to try</h3><p>Run it live from USB first. Installing erases the SSD only after you type its serial number on the laptop, and Update keeps your data.</p></div>
 </section>
@@ -221,7 +221,7 @@ def new_thread(req, cat, title, body, msg):
 
 
 def register(req, msg, name, email):
-    return ('<form class="card narrow" method="post" action="/register"><h1>Join gbOS86</h1>%s%s%s<label>Username<input name="name" value="%s" maxlength="24" required autocomplete="username"></label>'
+    return ('<form class="card narrow" method="post" action="/register"><h1>Join Project Dessert x86</h1>%s%s%s<label>Username<input name="name" value="%s" maxlength="24" required autocomplete="username"></label>'
             '<label>Email <span class="mut">(required, never shown)</span><input name="email" type="email" value="%s" maxlength="120" required autocomplete="email"></label>'
             '<label>Password<input name="password" type="password" minlength="10" required autocomplete="new-password"></label>'
             '<label>Repeat password<input name="password2" type="password" minlength="10" required autocomplete="new-password"></label>'
@@ -283,18 +283,18 @@ def guide(req):
 <h2 id="need">What you need</h2>
 <ul><li>A laptop with an <strong>Intel 6th-gen (Skylake) or newer CPU with AVX</strong> (many Celeron, Pentium and Atom chips have none and cannot run it) and Intel graphics. See <a href="/hardware">Hardware</a>.</li>
 <li>A <strong>USB stick of 8 GB or more</strong> (it will be erased).</li>
-<li>The gbOS86 image (<a href="/download">how to get it</a>) and a flashing tool: balenaEtcher, Rufus, or <code>dd</code>.</li>
+<li>The Project Dessert x86 image (<a href="/download">how to get it</a>) and a flashing tool: balenaEtcher, Rufus, or <code>dd</code>.</li>
 <li>For installing: a laptop with an <strong>internal NVMe SSD</strong> that you are happy to erase, and a backup of anything on it. Live mode touches nothing and works without NVMe.</li></ul>
 
 <h2 id="flash">1. Flash the stick</h2>
 <p>Write the whole <code>.img</code> file to the USB stick (not copy it as a file). With balenaEtcher: Flash from file, select the image, select the stick, Flash. With Rufus on Windows: select the stick and the image, START, and choose <b>DD Image mode</b> if it asks; cancel any Windows offer to format the stick afterwards (built it on Windows? see <a href="/docs/build-windows">Build on Windows</a>). On macOS or Linux:</p>
-<pre><code>sudo dd if=gbOS86.img of=/dev/rdiskN bs=4m   # macOS (check N with diskutil list)
-sudo dd if=gbOS86.img of=/dev/sdX bs=4M status=progress   # Linux</code></pre>
+<pre><code>sudo dd if=Dessert86.img of=/dev/rdiskN bs=4m   # macOS (check N with diskutil list)
+sudo dd if=Dessert86.img of=/dev/sdX bs=4M status=progress   # Linux</code></pre>
 
 <h2 id="boot">2. Boot it</h2>
 <ol><li>Plug the stick into the laptop and power on.</li><li>Press the boot-menu key (F12 on Dell and Lenovo, F9 on HP, Esc or F8 on Asus, F12 on Acer) and choose the USB stick (UEFI).</li>
 <li>In firmware settings, turn <strong>Secure Boot off</strong> if the stick will not start.</li></ol>
-<p>The gbOS86 menu appears with a 10 second timer:</p>
+<p>The Project Dessert x86 menu appears with a 10 second timer:</p>
 <table class="plain"><tr><td><b>1</b></td><td>Live from USB. Nothing is saved.</td></tr><tr><td><b>2</b></td><td>Install or update on the internal SSD.</td></tr><tr><td><b>3</b></td><td>Boot the installed system (default when one exists).</td></tr></table>
 
 <h2 id="live">3. Try it live</h2>
@@ -310,13 +310,13 @@ sudo dd if=gbOS86.img of=/dev/sdX bs=4M status=progress   # Linux</code></pre>
 
 <h2 id="trouble">If something is wrong</h2>
 <ul><li>Black screen or reboot loop on the stick: try another USB port (a USB 2.0 port is often more reliable), and check Secure Boot is off.</li>
-<li>Edit <code>gbos/gbos.cfg</code> on the stick from any computer: <code>HWDETECT=0</code> turns off auto-detection; <code>LOAD_I915=0</code> avoids the graphics driver if the screen freezes right after it loads; <code>RESOLUTION</code> and <code>DENSITY</code> change the UI size.</li>
-<li>Every boot writes logs to <code>gbos/logs/boot-N/</code> on the stick. <code>hwdetect.txt</code> lists your devices, which ones got a driver, and any missing firmware. Post it in the <a href="/forum/c/support">support forum</a>.</li></ul></div>'''
+<li>Edit <code>dessert/dessert.cfg</code> on the stick from any computer: <code>HWDETECT=0</code> turns off auto-detection; <code>LOAD_I915=0</code> avoids the graphics driver if the screen freezes right after it loads; <code>RESOLUTION</code> and <code>DENSITY</code> change the UI size.</li>
+<li>Every boot writes logs to <code>dessert/logs/boot-N/</code> on the stick. <code>hwdetect.txt</code> lists your devices, which ones got a driver, and any missing firmware. Post it in the <a href="/forum/c/support">support forum</a>.</li></ul></div>'''
 
 
 def hardware(req):
     return '''<div class="doc"><h1>Hardware</h1>
-<p class="lead">gbOS86 targets <strong>Intel 6th-gen (Skylake) and newer</strong> laptops with Intel graphics. At every boot it reads your devices and loads matching drivers.</p>
+<p class="lead">Project Dessert x86 targets <strong>Intel 6th-gen (Skylake) and newer</strong> laptops with Intel graphics. At every boot it reads your devices and loads matching drivers.</p>
 <div class="notice"><strong>Be realistic:</strong> twenty-one machines have been tried, eight of them fully working. Newer chips (Core Ultra, Wi-Fi 7) are the weak spot. Reports from your laptop make this table real: <a href="/forum/c/hardware">post yours</a>.</div>
 <h2 id="tested">Laptops people have tried</h2>
 ''' + laptops.table_html() + '''
@@ -336,19 +336,19 @@ def hardware(req):
 <h2>The ideal laptop</h2>
 <p>A 2018 to 2022 business laptop: <strong>Intel 8th to 11th gen, Intel UHD or Iris Xe graphics, 8 GB or more of RAM, NVMe SSD, 1080p panel, Intel Wi-Fi and Bluetooth, Intel HDA audio</strong>. Dell Latitude, Lenovo ThinkPad and HP EliteBook of that period are the most predictable.</p>
 <h2>Reporting your laptop</h2>
-<p>Boot the stick once, shut down, put it in another computer and open <code>gbos/logs/boot-N/hwdetect.txt</code>. Post it in <a href="/forum/c/hardware">Hardware Compatibility</a> with the model name and what works.</p></div>'''
+<p>Boot the stick once, shut down, put it in another computer and open <code>dessert/logs/boot-N/hwdetect.txt</code>. Post it in <a href="/forum/c/hardware">Hardware Compatibility</a> with the model name and what works.</p></div>'''
 
 
 def download(req):
-    return '''<div class="doc"><h1>Get gbOS86</h1>
-<div class="notice warn"><strong>Why there is no download button.</strong> The image contains Google's OS and Google libraries that we patch. Redistributing those is not ours to do, so gbOS86 ships as <em>tools</em>: you build the image yourself from Google's public recovery image. Everything we wrote is in the build tools.</div>
+    return '''<div class="doc"><h1>Get Project Dessert x86</h1>
+<div class="notice warn"><strong>Why there is no download button.</strong> The image contains Google's OS and Google libraries that we patch. Redistributing those is not ours to do, so Project Dessert x86 ships as <em>tools</em>: you build the image yourself from Google's public recovery image. Everything we wrote is in the build tools.</div>
 <h2>Build it in one command</h2>
-<pre><code>git clone https://github.com/linuxkid473/gbos-x86 &amp;&amp; cd gbos-x86
+<pre><code>git clone https://github.com/Stark869/project-dessert-x86 &amp;&amp; cd project-dessert-x86
 ./build.sh</code></pre>
-<p>The script asks before downloading anything, then: fetches Google's public recovery image (7.7 GB) and extracts only the six partitions gbOS86 needs, gets a small busybox, the kernel modules and the firmware, and assembles <code>dist/gbOS86-DATE.img</code> (about 6.7 GB). Flash it to a USB stick of 8 GB or more (balenaEtcher, Rufus or <code>dd</code>), boot it, and follow the <a href="/docs/install">install guide</a>. <code>./build.sh --dry-run</code> shows what it would download.</p>
+<p>The script asks before downloading anything, then: fetches Google's public recovery image (7.7 GB) and extracts only the six partitions Project Dessert x86 needs, gets a small busybox, the kernel modules and the firmware, and assembles <code>dist/Dessert86-DATE.img</code> (about 6.7 GB). Flash it to a USB stick of 8 GB or more (balenaEtcher, Rufus or <code>dd</code>), boot it, and follow the <a href="/docs/install">install guide</a>. <code>./build.sh --dry-run</code> shows what it would download.</p>
 <h2>On Windows</h2>
-<p>Install <a href="https://www.python.org/downloads/" rel="noopener" target="_blank">Python 3</a> (tick <em>Add python.exe to PATH</em>), get the source from <a href="https://github.com/Stark869/gbos86-lab" rel="noopener" target="_blank">gbOS86 lab</a>, the beta channel (<code>git clone https://github.com/Stark869/gbos86-lab</code>, or <b>Download ZIP</b> on its GitHub page) and run <code>build.cmd</code> in its folder. No WSL, Docker or administrator rights are needed. Step by step: <a href="/docs/build-windows">Build on Windows</a>.</p>
-<p>On a Mac or Linux, <code>./build.sh</code> needs Docker (running), Python 3 and about 35 GB free. On Windows, <code>build.cmd</code> needs only Python and the same disk space. The tools, the kernel patches and the full build notes are in the <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">open-source repository on GitHub</a>. It does not contain Google's OS images, which you download yourself; it does include the small set of patched Google libraries the build needs. Ask in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum or on Discord if you get stuck.</p>
+<p>Install <a href="https://www.python.org/downloads/" rel="noopener" target="_blank">Python 3</a> (tick <em>Add python.exe to PATH</em>), get the source from <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">Project Dessert x86 lab</a>, the beta channel (<code>git clone https://github.com/Stark869/project-dessert-x86</code>, or <b>Download ZIP</b> on its GitHub page) and run <code>build.cmd</code> in its folder. No WSL, Docker or administrator rights are needed. Step by step: <a href="/docs/build-windows">Build on Windows</a>.</p>
+<p>On a Mac or Linux, <code>./build.sh</code> needs Docker (running), Python 3 and about 35 GB free. On Windows, <code>build.cmd</code> needs only Python and the same disk space. The tools, the kernel patches and the full build notes are in the <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">open-source repository on GitHub</a>. It does not contain Google's OS images, which you download yourself; it does include the small set of patched Google libraries the build needs. Ask in the <a href="/forum/c/downloads">Downloads &amp; Builds</a> forum or on Discord if you get stuck.</p>
 <h2>What is inside</h2>
 <table class="spec"><tbody><tr><td>Kernel</td><td>Linux 6.18 (Android common), CPU-instruction emulation, Intel i915 with colour fixes, about 400 driver modules.</td></tr>
 <tr><td>Patched</td><td>libz and libcrypto without SHA-NI, bound before the first partition mounts so boot is not slowed by trapped instructions.</td></tr>
@@ -357,13 +357,13 @@ def download(req):
 
 
 def faq(req):
-    qa = [('Is this official?', 'No. gbOS86 is an independent community project and is not affiliated with or endorsed by Google.'),
+    qa = [('Is this official?', 'No. Project Dessert x86 is an independent community project and is not affiliated with or endorsed by Google.'),
           ('Will it work on my laptop?', 'If it has an Intel 6th-gen or newer CPU and Intel graphics, probably yes; see <a href="/hardware">Hardware</a>. Twenty-one machines have been tried (eight work fully; newer Core Ultra machines are the weak spot), see the <a href="/hardware#tested">list</a>. Try live mode first.'),
           ('Can I break my laptop?', 'Live mode writes nothing to the internal drive. Installing erases the internal drive, and only after you type its serial number on the laptop. Back up first.'),
-          ('Why is the first boot slow?', 'Google\'s OS uses CPU instructions older chips lack. The kernel emulates them, which costs time. gbOS86 patches the worst offenders and loads those patches before they can slow boot.'),
+          ('Why is the first boot slow?', 'Google\'s OS uses CPU instructions older chips lack. The kernel emulates them, which costs time. Project Dessert x86 patches the worst offenders and loads those patches before they can slow boot.'),
           ('Does Wi-Fi / Bluetooth / sound work?', 'On the Dell Latitude 5300 and the Acer Aspire Lite AL15-52, yes (the Acer needed firmware fixes that are now in the build). On Core Ultra machines Wi-Fi is the open problem. See the <a href="/hardware#tested">tested list</a> and send us your <code>hwdetect.txt</code>.'),
           ('Does suspend work?', 'Not yet.'),
-          ('Why can I not download the image?', 'It contains Google\'s OS and patched Google libraries. See <a href="/download">Get gbOS86</a>.'),
+          ('Why can I not download the image?', 'It contains Google\'s OS and patched Google libraries. See <a href="/download">Get Project Dessert x86</a>.'),
           ('Does it work on AMD or ARM?', 'Not supported. Intel x86 only. AMD Radeon graphics has an experimental software-rendering mode (slow, untested on hardware); AMD CPUs and ARM are not supported.'),
           ('How do I update?', 'Boot a newer stick, choose 2 (install or update), then Update. Your data is kept.'), ('Can I install on a SATA SSD?', 'Not yet. The installer only targets an internal NVMe drive. You can still run live from the USB stick.')]
     return '<div class="doc"><h1>FAQ</h1>' + ''.join('<details class="card"><summary>%s</summary><p>%s</p></details>' % (q, a) for q, a in qa) + '''
@@ -371,9 +371,9 @@ def faq(req):
 
 
 def about(req):
-    return '''<div class="doc"><h1>About gbOS86</h1>
+    return '''<div class="doc"><h1>About Project Dessert x86</h1>
 <p class="lead">GooglebookOS for Non-Google PCs.</p>
-<p>Googlebook OS is Google's laptop operating system, built on Android. It is made for Google's own hardware, with its own security chip, firmware and kernel. gbOS86 makes it start and run on ordinary Intel laptops by replacing the parts that depend on that hardware.</p>
+<p>Googlebook OS is Google's laptop operating system, built on Android. It is made for Google's own hardware, with its own security chip, firmware and kernel. Project Dessert x86 makes it start and run on ordinary Intel laptops by replacing the parts that depend on that hardware.</p>
 <h2>How it works</h2>
 <ul><li><strong>A different kernel.</strong> Linux 6.18 built for generic Intel laptops, with an emulator that handles CPU instructions older chips lack.</li>
 <li><strong>Binary patches.</strong> The libraries that execute those instructions most (zlib checksums and SHA-256 in libcrypto) are replaced by versions that do not need them, but only when the original file matches an exact checksum.</li>
@@ -381,14 +381,14 @@ def about(req):
 <li><strong>Hardware detection.</strong> At boot it reads every device ID, loads the matching driver and firmware, and writes a report.</li></ul>
 <h2>Status</h2>
 <p>Boots to the desktop, sign-in, Play Store, persistent data on the internal drive, and updates from a USB stick. Fully working on a Dell Latitude 5300, an Acer Aspire Lite AL15-52 and a ThinkPad T470; partly on newer machines (see the <a href="/hardware#tested">tested list</a>). Broad Intel support is new and needs your reports.</p>
-<h2>Contact</h2><p>Source code: <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">github.com/linuxkid473/gbos-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
+<h2>Contact</h2><p>Source code: <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">github.com/linuxkid473/project-dessert-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
 
 
 # ------------------------------------------------------------------ docs section
 def docs_index(req):
     import docs
     cards = ''.join('<a class="card doccard" href="/docs/%s"><h3>%s</h3><p class="mut">%s</p></a>' % (s, e(t), e(sm)) for s, t, sm, _ in docs.DOCS)
-    return ('<div class="pagehead"><div><h1>Install &amp; Docs</h1><p class="lead">Everything about gbOS86: installing it, how it works, and how to fix it when something is wrong.</p></div></div>'
+    return ('<div class="pagehead"><div><h1>Install &amp; Docs</h1><p class="lead">Everything about Project Dessert x86: installing it, how it works, and how to fix it when something is wrong.</p></div></div>'
             '<div class="grid3 docgrid">%s</div>' % cards)
 
 

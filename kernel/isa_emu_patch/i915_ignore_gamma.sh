@@ -7,7 +7,7 @@
 # features such as Night Light. Idempotent.
 set -e
 cd /build/src/drivers/gpu/drm/i915/display
-grep -q 'gbos: ignore userspace gamma' intel_display.c && { echo already; exit 0; }
+grep -q 'dessert: ignore userspace gamma' intel_display.c && { echo already; exit 0; }
 python3 - intel_display.c <<'EOF'
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -18,7 +18,7 @@ old = """	drm_property_replace_blob(&crtc_state->hw.degamma_lut,
 	drm_property_replace_blob(&crtc_state->hw.ctm,
 				  crtc_state->uapi.ctm);
 }"""
-new = """	/* gbos: ignore userspace gamma/degamma/CTM (kernel/isa_emu_patch/i915_ignore_gamma.sh). */
+new = """	/* dessert: ignore userspace gamma/degamma/CTM (kernel/isa_emu_patch/i915_ignore_gamma.sh). */
 	drm_property_replace_blob(&crtc_state->hw.degamma_lut, NULL);
 	drm_property_replace_blob(&crtc_state->hw.gamma_lut, NULL);
 	drm_property_replace_blob(&crtc_state->hw.ctm, NULL);
@@ -26,4 +26,4 @@ new = """	/* gbos: ignore userspace gamma/degamma/CTM (kernel/isa_emu_patch/i915
 assert s.count(old) == 1, "anchor mismatch"
 open(p, 'w').write(s.replace(old, new))
 EOF
-grep -n -B2 -A4 'gbos: ignore userspace gamma' intel_display.c
+grep -n -B2 -A4 'dessert: ignore userspace gamma' intel_display.c

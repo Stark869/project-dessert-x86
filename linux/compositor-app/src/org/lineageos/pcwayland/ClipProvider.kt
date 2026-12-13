@@ -42,7 +42,7 @@ class ClipProvider : ContentProvider() {
 
     companion object {
         const val DIR = "clips"
-        private const val AUTHORITY = "org.gbos86.wayland.clip"
+        private const val AUTHORITY = "org.dessert86.wayland.clip"
         private val NAME = Regex("clip-\\d+\\.png")
 
         fun uriOf(name: String): Uri = Uri.parse("content://$AUTHORITY/$name")

@@ -76,7 +76,7 @@ int32_t dataSpaceOf(uint32_t drmFormat, int32_t width, int32_t height);
 // Intel CCS) cannot travel through it.
 bool isSinglePlaneModifier(uint64_t modifier);
 
-// gbOS86: the RGB formats a gralloc buffer proves when it comes back through the importer, from the DRM format
+// Project Dessert x86: the RGB formats a gralloc buffer proves when it comes back through the importer, from the DRM format
 // its handle states (FormatInfo::handleFormat) and its modifier: a BGRA buffer proves ARGB8888 and XRGB8888.
 // Nothing for YUV, for modifiers with aux planes or for an unknown (INVALID) modifier.
 std::vector<FormatModifier> formatsProvenBy(uint32_t handleFormat, uint64_t modifier);

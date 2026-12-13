@@ -135,7 +135,7 @@ object TrayHub : NativeCompositor.TrayListener {
  * SystemUI keeps a copy of these values: change both together (README, "System tray").
  */
 object TrayContract {
-    const val PERMISSION = "org.gbos86.wayland.permission.TRAY"
+    const val PERMISSION = "org.dessert86.wayland.permission.TRAY"
 
     /** SystemUI to the service: replyTo gets [MSG_ITEMS] now and after every change. */
     const val MSG_REGISTER = 1

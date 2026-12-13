@@ -1,5 +1,5 @@
 #!/bin/sh
-# test_detect_hardware.sh: Unit tests for host hardware auto-detection & gbos.cfg tailoring
+# test_detect_hardware.sh: Unit tests for host hardware auto-detection & dessert.cfg tailoring
 # Run: sh tools/test_detect_hardware.sh
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -86,8 +86,8 @@ test_density "2560x1440" 220
 test_density "2880x1800" 240
 test_density "3840x2160" 320
 
-# 3. Test apply_hardware_config modifying gbos.cfg
-cp "$ROOT/usb/gbos.cfg" "$W/test.cfg"
+# 3. Test apply_hardware_config modifying dessert.cfg
+cp "$ROOT/usb/dessert.cfg" "$W/test.cfg"
 (
   . "$ROOT/tools/detect_hardware.sh"
   DETECTED_DEVICE_MODEL="Test ThinkPad X1"
@@ -105,7 +105,7 @@ cp "$ROOT/usb/gbos.cfg" "$W/test.cfg"
   grep -q '^RESOLUTION="2560x1440"$' "$W/test.cfg" || exit 3
   grep -q '^LOAD_I915=1$' "$W/test.cfg" || exit 4
   grep -q '^GPU_SOFTWARE=0$' "$W/test.cfg" || exit 5
-) && ok "apply_hardware_config: successfully updated gbos.cfg fields" || bad "apply_hardware_config failed"
+) && ok "apply_hardware_config: successfully updated dessert.cfg fields" || bad "apply_hardware_config failed"
 
 # 4. Test AVX2 check in hook.sh
 H="$ROOT/usb/hook.sh"

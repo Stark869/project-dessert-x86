@@ -1,7 +1,7 @@
 #include "android/presenter.h"
 
 #include <android/sync.h>
-#include <gbos_surface_control.h>  // gbOS86: setBufferWithRelease with NDK r27
+#include <dessert_surface_control.h>  // Project Dessert x86: setBufferWithRelease with NDK r27
 #include <log/log.h>
 #include <unistd.h>
 #include <wayland-server-core.h>

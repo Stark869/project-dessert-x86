@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Two small upstream fixes our 6.18.21 tree lacks. Run in gbos-kbuild:
+"""Two small upstream fixes our 6.18.21 tree lacks. Run in dessert-kbuild:
     python3 kernel/isa_emu_patch/upstream_fixes.py [KERNEL_SRC]        (default /build/src)
 Only btrtl.ko and intel-hid.ko change (no kernel image change). Idempotent; an anchor that is not found exactly once aborts
 without touching that file.
 
 1. btrtl: a failed read of the RTL_SEC_PROJ register jumps to err_free with ret still 0, so btrtl_initialize() returns
    ERR_PTR(0) = NULL, IS_ERR() is false and btrtl_setup_realtek() hands NULL to btrtl_download_firmware(): a NULL pointer
-   Oops while Bluetooth starts on a Realtek chip whose register read fails. Fix as in fukayatti/gbos-x86-port
+   Oops while Bluetooth starts on a Realtek chip whose register read fails. Fix as in fukayatti/project-dessert-x86-port
    (kernel/patches/0002-btrtl-fix-null-return-on-read-failure.patch): return the read's error. Not upstream yet.
 2. intel-hid: upstream c085d82613d5 "platform/x86: intel-hid: Protect ACPI notify handler against recursion" (Cc stable, in
    v7.2): ACPI notify handlers may run on several CPUs at once, so two tablet-mode events can both register the lazily
@@ -34,7 +34,7 @@ BTRTL = 'drivers/bluetooth/btrtl.c'
 edit(BTRTL,
      '\trc = btrtl_vendor_read_reg16(hdev, RTL_SEC_PROJ, reg_val);\n\tif (rc < 0)\n\t\tgoto err_free;\n',
      '\trc = btrtl_vendor_read_reg16(hdev, RTL_SEC_PROJ, reg_val);\n\tif (rc < 0) {\n'
-     '\t\t/* gbos: err_free returns ERR_PTR(ret) and ret is 0 here: the caller would use NULL */\n'
+     '\t\t/* dessert: err_free returns ERR_PTR(ret) and ret is 0 here: the caller would use NULL */\n'
      '\t\tret = rc;\n\t\tgoto err_free;\n\t}\n',
      'btrtl: return the RTL_SEC_PROJ read error, not NULL')
 

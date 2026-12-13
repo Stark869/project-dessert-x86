@@ -1,6 +1,6 @@
 # Peer project audit (2026-12-06)
 
-Similar projects on GitHub, and what we could import into gbOS86. Read from each project's README
+Similar projects on GitHub, and what we could import into Project Dessert x86. Read from each project's README
 (not their code, not tested here). "We have" was checked by grepping this repo.
 
 ## Projects looked at
@@ -11,7 +11,7 @@ Similar projects on GitHub, and what we could import into gbOS86. Read from each
 | [danbyumagic/gbrunch](https://github.com/danbyumagic/gbrunch) | Googlebook OS on Intel laptops via a Debian "toolbox" USB; one HP (Meteor Lake) tested | 103 |
 | [akari-sora/googlebook-anywhere](https://github.com/akari-sora/googlebook-anywhere) (main repo on GitLab) | Googlebook OS on Acer Spin 714 (KANO) Chromebooks, A/B slots, keep-data updater | 7 |
 | [merckhung/googlebook_image_rebuilder](https://github.com/merckhung/googlebook_image_rebuilder) | Googlebook OS rebuilt for ASUS CX34/CX54 and LG 15U50U | 20 |
-| [skylartaylor/gbos-vm](https://github.com/skylartaylor/gbos-vm) | Googlebook OS (ARM) in a GPU-accelerated VM on Apple Silicon | 274 |
+| [skylartaylor/dessert-vm](https://github.com/skylartaylor/dessert-vm) | Googlebook OS (ARM) in a GPU-accelerated VM on Apple Silicon | 274 |
 | [Giovix64/googlebook-nabu](https://github.com/Giovix64/googlebook-nabu) | Googlebook OS on Xiaomi Pad 5 (ARM) | 21 |
 | [mateusseiboth/android_device_pc_x86_64](https://github.com/mateusseiboth/android_device_pc_x86_64) ("CapivaOS") | **LineageOS 24 (Android 17) for x86_64 PCs**, Googlebook-style desktop, Mesa, own installer + updater | 481 |
 | [BlissRoms-x86](https://github.com/BlissRoms-x86) / [Android-Generic](https://github.com/Android-Generic) | BlissOS and Android-Generic (LineageOS/AOSP based x86 builds): Mesa, VA-API, iptsd, ALSA UCM, firmware | — |
@@ -29,7 +29,7 @@ Similar projects on GitHub, and what we could import into gbOS86. Read from each
 | 5 | **minigbm rebuilt from source** with amdgpu/nouveau/any-Xe backends (Lineage PC: `gbm_mesa` + AIDL allocator, aligned NV12/YV12 strides) | Churro `gfx-minigbm`, Lineage PC `external_minigbm` | We patch Google's binary (komeda backend answers to `amdgpu`). A real backend may fix the AMD red-square pointer and video/camera stride problems | Medium |
 | 6 | **nouveau + NVK** for NVIDIA machines with no iGPU | Churro `gpu-nouveau` | NVIDIA is listed as not covered | Medium, no test hardware |
 | 7 | **VA-API hardware video decode** (Mesa radeonsi video; Intel media-driver + ffmpeg Codec2 plugins) | Churro, Android-Generic (`hardware_intel_common_media-driver`, `external_stagefright-plugins`) | HEVC clips fail in Photos on AMD (software HEVC decoder). Check first what Google's own Intel codec HAL does on Gen9 | Large |
-| 8 | **Dark-wake filter** (`gbos_wakefilter.ko`: drops the power-button `KEY_WAKEUP` sent on every dark wake from s2idle) | googlebook-anywhere | Screen lighting up by itself after lid close. Check `sleepdiag` logs on the 7320 for this pattern before importing | Small |
+| 8 | **Dark-wake filter** (`dessert_wakefilter.ko`: drops the power-button `KEY_WAKEUP` sent on every dark wake from s2idle) | googlebook-anywhere | Screen lighting up by itself after lid close. Check `sleepdiag` logs on the 7320 for this pattern before importing | Small |
 | 9 | **Full boot test in QEMU at build/release time** (boot to Android, framework boot completed, no system_server restarts) | anywhere `builder/build.sh`, rebuilder `--boot-check`, Churro `tools/qemu-test.sh` | Ours test the ISA emulator and SwiftShader, not a whole boot. Would catch a broken `hook.sh` before a stick test | Medium |
 | 10 | **Secure Boot via shim + MOK** (signed GRUB/kernel, user enrolls key in MokManager) | LineageOS PC `iso/build_iso.py` | Users must turn Secure Boot off today; dual-boot users with BitLocker would prefer not to | Medium |
 | 11 | **Touchpad defaults**: learn the real pad size when the driver reports a smaller one, tap-drag on, bottom-right corner = right click | Churro (`--stock-touchpad` to keep Google's) | Common complaints on non-Google touchpads | Small |
@@ -58,7 +58,7 @@ on hardware.
 
 #3 Google delta OTA: done. `tools/ota_check.py` asks Google's update server (check-in with fingerprint, build time and
 device only; no IMEI/MAC/serial, owner's decision), `tools/ota_apply.py` applies the package with AOSP's `ota_extractor`.
-Follow-up: the Updater app uses Google's delta too (`GoogleDelta.java`, a signed `gbos86-google-delta.feed` from
+Follow-up: the Updater app uses Google's delta too (`GoogleDelta.java`, a signed `dessert86-google-delta.feed` from
 `tools/google_delta_feed.py`, runtime `usb/installer/ota`), ~120 MB instead of the 7.7 GB recovery image, full image as fallback.
 PC-tested end to end (`tools/test_google_delta.sh`), not on the laptop.
 First real use: a 120 MB delta turned 16833189 into 17068098 (CL3B.260622.301.R2, patch 2026-12-01; not yet in the recovery
@@ -76,7 +76,7 @@ patched gralloc, and none of the open AMD bugs is known to be a gralloc problem.
 
 #9 Full QEMU boot test: done. `tools/qemu_boot_test.py` builds a looper image from `usb/` (with `virtio-gpu.ko` built for the
 shipped kernel by `kernel/qemu-gpu/build.sh`, only in the test's copy), boots it in QEMU/KVM as an NVMe disk and reads the guest's
-own logs on GBOSSYS until `sys.boot_completed=1`. First run (kernel #70, Google build 16833189): Google's desktop in 90 s, hook chose
+own logs on DESSERTSYS until `sys.boot_completed=1`. First run (kernel #70, Google build 16833189): Google's desktop in 90 s, hook chose
 SwiftShader on virtio-gpu by itself, all 5 patches bound. Needs ~5 GB RAM for the guest (8 GB OOM-killed on a 7 GB WSL).
 
 ## Already done here (no import needed)
@@ -94,5 +94,5 @@ Nothing to import: Google's image already has both ARM translators.
 - **libndk_translation / Berberis** (Google): also in the image. `hook.sh` switches to it on AMD CPUs, where Houdini
   fails to start (around line 1815). LineageOS PC ships this one, arm64 only.
 
-Possible small addition: a `NATIVE_BRIDGE=houdini|ndk` option in `gbos.cfg` so an Intel user can try Berberis when one
+Possible small addition: a `NATIVE_BRIDGE=houdini|ndk` option in `dessert.cfg` so an Intel user can try Berberis when one
 ARM app fails under Houdini. (Box64 and FEX go the other way, x86 on ARM, so they don't help.)

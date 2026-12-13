@@ -5,29 +5,29 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BRIDGE=$ROOT/usb/installer/bin/ipu6-camera-bridge.sh
 
 sh -n "$BRIDGE"
-grep -Fq 'LOOPBACK_LABEL=GBOS_IPU6_Camera' "$BRIDGE"
+grep -Fq 'LOOPBACK_LABEL=DESSERT_IPU6_Camera' "$BRIDGE"
 grep -Fq '"card_label=$LOOPBACK_LABEL"' "$BRIDGE"
 grep -Fq 'video_nr=64 "card_label=$LOOPBACK_LABEL" exclusive_caps=1' "$BRIDGE"
 grep -Fq 'if [ "$ACTUAL_LABEL" != "$LOOPBACK_LABEL" ]; then' "$BRIDGE"
 grep -Fq 'ERROR: loopback label mismatch:' "$BRIDGE"
 grep -Fq 'ERROR: /dev/video64 was not created after loading v4l2loopback' "$BRIDGE"
-if grep -Fq 'card_label="GBOS IPU6 Camera"' "$BRIDGE"; then
+if grep -Fq 'card_label="DESSERT IPU6 Camera"' "$BRIDGE"; then
     echo "loopback card label contains spaces and will be split by module option parsing" >&2
     exit 1
 fi
 
-LOOPBACK_LABEL=GBOS_IPU6_Camera
+LOOPBACK_LABEL=DESSERT_IPU6_Camera
 set -- video_nr=64 "card_label=$LOOPBACK_LABEL" exclusive_caps=1
 [ "$#" -eq 3 ]
-[ "$2" = card_label=GBOS_IPU6_Camera ]
+[ "$2" = card_label=DESSERT_IPU6_Camera ]
 
 # Rear camera: both loopback devices from one module load, labels without spaces.
-grep -Fq 'REAR_LABEL=GBOS_IPU6_Rear_Camera' "$BRIDGE"
+grep -Fq 'REAR_LABEL=DESSERT_IPU6_Rear_Camera' "$BRIDGE"
 grep -Fq 'video_nr=64,65 "card_label=$LOOPBACK_LABEL,$REAR_LABEL" exclusive_caps=1,1' "$BRIDGE"
-REAR_LABEL=GBOS_IPU6_Rear_Camera
+REAR_LABEL=DESSERT_IPU6_Rear_Camera
 set -- video_nr=64,65 "card_label=$LOOPBACK_LABEL,$REAR_LABEL" exclusive_caps=1,1
 [ "$#" -eq 3 ]
-[ "$2" = card_label=GBOS_IPU6_Camera,GBOS_IPU6_Rear_Camera ]
+[ "$2" = card_label=DESSERT_IPU6_Camera,DESSERT_IPU6_Rear_Camera ]
 # The rear bridge runs the OV8856 profile on video65; the front command line is unchanged.
 grep -Fq '"$REAR_BRIDGE" --sensor ov8856 --rotate "$REAR_ROTATION" /dev/media0 "$REAR_OUT"' "$BRIDGE"
 grep -Fq '"$BRIDGE" /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"}' "$BRIDGE"
@@ -100,14 +100,14 @@ front_with() {	# CAMERA_LIBCAMERA -> "LC_FRONT FRONT_OUT SIZE_DIR"
 # No loopback module and no front UVC identity with both on libcamera.
 grep -q '^if \[ "$LC_FRONT" != 1 \]; then$' "$BRIDGE"
 [ "$(grep -c '^if \[ "$LC_FRONT" != 1 \]; then$' "$BRIDGE")" = 2 ]
-loop_line=$(grep -n 'insmod /postinstall/gbos/kmod/v4l2loopback.ko' "$BRIDGE" | cut -d: -f1)
+loop_line=$(grep -n 'insmod /postinstall/dessert/kmod/v4l2loopback.ko' "$BRIDGE" | cut -d: -f1)
 guard_line=$(grep -n '^if \[ "$LC_FRONT" != 1 \]; then$' "$BRIDGE" | head -n 1 | cut -d: -f1)
 [ "$guard_line" -lt "$loop_line" ]
 # The USB fallback: after the libcamera cameras failed, CAMERA_LIBCAMERA reads as 0 and the script
 # runs itself again; the bridges are stopped first.
 cfg_fn=$(awk '/^cfg\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$BRIDGE")
-[ "$(GBOS_CAMERA_USB_FALLBACK=1 sh -c "$cfg_fn"'; cfg CAMERA_LIBCAMERA')" = 0 ]
-grep -Fq 'GBOS_CAMERA_USB_FALLBACK=1 exec /system/bin/sh "$0" "$BOOT_ID"' "$BRIDGE"
+[ "$(DESSERT_CAMERA_USB_FALLBACK=1 sh -c "$cfg_fn"'; cfg CAMERA_LIBCAMERA')" = 0 ]
+grep -Fq 'DESSERT_CAMERA_USB_FALLBACK=1 exec /system/bin/sh "$0" "$BOOT_ID"' "$BRIDGE"
 grep -Fq 'if ! add_libcamera_plugins && [ "$LC_FRONT" = 1 ]; then' "$BRIDGE"
 fallback=$(awk '/^if ! add_libcamera_plugins/ { on = 1 } on { print } on && /^fi$/ { exit }' "$BRIDGE")
 [ "$(echo "$fallback" | grep -n 'kill "$pid"' | cut -d: -f1)" -lt "$(echo "$fallback" | grep -n 'exec /system/bin/sh' | cut -d: -f1)" ]
@@ -115,7 +115,7 @@ fallback=$(awk '/^if ! add_libcamera_plugins/ { on = 1 } on { print } on && /^fi
 # Rear bridge choice: the loopback rear uses the front's build; the libcamera rear the 1920x1440
 # builds with the frame channel output, on the GPU when the front is, and not at all without them.
 rear_choice=$(awk '/^# --- rear bridge choice/ { on = 1; next } /^# --- end of rear bridge choice/ { exit } on { print }' "$BRIDGE")
-echo "$rear_choice" | grep -q '/postinstall/gbos/installer/bin/1920x1440/vulkan/ipu6-loopback'
+echo "$rear_choice" | grep -q '/postinstall/dessert/installer/bin/1920x1440/vulkan/ipu6-loopback'
 rear_pick() {	# LC_REAR, front BRIDGE (cpu|gpu), 1920x1440 builds present (1|0) -> "REAR_BRIDGE REAR_OUT LC_REAR"
     (
         d=$(mktemp -d)
@@ -127,7 +127,7 @@ rear_pick() {	# LC_REAR, front BRIDGE (cpu|gpu), 1920x1440 builds present (1|0) 
         fi
         LC_REAR=$1 BRIDGE_CPU=/cpu BRIDGE_GPU=/gpu
         BRIDGE=/$2
-        eval "$(echo "$rear_choice" | sed "s#/postinstall/gbos/installer/bin#$d#g")" >/dev/null
+        eval "$(echo "$rear_choice" | sed "s#/postinstall/dessert/installer/bin#$d#g")" >/dev/null
         echo "$REAR_BRIDGE $REAR_OUT $LC_REAR" | sed "s#$d#D#g"
         rm -rf "$d"
     )
@@ -267,8 +267,8 @@ echo "$plugin_fn" | grep -q 'mount -o bind "$LIBCAMERA_COPY" "$LIBCAMERA_PIPE"'
 [ "$(grep -n '^if ! add_libcamera_plugins' "$BRIDGE" | cut -d: -f1)" -lt "$(grep -n 'killall -9 cameraserver' "$BRIDGE" | cut -d: -f1)" ]
 mkdir -p "$tmp/pipe" "$tmp/plugins"
 echo google > "$tmp/pipe/camera.libipu7_hal_fatcat.so"
-echo ours > "$tmp/plugins/gbos_test.so"
-echo ipu6 > "$tmp/plugins/gbos_ipu6.so"
+echo ours > "$tmp/plugins/dessert_test.so"
+echo ipu6 > "$tmp/plugins/dessert_ipu6.so"
 run_plugins() {	# CAMERA_LIBCAMERA value, service behaviour (stable|crash|dead) -> calls made
     (
         cfg() { [ "$1" = CAMERA_LIBCAMERA ] && printf '%s' "$cfg_lc"; }
@@ -305,17 +305,17 @@ echo "$calls" | grep -q 'stable (pid 4242)'
 echo "$calls" | grep -qx 'status 0'
 ! echo "$calls" | grep -q '^umount'
 # =1 adds only the IPU6 plugin, =test only the test camera (both are "camera1").
-[ "$(cat "$tmp/copy/camera.libipu7_hal_fatcat.so")" = google ] && [ "$(cat "$tmp/copy/gbos_ipu6.so")" = ipu6 ] &&
-    [ ! -e "$tmp/copy/gbos_test.so" ]
+[ "$(cat "$tmp/copy/camera.libipu7_hal_fatcat.so")" = google ] && [ "$(cat "$tmp/copy/dessert_ipu6.so")" = ipu6 ] &&
+    [ ! -e "$tmp/copy/dessert_test.so" ]
 rm -rf "$tmp/copy"
 rm -rf "$tmp/copy"
 calls=$(run_plugins both stable)
 echo "$calls" | grep -qx 'status 0'
-[ "$(cat "$tmp/copy/gbos_ipu6.so")" = ipu6 ] && [ ! -e "$tmp/copy/gbos_test.so" ]
+[ "$(cat "$tmp/copy/dessert_ipu6.so")" = ipu6 ] && [ ! -e "$tmp/copy/dessert_test.so" ]
 rm -rf "$tmp/copy"
 calls=$(run_plugins test stable)
 echo "$calls" | grep -qx 'status 0'
-[ "$(cat "$tmp/copy/gbos_test.so")" = ours ] && [ ! -e "$tmp/copy/gbos_ipu6.so" ]
+[ "$(cat "$tmp/copy/dessert_test.so")" = ours ] && [ ! -e "$tmp/copy/dessert_ipu6.so" ]
 # A crash loop (new pid at every look) or a dead service: the overlay is removed and the
 # service restarted as shipped (boot-16).
 for behaviour in crash dead; do
@@ -328,7 +328,7 @@ for behaviour in crash dead; do
 done
 calls=$(run_plugins 0)
 ! echo "$calls" | grep -q '^mount\|^stop\|^start'
-rm -f "$tmp/plugins/gbos_ipu6.so"
+rm -f "$tmp/plugins/dessert_ipu6.so"
 calls=$(run_plugins 1)
 ! echo "$calls" | grep -q '^mount\|^stop\|^start'
 echo "$calls" | grep -qx 'status 1'	# a missing plugin is a failure (the both-cameras fallback needs it)
@@ -344,7 +344,7 @@ size_of() {	# CAMERA_SIZE value -> "W H SIZE_DIR FRONT_DESC REAR_DESC"
         echo "$OUT_W $OUT_H $SIZE_DIR $FRONT_DESC $REAR_DESC"
     )
 }
-S=/postinstall/gbos/surface
+S=/postinstall/dessert/surface
 [ "$(size_of '')" = "1920 1080  $S/latitude_fake_uvc_desc.bin $S/latitude_rear_fake_uvc_desc.bin" ]
 [ "$(size_of 1920x1080)" = "$(size_of '')" ]
 [ "$(size_of 1280x720)" = "1280 720 /1280x720 $S/latitude_fake_uvc_desc-1280x720.bin $S/latitude_rear_fake_uvc_desc-1280x720.bin" ]
@@ -352,8 +352,8 @@ S=/postinstall/gbos/surface
 # 1280x960 (no CameraX video quality: the app crashed on boot-18) and anything else: the default.
 [ "$(size_of 1280x960)" = "$(size_of '')" ]
 [ "$(size_of 800x600)" = "$(size_of '')" ]
-grep -Fq 'BRIDGE_CPU=/postinstall/gbos/installer/bin$SIZE_DIR/ipu6-loopback' "$BRIDGE"
-grep -Fq 'BRIDGE_GPU=/postinstall/gbos/installer/bin$SIZE_DIR/vulkan/ipu6-loopback' "$BRIDGE"
+grep -Fq 'BRIDGE_CPU=/postinstall/dessert/installer/bin$SIZE_DIR/ipu6-loopback' "$BRIDGE"
+grep -Fq 'BRIDGE_GPU=/postinstall/dessert/installer/bin$SIZE_DIR/vulkan/ipu6-loopback' "$BRIDGE"
 for size in 1280x720 640x480; do
     for f in installer/bin/$size/ipu6-loopback installer/bin/$size/vulkan/ipu6-loopback; do
         [ -x "$ROOT/usb/$f" ]
@@ -423,15 +423,15 @@ add_rear_facing > "$tmp/facing2.log" 2>&1
 grep -q 'already lists 1209:0001' "$tmp/facing2.log"
 [ ! -e "$merged" ]
 
-# gbos.cfg keys are read one at a time; the last value wins and CRs are dropped.
-printf 'CAMERA_REAR=1\r\nCAMERA_REAR=0\r\nCAMERA_REAR_ROTATION=180\n' > "$tmp/gbos.cfg"
-sed() { if [ "$#" -eq 3 ] && [ "$3" = /postinstall/gbos/gbos.cfg ]; then command sed "$1" "$2" "$tmp/gbos.cfg"; else command sed "$@"; fi; }
+# dessert.cfg keys are read one at a time; the last value wins and CRs are dropped.
+printf 'CAMERA_REAR=1\r\nCAMERA_REAR=0\r\nCAMERA_REAR_ROTATION=180\n' > "$tmp/dessert.cfg"
+sed() { if [ "$#" -eq 3 ] && [ "$3" = /postinstall/dessert/dessert.cfg ]; then command sed "$1" "$2" "$tmp/dessert.cfg"; else command sed "$@"; fi; }
 [ "$(cfg CAMERA_REAR)" = 0 ]
 [ "$(cfg CAMERA_REAR_ROTATION)" = 180 ]
 [ -z "$(cfg CAMERA_MISSING)" ]
 unset -f sed
 
-# CAMERA_INTEL_HAL (Intel's IPU6 HAL per camera, gbos/ipu6hal/): front needs CAMERA_LIBCAMERA=both
+# CAMERA_INTEL_HAL (Intel's IPU6 HAL per camera, dessert/ipu6hal/): front needs CAMERA_LIBCAMERA=both
 # (LC_FRONT), rear the libcamera rear (LC_REAR); a missing wrapper or root.tgz turns it off.
 intel_block=$(awk '/^# --- Intel HAL cameras/ { on = 1; next } /^# --- end of Intel HAL cameras/ { exit } on { print }' "$BRIDGE")
 [ -n "$intel_block" ]
@@ -441,7 +441,7 @@ echo x > "$tmp/ipu6hal/root.tgz"
 intel() {  # intel VALUE LC_FRONT LC_REAR -> "front rear"
     value=$1 LC_FRONT=$2 LC_REAR=$3
     cfg() { printf '%s' "$value"; }
-    eval "$(echo "$intel_block" | sed "s#/postinstall/gbos/ipu6hal#$tmp/ipu6hal#")" >/dev/null
+    eval "$(echo "$intel_block" | sed "s#/postinstall/dessert/ipu6hal#$tmp/ipu6hal#")" >/dev/null
     echo "$INTEL_FRONT $INTEL_REAR"
 }
 [ "$(intel '' 1 1)" = "0 0" ]

@@ -10,18 +10,18 @@ BUILD := build
 CORE := $(filter-out src/main.c,$(wildcard src/*.c))
 TESTS := $(patsubst tests/%.c,$(BUILD)/%,$(wildcard tests/test_*.c))
 
-all: $(BUILD)/gbos-linuxd
+all: $(BUILD)/dessert-linuxd
 
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/gbos-linuxd: src/main.c $(CORE) $(wildcard src/*.h) | $(BUILD)
+$(BUILD)/dessert-linuxd: src/main.c $(CORE) $(wildcard src/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ src/main.c $(CORE) $(LDLIBS)
 
 $(BUILD)/test_%: tests/test_%.c $(CORE) $(wildcard src/*.h) $(wildcard tests/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $< $(CORE) $(LDLIBS)
 
-test: $(TESTS) $(BUILD)/gbos-linuxd
+test: $(TESTS) $(BUILD)/dessert-linuxd
 	@set -e; for t in $(TESTS); do echo "== $$t"; $$t; done
 	python3 -m unittest discover -s tests -p 'test_*.py'
 

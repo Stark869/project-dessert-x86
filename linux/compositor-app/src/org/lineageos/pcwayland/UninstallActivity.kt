@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import org.gbos86.ui.M3
+import org.dessert86.ui.M3
 import android.widget.Toast
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.LinuxPackage
@@ -30,7 +30,7 @@ class UninstallActivity : Activity() {
     }
 
     private fun confirm(entry: AppShortcut, pkg: LinuxPackage) {
-        // gbOS86: the Updater's MD3 dialog; Cancel, Back or a tap outside close it and this activity.
+        // Project Dessert x86: the Updater's MD3 dialog; Cancel, Back or a tap outside close it and this activity.
         M3.dialog(
             this, R.drawable.ic_warning, getString(R.string.uninstall_title, entry.label),
             getString(R.string.uninstall_message, pkg.name, entry.app.container),

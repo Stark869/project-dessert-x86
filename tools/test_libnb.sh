@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests libnb (tools/libnb): upstream's host tests of the patch engine, that usb/libnb.so is what tools/libnb/build.sh makes
 # from the source here (when the NDK is installed), and that the patch table matches the libhoudini.so of the Google build in
-# lapis/parts (when it and the gbos-erofs docker image are here). Prints LIBNB_TEST_PASS.
+# lapis/parts (when it and the dessert-erofs docker image are here). Prints LIBNB_TEST_PASS.
 #   sh tools/test_libnb.sh
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -25,11 +25,11 @@ else
 fi
 
 PARTS=${PARTS:-$REPO/lapis/parts}
-if [ -f "$PARTS/system_a.img" ] && docker image inspect gbos-erofs >/dev/null 2>&1; then
-  docker run --rm --network none -v "$PARTS:/w:ro" gbos-erofs dump.erofs --path=/system/lib64/libhoudini.so --cat /w/system_a.img > "$T/libhoudini.so" 2>/dev/null
+if [ -f "$PARTS/system_a.img" ] && docker image inspect dessert-erofs >/dev/null 2>&1; then
+  docker run --rm --network none -v "$PARTS:/w:ro" dessert-erofs dump.erofs --path=/system/lib64/libhoudini.so --cat /w/system_a.img > "$T/libhoudini.so" 2>/dev/null
   check "patch table matches lapis/parts' libhoudini.so" 'python3 -I "$U/tools/check-patches.py" "$T/libhoudini.so" "$U/src/houdini_17_39885_patches.cpp"'
 else
-  echo "skip - patch table vs Google's libhoudini.so (no lapis/parts or no gbos-erofs image)"
+  echo "skip - patch table vs Google's libhoudini.so (no lapis/parts or no dessert-erofs image)"
 fi
 
 [ "$fails" = 0 ] && echo LIBNB_TEST_PASS || { echo "$fails check(s) failed"; exit 1; }

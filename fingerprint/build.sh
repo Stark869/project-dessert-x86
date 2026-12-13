@@ -7,19 +7,19 @@ LD=${LD:-$C/bin/ld.lld}
 READELF=${READELF:-$C/bin/llvm-readelf}
 HOSTCC=${HOSTCC:-cc}
 LIB_DIR=${LIB_DIR:-libs}
-OUTPUT=${OUTPUT:-gbos_fp}
+OUTPUT=${OUTPUT:-dessert_fp}
 
 cd "$(dirname "$0")"
 for lib in libc.so libdl.so libbinder_ndk.so liblog.so libcrypto.so; do
   [ -s "$LIB_DIR/$lib" ] || { echo "missing image-matched library: $LIB_DIR/$lib" >&2; exit 1; }
 done
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/gbos-fp-build.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/dessert-fp-build.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 $CC --target=x86_64-linux-android36 -O2 -fPIE -fstack-protector-strong -ffreestanding \
-  -fvisibility=hidden -Wall -Wextra -Werror -c gbos_fp.c -o "$TMP/gbos_fp.o"
+  -fvisibility=hidden -Wall -Wextra -Werror -c dessert_fp.c -o "$TMP/dessert_fp.o"
 $LD -pie --dynamic-linker=/system/bin/linker64 -z noexecstack -z now -z relro --hash-style=gnu \
-  --no-undefined -e _start -o "$OUTPUT" "$TMP/gbos_fp.o" -L"$LIB_DIR" \
+  --no-undefined -e _start -o "$OUTPUT" "$TMP/dessert_fp.o" -L"$LIB_DIR" \
   -lc -lbinder_ndk -llog -lcrypto -ldl
 $READELF -h "$OUTPUT" | grep -q 'Type:.*DYN' || { echo "HAL is not a PIE executable" >&2; exit 1; }
 $READELF -d "$OUTPUT" | grep -E 'NEEDED|FLAGS'

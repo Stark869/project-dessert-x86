@@ -1,0 +1,142 @@
+#!/bin/sh
+# Focused Goodix protocol and transport regression tests.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+W=$(mktemp -d "${TMPDIR:-/tmp}/dessertfp.XXXXXX")
+trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT HUP INT TERM
+fail=0
+ok() { echo "ok   $*"; }
+bad() { echo "FAIL $*"; fail=1; }
+
+HOSTCC=${HOSTCC:-cc}
+$HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/fingerprint" \
+  -o "$W/goodix_test" "$ROOT/fingerprint/goodix_test.c"
+"$W/goodix_test" | grep -q '^GOODIX_PROTOCOL_TEST_PASS$' \
+  && ok "Goodix packet, template, runtime-config, and mock transport tests" \
+  || bad "Goodix protocol tests"
+$HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/fingerprint" \
+  -o "$W/goodix_sim_test" "$ROOT/fingerprint/goodix_sim_test.c"
+"$W/goodix_sim_test" | grep -q '^GOODIX_SIM_TEST_PASS$' \
+  && ok "simulated sensor: stale-template cleanup policy, duplicate handling, cancel recovery" \
+  || bad "Goodix simulated-sensor tests"
+
+sh -n "$ROOT/usb/hook.sh" "$ROOT/usb/install.sh" "$ROOT/fingerprint/build.sh" \
+  "$ROOT/fingerprint/build_image.sh" \
+  "$ROOT/tools/make_dessert86_image.sh" "$ROOT/tools/deploy_stick.sh" \
+  && ok "shell syntax checks" || bad "shell syntax"
+
+awk '/^dessert_goodix_fp\(\)/ { emit=1 } emit { print } emit && /^}/ { exit }' \
+  "$ROOT/usb/hook.sh" > "$W/detect.sh"
+awk '/^dessert_system_log\(\)/ { emit=1 } emit { print } emit && /^}/ { exit }' \
+  "$ROOT/usb/hook.sh" >> "$W/detect.sh"
+awk '/^  FPRC=$/ { emit=1 } emit && /^  cat > \/tmp\/sysinit\/dessert.rc/ { exit } emit { sub(/^  /, ""); print }' \
+  "$ROOT/usb/hook.sh" > "$W/service.sh"
+mkdir -p "$W/usb/1-1" "$W/dessert"
+printf '27c6\n' > "$W/usb/1-1/idVendor"
+printf '6384\n' > "$W/usb/1-1/idProduct"
+: > "$W/dessert/dessert_fp"
+chmod +x "$W/dessert/dessert_fp"
+
+run_service() (
+  G="$W/dessert"
+  USBDEVS="$W/usb"
+  N=7
+  export G USBDEVS N
+  if [ "$1" = default ]; then unset FINGERPRINT; else FINGERPRINT=$1; export FINGERPRINT; fi
+  log() { :; }
+  findfs() { [ -n "${FAKE_DESSERTSYS:-}" ] && echo "$FAKE_DESSERTSYS"; }
+  . "$W/detect.sh"
+  . "$W/service.sh"
+  printf '%s' "$FPRC"
+)
+
+RC=$(run_service default)
+printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp' &&
+  printf '%s\n' "$RC" | grep -q 'seclabel u:r:hal_fingerprint_default:s0' &&
+  printf '%s\n' "$RC" | grep -q 'disabled' &&
+  printf '%s\n' "$RC" | grep -q 'oneshot' &&
+  printf '%s\n' "$RC" | grep -q 'interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default' &&
+  printf '%s\n' "$RC" | grep -q 'start dessert_fp' \
+  && ok "early-start, lazy oneshot HAL service for exact Goodix USB ID" || bad "Goodix service selection"
+
+[ -z "$(run_service 0)" ] && ok "FINGERPRINT=0 opt-out" || bad "fingerprint opt-out"
+
+# usb/ror_clear.sh rides with the HAL: started at boot_completed as root, only when the script is on the volume.
+: > "$W/dessert/ror_clear.sh"
+RC=$(run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_ror_clear /system/bin/sh /postinstall/dessert/ror_clear.sh /postinstall/dessert/logs/boot-7/ror.txt$' &&
+  printf '%s\n' "$RC" | grep -q '^on property:sys.boot_completed=1$' &&
+  printf '%s\n' "$RC" | grep -q '^ *start dessert_ror_clear$' &&
+  printf '%s\n' "$RC" | grep -A1 'service dessert_ror_clear' | grep -q 'user root' \
+  && ok "resume-on-reboot clearer queued with the HAL" || bad "resume-on-reboot clearer service"
+rm -f "$W/dessert/ror_clear.sh"
+! run_service default | grep -q dessert_ror_clear && ok "no clearer service without ror_clear.sh" || bad "clearer service without its script"
+
+RC=$(run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp.* --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' &&
+  ! printf '%s\n' "$RC" | grep -q 'dessert_fp_log' &&
+  grep -q '"--log"' "$ROOT/fingerprint/dessert_fp.c" && grep -q 'O_APPEND' "$ROOT/fingerprint/dessert_fp.c" \
+  && ok "dessert_fp appends its own lines to fingerprint.txt (no logcat -f)" || bad "fingerprint log"
+
+# logs/boot-N root-only (tools/test_postinstall_ro.sh): the HAL (uid system) gets fingerprint.txt through /dev/dessert-system-log, a bind
+# of logs/boot-7/fingerprint.txt (real mounts: test_postinstall_ro.sh); if the bind fails it keeps the logs path (logcat only then)
+mkdir -p "$W/dessert/logs/boot-7" "$W/dev"
+RC=$(L="$W/dessert/logs/boot-7" DESSERT_DEV="$W/dev" DESSERT_LOGS_PRIVATE=1; export L DESSERT_DEV DESSERT_LOGS_PRIVATE
+  mount() { echo "mount $*" >> "$W/mounts"; }; chown() { :; }; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp.* --log /dev/dessert-system-log/fingerprint.txt$' &&
+  grep -qx "mount --bind $W/dessert/logs/boot-7/fingerprint.txt $W/dev/dessert-system-log/fingerprint.txt" "$W/mounts" &&
+  [ -f "$W/dessert/logs/boot-7/fingerprint.txt" ] \
+  && ok "root-only logs: --log /dev/dessert-system-log/fingerprint.txt, bound to logs/boot-7/fingerprint.txt" || bad "system log path: $RC"
+RC=$(L="$W/dessert/logs/boot-7" DESSERT_DEV="$W/nodev/x" DESSERT_LOGS_PRIVATE=1; export L DESSERT_DEV DESSERT_LOGS_PRIVATE
+  mount() { return 1; }; chown() { :; }; run_service default 2>/dev/null)
+printf '%s\n' "$RC" | grep -q -- '--log /postinstall/dessert/logs/boot-7/fingerprint.txt$' && ok "system log bind fails: logs path kept" || bad "bind failure: $RC"
+
+# --no-dessert-install only when neither stage0 ($SYS) nor findfs sees a DESSERTSYS install
+RC=$(unset SYS FAKE_DESSERTSYS; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp --no-dessert-install --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' \
+  && ok "no install anywhere: HAL may clean up earlier live boots' templates" || bad "no-install flag missing"
+RC=$(SYS=/dev/nvme0n1p2; FAKE_DESSERTSYS=; export SYS FAKE_DESSERTSYS; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' \
+  && ok "install seen by stage0: no --no-dessert-install" || bad "no-install flag despite stage0 install"
+RC=$(unset SYS; FAKE_DESSERTSYS=/dev/nvme0n1p2; export FAKE_DESSERTSYS; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' \
+  && ok "install appearing after stage0: no --no-dessert-install" || bad "no-install flag despite late install"
+# --installed only when stage0 booted the NVMe install (FROM=nvme)
+RC=$(SYS=/dev/nvme0n1p2; FROM=nvme; FAKE_DESSERTSYS=/dev/nvme0n1p2; export SYS FROM FAKE_DESSERTSYS; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp --installed --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' \
+  && ok "NVMe boot: HAL told it is the install" || bad "--installed missing on an NVMe boot"
+RC=$(SYS=/dev/nvme0n1p2; FROM=stick; FAKE_DESSERTSYS=/dev/nvme0n1p2; export SYS FROM FAKE_DESSERTSYS; run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp --log /postinstall/dessert/logs/boot-7/fingerprint.txt$' \
+  && ok "live boot with an install: neither flag" || bad "flags on a live boot with an install"
+grep -q '"--no-dessert-install"' "$ROOT/fingerprint/dessert_fp.c" &&
+  grep -q '"--installed"' "$ROOT/fingerprint/dessert_fp.c" \
+  && ok "HAL parses --no-dessert-install and --installed" || bad "HAL ignores its flags"
+
+printf '6383\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "unmatched USB product does not start HAL" || bad "USB product scoping"
+
+printf '6384\n' > "$W/usb/1-1/idProduct"
+mv "$W/dessert/dessert_fp" "$W/dessert/dessert_fp.missing"
+[ -z "$(run_service 1)" ] && ok "missing HAL binary does not start service" || bad "missing binary handling"
+
+grep -q 'FINGERPRINT=1' "$ROOT/usb/dessert.cfg" &&
+  grep -q 'fingerprint/build_image.sh lapis/parts' "$ROOT/build.sh" &&
+  grep -q 'dessert_fp' "$ROOT/tools/make_dessert86_image.sh" &&
+  grep -q 'dessert_fp' "$ROOT/tools/deploy_stick.sh" &&
+  grep -q 'dessert_fp' "$ROOT/usb/install.sh" \
+  && ok "build, image, deploy, and install packaging" || bad "HAL packaging wiring"
+
+grep -q 'sensor initialization attempt %d/12' "$ROOT/fingerprint/dessert_fp.c" &&
+  grep -q 'no usable Goodix sensor after 12 attempts' "$ROOT/fingerprint/dessert_fp.c" \
+  && ok "bounded Goodix startup probe reports each result" || bad "Goodix probe diagnostics"
+
+awk '
+  /^if \[ "\$\{DESSERT_IPU6_CAMERA_BRIDGE:-0\}" = 1 \]; then/ { camera=1 }
+  camera && /FINGERPRINT\)/ { found = ($0 ~ /value=1/) }
+  END { exit !found }
+' "$ROOT/tools/make_dessert86_image.sh" \
+  && ok "Latitude camera diagnostic image keeps Goodix HAL enabled" \
+  || bad "camera image disables Goodix HAL"
+
+[ "$fail" = 0 ] && echo DESSERT_FP_TEST_PASS
+exit "$fail"

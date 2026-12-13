@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# iptsd-run.sh N: IPTS touch input on Surfaces. Started by the gbos_iptsd service of hook.sh.
+# iptsd-run.sh N: IPTS touch input on Surfaces. Started by the dessert_iptsd service of hook.sh.
 #   Surface Laptop 7 (Intel): the touchpad is an IPTS HID device (045E:0C9F, behind the quickspi bus). The kernel's hid-multitouch
 #     gets a plain pointer from it, but no multitouch, palm rejection or physical click.
 #   Surface Laptop 1 (2017): the built-in touchscreen is exposed by IPTS as HID_ID=00001B96:00000979 (EDS v1).
@@ -14,14 +14,14 @@
 # devices. Each known device has its own iptsd config in surface/ (DEVICES below). Log: logs/boot-N/iptsd.txt.
 # Exits at once without surface/iptsd on the stick, and after WAIT seconds (default 120) when no such hidraw node ever appears (every
 # other laptop), so the service costs nothing there. Once the device was seen, iptsd is restarted when it dies.
-# GBOS_G, GBOS_SYS, GBOS_DEV, GBOS_WAIT, GBOS_SLEEP, GBOS_ONCE exist for tools/test_iptsd_run.sh.
+# DESSERT_G, DESSERT_SYS, DESSERT_DEV, DESSERT_WAIT, DESSERT_SLEEP, DESSERT_ONCE exist for tools/test_iptsd_run.sh.
 N=$1
-G=${GBOS_G:-/postinstall/gbos}
+G=${DESSERT_G:-/postinstall/dessert}
 S=$G/surface
-SYS=${GBOS_SYS:-/sys}
-DEVDIR=${GBOS_DEV:-/dev}
-WAIT=${GBOS_WAIT:-120}
-STEP=${GBOS_SLEEP:-3}
+SYS=${DESSERT_SYS:-/sys}
+DEVDIR=${DESSERT_DEV:-/dev}
+WAIT=${DESSERT_WAIT:-120}
+STEP=${DESSERT_SLEEP:-3}
 L=$G/logs/boot-$N
 LOG=$L/iptsd.txt
 # vendor:product as in the uevent's HID_ID, iptsd-check-device --type, iptsd config file in surface/
@@ -67,7 +67,7 @@ while true; do
       else echo "$(date +%T) no IPTS device on this machine, giving up" >> $LOG; fi
       exit 0
     fi
-    [ -n "$GBOS_ONCE" ] && exit 1
+    [ -n "$DESSERT_ONCE" ] && exit 1
     sleep $STEP; waited=$((waited + STEP)); continue
   fi
   seen=1
@@ -76,6 +76,6 @@ while true; do
   $S/iptsd $dev >> $LOG 2>&1
   rc=$?
   echo "$(date +%T) iptsd exited rc=$rc" >> $LOG
-  [ -n "$GBOS_ONCE" ] && exit 0
+  [ -n "$DESSERT_ONCE" ] && exit 0
   sleep $STEP
 done

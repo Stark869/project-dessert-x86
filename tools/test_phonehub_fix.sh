@@ -9,7 +9,7 @@ fail() { echo "test_phonehub_fix: FAIL: $*" >&2; exit 1; }
 
 # PbFix compiled on its own (no Android classes needed).
 mkdir -p "$T/classes"
-javac -nowarn -d "$T/classes" "$ROOT/phonehub-tool/src/org/gbos86/phonehub/PbFix.java"
+javac -nowarn -d "$T/classes" "$ROOT/phonehub-tool/src/org/dessert86/phonehub/PbFix.java"
 
 D=$T/data; GMS=$D/user/10/com.google.android.gms
 mkdir -p "$GMS/databases" "$GMS/files/phenotype/shared" "$GMS/files/multidevice/settings" "$D/local/tmp" "$T/g/logs" "$T/bin"
@@ -36,13 +36,13 @@ INSERT INTO experiment_states_to_overrides VALUES (1, 1), (6, 2);
 c.commit()
 EOF
 
-# Stubs. app_process: CLASSPATH=... app_process /system/bin org.gbos86.phonehub.Main CMD ...
+# Stubs. app_process: CLASSPATH=... app_process /system/bin org.dessert86.phonehub.Main CMD ...
 cat > "$T/bin/app_process" <<EOF
 #!/bin/sh
 shift 2
 case "\$1" in
   db) exec python3 -I "$T/db.py" "\$2" "\$3" "\$4" ;;
-  pbfix) exec java -cp "$T/classes" org.gbos86.phonehub.PbFix "\$2" "\$3" ;;
+  pbfix) exec java -cp "$T/classes" org.dessert86.phonehub.PbFix "\$2" "\$3" ;;
   restrict) f="$T/restrict"; if [ "\$2" = get ]; then echo "\$4 user \$3 = \$(cat \$f 2>/dev/null || echo true)"; else echo "\$5" > \$f; echo "set \$4=\$5 for user \$3"; fi ;;
 esac
 EOF
@@ -77,7 +77,7 @@ g=false; [ -f "$T/granted" ] && g=true; echo "  android.permission.ACCESS_LOCAL_
 EOF
 chmod +x "$T/bin/"*
 
-run() { PATH=$T/bin:$PATH GBOS_PH_DATA=$D GBOS_PH_WAIT=${1:-120} GBOS_PH_POLL=60 sh "$ROOT/usb/phonehub_fix.sh" "$T/g" "$T/g/logs/phonehub-fix.txt"; }
+run() { PATH=$T/bin:$PATH DESSERT_PH_DATA=$D DESSERT_PH_WAIT=${1:-120} DESSERT_PH_POLL=60 sh "$ROOT/usb/phonehub_fix.sh" "$T/g" "$T/g/logs/phonehub-fix.txt"; }
 q() { python3 -I -c 'import sqlite3,sys; print("\n".join("|".join(map(str,r)) for r in sqlite3.connect(sys.argv[1]).execute(sys.argv[2])))' "$GMS/databases/phenotype.db" "$1"; }
 
 run
@@ -100,7 +100,7 @@ other|7|45832059|1'
 [ "$(q "SELECT count(*) FROM experiment_states_to_overrides e JOIN flag_overrides o USING(override_id) WHERE o.config_package_id=1 AND e.experiment_state_id IN (2,3)")" = 4 ] || fail "state links"
 [ "$(q "SELECT count(*) FROM experiment_states_to_overrides WHERE experiment_state_id=1")" = 0 ] || fail "stale link kept"
 [ "$(q "SELECT count(*) FROM flag_overrides_to_commit")" = 6 ] || fail "commit queue"
-ls "$D/local/tmp/gbos-phonehub/"phenotype-u10-*.db >/dev/null || fail "no db backup"
+ls "$D/local/tmp/dessert-phonehub/"phenotype-u10-*.db >/dev/null || fail "no db backup"
 [ -f "$GMS/files/phenotype/shared/other.pb" ] || fail "moved an unrelated snapshot"
 [ ! -f "$GMS/files/phenotype/shared/com.google.android.gms.multidevice#com.google.android.gms.pb" ] || fail "shadow snapshot not moved"
 od -An -tx1 "$GMS/files/multidevice/settings/MultideviceSettings.pb" | tr -d ' \n' | grep -q '1a04080910011a04080a10011a04080b1002' || fail "pb not patched as expected"
@@ -108,12 +108,12 @@ grep -q 'am force-stop --user 10 com.google.android.gms' "$T/calls" || fail "gms
 
 # Second boot: nothing to change, no restarts, no new backup.
 : > "$T/calls"; : > "$L"
-n=$(ls "$D/local/tmp/gbos-phonehub/"phenotype-u10-*.db | wc -l)
+n=$(ls "$D/local/tmp/dessert-phonehub/"phenotype-u10-*.db | wc -l)
 run
 grep -q 'phonehub_fix: all set' "$L" || fail "second run did not finish"
 grep -q 'already on' "$L" || fail "location not seen as done"
 ! grep -q 'force-stop\|pm grant' "$T/calls" 2>/dev/null || { cat "$T/calls"; fail "second run restarted or granted"; }
-[ "$(ls "$D/local/tmp/gbos-phonehub/"phenotype-u10-*.db | wc -l)" = "$n" ] || fail "second run made a backup"
+[ "$(ls "$D/local/tmp/dessert-phonehub/"phenotype-u10-*.db | wc -l)" = "$n" ] || fail "second run made a backup"
 
 # No signed-in user: waits, then gives up quietly.
 rm -rf "$D/user/10"; : > "$L"

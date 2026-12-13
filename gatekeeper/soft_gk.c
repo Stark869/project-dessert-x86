@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * soft_gk: software android.hardware.gatekeeper.IGatekeeper/default (AIDL V1) for gbos.
+ * soft_gk: software android.hardware.gatekeeper.IGatekeeper/default (AIDL V1) for dessert.
  *
  * The lapis Gatekeeper is Trusty-backed and Trusty needs Google's security chip, so enroll never
  * returns. This replaces it with an HMAC-signed password handle, like AOSP's software Gatekeeper.
@@ -85,8 +85,8 @@ struct __attribute__((packed)) password_handle {
 #define HANDLE_VERSION 2
 
 /* Fixed keys: this is a software Gatekeeper with no secure storage, and /data is tmpfs anyway. */
-static const uint8_t pw_key[32] = "gbos soft gatekeeper password k";
-static const uint8_t auth_key[32] = "gbos soft gatekeeper authtoken ";
+static const uint8_t pw_key[32] = "dsrt soft gatekeeper password k";
+static const uint8_t auth_key[32] = "dsrt soft gatekeeper authtoken ";
 
 struct bytes { int8_t *p; int32_t len; };	/* len -1: null */
 

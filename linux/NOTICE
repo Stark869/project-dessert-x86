@@ -1,6 +1,6 @@
-gbOS Linux (linux/) is derived from CapivaOS / LineageOS for PCs by Mateus Seiboth:
+Dessert Linux (linux/) is derived from CapivaOS / LineageOS for PCs by Mateus Seiboth:
   https://github.com/mateusseiboth/android_packages_apps_PcTerminal   (a206240, 2026-12-12)
   https://github.com/mateusseiboth/android_packages_apps_PcWayland    (0467925, 2026-12-10)
-Licensed under the Apache License, Version 2.0 (LICENSE). gbOS86 changes: client-package trust instead of the
-platform signature, the names gbos-linuxd / org.gbos86.linux, the build outside Soong; see docs/linux-apps-port.md.
-Bundled in usb/linux/gbos-linuxd: zstd 1.5.7 (BSD licence, https://github.com/facebook/zstd).
+Licensed under the Apache License, Version 2.0 (LICENSE). Project Dessert x86 changes: client-package trust instead of the
+platform signature, the names dessert-linuxd / org.dessert86.linux, the build outside Soong; see docs/linux-apps-port.md.
+Bundled in usb/linux/dessert-linuxd: zstd 1.5.7 (BSD licence, https://github.com/facebook/zstd).

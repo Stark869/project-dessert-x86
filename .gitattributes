@@ -3,7 +3,7 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.rc text eol=lf
-usb/gbos.cfg text eol=lf
+usb/dessert.cfg text eol=lf
 usb/crossystem text eol=lf
 *.bat -text
 *.cmd -text

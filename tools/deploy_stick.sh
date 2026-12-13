@@ -1,22 +1,22 @@
 #!/bin/sh
-# Fast deploy to a mounted gbOS86 stick: copies only the files that differ from usb/ (small scripts and patches), removes files the project no longer ships, verifies every copied file after a remount, ejects.
+# Fast deploy to a mounted Project Dessert x86 stick: copies only the files that differ from usb/ (small scripts and patches), removes files the project no longer ships, verifies every copied file after a remount, ejects.
 # Takes seconds. It never touches the big/rarely changing items (super.img, firmware/, bootdisk.img; modules/ only when it is another kernel build's), the kernel
-# (EFI partition) or the stick's own gbos.cfg; use build.sh / the image for those.
-# Usage: tools/deploy_stick.sh [--no-eject] [--over-set] [VOLUME]      (VOLUME defaults to /Volumes/GBOS)
-# A stick with gbos/system.manifest holds a published update set (docs/system-update.md): copying files over it makes it no longer that
+# (EFI partition) or the stick's own dessert.cfg; use build.sh / the image for those.
+# Usage: tools/deploy_stick.sh [--no-eject] [--over-set] [VOLUME]      (VOLUME defaults to /Volumes/DESSERT)
+# A stick with dessert/system.manifest holds a published update set (docs/system-update.md): copying files over it makes it no longer that
 # set, so the updater can no longer apply deltas to it (2026-11-22: a hand-deployed APK broke the lab update test). The script then
 # lists what it would change and stops; ship the change as an update (tools/publish_system_update.sh), or pass --over-set.
 set -e
 EJECT=1; OVERSET=0
 while [ $# -gt 0 ]; do case "$1" in --no-eject) EJECT=0; shift;; --over-set) OVERSET=1; shift;; *) break;; esac; done
-VOL=${1:-/Volumes/GBOS}
+VOL=${1:-/Volumes/DESSERT}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=$ROOT/usb
-G=$VOL/gbos
-[ -d "$G" ] || { echo "no gbos folder on $VOL: plug the stick in (it mounts as /Volumes/GBOS)"; exit 1; }
+G=$VOL/dessert
+[ -d "$G" ] || { echo "no dessert folder on $VOL: plug the stick in (it mounts as /Volumes/DESSERT)"; exit 1; }
 CHANGED=$(mktemp); trap 'rm -f "$CHANGED"' EXIT
 
-put() {  # put SRC DST(relative to gbos/): copy when different (DRY=1: only list it)
+put() {  # put SRC DST(relative to dessert/): copy when different (DRY=1: only list it)
   [ -f "$1" ] || return 0
   if ! cmp -s "$1" "$G/$2" 2>/dev/null; then
     [ "${DRY:-0}" = 1 ] && { echo "$2" >> "$CHANGED"; return 0; }
@@ -28,9 +28,9 @@ put() {  # put SRC DST(relative to gbos/): copy when different (DRY=1: only list
 }
 
 put_all() {
-for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk gbos_fp gbos_thermal_hal sysupdate.sh sysupdate.pub report.pub gbos86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh; do put "$U/$f" "$f"; done
-# the tagged gbos.cfg for the Updater app's boot options (the stick's own gbos.cfg is the user's and is never replaced)
-put "$U/gbos.cfg" gbos.cfg.default
+for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh; do put "$U/$f" "$f"; done
+# the tagged dessert.cfg for the Updater app's boot options (the stick's own dessert.cfg is the user's and is never replaced)
+put "$U/dessert.cfg" dessert.cfg.default
 for d in patched audio installer kmod ksu a11y surface thermal camera display apps modem linux; do
   [ -d "$U/$d" ] || continue
   (cd "$U" && find "$d" -type f ! -name '.DS_Store') | while read -r f; do put "$U/$f" "$f"; done
@@ -39,13 +39,13 @@ done
 if [ -f "$G/system.manifest" ] && [ $OVERSET = 0 ]; then
   DRY=1 put_all; DRY=0
   R=$(ls "$U/modules/lib/modules" 2>/dev/null | head -1)
-  [ -n "$R" ] && ! cmp -s "$U/modules/lib/modules/$R/gbos-build-id" "$G/modules/lib/modules/$R/gbos-build-id" 2>/dev/null &&
+  [ -n "$R" ] && ! cmp -s "$U/modules/lib/modules/$R/dessert-build-id" "$G/modules/lib/modules/$R/dessert-build-id" 2>/dev/null &&
     echo "modules/ (kernel $R)" >> "$CHANGED"
   if [ -s "$CHANGED" ]; then
-    echo "refusing: $VOL holds the published update set seq $(sed -n 's/^seq //p' "$G/system.manifest" | head -n 1) (gbos/system.manifest), and these differ from usb/:"
+    echo "refusing: $VOL holds the published update set seq $(sed -n 's/^seq //p' "$G/system.manifest" | head -n 1) (dessert/system.manifest), and these differ from usb/:"
     sed 's/^/  /' "$CHANGED"
     echo "Copying them would make the stick no longer that set (the updater could not apply deltas to it). Ship them as an update"
-    echo "(tools/publish_system_update.sh, then copy the bundle into gbos/update.inbox), or run again with --over-set."
+    echo "(tools/publish_system_update.sh, then copy the bundle into dessert/update.inbox), or run again with --over-set."
     exit 2
   fi
 fi
@@ -56,19 +56,19 @@ put_all
 MODS=$U/modules/lib/modules
 if [ -d "$MODS" ]; then
   R=$(ls "$MODS" | head -1)
-  if [ -n "$R" ] && ! cmp -s "$MODS/$R/gbos-build-id" "$G/modules/lib/modules/$R/gbos-build-id" 2>/dev/null; then
+  if [ -n "$R" ] && ! cmp -s "$MODS/$R/dessert-build-id" "$G/modules/lib/modules/$R/dessert-build-id" 2>/dev/null; then
     printf '  modules/ (kernel %s: the stick has %s)\n' "$R" "$(ls "$G/modules/lib/modules" 2>/dev/null | tr '\n' ' ')"
-    rm -rf "$G/modules" && cp -R "$U/modules" "$G/modules" && echo "modules/lib/modules/$R/gbos-build-id" >> "$CHANGED"
+    rm -rf "$G/modules" && cp -R "$U/modules" "$G/modules" && echo "modules/lib/modules/$R/dessert-build-id" >> "$CHANGED"
   fi
 fi
 # the stick's files that this project no longer ships (the removed AI stand-in; the unsigned rotation overlay, now display/)
 [ -d "$G/localai" ] && { printf '  removing localai/\n'; rm -rf "$G/localai"; }
-# gbos/system.manifest names the stick's exact set (docs/system-update.md); after a change it no longer does, and menu 1 would copy a
+# dessert/system.manifest names the stick's exact set (docs/system-update.md); after a change it no longer does, and menu 1 would copy a
 # wrong one to the laptop. Remake it with tools/make_system_update.sh manifest if you want the laptop to know its set.
 if [ -s "$CHANGED" ] && [ -f "$G/system.manifest" ]; then printf '  removing system.manifest (it described the stick before this deploy)\n'; rm -f "$G/system.manifest"; fi
-[ -f "$G/sensors/gbos-latitude7320-rotation-policy.apk" ] &&
-  { printf '  removing sensors/gbos-latitude7320-rotation-policy.apk (unsigned; display/ has the signed one)\n'
-    rm -f "$G/sensors/gbos-latitude7320-rotation-policy.apk"; }
+[ -f "$G/sensors/dessert-latitude7320-rotation-policy.apk" ] &&
+  { printf '  removing sensors/dessert-latitude7320-rotation-policy.apk (unsigned; display/ has the signed one)\n'
+    rm -f "$G/sensors/dessert-latitude7320-rotation-policy.apk"; }
 [ -s "$CHANGED" ] || echo "  nothing to copy: the stick already matches usb/"
 sync
 

@@ -6,7 +6,7 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-G=$T/gbos; L=$T/log; mkdir -p "$G" "$L"
+G=$T/dessert; L=$T/log; mkdir -p "$G" "$L"
 sed -n '/^SUPER_OK=0$/,/^}$/p' "$ROOT/usb/install.sh" > "$T/fn.sh"
 grep -q '^super_check_stick() {' "$T/fn.sh" || { echo "FAIL: super_check_stick not found in usb/install.sh"; exit 1; }
 say() { echo "$*" >> "$T/said"; }
@@ -16,7 +16,7 @@ halt_here() { echo "HALT: $1" >> "$T/said"; exit 3; }
 fail=0
 head -c 1048576 /dev/urandom > "$G/super.img"
 SHA=$(sha256sum "$G/super.img" | cut -d' ' -f1)
-manifest() { printf 'gbos86-system-set 1\nseq 1\nf %s %s super.img\nf 00 1 hook.sh\n' "$1" "$2" > "$G/system.manifest"; }
+manifest() { printf 'dessert86-system-set 1\nseq 1\nf %s %s super.img\nf 00 1 hook.sh\n' "$1" "$2" > "$G/system.manifest"; }
 # run NAME EXPECT_EXIT EXPECT_SUPER_OK [grep pattern for what was said or logged]
 run() {
   rm -f "$T/said" "$L/install.log"

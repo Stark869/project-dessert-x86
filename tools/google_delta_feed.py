@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""google_delta_feed.py: make, check and sign gbos86-google-delta.feed, the list the Updater app reads to build a new Google
+"""google_delta_feed.py: make, check and sign dessert86-google-delta.feed, the list the Updater app reads to build a new Google
 build's super.img from Google's delta OTA (~120 MB) instead of the whole recovery image (7.7 GB). See GoogleDelta.java.
 
     tools/google_delta_feed.py --key KEY.pem --to lapis/parts-17068098 --from lapis/parts [--from DIR ...]
@@ -8,8 +8,8 @@ build's super.img from Google's delta OTA (~120 MB) instead of the whole recover
   --to       the new build's partition set (NAME_a.img; the one the published update's google_part lines come from)
   --from     a partition set of an older build laptops may run; one delta line per --from
   --package  the delta for the --from of the same position (default: what Google's check-in offers that build, tools/ota_check.py)
-  --out      where the signed list goes (default build/releases/gbos86-google-delta.feed)
-  --upload   replace gbos86-google-delta.feed in the release sysupdate-feed of OWNER/NAME (gh), after asking
+  --out      where the signed list goes (default build/releases/dessert86-google-delta.feed)
+  --upload   replace dessert86-google-delta.feed in the release sysupdate-feed of OWNER/NAME (gh), after asking
 
 Nothing is listed unless it will work on a laptop: every partition the app uses must, in the package, start from exactly the
 --from set's bytes and end at exactly the --to set's bytes (sizes and sha256). The package's sha256 and size are signed with the
@@ -50,7 +50,7 @@ def main():
     ap.add_argument('--to', required=True)
     ap.add_argument('--from', dest='src', action='append', required=True)
     ap.add_argument('--package', action='append', default=[])
-    ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'releases', 'gbos86-google-delta.feed'))
+    ap.add_argument('--out', default=os.path.join(ROOT, 'build', 'releases', 'dessert86-google-delta.feed'))
     ap.add_argument('--upload')
     a = ap.parse_args()
     to = build_of(a.to)
@@ -102,7 +102,7 @@ def main():
     if len({l.split()[1] for l in lines}) != len(lines):
         sys.exit('two --from sets of the same build')
 
-    body = 'gbos86-google-delta 1\nto %d\n%s\n' % (to, '\n'.join(lines))
+    body = 'dessert86-google-delta 1\nto %d\n%s\n' % (to, '\n'.join(lines))
     body += 'end %d\n' % len(body.splitlines())
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
@@ -118,7 +118,7 @@ def main():
         f.write(body + 'rsa3072-sha256 %s\n' % sig)
     print('wrote %s:\n%s' % (a.out, body.rstrip()))
     if a.upload:
-        if input('replace gbos86-google-delta.feed in %s release sysupdate-feed? [yes/no] ' % a.upload).strip() != 'yes':
+        if input('replace dessert86-google-delta.feed in %s release sysupdate-feed? [yes/no] ' % a.upload).strip() != 'yes':
             print('not uploaded')
             return 0
         subprocess.run(['gh', 'release', 'upload', 'sysupdate-feed', '--repo', a.upload, '--clobber', a.out], check=True)

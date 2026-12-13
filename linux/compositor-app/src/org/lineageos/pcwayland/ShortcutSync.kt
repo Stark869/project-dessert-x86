@@ -85,7 +85,7 @@ class ShortcutSync(private val context: Context) {
 
     /**
      * The launcher activities that hold the shortcuts: AppsActivity and every LinuxApps<n> alias the manifest
-     * declares, in order. ShortcutManager takes a limited number per activity. gbOS86 declares no alias (Google's
+     * declares, in order. ShortcutManager takes a limited number per activity. Project Dessert x86 declares no alias (Google's
      * launcher shows each as an icon of its own): AppsActivity alone, and its screen lists every app.
      */
     private fun findHosts(): List<String> {

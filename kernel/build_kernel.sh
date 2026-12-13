@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the gbOS86 kernel: AOSP android17-6.18 + our patches + KernelSU, in the gbos-kbuild
-# container, with the sources in the docker volume gbos-ksrc (kernel/fetch_kernel_sources.sh).
+# Build the Project Dessert x86 kernel: AOSP android17-6.18 + our patches + KernelSU, in the dessert-kbuild
+# container, with the sources in the docker volume dessert-ksrc (kernel/fetch_kernel_sources.sh).
 #
 #   sh kernel/build_kernel.sh [BASE_CONFIG] [JOBS]
 #
@@ -21,11 +21,11 @@
 #      to usb/kmod/
 #
 # The kernel image is the bootable kernel (BOOTX64.EFI): copy it to both EFI copies on the stick
-# (EFI/BOOT/ and GBOS/EFI/BOOT/) and pick "1 Update" to install it on the internal disk.
+# (EFI/BOOT/ and DESSERT/EFI/BOOT/) and pick "1 Update" to install it on the internal disk.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 JOBS=${2:-$(nproc)}
-VOL=${GBOS_KERNEL_VOLUME:-gbos-ksrc}
+VOL=${DESSERT_KERNEL_VOLUME:-dessert-ksrc}
 C=${CLANG_DIR:-/build/inputs/clang-r584948c}
 
 # The base config: the one embedded in the shipped kernel, unless one is given.
@@ -42,7 +42,7 @@ else
   BASE=$W/base.config
 fi
 
-docker run --rm -i --platform linux/amd64 -v "$VOL":/build -v "$ROOT":/host:ro -v "$W":/cfg gbos-kbuild bash -s <<EOF
+docker run --rm -i --platform linux/amd64 -v "$VOL":/build -v "$ROOT":/host:ro -v "$W":/cfg dessert-kbuild bash -s <<EOF
 set -e
 [ -x $C/bin/clang-22 ] || { echo "missing clang-22 in $C (set CLANG_DIR to an installed toolchain)" >&2; exit 1; }
 export PATH=$C/bin:\$PATH LD_LIBRARY_PATH=$C/lib:\$LD_LIBRARY_PATH
@@ -57,7 +57,7 @@ if [ -f /host/usb/out/BOOTX64.EFI ]; then
   [ -n "\$prev" ] && echo "\$prev" > /build/out/.version && echo "kernel build number: #\$((prev + 1))"
 fi
 cd /build/src
-# Pin the kernel release to "6.18.21-gbos-whl": without this, scripts/setlocalversion appends "+" when the tree is a (dirty) git checkout
+# Pin the kernel release to "6.18.21-dessert-whl": without this, scripts/setlocalversion appends "+" when the tree is a (dirty) git checkout
 # and nothing when it is a tarball, so the release (and the module directory the stick needs) depended on how the sources were unpacked.
 : > .scmversion
 # ... but this kernel's scripts/setlocalversion ignores .scmversion (it prints "+" for any git checkout past the tag): make it stop there.
@@ -94,8 +94,8 @@ make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$J
 rm -rf /build/modroot_all
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 \\
   modules_install INSTALL_MOD_PATH=/build/modroot_all INSTALL_MOD_STRIP=1 > /dev/null
-sh /host/kernel/make_stage0_initramfs.sh /build/modroot_all /build/out/gbos_stage0.cpio
-/build/src/scripts/config --file /build/out/.config --set-str INITRAMFS_SOURCE /build/out/gbos_stage0.cpio
+sh /host/kernel/make_stage0_initramfs.sh /build/modroot_all /build/out/dessert_stage0.cpio
+/build/src/scripts/config --file /build/out/.config --set-str INITRAMFS_SOURCE /build/out/dessert_stage0.cpio
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage
 echo "BUILD OK"
@@ -103,20 +103,20 @@ EOF
 
 # 5. the results
 mkdir -p "$ROOT/usb/out" "$ROOT/usb/kmod"
-docker run --rm -i --platform linux/amd64 -v "$VOL":/build -v "$ROOT":/host gbos-kbuild bash -s <<EOF
+docker run --rm -i --platform linux/amd64 -v "$VOL":/build -v "$ROOT":/host dessert-kbuild bash -s <<EOF
 set -e
 cp /build/out/arch/x86/boot/bzImage /host/usb/out/BOOTX64.EFI
 # The module tree goes to usb/modules/lib/modules/<uname -r>/, the layout the release tarball
-# has and the one usb/hwdetect.sh expects (it binds gbos/modules/lib/modules over /lib/modules).
+# has and the one usb/hwdetect.sh expects (it binds dessert/modules/lib/modules over /lib/modules).
 rm -rf /host/usb/modules
 mkdir -p /host/usb/modules/lib
 cp -a /build/modroot_all/lib/modules /host/usb/modules/lib/
 rm -f /host/usb/modules/lib/modules/*/build
-# usb/hwdetect.sh binds gbos/modules/lib/modules/\$(uname -r): the directory name has to be the running kernel's release.
+# usb/hwdetect.sh binds dessert/modules/lib/modules/\$(uname -r): the directory name has to be the running kernel's release.
 rel=\$(cat /build/out/include/config/kernel.release)
 [ -f /host/usb/modules/lib/modules/\$rel/modules.dep ] || { echo "module tree is not usb/modules/lib/modules/\$rel" >&2; exit 1; }
 # Include the kernel and actual module tree so added or changed modules trigger deployment.
-sh /host/kernel/module_build_id.sh /host/usb/out/BOOTX64.EFI /host/usb/modules/lib/modules/\$rel > /host/usb/modules/lib/modules/\$rel/gbos-build-id
+sh /host/kernel/module_build_id.sh /host/usb/out/BOOTX64.EFI /host/usb/modules/lib/modules/\$rel > /host/usb/modules/lib/modules/\$rel/dessert-build-id
 # the files were written by root in the container: give them back to the user
 chown -R $(id -u):$(id -g) /host/usb/modules /host/usb/kmod /host/usb/out/BOOTX64.EFI
 for m in btusb btintel btrtl; do

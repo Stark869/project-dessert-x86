@@ -5,7 +5,7 @@
 #   usb/surface/surface-webcam                          userspace bridge daemon for Lunar Lake IPU7 raw sensor -> v4l2loopback
 #   usb/audio/tinymix                                   tinyalsa's mixer tool at a pinned commit, for the sound diagnostics (mixdiag.sh)
 # Needs docker and network access (github.com, the Debian mirrors; a few hundred MB). Nothing is installed on the host. The results are
-# not committed (.gitignore): run this before tools/make_gbos86_image.sh, or attach them to a release. Everything is linked statically,
+# not committed (.gitignore): run this before tools/make_dessert86_image.sh, or attach them to a release. Everything is linked statically,
 # so the binaries run in Android's userspace on the stick.
 #   tools/build_surface_tools.sh
 set -e

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the GPS service for gbOS86 (x86_64 Android, NDK only, no AOSP tree):
-#   usb/modem/gbos_modemd   CapivaOS pc-modemd: finds the WWAN modem, starts its GNSS engine, forwards NMEA on a socket
-#   usb/modem/gbos_gnss     CapivaOS android.hardware.gnss-service.pc against AOSP's frozen GNSS AIDL version 6
+# Builds the GPS service for Project Dessert x86 (x86_64 Android, NDK only, no AOSP tree):
+#   usb/modem/dessert_modemd   CapivaOS pc-modemd: finds the WWAN modem, starts its GNSS engine, forwards NMEA on a socket
+#   usb/modem/dessert_gnss     CapivaOS android.hardware.gnss-service.pc against AOSP's frozen GNSS AIDL version 6
 # Needs the NDK r27d (27.3.13750724: ANDROID_NDK=, else ~/Android/Sdk/ndk/27.3.13750724 or ~/Android/ndk/android-ndk-r27d,
 # thermal/fetch_ndk.sh fetches it) and the SDK's aidl compiler (AIDL=, else ~/Android/Sdk/build-tools/35.0.0/aidl).
 # Also builds modem/out/gnss_test_client (not shipped) for qemu_test.sh.
@@ -42,16 +42,16 @@ for d in common daemon gnss; do
   done
 done
 LD="$BIN/x86_64-linux-android$API-clang++ -pie -static-libstdc++ -Wl,-z,now -Wl,--no-undefined -Wl,--gc-sections"
-$LD -o "$OUT/gbos_modemd" "$OUT"/obj/daemon/*.o "$OUT"/obj/common/*.o -llog
-$LD -o "$OUT/gbos_gnss" "$OUT"/obj/gnss/*.o "$OUT"/obj/common/*.o "$OUT"/obj/gen/*.o -lbinder_ndk -llog
+$LD -o "$OUT/dessert_modemd" "$OUT"/obj/daemon/*.o "$OUT"/obj/common/*.o -llog
+$LD -o "$OUT/dessert_gnss" "$OUT"/obj/gnss/*.o "$OUT"/obj/common/*.o "$OUT"/obj/gen/*.o -lbinder_ndk -llog
 # Test client for qemu_test.sh: registers a callback, starts GNSS, prints what arrives.
 $CXX -Wall -Wextra -Werror $INC -c test_client.cpp -o "$OUT/test_client.o"
 $LD -o "$OUT/gnss_test_client" "$OUT/test_client.o" "$OUT"/obj/gen/*.o -lbinder_ndk -llog
 # QEMU test helpers (not shipped): the fake daemon and thermal's system-property area helper.
 $BIN/x86_64-linux-android$API-clang -O2 -fPIE -pie -Wall -Wextra -Werror fake_modemd.c -o "$OUT/fake_modemd"
 $BIN/x86_64-linux-android$API-clang -O2 -fPIE -pie -Wall -Wextra -Werror "$ROOT/thermal/test_props.c" -o "$OUT/gnss_test_props"
-$BIN/llvm-strip "$OUT/gbos_modemd" "$OUT/gbos_gnss"
+$BIN/llvm-strip "$OUT/dessert_modemd" "$OUT/dessert_gnss"
 mkdir -p "$ROOT/usb/modem"
-cp "$OUT/gbos_modemd" "$OUT/gbos_gnss" "$ROOT/usb/modem/"
+cp "$OUT/dessert_modemd" "$OUT/dessert_gnss" "$ROOT/usb/modem/"
 ls -la "$ROOT/usb/modem"
 echo MODEM_BUILD_DONE

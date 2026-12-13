@@ -138,13 +138,13 @@ else
 fi
 
 mkdir -p "$T/cls"
-javac -encoding UTF-8 --release 8 -Xlint:-options -d "$T/cls" "$ROOT"/updater-app/src/org/gbos86/updater/core/*.java \
-  "$ROOT/updater-app/test/org/gbos86/updater/core/GoogleProofTest.java" || { echo "javac failed"; exit 1; }
+javac -encoding UTF-8 --release 8 -Xlint:-options -d "$T/cls" "$ROOT"/updater-app/src/org/dessert86/updater/core/*.java \
+  "$ROOT/updater-app/test/org/dessert86/updater/core/GoogleProofTest.java" || { echo "javac failed"; exit 1; }
 
 for b in "$T"/cases/*.bin; do
   n=$(basename "$b" .bin); k=$(cat "$T/cases/$n.key"); want=$(head -n 1 "$T/cases/$n.want")
   SU_BB=$BB "$BB" sh "$ROOT/usb/sysupdate.sh" google-proof "$b" --pub "$T/$k.pub" --out "$T/o-$n" > "$T/sh-$n" 2>&1; rs=$?
-  java -cp "$T/cls" org.gbos86.updater.core.GoogleProofTest "$b" "$T/$k.pub" > "$T/j-$n" 2>&1; rj=$?
+  java -cp "$T/cls" org.dessert86.updater.core.GoogleProofTest "$b" "$T/$k.pub" > "$T/j-$n" 2>&1; rj=$?
   shparts=$(tail -n +2 "$T/sh-$n"); jparts=$(tail -n +2 "$T/j-$n")
   case $want in
     ok) wp=$(tail -n +2 "$T/cases/$n.want")

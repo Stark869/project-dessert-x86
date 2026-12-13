@@ -63,7 +63,7 @@ zwp_linux_buffer_params_v1* paramsFor(TestClient& client, size_t size, uint32_t 
 
 }  // namespace
 
-// gbOS86: no importable format (no GPU import on this device, or no createFromHandle) means no dmabuf global, so
+// Project Dessert x86: no importable format (no GPU import on this device, or no createFromHandle) means no dmabuf global, so
 // Mesa's clients fall back to wl_shm instead of failing on an empty format list.
 static void noFormatsMeansNoDmabufGlobal() {
     FakeScene scene;

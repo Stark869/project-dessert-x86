@@ -1,4 +1,4 @@
-// gbOS86: minigbm's buffer handle (external/minigbm/cros_gralloc/cros_gralloc_handle.h, BSD-3-Clause, The
+// Project Dessert x86: minigbm's buffer handle (external/minigbm/cros_gralloc/cros_gralloc_handle.h, BSD-3-Clause, The
 // ChromiumOS Authors) as Google's build 17068098 lays it out. Measured from its vendor libminigbm_gralloc.so
 // (cros_gralloc_driver::allocate): id..tiling at 0x50..0x60, format_modifier 0x64, use_flags 0x6c, magic 0x74
 // (compared in cros_gralloc_convert_handle), pixel_stride 0x78, droid_format 0x7c, usage 0x80, num_planes 0x88,

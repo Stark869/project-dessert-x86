@@ -65,19 +65,19 @@ static void user_names(void)
 	CHECK(!is_valid_user_name(NULL));
 }
 
-/* gbOS86: Google's platform key is not ours, so the terminal and the compositor are ordinary apps with
+/* Project Dessert x86: Google's platform key is not ours, so the terminal and the compositor are ordinary apps with
  * their own uids. The daemon trusts the packages it was started with (--client-package), by the app id
  * PackageManager gave them (/data/system/packages.list), in every Android user. */
 static const char *write_packages_list(void)
 {
 	static char path[64];
-	snprintf(path, sizeof path, "/tmp/gbos-ids-packages-XXXXXX"); /* mkstemp fills the X's in: fresh each call */
+	snprintf(path, sizeof path, "/tmp/dessert-ids-packages-XXXXXX"); /* mkstemp fills the X's in: fresh each call */
 	int fd = mkstemp(path);
 	const char *text =
 		"com.android.providers.media.module 10077 0 /data/user/0/com.android.providers.media.module media:privapp 3003\n"
-		"org.gbos86.linux 10234 0 /data/user/0/org.gbos86.linux default:targetSdkVersion=35 3003\n"
-		"org.gbos86.wayland 10240 0 /data/user/0/org.gbos86.wayland default:targetSdkVersion=35 none\n"
-		"org.gbos86.linuxx 10999 0 /data/user/0/org.gbos86.linuxx default none\n";
+		"org.dessert86.linux 10234 0 /data/user/0/org.dessert86.linux default:targetSdkVersion=35 3003\n"
+		"org.dessert86.wayland 10240 0 /data/user/0/org.dessert86.wayland default:targetSdkVersion=35 none\n"
+		"org.dessert86.linuxx 10999 0 /data/user/0/org.dessert86.linuxx default none\n";
 	if (fd >= 0) {
 		if (write(fd, text, strlen(text)) < 0) { /* the checks below fail */ }
 		close(fd);
@@ -90,13 +90,13 @@ static void trusts_the_client_packages_of_any_user(void)
 	const char *list = write_packages_list();
 	set_packages_list(list);
 	CHECK(!is_trusted_uid(10234));          /* not named yet */
-	add_client_package("org.gbos86.linux");
-	CHECK(find_package_app_id("org.gbos86.linux") == 10234);
-	CHECK(find_package_app_id("org.gbos86") == 0);       /* a prefix is not a package */
-	CHECK(find_package_app_id("org.gbos86.missing") == 0);
+	add_client_package("org.dessert86.linux");
+	CHECK(find_package_app_id("org.dessert86.linux") == 10234);
+	CHECK(find_package_app_id("org.dessert86") == 0);       /* a prefix is not a package */
+	CHECK(find_package_app_id("org.dessert86.missing") == 0);
 	CHECK(is_trusted_uid(10234));           /* user 0 */
 	CHECK(is_trusted_uid(1010234));         /* user 10 */
-	CHECK(!is_trusted_uid(1010999));        /* org.gbos86.linuxx: a longer name is another package */
+	CHECK(!is_trusted_uid(1010999));        /* org.dessert86.linuxx: a longer name is another package */
 	CHECK(!is_trusted_uid(1010077));        /* another app */
 	CHECK(is_trusted_uid(0) && is_trusted_uid(1001000)); /* root and the system uid still */
 	unlink(list);
@@ -108,12 +108,12 @@ static void the_compositor_owns_the_wayland_folders(void)
 	const char *list = write_packages_list();
 	set_packages_list(list);
 	CHECK(find_compositor_app_id() == AID_SYSTEM);   /* CapivaOS: the system uid */
-	set_compositor_package("org.gbos86.wayland");
+	set_compositor_package("org.dessert86.wayland");
 	CHECK(find_compositor_app_id() == 10240);
 	CHECK(is_compositor_uid(1010240));
 	CHECK(is_compositor_uid(1001000));               /* the system uid stays one */
 	CHECK(!is_compositor_uid(1010234));
-	set_compositor_package("org.gbos86.missing");
+	set_compositor_package("org.dessert86.missing");
 	CHECK(find_compositor_app_id() == AID_SYSTEM);   /* not installed: fall back */
 	unlink(list);
 	set_packages_list(NULL);

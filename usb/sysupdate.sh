@@ -1,42 +1,42 @@
 #!/bin/sh
-# gbOS86 system updater: installs a signed "system set" on the installed system (GBOSSYS) without the USB stick.
+# Project Dessert x86 system updater: installs a signed "system set" on the installed system (DESSERTSYS) without the USB stick.
 # Design and user guide: docs/system-update.md. Tests: tools/test_system_update.sh. Bundles: tools/make_system_update.sh.
 #
 # Trust: the bundle's manifest is signed (RSA-3072, PKCS#1 v1.5, SHA-256) and the check runs here in plain busybox (bc).
-# Android never activates anything. Copying a bundle into gbos/update.inbox/ (from Windows, with "stage" below, or with the
-# gbOS86 Updater app) only puts files there. The next boot's stage0 checks everything again before Android runs, switches the files
+# Android never activates anything. Copying a bundle into dessert/update.inbox/ (from Windows, with "stage" below, or with the
+# Project Dessert x86 Updater app) only puts files there. The next boot's stage0 checks everything again before Android runs, switches the files
 # over with renames (a journal makes a power cut safe), counts boots and rolls back after SYSUPDATE_ATTEMPTS failed ones.
 #
 #   boot G LOGDIR BOOTN [--efi-dir DIR]    stage0 (early_patch.sh / stage0_init.sh): finish/undo a pending update, else activate the inbox.
 #                                          Exit 0 = continue booting, 10 = reboot now (the kernel changed).
 #   verify BUNDLE [--pub FILE] [--installed G]   signature, manifest, bundle contents, hashes (and the final set against G). PC and device.
-#   stage SRC [--gbos G] [--prune-logs] [--status FILE] [--keep-google]   Android, as root: copy a bundle folder (or .tar) into update.inbox
+#   stage SRC [--dessert G] [--prune-logs] [--status FILE] [--keep-google]   Android, as root: copy a bundle folder (or .tar) into update.inbox
 #                                          (listed files only). --keep-google: over a Google build from Google, keep it (su_keep_google)
-#   cancel [--gbos G]                      remove bundles waiting in update.inbox (nothing installed is touched)
-#   status [--gbos G]                      installed set, pending update, last result
+#   cancel [--dessert G]                      remove bundles waiting in update.inbox (nothing installed is touched)
+#   status [--dessert G]                      installed set, pending update, last result
 #   request                                init service for the app: one request from the app's private folder (docs/system-update.md)
 #   boot-ok [G]                            init service a minute after boot_completed while an update is being tried: commits it (one restart)
-#   install-app [G] [BOOTN]                init service at boot_completed: install gbos86-updater.apk with pm when it changed, then
+#   install-app [G] [BOOTN]                init service at boot_completed: install dessert86-updater.apk with pm when it changed, then
 #                                          tell the app the laptop started (its update check)
 #   audit [G] [--deep]                     does the installed system match its system.manifest? (the app's modification check)
 #   cleanup [G]                            Android, root (the app's request): delete the folder the installed update was staged from
 #   info [G]                               machine-readable set/key/space facts for the app
-#   report G OUTDIR [--desc FILE] [--boots N]   root: the app's bug report (logs, specs, redacted) as OUTDIR/gbos86-report-*.tar.gz
-#   google-stage SUPER LAYOUT PROOF [--gbos G] [--seq N] [--status FILE]   Android, root: check a super.img the app built from Google's
+#   report G OUTDIR [--desc FILE] [--boots N]   root: the app's bug report (logs, specs, redacted) as OUTDIR/dessert86-report-*.tar.gz
+#   google-stage SUPER LAYOUT PROOF [--dessert G] [--seq N] [--status FILE]   Android, root: check a super.img the app built from Google's
 #                                          update (Google's signature, the port check) and stage it as a local set (see su_verify_local)
-#   setinfo DIR                            id/seq/google_build/commit of the set in a gbos folder (install.sh)
+#   setinfo DIR                            id/seq/google_build/commit of the set in a dessert folder (install.sh)
 #   menu1-check STICKG NVMEG / menu1-finish STICKG NVMEG    the stick's menu 1 (install.sh)
-#   cfg-read [--gbos G]                    the app's boot options: the #@ tags of gbos.cfg.default and gbos.cfg's current values
-#   cfg-write CHANGES [--gbos G]           root (the app's request): set tagged gbos.cfg options (KEY=value lines, checked against the tags)
-#   cfg-restore [--dismiss] [--gbos G]     root (the app's request): set the options menu 1 kept in gbos.cfg.before-update back (or not)
+#   cfg-read [--dessert G]                    the app's boot options: the #@ tags of dessert.cfg.default and dessert.cfg's current values
+#   cfg-write CHANGES [--dessert G]           root (the app's request): set tagged dessert.cfg options (KEY=value lines, checked against the tags)
+#   cfg-restore [--dismiss] [--dessert G]     root (the app's request): set the options menu 1 kept in dessert.cfg.before-update back (or not)
 #
 # Never sourced: it runs as its own process, so it may exit, and nothing leaks into stage0.
 
-SU_PKG=org.gbos86.updater
+SU_PKG=org.dessert86.updater
 SU_PI=${SU_PI:-/postinstall}     # Android's view of the volume (tests: another path)
-SU_RW_DIR=${SU_RW_DIR:-/dev/gbos-rw}   # stage0's root-only writable view of it (hook.sh gbos_root_rw)
+SU_RW_DIR=${SU_RW_DIR:-/dev/dessert-rw}   # stage0's root-only writable view of it (hook.sh dessert_root_rw)
 SU_SMALL=1048576                 # files up to this size are backed up by copying, so they never go missing during the switch
-SU_MARGIN_KB=65536               # free space kept on GBOSSYS for logs when staging
+SU_MARGIN_KB=65536               # free space kept on DESSERTSYS for logs when staging
 SU_KEEP_LOG_BOOTS=3              # --prune-logs never deletes the newest boots' logs
 SU_CHUNK_MB=32                   # stage writes big files in chunks of this size, each flushed before the next (see su_copy_checked)
 SU_CHECKED=staged.checked        # stage's record of the big files it hashed after copying them (see su_skip_checked)
@@ -50,8 +50,8 @@ SU_REBOOT=0
 LC_ALL=C; export LC_ALL
 
 su_say() { echo "sysupdate: $*" >&2; }
-su_log() { echo "sysupdate: $*" >&2; [ -w "$SU_KMSG" ] && echo "<6>gbos-sysupdate: $*" > "$SU_KMSG" 2>/dev/null; return 0; }
-su_tty() { su_log "$*"; [ -n "$SU_TEST" ] || { [ -c "$SU_TTY" ] && echo "  gbOS86 update: $*" > "$SU_TTY" 2>/dev/null; }; return 0; }
+su_log() { echo "sysupdate: $*" >&2; [ -w "$SU_KMSG" ] && echo "<6>dessert-sysupdate: $*" > "$SU_KMSG" 2>/dev/null; return 0; }
+su_tty() { su_log "$*"; [ -n "$SU_TEST" ] || { [ -c "$SU_TTY" ] && echo "  Project Dessert x86 update: $*" > "$SU_TTY" 2>/dev/null; }; return 0; }
 su_die() { su_say "ERROR: $*"; su_cleanup_tmp; exit 1; }
 
 # ---------------------------------------------------------------------------------------------------------------- environment
@@ -78,7 +78,7 @@ su_free_kb() { # DIR
   if [ -n "$SU_TEST" ] && [ -n "${SYSUPDATE_TEST_FREE_KB:-}" ]; then echo "$SYSUPDATE_TEST_FREE_KB"; return; fi
   df -k "$1" 2>/dev/null | awk 'NR==2{print $4}'
 }
-su_total_kb() { # DIR: the size of its filesystem (the app's GBOSSYS usage bar)
+su_total_kb() { # DIR: the size of its filesystem (the app's DESSERTSYS usage bar)
   if [ -n "$SU_TEST" ] && [ -n "${SYSUPDATE_TEST_TOTAL_KB:-}" ]; then echo "$SYSUPDATE_TEST_TOTAL_KB"; return; fi
   df -k "$1" 2>/dev/null | awk 'NR==2{print $2}'
 }
@@ -100,7 +100,7 @@ su_crashpoint() { # tests: simulate a power cut after N journal steps
 }
 
 # ---------------------------------------------------------------------------------------------------------------- signature
-# gbos/sysupdate.pub: "gbos86-sysupdate-key 1" then "rsa3072 <modulus, 768 hex digits>" (e = 65537). The repo ships one with no key.
+# dessert/sysupdate.pub: "gbos86-sysupdate-key 1" then "rsa3072 <modulus, 768 hex digits>" (e = 65537). The repo ships one with no key.
 su_pub_modulus() { # FILE [HEADER]: the key's modulus (upper-case hex); HEADER gbos86-sysupdate-key (default) or gbos86-report-key
   [ -f "$1" ] && [ "$(head -n 1 "$1")" = "${2:-gbos86-sysupdate-key} 1" ] || return 1
   _n=$(sed -n '2s/^rsa3072 \([0-9A-Fa-f]\{768\}\)$/\1/p' "$1" | tr a-f A-F)
@@ -108,7 +108,7 @@ su_pub_modulus() { # FILE [HEADER]: the key's modulus (upper-case hex); HEADER g
 }
 # su_verify_sig MANIFEST SIGFILE PUBFILE: RSA PKCS#1 v1.5 SHA-256. Rebuilds the whole expected encoded block and compares it.
 su_verify_sig() {
-  _n=$(su_pub_modulus "$3") || { SU_ERR="no signing key installed (gbos/sysupdate.pub has none): every update is refused"; return 1; }
+  _n=$(su_pub_modulus "$3") || { SU_ERR="no signing key installed (dessert/sysupdate.pub has none): every update is refused"; return 1; }
   [ "$(su_size "$2")" = 784 ] || { SU_ERR="manifest.sig has the wrong size"; return 1; }
   _s=$(sed -n '1s/^rsa3072-sha256 \([0-9a-fA-F]\{768\}\)$/\1/p' "$2" | tr a-f A-F)
   [ -n "$_s" ] || { SU_ERR="manifest.sig is not an rsa3072-sha256 signature"; return 1; }
@@ -118,7 +118,7 @@ su_verify_sig() {
   case "$_m" in ''|-*) SU_ERR="bad signature (not smaller than the key)"; return 1;; esac
   _m=$(echo "$_m" | awk '{ s = $0; while (length(s) < 768) s = "0" s; print s }')
   _e=$(awk -v h="$_h" 'BEGIN { s = "0001"; for (i = 0; i < 330; i++) s = s "FF"; print s "00" "3031300D060960864801650304020105000420" h }')
-  [ "$_m" = "$_e" ] || { SU_ERR="bad signature: the manifest was not signed by the key in gbos/sysupdate.pub, or it was changed"; return 1; }
+  [ "$_m" = "$_e" ] || { SU_ERR="bad signature: the manifest was not signed by the key in dessert/sysupdate.pub, or it was changed"; return 1; }
   return 0
 }
 
@@ -142,11 +142,11 @@ function pathok(p,   n, a, i, c, u) {
     if (u ~ /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/) return "reserved Windows name"
   }
   u = tolower(a[1])
-  if (u == "gbos.cfg" || u == "logs" || u ~ /^update/ || u == ".stamps" || u == "metadata.img" || u == "busybox" || u == "system.manifest" || u == "efi" || u == "lost.dir" || u == "system volume information") return "protected path"
+  if (u == "dessert.cfg" || u == "logs" || u ~ /^update/ || u == ".stamps" || u == "metadata.img" || u == "busybox" || u == "system.manifest" || u == "efi" || u == "lost.dir" || u == "system volume information") return "protected path"
   return ""
 }
 function parent(p,   q) { q = p; if (sub(/\/[^\/]*$/, "", q)) return q; return "" }
-NR == 1 { if ($0 != "gbos86-system-set 1") bad("not a gbOS86 system set"); next }
+NR == 1 { if ($0 != "dessert86-system-set 1") bad("not a Project Dessert x86 system set"); next }
 NR == 2 { if ($0 !~ /^seq [1-9][0-9]{0,11}$/) bad("bad seq line"); print substr($0, 5) > (O "/seq"); next }
 NR == 3 { if ($0 !~ /^commit [0-9a-f]{40}(-dirty)?$/) bad("bad commit line"); print substr($0, 8) > (O "/commit"); next }
 NR == 4 { if ($0 !~ /^google_build [1-9][0-9]{0,11}$/) bad("bad google_build line"); print substr($0, 14) > (O "/google_build"); next }
@@ -229,7 +229,7 @@ su_hash_check() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------- set info
-# Google build id of a gbos folder: super.img's system build.prop, then system.manifest, then patched/MANIFEST's "# build" line.
+# Google build id of a dessert folder: super.img's system build.prop, then system.manifest, then patched/MANIFEST's "# build" line.
 su_fp_build() { echo "$1" | sed -n 's#^[^/]*/[^/]*/[^/]*/[^/]*/\([0-9][0-9]*\):.*#\1#p'; }
 su_super_fingerprint() { # SUPERIMG LAYOUT LOOPNUM
   [ -f "$1" ] && [ -f "$2" ] || return 1
@@ -245,7 +245,7 @@ su_super_fingerprint() { # SUPERIMG LAYOUT LOOPNUM
   fi
   losetup -d "$_lp" 2>/dev/null; return 0
 }
-su_set_build() { # GBOSDIR [LOOPNUM]
+su_set_build() { # DESSERTDIR [LOOPNUM]
   _fp=$(su_super_fingerprint "$1/super.img" "$1/super.layout" "${2:-14}" 2>/dev/null)
   _b=$(su_fp_build "$_fp"); [ -n "$_b" ] && { echo "$_b"; return; }
   _b=$(sed -n 's/^google_build \([0-9][0-9]*\)$/\1/p' "$1/system.manifest" 2>/dev/null | head -n 1); [ -n "$_b" ] && { echo "$_b"; return; }
@@ -327,7 +327,7 @@ su_final_check() {
   for _s in $(awk '$3 ~ /\.sh$/ { print $3 }' "$_fp/f"); do
     sh -n "$(su_final_path "$_s")" 2>/dev/null || { SU_ERR="script does not parse (sh -n): $_s"; return 1; }
   done
-  grep -q '^gbos_sysupdate_stage0$' "$(su_final_path early_patch.sh)" || { SU_ERR="the set's early_patch.sh does not run the updater (no rollback possible)"; return 1; }
+  grep -q '^dessert_sysupdate_stage0$' "$(su_final_path early_patch.sh)" || { SU_ERR="the set's early_patch.sh does not run the updater (no rollback possible)"; return 1; }
   su_pub_modulus "$(su_final_path sysupdate.pub)" >/dev/null || { SU_ERR="the set's sysupdate.pub has no key (it would refuse every later update)"; return 1; }
   _ss=$(su_size "$(su_final_path super.img)")
   _lay=$(su_final_path super.layout)
@@ -340,10 +340,10 @@ su_final_check() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------- state
-# gbos/update/state: "key=value" lines, written atomically, parsed with sed, never sourced.
+# dessert/update/state: "key=value" lines, written atomically, parsed with sed, never sourced.
 su_st() { sed -n "s/^$1=//p" "$U/state" 2>/dev/null | head -n 1; }
 su_state_write() { # key=value ... (complete new state)
-  { echo "gbos86-update-state 1"; for _kv in "$@"; do echo "$_kv"; done; } > "$U/state.part" && sync && mv -f "$U/state.part" "$U/state" && sync
+  { echo "dessert86-update-state 1"; for _kv in "$@"; do echo "$_kv"; done; } > "$U/state.part" && sync && mv -f "$U/state.part" "$U/state" && sync
 }
 su_state_set() { # key value: change one field, keep the others
   { sed "/^$1=/d" "$U/state"; echo "$1=$2"; } > "$U/state.part" && sync && mv -f "$U/state.part" "$U/state" && sync
@@ -354,7 +354,7 @@ su_status() { # one human-readable result, also appended to history.txt (last 20
   { tail -n 199 "$U/history.txt" 2>/dev/null; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) boot ${BN:-?}: $*"; } > "$U/history.part" && mv -f "$U/history.part" "$U/history.txt"
   sync
 }
-su_reject() { # DIR REASON: keep the manifest and the reason, delete the files (they would only fill GBOSSYS)
+su_reject() { # DIR REASON: keep the manifest and the reason, delete the files (they would only fill DESSERTSYS)
   _rn=$(basename "$1"); [ "$_rn" = update.staging ] && _rn=$(cat "$U/staged.name" 2>/dev/null || echo staged)
   mkdir -p "$REJ"; rm -rf "$REJ/$_rn"; mkdir -p "$REJ/$_rn"
   cp "$1/manifest" "$REJ/$_rn/manifest" 2>/dev/null
@@ -366,30 +366,30 @@ su_reject() { # DIR REASON: keep the manifest and the reason, delete the files (
 }
 
 # ---------------------------------------------------------------------------------------------------------------- EFI partition
-# The internal disk's EFI system partition (same disk as GBOSSYS, GPT type, as install.sh finds it) and the kernel's path in it:
-# EFI/gbos86/BOOTX64.EFI on a shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own GBOS_EFI.
+# The internal disk's EFI system partition (same disk as DESSERTSYS, GPT type, as install.sh finds it) and the kernel's path in it:
+# EFI/dessert86/BOOTX64.EFI on a shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own DESSERT_EFI.
 su_efi_mount() {
   KREL=; _ours=0
-  if [ -n "${SU_EFI_DIR:-}" ]; then EFIMNT=$SU_EFI_DIR; [ "${SU_EFI_LABEL:-GBOS_EFI}" = GBOS_EFI ] && _ours=1
+  if [ -n "${SU_EFI_DIR:-}" ]; then EFIMNT=$SU_EFI_DIR; [ "${SU_EFI_LABEL:-DESSERT_EFI}" = DESSERT_EFI ] && _ours=1
   else
     _sd=/dev/$(basename "$(readlink -f /sys/class/block/$(basename "$SU_DEV")/.. 2>/dev/null)")
     _ins=$G/installer
     _e=$("$_ins/lib/ld-musl-x86_64.so.1" --library-path "$_ins/lib" "$_ins/bin/sfdisk" -d "$_sd" 2>/dev/null \
       | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ { print $1; exit }')
-    [ -n "$_e" ] || _e=$(findfs LABEL=GBOS_EFI 2>/dev/null)
+    [ -n "$_e" ] || _e=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
     [ -b "$_e" ] || { SU_ERR="cannot find this disk's EFI partition"; return 1; }
-    [ "$(findfs LABEL=GBOS_EFI 2>/dev/null)" = "$_e" ] && _ours=1
+    [ "$(findfs LABEL=DESSERT_EFI 2>/dev/null)" = "$_e" ] && _ours=1
     EFIMNT=/mnt/su-efi; mkdir -p "$EFIMNT"
     awk -v m="$EFIMNT" '$2 == m { f = 1 } END { exit !f }' /proc/mounts 2>/dev/null || mount -t vfat -o rw,flush "$_e" "$EFIMNT" 2>/dev/null || { SU_ERR="cannot mount the EFI partition $_e"; return 1; }
     SU_EFI_MOUNTED=1
   fi
-  if [ -f "$EFIMNT/EFI/gbos86/BOOTX64.EFI" ]; then KREL=EFI/gbos86
-  # EFI/BOOT/BOOTX64.EFI is ours only on our own GBOS_EFI partition: on a shared (dual-boot) one it is the other OS's fallback loader
+  if [ -f "$EFIMNT/EFI/dessert86/BOOTX64.EFI" ]; then KREL=EFI/dessert86
+  # EFI/BOOT/BOOTX64.EFI is ours only on our own DESSERT_EFI partition: on a shared (dual-boot) one it is the other OS's fallback loader
   elif [ -f "$EFIMNT/EFI/BOOT/BOOTX64.EFI" ] && [ $_ours = 1 ]; then KREL=EFI/BOOT
   # a kernel replaced in place (su_kernel_put) and cut short: no kernel there, the update's state names the folder, kernel.prev restores it
-  elif [ -f "${U:-/nonexistent}/kernel.prev" ] && _k=$(su_st efi) && { [ "$_k" = EFI/gbos86 ] || { [ "$_k" = EFI/BOOT ] && [ $_ours = 1 ]; }; } \
+  elif [ -f "${U:-/nonexistent}/kernel.prev" ] && _k=$(su_st efi) && { [ "$_k" = EFI/dessert86 ] || { [ "$_k" = EFI/BOOT ] && [ $_ours = 1 ]; }; } \
     && [ -d "$EFIMNT/$_k" ]; then KREL=$_k
-  else SU_ERR="no gbOS86 kernel on the EFI partition (EFI/gbos86/BOOTX64.EFI, or EFI/BOOT on a GBOS_EFI partition)"; return 1; fi
+  else SU_ERR="no Project Dessert x86 kernel on the EFI partition (EFI/dessert86/BOOTX64.EFI, or EFI/BOOT on a DESSERT_EFI partition)"; return 1; fi
   return 0
 }
 su_efi_umount() { [ "${SU_EFI_MOUNTED:-0}" = 1 ] && { sync; umount "$EFIMNT" 2>/dev/null; SU_EFI_MOUNTED=0; }; return 0; }
@@ -435,8 +435,8 @@ su_op_undo() { # op path
   sync; return 0
 }
 # su_kernel_put SRC HASH: SRC becomes BOOTX64.EFI. Written as BOOTX64.NEW and renamed over it when the EFI partition has room for two
-# kernels; on a small shared ESP (Windows' 100 MB one) the installed kernel is deleted first, only after update/kernel.prev on GBOSSYS
-# was checked to be a copy of it (then a power cut leaves no gbOS86 kernel: the firmware starts the next boot entry, the stick repairs it).
+# kernels; on a small shared ESP (Windows' 100 MB one) the installed kernel is deleted first, only after update/kernel.prev on DESSERTSYS
+# was checked to be a copy of it (then a power cut leaves no Project Dessert x86 kernel: the firmware starts the next boot entry, the stick repairs it).
 su_kernel_put() {
   _kd=$EFIMNT/$KREL; _ph=$2
   [ "$(su_sha "$_kd/BOOTX64.NEW" 2>/dev/null)" = "$_ph" ] || {
@@ -502,7 +502,7 @@ su_make_plan() {
   while read -r _t; do [ -d "$G/$_t" ] && (cd "$G" && find "$_t" -type f) >> "$W/disk"; done < "$U/p/top"
   # top-level files of the previous set that the new one drops
   [ -f "$G/system.manifest" ] && awk '$1 == "f" && $4 !~ /\// { print $4 }' "$G/system.manifest" >> "$W/disk"
-  { echo "gbos86-plan 1"; echo "set $NEWID"
+  { echo "dessert86-plan 1"; echo "set $NEWID"
     awk 'FILENAME == ARGV[1] { want[tolower($3)] = 1; next }
          { if (!(tolower($0) in want) && !seen[$0]++) print "D " $0 }' "$U/p/f" "$W/disk" > "$W/plan.d"
     while read -r _p; do if [ -e "$G/$_p" ]; then echo "R $_p"; else echo "A $_p"; fi; done < "$U/p/delivered"
@@ -542,7 +542,7 @@ su_activate() { # the bundle is in $ST
   PUB=$G/sysupdate.pub
   SU_LOCAL=0; SU_KEEP=0
   if [ -f "$ST/local" ]; then su_verify_local "$ST" "$W/v" || return 1; SU_LOCAL=1   # made on the laptop from Google's update
-  elif [ -f "$ST/keep-google" ]; then   # a gbOS86 set over a Google build from Google, which stays
+  elif [ -f "$ST/keep-google" ]; then   # a Project Dessert x86 set over a Google build from Google, which stays
     SU_TRUST_STAGED=1 su_verify_bundle "$ST" "$PUB" "$W/v" || return 1; su_keep_google "$ST" "$W/v" || return 1; SU_LOCAL=1; SU_KEEP=1
   else SU_TRUST_STAGED=1 su_verify_bundle "$ST" "$PUB" "$W/v" || return 1; fi
   rm -rf "$U/p"; cp -r "$W/v/p" "$U/p"
@@ -572,11 +572,11 @@ su_activate() { # the bundle is in $ST
   [ -n "$SU_KCHANGE" ] && _need=$(( _need + $(su_kb "$(su_size "$EFIMNT/$KREL/BOOTX64.EFI")") ))
   _need=$(( _need + 1024 ))
   _free=$(su_free_kb "$G")
-  [ "${_free:-0}" -ge "$_need" ] || { SU_ERR="GBOSSYS needs $_need KB free to switch, it has ${_free:-0} KB"; su_fail_cleanup; return 1; }
+  [ "${_free:-0}" -ge "$_need" ] || { SU_ERR="DESSERTSYS needs $_need KB free to switch, it has ${_free:-0} KB"; su_fail_cleanup; return 1; }
 
   # point of no return for this boot: from here a power cut is undone at the next boot
   cp "$SU_SELF" "$U/engine.sh.part" && sync && mv -f "$U/engine.sh.part" "$U/engine.sh" \
-    || { SU_ERR="cannot write gbos/update/engine.sh"; su_fail_cleanup; return 1; }
+    || { SU_ERR="cannot write dessert/update/engine.sh"; su_fail_cleanup; return 1; }
   rm -rf "$PREV"; mkdir -p "$PREV"
   mv -f "$U/plan.part" "$U/plan"
   su_state_write "phase=switching" "set=$NEWID" "old=$OLDID" "seq=$_nseq" "google_old=$_ob" "google_new=$_nb" "kernel=${SU_KCHANGE:-0}" "tries=0" "boots=" "efi=${KREL:-}" "local=$SU_LOCAL"
@@ -606,7 +606,7 @@ su_commit() {
   su_state_set phase committing
   _s=$(su_st set); _q=$(su_st seq)
   # update/installed-local: the installed set was made on this laptop from Google's update (audit/info say so; any later set clears it)
-  # update/local: Google's proof and the gbOS86 set a local set was made from (audit); update/set.sig: a published set's signature
+  # update/local: Google's proof and the Project Dessert x86 set a local set was made from (audit); update/set.sig: a published set's signature
   if [ "$(su_st local)" = 1 ]; then
     [ -d "$U/local.new" ] && { rm -rf "$U/local"; mv "$U/local.new" "$U/local"; }
     echo "set=$_s google_build=$(su_st google_new) seq=$_q" > "$U/installed-local"; rm -f "$U/set.sig"
@@ -666,9 +666,9 @@ su_trying() {
   if [ -f "$U/rollback-request" ]; then su_rollback "rollback asked for (update/rollback-request)"; return 0; fi
   if [ "$_tries" -ge "$MAXTRIES" ]; then
     if [ "$_go" != "$_gn" ] && [ -f "$U/android-started" ] && ! su_data_protected; then
-      [ "$(su_st held)" = 1 ] || su_status "the new set failed to finish booting $_tries times. Not rolled back on its own: it has a new Google build and Android already ran it, so /data may be upgraded and the old build may not start with it. Use the stick's menu 1, or create gbos/update/rollback-request to go back anyway."
+      [ "$(su_st held)" = 1 ] || su_status "the new set failed to finish booting $_tries times. Not rolled back on its own: it has a new Google build and Android already ran it, so /data may be upgraded and the old build may not start with it. Use the stick's menu 1, or create dessert/update/rollback-request to go back anyway."
       su_state_set held 1
-      su_tty "the update failed to boot $_tries times; see gbos/update/status.txt (stick menu 1, or gbos/update/rollback-request)"
+      su_tty "the update failed to boot $_tries times; see dessert/update/status.txt (stick menu 1, or dessert/update/rollback-request)"
       return 0
     fi
     su_rollback "the new set failed to finish booting $_tries times$( [ "$_go" != "$_gn" ] && [ -f "$U/android-started" ] && echo " (/data was checkpointed on every try: it goes back too)")"
@@ -683,7 +683,7 @@ su_trying() {
 su_pick_inbox() { # newest bundle folder in the inbox -> $ST (others are rejected as older)
   [ -d "$INBOX" ] || return 1
   for _d in "$INBOX"/*.part; do [ -d "$_d" ] && { su_log "removing interrupted copy $_d"; rm -rf "$_d"; }; done
-  _all=$(ls "$INBOX" 2>/dev/null | grep '^gbos86-update-' | sort)
+  _all=$(ls "$INBOX" 2>/dev/null | grep '^dessert86-update-' | sort)
   _pick=$(echo "$_all" | tail -n 1)
   [ -n "$_pick" ] || return 1
   for _o in $_all; do [ "$_o" = "$_pick" ] || su_reject "$INBOX/$_o" "a newer bundle was in update.inbox at the same time"; done
@@ -697,11 +697,11 @@ cmd_boot() {
   G=$1; L=$2; BN=$3; shift 3
   SU_EFI_DIR=; SU_EFI_LABEL=; SU_DEV=
   while [ $# -gt 0 ]; do case "$1" in --efi-dir) SU_EFI_DIR=$2; shift 2;; --efi-label) SU_EFI_LABEL=$2; shift 2;; --dev) SU_DEV=$2; shift 2;; *) shift;; esac; done
-  [ -n "$SU_DEV" ] || SU_DEV=$(awk '$2 == "/gbos" { print $1; exit }' /proc/mounts 2>/dev/null)
+  [ -n "$SU_DEV" ] || SU_DEV=$(awk '$2 == "/dessert" { print $1; exit }' /proc/mounts 2>/dev/null)
   U=$G/update; INBOX=$G/update.inbox; ST=$G/update.staging; PREV=$G/update.prev; REJ=$G/update.rejected
   SU_SELF=$0
-  MAXTRIES=$(sed -n 's/^SYSUPDATE_ATTEMPTS=\([1-9][0-9]*\)$/\1/p' "$G/gbos.cfg" 2>/dev/null | tail -n 1); MAXTRIES=${MAXTRIES:-3}
-  [ "$(sed -n 's/^SYSUPDATE=//p' "$G/gbos.cfg" 2>/dev/null | tail -n 1)" = 0 ] && [ ! -f "$U/state" ] && { su_log "SYSUPDATE=0 in gbos.cfg: not looking at update.inbox"; exit 0; }
+  MAXTRIES=$(sed -n 's/^SYSUPDATE_ATTEMPTS=\([1-9][0-9]*\)$/\1/p' "$G/dessert.cfg" 2>/dev/null | tail -n 1); MAXTRIES=${MAXTRIES:-3}
+  [ "$(sed -n 's/^SYSUPDATE=//p' "$G/dessert.cfg" 2>/dev/null | tail -n 1)" = 0 ] && [ ! -f "$U/state" ] && { su_log "SYSUPDATE=0 in dessert.cfg: not looking at update.inbox"; exit 0; }
   mkdir -p "$U"; su_tmp
   _ph=$(su_st phase)
   [ -z "$_ph" ] && [ -f "$U/plan" ] && _ph=switching   # the journal without its state file: undo it to be safe
@@ -742,7 +742,7 @@ cmd_boot() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------- Android side
-su_gbos() { G=${1:-$SU_PI/gbos}; [ "$G" = "$SU_PI/gbos" ] && [ -n "${SU_GBOS_RW:-}" ] && G=$SU_GBOS_RW; U=$G/update; INBOX=$G/update.inbox; ST=$G/update.staging; PREV=$G/update.prev; REJ=$G/update.rejected; }
+su_dessert() { G=${1:-$SU_PI/dessert}; [ "$G" = "$SU_PI/dessert" ] && [ -n "${SU_DESSERT_RW:-}" ] && G=$SU_DESSERT_RW; U=$G/update; INBOX=$G/update.inbox; ST=$G/update.staging; PREV=$G/update.prev; REJ=$G/update.rejected; }
 su_need_root() { [ -n "$SU_TEST" ] || [ "$(id -u)" = 0 ] || su_die "run as root (su -c sh $0 ...)"; }
 su_progress() { [ -n "${SU_STATUSF:-}" ] && { echo "$*" > "$SU_STATUSF.part" && mv -f "$SU_STATUSF.part" "$SU_STATUSF"; }; echo "$*"; }
 
@@ -775,14 +775,14 @@ su_copy_checked() {
 cmd_stage() {
   _src=; _prune=0; SU_STATUSF=; _g=; _keep=0
   while [ $# -gt 0 ]; do
-    case "$1" in --gbos) _g=$2; shift 2;; --prune-logs) _prune=1; shift;; --keep-google) _keep=1; shift;; --status) SU_STATUSF=$2; shift 2;; -*) su_die "stage: unknown option $1";; *) _src=$1; shift;; esac
+    case "$1" in --dessert) _g=$2; shift 2;; --prune-logs) _prune=1; shift;; --keep-google) _keep=1; shift;; --status) SU_STATUSF=$2; shift 2;; -*) su_die "stage: unknown option $1";; *) _src=$1; shift;; esac
   done
-  [ -n "$_src" ] || su_die "usage: stage BUNDLE_FOLDER|BUNDLE.tar [--gbos DIR] [--prune-logs]"
-  su_need_root; su_gbos "$_g"; su_rw_check "$G"; su_tmp
-  [ -d "$G" ] || su_die "no gbos folder at $G"
-  [ -f "$U/state" ] && su_die "an update is already being installed or tried (gbos/update/state); wait for it to finish"
+  [ -n "$_src" ] || su_die "usage: stage BUNDLE_FOLDER|BUNDLE.tar [--dessert DIR] [--prune-logs]"
+  su_need_root; su_dessert "$_g"; su_rw_check "$G"; su_tmp
+  [ -d "$G" ] || su_die "no dessert folder at $G"
+  [ -f "$U/state" ] && su_die "an update is already being installed or tried (dessert/update/state); wait for it to finish"
   _src=$(realpath "$_src" 2>/dev/null) || su_die "no such bundle: $1"
-  case "$_src" in "$G"/*) su_die "the bundle is already on GBOSSYS; stage copies from elsewhere (move it into update.inbox/ yourself instead)";; esac
+  case "$_src" in "$G"/*) su_die "the bundle is already on DESSERTSYS; stage copies from elsewhere (move it into update.inbox/ yourself instead)";; esac
   if [ -f "$_src" ]; then   # a tar of the bundle folder: list it, then unpack it on /data and stage from there
     case "$_src" in *.tar) ;; *) su_die "not a folder or .tar: $_src";; esac
     exec 4< "$_src" || su_die "cannot open $_src"
@@ -802,7 +802,7 @@ cmd_stage() {
   su_progress "checking the signature"
   su_verify_sig_dir "$_src" || su_die "$SU_ERR"
   P=$W/s/p
-  _seq=$(su_mval "$P" seq); _name=gbos86-update-$(printf '%012d' "$_seq")-$(echo "$SU_ID" | cut -c1-12)
+  _seq=$(su_mval "$P" seq); _name=dessert86-update-$(printf '%012d' "$_seq")-$(echo "$SU_ID" | cut -c1-12)
   if [ $_keep = 1 ]; then   # keep the Google build installed straight from Google (su_keep_google at the next start)
     _kli=$(su_local_installed "$G")
     [ -n "$_kli" ] || su_die "--keep-google: the installed set is not a Google build installed from Google"
@@ -848,7 +848,7 @@ cmd_stage() {
     mkdir -p "$U"; cp "$W/pc.report" "$U/port-check.txt" 2>/dev/null
     if [ "$_rc" != 0 ]; then
       grep '^STOP' "$W/pc.report" 2>/dev/null | head -n 8 >&2
-      [ "$_rc" = 3 ] && { su_say "NEEDS-PORT: this update's patches do not fit Google build ${_kli#google_build=} installed here (gbos/update/port-check.txt)"; exit 3; }
+      [ "$_rc" = 3 ] && { su_say "NEEDS-PORT: this update's patches do not fit Google build ${_kli#google_build=} installed here (dessert/update/port-check.txt)"; exit 3; }
       su_die "${SU_ERR:-port check failed}"
     fi
   fi
@@ -867,7 +867,7 @@ cmd_stage() {
   fi
   if [ "${_free:-0}" -lt "$_need" ]; then
     _lk=$(du -sk "$G/logs" 2>/dev/null | cut -f1)
-    su_die "not enough space on GBOSSYS: the update needs $((_need / 1024)) MB, $((${_free:-0} / 1024)) MB are free (old logs use $((${_lk:-0} / 1024)) MB: copy them off and delete them, use --prune-logs, or update with the stick's menu 1)"
+    su_die "not enough space on DESSERTSYS: the update needs $((_need / 1024)) MB, $((${_free:-0} / 1024)) MB are free (old logs use $((${_lk:-0} / 1024)) MB: copy them off and delete them, use --prune-logs, or update with the stick's menu 1)"
   fi
   mkdir -p "$INBOX"; rm -rf "$INBOX/$_name.part"; mkdir -p "$INBOX/$_name.part/files"
   cp "$W/s/manifest" "$INBOX/$_name.part/manifest" && cp "$W/s/manifest.sig" "$INBOX/$_name.part/manifest.sig" || su_die "cannot write to $INBOX"
@@ -883,7 +883,7 @@ cmd_stage() {
   done < "$W/copy"
   if [ $_keep = 1 ]; then
     mkdir -p "$INBOX/$_name.part/files/patched" && cp "$W/kman" "$INBOX/$_name.part/files/patched/MANIFEST" \
-      && printf 'gbos86-keep-google 1\nlocal %s\n' "$(su_sha "$G/system.manifest")" > "$INBOX/$_name.part/keep-google" \
+      && printf 'dessert86-keep-google 1\nlocal %s\n' "$(su_sha "$G/system.manifest")" > "$INBOX/$_name.part/keep-google" \
       || { rm -rf "${INBOX:?}/${_name:?}.part"; su_die "cannot write to $INBOX"; }
   fi
   # folders the set declares (so the walk at boot finds only declared ones)
@@ -905,7 +905,7 @@ su_verify_sig_dir() { # BUNDLE: signature + manifest on private copies (stage), 
 }
 
 cmd_cancel() {
-  su_need_root; su_gbos "${1:-}"
+  su_need_root; su_dessert "${1:-}"
   [ -d "$INBOX" ] || { echo "nothing waiting in update.inbox"; return 0; }
   su_rw_check "$G"
   _n=0; for _d in "$INBOX"/*; do [ -e "$_d" ] || continue; rm -rf "$_d"; _n=$((_n + 1)); done; sync
@@ -914,12 +914,12 @@ cmd_cancel() {
 
 # audit [G] [--deep]: is the installed system exactly the set its system.manifest names? The app's "modifications" check.
 # Prints key=value lines, then up to 60 "changed|missing|added PATH" lines. Files over 64 MiB (super.img) are compared by size
-# unless --deep. gbos.cfg, logs and update folders are never part of a set, so editing gbos.cfg is not a modification. "added" files sit
+# unless --deep. dessert.cfg, logs and update folders are never part of a set, so editing dessert.cfg is not a modification. "added" files sit
 # in the set's own folders: an update deletes them. The kernel on the EFI partition is not checked from Android.
 cmd_audit() {
   _ag=; _deep=0
   while [ $# -gt 0 ]; do case "$1" in --deep) _deep=1; shift;; -*) su_die "audit: unknown option $1";; *) _ag=$1; shift;; esac; done
-  su_gbos "$_ag"; su_tmp
+  su_dessert "$_ag"; su_tmp
   _m=$G/system.manifest
   if [ ! -f "$_m" ]; then
     echo "manifest=none"; echo "source=unknown"; echo "modified=unknown"; return 0
@@ -934,15 +934,15 @@ cmd_audit() {
   : > "$W/a/chk"; : > "$W/a/res"
   # local by the kept data, not by update/installed-local's set id: a record edited afterwards must not pass for a published set
   if [ -f "$U/local/google.proof" ] && [ -f "$U/installed-local" ]; then
-    # a Google build from Google: the record must be a gbOS86 set (signed, when its signature is known) with only the Google-side
+    # a Google build from Google: the record must be a Project Dessert x86 set (signed, when its signature is known) with only the Google-side
     # lines changed, and super.img's partitions what Google signed (every partition with --deep; the signature always)
     _ld=$U/local; _am=$_m   # su_verify_sig and su_google_proof use _m themselves
     echo "local=google"
     if [ ! -f "$_ld/base.manifest.sig" ]; then echo "local_base=unsigned"
     elif su_verify_sig "$_ld/base.manifest" "$_ld/base.manifest.sig" "$G/sysupdate.pub"; then echo "local_base=signed"
-    else echo "local_base=bad"; echo "changed update/local/base.manifest (not the signed gbOS86 set)" >> "$W/a/res"; fi
+    else echo "local_base=bad"; echo "changed update/local/base.manifest (not the signed Project Dessert x86 set)" >> "$W/a/res"; fi
     if su_local_record_ok "$_ld/base.manifest" "$_am" && [ -n "$(su_local_installed "$G")" ]; then echo "local_record=ok"
-    else echo "local_record=bad"; echo "changed system.manifest (more than the Google build differs from the gbOS86 set)" >> "$W/a/res"; fi
+    else echo "local_record=bad"; echo "changed system.manifest (more than the Google build differs from the Project Dessert x86 set)" >> "$W/a/res"; fi
     if ! su_google_proof "$_ld/google.proof" "$G/google-ota.pub" "$W/gp" 2>/dev/null; then echo "local_google=bad"; echo "changed update/local/google.proof (Google's signature does not check out)" >> "$W/a/res"
     elif [ $_deep = 0 ]; then echo "local_google=signed"
     elif su_local_check_super "$G/super.img" "$G/super.layout" "$W/gp/parts" "$G/super.layout" 2>/dev/null; then echo "local_google=ok"
@@ -971,8 +971,8 @@ cmd_audit() {
 
 # info [G]: machine-readable facts for the app (the set, the public key it checks the update feed with, free space, pending update).
 cmd_info() {
-  su_gbos "${1:-}"
-  echo "gbos86-sysupdate-info 1"
+  su_dessert "${1:-}"
+  echo "dessert86-sysupdate-info 1"
   if [ -f "$G/system.manifest" ]; then
     echo "set=$(su_sha "$G/system.manifest")"; echo "seq=$(su_manifest_field "$G/system.manifest" seq)"
     echo "commit=$(su_manifest_field "$G/system.manifest" commit)"
@@ -994,31 +994,31 @@ cmd_info() {
   echo "total_kb=$(su_total_kb "$G")"
   echo "logs_kb=$(du -sk "$G/logs" 2>/dev/null | cut -f1)"
   if [ -f "$U/state" ]; then echo "pending=$(su_st phase)"; echo "pending_seq=$(su_st seq)"; else echo "pending=none"; fi
-  echo "inbox=$(ls "$INBOX" 2>/dev/null | grep '^gbos86-update-' | grep -v '\.part$' | tr '\n' ' ')"
-  grep -q '^\[ -f /gbos/gbos/early_patch.sh \] && \. /gbos/gbos/early_patch.sh' "$G/gbos.cfg" 2>/dev/null && echo "hook=ok" || echo "hook=missing"
+  echo "inbox=$(ls "$INBOX" 2>/dev/null | grep '^dessert86-update-' | grep -v '\.part$' | tr '\n' ' ')"
+  grep -q '^\[ -f /dessert/dessert/early_patch.sh \] && \. /dessert/dessert/early_patch.sh' "$G/dessert.cfg" 2>/dev/null && echo "hook=ok" || echo "hook=missing"
   [ -f "$U/status.txt" ] && echo "last=$(tail -n 1 "$U/status.txt" | tr -cd '\40-\176')"
   return 0
 }
 
 cmd_status() {
-  su_gbos "${1:-}"
+  su_dessert "${1:-}"
   echo "installed set: $(cmd_setinfo "$G" | tr '\n' ' ')"
   su_pub_modulus "$G/sysupdate.pub" >/dev/null && echo "signing key: installed (sha256 of the key file $(su_sha "$G/sysupdate.pub" | cut -c1-16))" \
-    || echo "signing key: NONE (every update is refused until gbos/sysupdate.pub holds the project's public key)"
-  grep -q '^\[ -f /gbos/gbos/early_patch.sh \] && \. /gbos/gbos/early_patch.sh' "$G/gbos.cfg" 2>/dev/null \
-    && echo "boot hook: gbos.cfg runs early_patch.sh" || echo "boot hook: MISSING (gbos.cfg does not source early_patch.sh): update once with the stick's menu 1"
-  if [ -f "$U/state" ]; then echo "pending: $(grep -v '^gbos86' "$U/state" | tr '\n' ' ')"; else echo "pending: nothing"; fi
+    || echo "signing key: NONE (every update is refused until dessert/sysupdate.pub holds the project's public key)"
+  grep -q '^\[ -f /dessert/dessert/early_patch.sh \] && \. /dessert/dessert/early_patch.sh' "$G/dessert.cfg" 2>/dev/null \
+    && echo "boot hook: dessert.cfg runs early_patch.sh" || echo "boot hook: MISSING (dessert.cfg does not source early_patch.sh): update once with the stick's menu 1"
+  if [ -f "$U/state" ]; then echo "pending: $(grep -v '^dessert86' "$U/state" | tr '\n' ' ')"; else echo "pending: nothing"; fi
   echo "waiting in update.inbox: $(ls "$INBOX" 2>/dev/null | tr '\n' ' ')"
   [ -f "$U/status.txt" ] && { echo "last result:"; sed 's/^/  /' "$U/status.txt"; }
   return 0
 }
 
-# One request from the gbOS86 Updater app. init starts this (seclabel u:r:shell:s0, as root) when the app sets the property
-# sys.gbos86.sysupdate to "<android user id>.<counter>". The request itself is read from the app's private folder, which only the app
+# One request from the Project Dessert x86 Updater app. init starts this (seclabel u:r:shell:s0, as root) when the app sets the property
+# sys.dessert86.sysupdate to "<android user id>.<counter>". The request itself is read from the app's private folder, which only the app
 # (and root) can write, and it is deleted after reading, so another app setting the property can at most re-run nothing.
 cmd_request() {
-  su_gbos ""; su_tmp
-  _pv=$(getprop sys.gbos86.sysupdate 2>/dev/null)
+  su_dessert ""; su_tmp
+  _pv=$(getprop sys.dessert86.sysupdate 2>/dev/null)
   _u=${_pv%%.*}
   case "$_u" in ''|*[!0-9]*) su_die "bad request property '$_pv'";; esac
   _ad=/data/user/$_u/$SU_PKG
@@ -1028,7 +1028,7 @@ cmd_request() {
   _rq=$_ad/files/request.txt; _rs=$_ad/files/response.txt
   [ -f "$_rq" ] && [ ! -L "$_rq" ] && [ "$(stat -c %u "$_rq")" = "$_uid" ] || su_die "no request from the app"
   head -c 4096 "$_rq" > "$W/req"; rm -f "$_rq"
-  [ "$(head -n 1 "$W/req")" = "gbos86-sysupdate-request 1" ] || su_die "bad request"
+  [ "$(head -n 1 "$W/req")" = "dessert86-sysupdate-request 1" ] || su_die "bad request"
   _id=$(sed -n 's/^id \([0-9]\{1,12\}\)$/\1/p' "$W/req" | head -n 1)
   _act=$(sed -n 's/^action \([a-z-]*\)$/\1/p' "$W/req" | head -n 1)
   _rel=$(sed -n 's/^path \([A-Za-z0-9._+,@=~/ -]*\)$/\1/p' "$W/req" | head -n 1)
@@ -1043,14 +1043,14 @@ cmd_request() {
   _prt=$(sed -n 's/^runtime \([01]\)$/\1/p' "$W/req" | head -n 1)
   _kg=$(sed -n 's/^keep_google \([01]\)$/\1/p' "$W/req" | head -n 1)
   SU_STATUSF=$W/progress
-  respond() { { echo "gbos86-sysupdate-response 1"; echo "id $_id"; echo "state $1"; shift; cat; } > "$_rs.part"; chown "$_uid:$_uid" "$_rs.part"; chmod 600 "$_rs.part"; mv -f "$_rs.part" "$_rs"; }
+  respond() { { echo "dessert86-sysupdate-response 1"; echo "id $_id"; echo "state $1"; shift; cat; } > "$_rs.part"; chown "$_uid:$_uid" "$_rs.part"; chmod 600 "$_rs.part"; mv -f "$_rs.part" "$_rs"; }
   echo "working" | respond running
   case "$_act" in
     status) cmd_status 2>&1 | respond done;;
     info) cmd_info 2>&1 | respond done;;
     audit) ( set -- audit; [ "$_dp" = 1 ] && set -- "$@" --deep; if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>&1 | respond done;;
     cancel) ( if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" cancel; else sh "$0" cancel; fi ) 2>&1 | respond done;;
-    reboot) echo "restarting" | respond done; sync; setprop sys.powerctl reboot,gbos-sysupdate;;
+    reboot) echo "restarting" | respond done; sync; setprop sys.powerctl reboot,dessert-sysupdate;;
     stage)
       case "/$_rel/" in */../*|*/./*|//) echo "bad path" | respond failed; exit 1;; esac
       # where: shared = this user's shared storage (a folder picked in the app); app = the app's own files/ (its downloads)
@@ -1089,14 +1089,14 @@ cmd_request() {
     cfg-read) ( if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" cfg-read; else sh "$0" cfg-read; fi ) 2>&1 | respond done;;
     cfg-write)
       # the boot options the user changed, KEY=value lines in files/cfg-changes.txt (the app's own, owner checked); cfg-write checks
-      # every line against gbos.cfg.default's tags before it writes anything
+      # every line against dessert.cfg.default's tags before it writes anything
       _ccf=$_ad/files/cfg-changes.txt
       if [ -f "$_ccf" ] && [ ! -L "$_ccf" ] && [ "$(stat -c %u "$_ccf")" = "$_uid" ]; then head -c 4097 "$_ccf" > "$W/cfgchg"; rm -f "$_ccf"
       else echo "no changes from the app" | respond failed; exit 1; fi
       _o=$( ( if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" cfg-write "$W/cfgchg"; else sh "$0" cfg-write "$W/cfgchg"; fi ) 2>&1); _r=$?
       if [ $_r = 0 ]; then echo "$_o" | respond done; else echo "$_o" | su_cfg_failmsg | respond failed; fi;;
     super-part)
-      # one partition of the installed super.img (and, runtime 1, gbos/installer/ota) for the app's Google-delta path, into the app's
+      # one partition of the installed super.img (and, runtime 1, dessert/installer/ota) for the app's Google-delta path, into the app's
       # own files/<path>/ (a folder the app made; owner and mode set to the app's)
       case "/$_rel/" in */../*|*/./*|//) echo "bad path" | respond failed; exit 1;; esac
       _base=$(realpath "$_ad/files" 2>/dev/null); _real=$(realpath "$_base/$_rel" 2>/dev/null)
@@ -1112,7 +1112,7 @@ cmd_request() {
     google-stage)
       # the app's direct install from Google (lab): files/<path>/ holds super.img, super.layout and google.proof, made by the app
       # (Updater.installDirect); google-stage checks them all (Google's signature, each partition, the port check) and stages a
-      # local set. Exit 3 = NEEDS-PORT (the app says so and waits for gbOS86's update)
+      # local set. Exit 3 = NEEDS-PORT (the app says so and waits for Project Dessert x86's update)
       case "/$_rel/" in */../*|*/./*|//) echo "bad path" | respond failed; exit 1;; esac
       _base=$(realpath "$_ad/files" 2>/dev/null); _real=$(realpath "$_base/$_rel" 2>/dev/null)
       case "$_real" in "$_base"/?*) ;; *) echo "the folder must be in the app's own files" | respond failed; exit 1;; esac
@@ -1125,7 +1125,7 @@ cmd_request() {
       if [ $_r = 0 ]; then
         mkdir -p "$U"
         { tail -n 199 "$U/history.txt" 2>/dev/null
-          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) app: $(echo "$_o" | tail -n 1 | cut -c1-200) (direct from Google, not signed by gbOS86)"
+          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) app: $(echo "$_o" | tail -n 1 | cut -c1-200) (direct from Google, not signed by Project Dessert x86)"
         } > "$U/history.part" && mv -f "$U/history.part" "$U/history.txt"; sync
         echo "$_o" | tail -n 3 | respond done
       else echo "$_o" | grep -v '^sysupdate: [a-z]' | tail -n 10 | respond failed; fi;;
@@ -1135,7 +1135,7 @@ cmd_request() {
       su_log "app: ota-hosts ${_act#ota-}: $(echo "$_o" | tail -n 1)"
       if [ $_r = 0 ]; then echo "$_o" | respond done; else echo "$_o" | tail -n 3 | respond failed; fi;;
     cfg-restore|cfg-restore-dismiss)
-      # the boot options menu 1 kept (gbos.cfg.before-update): set them back, or (dismiss) stop offering them; no input from the app
+      # the boot options menu 1 kept (dessert.cfg.before-update): set them back, or (dismiss) stop offering them; no input from the app
       _o=$( ( set -- cfg-restore; [ "$_act" = cfg-restore-dismiss ] && set -- cfg-restore --dismiss
               if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>&1); _r=$?
       if [ $_r = 0 ]; then echo "$_o" | respond done; else echo "$_o" | su_cfg_failmsg | respond failed; fi;;
@@ -1144,28 +1144,28 @@ cmd_request() {
 }
 
 # The bundle folder an update was staged from (the app's download, or a folder in the user's shared storage), kept by root on /data
-# (GBOSSYS's stage0 cannot read Android's encrypted storage). After that set is committed, `cleanup` deletes the folder from the
-# laptop's own storage: the update finished, the copy on GBOSSYS was installed, and the bundle is only taking space.
-SU_SRCREC=${SU_SRCREC:-/data/misc/gbos86/staged-source}
+# (DESSERTSYS's stage0 cannot read Android's encrypted storage). After that set is committed, `cleanup` deletes the folder from the
+# laptop's own storage: the update finished, the copy on DESSERTSYS was installed, and the bundle is only taking space.
+SU_SRCREC=${SU_SRCREC:-/data/misc/dessert86/staged-source}
 su_record_source() { # REAL_BUNDLE_DIR BASE_DIR
   mkdir -p "${SU_SRCREC%/*}" 2>/dev/null && chmod 700 "${SU_SRCREC%/*}" 2>/dev/null
   { echo "source $1"; echo "base $2"; echo "set $(su_sha "$1/manifest")"; } > "$SU_SRCREC.part" 2>/dev/null &&
     chmod 600 "$SU_SRCREC.part" && mv -f "$SU_SRCREC.part" "$SU_SRCREC" || su_log "could not record the staged bundle's folder"
 }
 # cleanup [G]: delete the recorded bundle folder once its set is the installed one (system.manifest) and no update is being tried.
-# Deletes only a gbos86-update-* folder under the recorded base whose manifest is still that set; otherwise it leaves it alone.
+# Deletes only a dessert86-update-* folder under the recorded base whose manifest is still that set; otherwise it leaves it alone.
 cmd_cleanup() {
-  su_gbos "${1:-}"; U=$G/update
+  su_dessert "${1:-}"; U=$G/update
   [ -f "$SU_SRCREC" ] || { echo "cleanup: nothing recorded"; return 0; }
   _cs=$(sed -n 's/^source //p' "$SU_SRCREC" | head -n 1); _cb=$(sed -n 's/^base //p' "$SU_SRCREC" | head -n 1)
   _cset=$(sed -n 's/^set \([0-9a-f]\{64\}\)$/\1/p' "$SU_SRCREC" | head -n 1)
   if [ -f "$U/state" ]; then echo "cleanup: an update is being tried; kept $(basename "$_cs")"; return 0; fi
-  if ls "$G/update.inbox" 2>/dev/null | grep -q '^gbos86-update-'; then echo "cleanup: an update waits in update.inbox; kept $(basename "$_cs")"; return 0; fi
+  if ls "$G/update.inbox" 2>/dev/null | grep -q '^dessert86-update-'; then echo "cleanup: an update waits in update.inbox; kept $(basename "$_cs")"; return 0; fi
   _ci=$([ -f "$G/system.manifest" ] && su_sha "$G/system.manifest")
   if [ -z "$_cset" ] || [ "$_cset" != "$_ci" ]; then
     rm -f "$SU_SRCREC"; echo "cleanup: $(basename "$_cs") was not installed (rolled back or replaced); kept it"; return 0
   fi
-  case "$(basename "$_cs")" in gbos86-update-*) ;; *) rm -f "$SU_SRCREC"; echo "cleanup: $_cs is not an update folder; kept it"; return 0;; esac
+  case "$(basename "$_cs")" in dessert86-update-*) ;; *) rm -f "$SU_SRCREC"; echo "cleanup: $_cs is not an update folder; kept it"; return 0;; esac
   case "$_cs" in "$_cb"/?*) ;; *) rm -f "$SU_SRCREC"; echo "cleanup: $_cs is outside $_cb; kept it"; return 0;; esac
   if [ -d "$_cs" ] && [ ! -L "$_cs" ]; then
     if [ "$(su_sha "$_cs/manifest" 2>/dev/null)" = "$_cset" ]; then
@@ -1181,21 +1181,21 @@ cmd_cleanup() {
   return 0
 }
 
-# init, at boot_completed (hook.sh adds the service when gbos/gbos86-updater.apk exists): install or update the gbOS86 Updater app
+# init, at boot_completed (hook.sh adds the service when dessert/dessert86-updater.apk exists): install or update the Project Dessert x86 Updater app
 # with pm, like the KernelSU manager. Skipped when the same APK (by sha256) was installed before. Log: logs/boot-N/updater-app.txt.
 cmd_install_app() {
-  su_gbos "${1:-}"; _n=${2:-0}
-  _apk=$G/gbos86-updater.apk; _log=$G/logs/boot-$_n/updater-app.txt; _stamp=/data/local/tmp/.gbos86-updater.sha256
+  su_dessert "${1:-}"; _n=${2:-0}
+  _apk=$G/dessert86-updater.apk; _log=$G/logs/boot-$_n/updater-app.txt; _stamp=/data/local/tmp/.dessert86-updater.sha256
   [ -f "$_apk" ] || exit 0
   { echo "mounts: $SU_PI: $(su_mntline "$SU_PI")"; echo "mounts: $SU_RW_DIR/stick: $(su_mntline "$SU_RW_DIR/stick")"; } >> "$_log" 2>/dev/null
   _h=$(su_sha "$_apk")
   if pm path "$SU_PKG" >/dev/null 2>&1 && [ "$(cat "$_stamp" 2>/dev/null)" = "$_h" ]; then echo "updater app $_h already installed" >> "$_log"
   else
-    cp "$_apk" /data/local/tmp/gbos86-updater.apk || exit 1
+    cp "$_apk" /data/local/tmp/dessert86-updater.apk || exit 1
     _new=1; pm path "$SU_PKG" >/dev/null 2>&1 && _new=0
-    _o=$(pm install -r /data/local/tmp/gbos86-updater.apk 2>&1)
-    echo "pm install gbos86-updater.apk ($_h): $_o" >> "$_log"
-    rm -f /data/local/tmp/gbos86-updater.apk
+    _o=$(pm install -r /data/local/tmp/dessert86-updater.apk 2>&1)
+    echo "pm install dessert86-updater.apk ($_h): $_o" >> "$_log"
+    rm -f /data/local/tmp/dessert86-updater.apk
     case "$_o" in *Success*)
       echo "$_h" > "$_stamp"
       # first install only (a later "don't allow" stays): let it show the "update available" notification
@@ -1206,33 +1206,33 @@ cmd_install_app() {
   # never opened, it stayed in the NEVER standby bucket, so its jobs (the check after start, the cleanup) did not run on time
   # (JobScheduler "still in NEVER bucket", "0 EJ quota" after each reinstall, boots 16-19, 2026-11-24).
   cmd deviceidle whitelist +"$SU_PKG" >> "$_log" 2>&1 || echo "deviceidle whitelist +$SU_PKG failed" >> "$_log"
-  # The Settings entry (hook.sh gbos_settings_updater_entry): is the static overlay of Settings known and enabled? ([x] = enabled)
+  # The Settings entry (hook.sh dessert_settings_updater_entry): is the static overlay of Settings known and enabled? ([x] = enabled)
   { echo "overlays of com.android.settings:"; cmd overlay list com.android.settings 2>&1 | head -n 20; } >> "$_log" 2>&1
   # Per user (the desktop user is 10, started after this runs): the overlay and the value Settings' System page reads.
   for _u in $(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p'); do
-    { echo "user $_u: $(cmd overlay list --user "$_u" com.android.settings 2>&1 | grep gbos86 | tr '\n' ' ')" \
+    { echo "user $_u: $(cmd overlay list --user "$_u" com.android.settings 2>&1 | grep dessert86 | tr '\n' ' ')" \
         "config_additional_system_update_setting_enable=$(cmd overlay lookup --user "$_u" com.android.settings com.android.settings:bool/config_additional_system_update_setting_enable 2>&1 | tr '\n' ' ')"
     } >> "$_log" 2>&1
   done
   # the app's update check at startup (its own BOOT_COMPLETED receiver does not run until the app was opened once). The app decides
   # (Settings: "Check when the laptop starts") and waits for the network itself.
-  am broadcast -a org.gbos86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >> "$_log" 2>&1
+  am broadcast -a org.dessert86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >> "$_log" 2>&1
   return 0
 }
 
 # init, at boot_completed, only while an update is being tried (hook.sh adds the service then): wait a minute so a crash loop right
 # after boot does not count as success, then record the set id.
 # The tried set is confirmed: keep this try's /data (usb/data_checkpoint.sh): dm-bow state 2 puts the live block 0 back and passes
-# through from now on. If this fails, the next start's hook.sh keeps the data the same way (gbos-bowrestore commit).
+# through from now on. If this fails, the next start's hook.sh keeps the data the same way (dessert-bowrestore commit).
 su_data_commit() {
   for _b in ${SU_SYSFS:-/sys}/block/dm-*; do
-    [ "$(cat "$_b/dm/name" 2>/dev/null)" = gbos-data ] || continue
+    [ "$(cat "$_b/dm/name" 2>/dev/null)" = dessert-data ] || continue
     [ "$(cat "$_b/bow/state" 2>/dev/null)" = 1 ] || continue
     if echo 2 > "$_b/bow/state" 2>/dev/null; then su_log "data checkpoint committed (${_b##*/})"; else su_log "data checkpoint: commit FAILED (${_b##*/}); the next start keeps the data"; fi
   done
 }
 cmd_boot_ok() {
-  su_gbos "${1:-}"
+  su_dessert "${1:-}"
   [ -f "$U/state" ] || exit 0
   _s=$(su_st set); [ -n "$_s" ] || exit 0
   [ -n "$SU_TEST" ] || sleep 60
@@ -1246,7 +1246,7 @@ cmd_boot_ok() {
   [ "$(su_st phase)" = trying ] || exit 0
   BN=$(su_st boots); BN=${BN##* }
   su_commit
-  [ -n "$SU_TEST" ] || am broadcast -a org.gbos86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >/dev/null 2>&1   # the app: show it, clean up
+  [ -n "$SU_TEST" ] || am broadcast -a org.dessert86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >/dev/null 2>&1   # the app: show it, clean up
   return 0
 }
 
@@ -1254,17 +1254,17 @@ cmd_boot_ok() {
 # report G OUTDIR [--desc FILE] [--boots N] [--id-file FILE]: the app's "Bug report" card (docs/bug-report-plan.md). Collects the
 # user's text, this laptop's model and specs, the update state and the newest N boots' logs (default 2: this start so far, the one
 # before), redacts serial numbers, MAC addresses, Wi-Fi names, e-mail addresses and account names (each value becomes a stable token,
-# MAC-1, SERIAL-2 ...), writes REPORT.md (the entry point, for a person or Claude Code) and packs OUTDIR/gbos86-report-ID-TIME.tar.gz.
+# MAC-1, SERIAL-2 ...), writes REPORT.md (the entry point, for a person or Claude Code) and packs OUTDIR/dessert86-report-ID-TIME.tar.gz.
 # The app encrypts that file for the maintainer before it leaves the app's private folder. Root only: the logs are root-only.
-SU_REPORT_ID=${SU_REPORT_ID:-/data/misc/gbos86/report-id}
+SU_REPORT_ID=${SU_REPORT_ID:-/data/misc/dessert86/report-id}
 SU_REPORT_MAXFILE=4194304        # a log file's last 4 MiB at most (logcat rotates at 1 MiB, kmsg.log of a long session can be bigger)
 su_report_id() { # FILE: a random id made once (not a serial: it only tells reports of one laptop apart)
   _rf=$1
-  if ! grep -qE '^gbos86-[0-9a-f]{8}$' "$_rf" 2>/dev/null; then
+  if ! grep -qE '^dessert86-[0-9a-f]{8}$' "$_rf" 2>/dev/null; then
     mkdir -p "${_rf%/*}" 2>/dev/null && chmod 700 "${_rf%/*}" 2>/dev/null
-    echo "gbos86-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" > "$_rf" 2>/dev/null; chmod 600 "$_rf" 2>/dev/null
+    echo "dessert86-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" > "$_rf" 2>/dev/null; chmod 600 "$_rf" 2>/dev/null
   fi
-  _ri=$(head -n 1 "$_rf" 2>/dev/null); case "$_ri" in gbos86-????????) echo "$_ri";; *) echo "gbos86-unknown";; esac
+  _ri=$(head -n 1 "$_rf" 2>/dev/null); case "$_ri" in dessert86-????????) echo "$_ri";; *) echo "dessert86-unknown";; esac
 }
 su_report_redact() { # stdin -> stdout; one awk process per report so the tokens stay the same in every file (MAP keeps them)
   ${SU_AWK:-awk} -v mapf="$1" '
@@ -1315,16 +1315,16 @@ ANR|ANR in
 native crash|>>> .* <<<|Fatal signal
 Trusty wait|Waited one second for
 BOOT FAILURE|BOOT FAILURE
-sysupdate|gbos-sysupdate:'
+sysupdate|dessert-sysupdate:'
 cmd_report() {
   _rg=; _ro=; _rd=; _rb=2; _rid=$SU_REPORT_ID
   while [ $# -gt 0 ]; do case "$1" in --desc) _rd=$2; shift 2;; --boots) _rb=$2; shift 2;; --id-file) _rid=$2; shift 2;;
     -*) su_die "report: unknown option $1";; *) if [ -z "$_rg" ]; then _rg=$1; else _ro=$1; fi; shift;; esac; done
-  su_gbos "$_rg"; su_tmp
+  su_dessert "$_rg"; su_tmp
   [ -n "$_ro" ] && [ -d "$_ro" ] || su_die "report: no output folder"
   case "$_rb" in [1-5]) ;; *) _rb=2;; esac
   _id=$(su_report_id "$_rid"); _ts=$(date -u +%Y%m%d%H%M 2>/dev/null)
-  _name=gbos86-report-${_id#gbos86-}-$_ts; R=$W/$_name; mkdir -p "$R/logs" "$R/system"; : > "$W/redact.map"
+  _name=dessert86-report-${_id#dessert86-}-$_ts; R=$W/$_name; mkdir -p "$R/logs" "$R/system"; : > "$W/redact.map"
   # newest boots first; the newest is this start (still being written)
   _boots=$(ls "$G/logs" 2>/dev/null | grep '^boot-[0-9]*$' | sort -t- -k2 -n | tail -n "$_rb" | sort -t- -k2 -rn)
   _cur=$(echo "$_boots" | head -n 1)
@@ -1347,7 +1347,7 @@ cmd_report() {
   # the system: what is installed and what the updater did
   cmd_info "$G" 2>&1 | grep -v '^pub=' | su_report_redact "$W/redact.map" > "$R/system/info.txt"
   ( cmd_audit "$G" ) 2>&1 | head -n 80 > "$R/system/audit.txt"
-  for _f in update/status.txt update/history.txt update/state gbos.cfg; do
+  for _f in update/status.txt update/history.txt update/state dessert.cfg; do
     [ -f "$G/$_f" ] && tail -n 60 "$G/$_f" | su_report_redact "$W/redact.map" > "$R/system/$(echo "$_f" | tr / -)"
   done
   [ -f "$G/system.manifest" ] && sed -n '1,12p' "$G/system.manifest" | grep -v '^f ' > "$R/system/manifest-head.txt"
@@ -1364,7 +1364,7 @@ cmd_report() {
   _iv() { sed -n "s/^$1=//p" "$R/system/info.txt" | head -n 1; }
   {
     echo "---"
-    echo "gbos86_report: 1"
+    echo "dessert86_report: 1"
     echo "id: $_id"
     echo "created: $(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
     echo "laptop: \"${_dmi:-unknown}\""
@@ -1405,14 +1405,14 @@ cmd_report() {
     echo
     echo "## Files"
     echo
-    echo "- logs/boot-N/: the boot's folder exactly as on GBOSSYS (gbos/logs/boot-N), the newest first above. Long logs keep their last 4 MiB."
+    echo "- logs/boot-N/: the boot's folder exactly as on DESSERTSYS (dessert/logs/boot-N), the newest first above. Long logs keep their last 4 MiB."
     echo "- system/info.txt, audit.txt: sysupdate.sh info and audit (installed set, update state, modifications)."
-    echo "- system/update-status.txt, update-history.txt, update-state: the updater's own records. gbos.cfg: this laptop's settings."
+    echo "- system/update-status.txt, update-history.txt, update-state: the updater's own records. dessert.cfg: this laptop's settings."
     echo "- system/manifest-head.txt: the installed set's header (seq, Google build, commit). getprop.txt, now.txt: build properties, memory, disk."
     echo
     echo "## Reading it"
     echo
-    echo "Start with the user's words, then the signals, then the boot folders. In the gbos-x86 repository, AGENTS.md \"Traps\" and"
+    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository, AGENTS.md \"Traps\" and"
     echo "HANDOFF.md use these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
     echo "when the report was made, so its logs stop at that moment, not at a failure."
   } > "$R/REPORT.md"
@@ -1439,7 +1439,7 @@ cmd_menu1_check() { # STICKG NVMEG: key=value lines for install.sh
   _tr=0; [ "$(cat "$_ng/.stamps/set" 2>/dev/null)" = "$_cur" ] && _tr=1
   echo "stamps_trusted=$_tr"
   _pend=0; [ -f "$_ng/update/state" ] && _pend=1; echo "update_pending=$_pend"
-  _inb=$(ls "$_ng/update.inbox" 2>/dev/null | grep -c '^gbos86-update-'); echo "inbox=${_inb:-0}"
+  _inb=$(ls "$_ng/update.inbox" 2>/dev/null | grep -c '^dessert86-update-'); echo "inbox=${_inb:-0}"
   echo "stick_set=$(cmd_setinfo "$_sg" 14 | grep -v '^google_build' | tr '\n' ' ')"
   echo "nvme_set=$(cmd_setinfo "$_ng" 15 | grep -v '^google_build' | tr '\n' ' ')"
 }
@@ -1471,11 +1471,11 @@ cmd_stamp_set() { # NVMEG: written with the stamps (install.sh stamp_save)
 }
 
 # ---------------------------------------------------------------------------------------------------------------- writing from Android
-# Under the FAT lockdown (hook.sh gbos_postinstall_lockdown) Android's /postinstall is read-only, so stage, cancel and boot-ok, the
-# Android-side writers of GBOSSYS, write somewhere else:
-#   1. /dev/gbos-rw/stick: the volume read-write, made by stage0 inside /dev/gbos-rw (mode 0700 root: no app, no system_server can go
-#      in; the bind's own root is the FAT's umask=000 root, so it must never be the 0700 directory itself). su_gbos maps G to it.
-#   2. with an older hook.sh that has no /dev/gbos-rw: a mount namespace of its own where /postinstall is remounted read-write
+# Under the FAT lockdown (hook.sh dessert_postinstall_lockdown) Android's /postinstall is read-only, so stage, cancel and boot-ok, the
+# Android-side writers of DESSERTSYS, write somewhere else:
+#   1. /dev/dessert-rw/stick: the volume read-write, made by stage0 inside /dev/dessert-rw (mode 0700 root: no app, no system_server can go
+#      in; the bind's own root is the FAT's umask=000 root, so it must never be the 0700 directory itself). su_dessert maps G to it.
+#   2. with an older hook.sh that has no /dev/dessert-rw: a mount namespace of its own where /postinstall is remounted read-write
 #      (audio/audio-profile.sh does the same); apps never see it.
 # Each run logs the mount state and the way it chose to logs/boot-N/sysupdate.txt, and su_rw_check refuses with the reason when the
 # target still cannot be written (also when the kernel made the FAT itself read-only after a FAT error: then nothing can write it).
@@ -1487,46 +1487,46 @@ su_mnt() { # MOUNTPOINT: "<mount ro|rw> <filesystem ro|rw>" of the top mount the
 su_mntline() { awk -v m="$1" '$5 == m { r = $0 } END { print (r == "" ? "(not mounted)" : r) }' "${SU_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null; }
 su_rw_log() { # MESSAGE: one line to stderr and to this boot's logs/boot-N/sysupdate.txt (the only boot-N under the lockdown's tmpfs)
   echo "sysupdate: $*" >&2
-  _ld=$SU_PI/gbos/logs; _bn=$(ls "$_ld" 2>/dev/null | sed -n 's/^boot-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
+  _ld=$SU_PI/dessert/logs; _bn=$(ls "$_ld" 2>/dev/null | sed -n 's/^boot-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
   [ -n "$_bn" ] && echo "$(date -u +%H:%M:%S 2>/dev/null) [$$] $*" >> "$_ld/boot-$_bn/sysupdate.txt" 2>/dev/null
   return 0
 }
 su_rw_state() { # CMD: the facts behind the choice, logged
-  su_rw_log "$1: uid $(id -u 2>/dev/null) GBOS_STICK_RW=${GBOS_STICK_RW:-} $SU_PI: $(su_mntline "$SU_PI")"
+  su_rw_log "$1: uid $(id -u 2>/dev/null) DESSERT_STICK_RW=${DESSERT_STICK_RW:-} $SU_PI: $(su_mntline "$SU_PI")"
   su_rw_log "$1: $SU_RW_DIR/stick: $(su_mntline "$SU_RW_DIR/stick")"
 }
-su_stick_rw() { # CMD ARGS...: choose how this command writes GBOSSYS (may re-run the script in its own mount namespace)
+su_stick_rw() { # CMD ARGS...: choose how this command writes DESSERTSYS (may re-run the script in its own mount namespace)
   _pm=$(su_mnt "$SU_PI")
   case "$_pm" in ''|'rw '*) return 0;; esac          # no lockdown (stage0, the PC, POSTINSTALL_RW=1): write directly
   su_rw_state "$1"
-  [ -n "${GBOS_STICK_RW:-}" ] && { su_rw_log "$1: in its own mount namespace"; return 0; }   # su_rw_check tells whether it worked
+  [ -n "${DESSERT_STICK_RW:-}" ] && { su_rw_log "$1: in its own mount namespace"; return 0; }   # su_rw_check tells whether it worked
   case "$_pm" in *' ro') su_rw_log "$1: the FAT itself is read-only (the kernel does this after a FAT error)"; return 0;; esac
-  if [ "$(su_mnt "$SU_RW_DIR/stick")" = "rw rw" ] && [ -d "$SU_RW_DIR/stick/gbos" ]; then
-    SU_GBOS_RW=$SU_RW_DIR/stick/gbos; su_rw_log "$1: writing through $SU_RW_DIR/stick (root only)"; return 0
+  if [ "$(su_mnt "$SU_RW_DIR/stick")" = "rw rw" ] && [ -d "$SU_RW_DIR/stick/dessert" ]; then
+    SU_DESSERT_RW=$SU_RW_DIR/stick/dessert; su_rw_log "$1: writing through $SU_RW_DIR/stick (root only)"; return 0
   fi
   su_rw_log "$1: no $SU_RW_DIR/stick (older hook.sh): re-running in a mount namespace of its own"
   _sh=${SU_BB:-$SU_PI/busybox}
-  exec env GBOS_STICK_RW=1 ${SU_UNSHARE:-unshare -m} "$_sh" sh -c \
+  exec env DESSERT_STICK_RW=1 ${SU_UNSHARE:-unshare -m} "$_sh" sh -c \
     'mount -o remount,bind,rw "$1" || { echo "sysupdate: ERROR: remounting $1 read-write in a mount namespace of its own failed" >&2; exit 1; }; shift; exec "$0" sh "$@"' \
     "$_sh" "$SU_PI" "$0" "$@"
 }
-su_rw_check() { # G: refuse with the reason when G cannot be written (after su_gbos). A real write: busybox test -w is always true for root
+su_rw_check() { # G: refuse with the reason when G cannot be written (after su_dessert). A real write: busybox test -w is always true for root
   mkdir "$1/.sysupdate-rw.$$" 2>/dev/null && rmdir "$1/.sysupdate-rw.$$" && return 0
   _why="the system partition is read-only here"
   case "$(su_mnt "$SU_PI")" in *' ro') _why="the stick's FAT is read-only for everyone: the kernel made it read-only after a FAT error (FAT-fs lines in kmsg). Boot the stick and choose 1 (it checks the FAT), or check it with chkdsk";;
-    'ro '*) [ -n "${GBOS_STICK_RW:-}" ] && _why="$SU_PI stayed read-only in the updater's own mount namespace" || _why="$SU_PI is read-only and $SU_RW_DIR/stick is missing";; esac
+    'ro '*) [ -n "${DESSERT_STICK_RW:-}" ] && _why="$SU_PI stayed read-only in the updater's own mount namespace" || _why="$SU_PI is read-only and $SU_RW_DIR/stick is missing";; esac
   su_rw_log "cannot write $1: $_why"; su_rw_state "check"
   su_die "cannot write $1: $_why (details: logs/boot-N/sysupdate.txt)"
 }
 
-# ---------------------------------------------------------------------------------------------------------------- boot options (gbos.cfg)
-# The Updater app's Settings > Experimental > Boot options (docs/superpowers/specs/2026-12-02-gbos-cfg-editor-design.md). Which options
-# it shows and which values they allow come from "#@" tag lines in usb/gbos.cfg, shipped as gbos/gbos.cfg.default (the laptop's own
-# gbos.cfg is never updated, so it lacks options added later). gbos.cfg is sourced as root by stage0: only tagged keys, only the values
+# ---------------------------------------------------------------------------------------------------------------- boot options (dessert.cfg)
+# The Updater app's Settings > Experimental > Boot options (docs/superpowers/specs/2026-12-02-dessert-cfg-editor-design.md). Which options
+# it shows and which values they allow come from "#@" tag lines in usb/dessert.cfg, shipped as dessert/dessert.cfg.default (the laptop's own
+# dessert.cfg is never updated, so it lacks options added later). dessert.cfg is sourced as root by stage0: only tagged keys, only the values
 # their tags allow, and only characters that mean nothing to the shell are ever written.
-SU_CFG_HDR='# Set by the gbOS86 Updater app (Settings > Experimental > Boot options)'
-su_cfg_source() { # G: the file the tags come from (gbos.cfg.default, else gbos.cfg), or nothing
-  for _cs in "$1/gbos.cfg.default" "$1/gbos.cfg"; do [ -f "$_cs" ] && tr -d '\r' < "$_cs" | grep -q '^#@option ' && { echo "$_cs"; return 0; }; done
+SU_CFG_HDR='# Set by the Project Dessert x86 Updater app (Settings > Experimental > Boot options)'
+su_cfg_source() { # G: the file the tags come from (dessert.cfg.default, else dessert.cfg), or nothing
+  for _cs in "$1/dessert.cfg.default" "$1/dessert.cfg"; do [ -f "$_cs" ] && tr -d '\r' < "$_cs" | grep -q '^#@option ' && { echo "$_cs"; return 0; }; done
   return 0
 }
 # su_cfg_catalog SRC OUT: one line per valid tag block, tab-separated: KEY type on off default pattern max values (each value prefixed
@@ -1604,30 +1604,30 @@ su_cfg_cur() { # CFG KEY: the value of the last active KEY= line (one pair of su
   case "$_cc" in \"*\") _cc=${_cc#\"}; _cc=${_cc%\"};; \'*\') _cc=${_cc#\'}; _cc=${_cc%\'};; esac
   printf '%s\n' "$_cc"
 }
-# cfg-read [--gbos G]: source=, dmi_product=, the tag source's #@ lines as they are, then "cur KEY=value" for each tagged key that
-# gbos.cfg sets.
+# cfg-read [--dessert G]: source=, dmi_product=, the tag source's #@ lines as they are, then "cur KEY=value" for each tagged key that
+# dessert.cfg sets.
 cmd_cfg_read() {
-  _cg=; [ "${1:-}" = --gbos ] && _cg=${2:-}
-  su_gbos "$_cg"; su_tmp
+  _cg=; [ "${1:-}" = --dessert ] && _cg=${2:-}
+  su_dessert "$_cg"; su_tmp
   _src=$(su_cfg_source "$G")
   if [ -n "$_src" ]; then echo "source=${_src##*/}"; else echo source=none; fi
   echo "dmi_product=$(head -n 1 "${SYSUPDATE_DMI:-/sys/class/dmi/id/product_name}" 2>/dev/null | tr -d '\r')"
   [ -n "$_src" ] || return 0
   tr -d '\r' < "$_src" | grep '^#@'
   for _ck in $(tr -d '\r' < "$_src" | sed -n 's/^#@option \([A-Z][A-Z0-9_]*\)[ 	]*$/\1/p' | awk '!s[$0]++'); do
-    _cv=$(su_cfg_cur "$G/gbos.cfg" "$_ck") && echo "cur $_ck=$_cv"
+    _cv=$(su_cfg_cur "$G/dessert.cfg" "$_ck") && echo "cur $_ck=$_cv"
   done
   su_cfg_catalog "$_src" "$W/cat" 2> "$W/catlog" > /dev/null
   su_cfg_saved "$G" "$W/cat"
   grep '^skipped ' "$W/catlog"   # tag blocks left out, with the reason
   return 0
 }
-# su_cfg_saved G CATALOG: the values menu 1 kept in gbos.cfg.before-update (install.sh write_installed_cfg) for the app to offer back:
+# su_cfg_saved G CATALOG: the values menu 1 kept in dessert.cfg.before-update (install.sh write_installed_cfg) for the app to offer back:
 # "saved KEY=value" for each tagged option that file sets to a value the tags allow, "saved_bad KEY" for one they no longer allow.
 su_cfg_saved() {
-  [ -f "$1/gbos.cfg.before-update" ] || return 0
+  [ -f "$1/dessert.cfg.before-update" ] || return 0
   for _sk in $(cut -f1 "$2"); do
-    _sv=$(su_cfg_cur "$1/gbos.cfg.before-update" "$_sk") || continue
+    _sv=$(su_cfg_cur "$1/dessert.cfg.before-update" "$_sk") || continue
     if su_cfg_check "$2" "$_sk" "$_sv" > /dev/null; then echo "saved $_sk=$_sv"; else echo "saved_bad $_sk"; fi
   done
 }
@@ -1635,18 +1635,18 @@ su_cfg_failmsg() { # stdin: a failed cfg-write's output (with su_stick_rw's moun
   awk '/^refused/ { r = r $0 "\n" } /^sysupdate: ERROR: / { e = e substr($0, 19) "\n" } { l[NR % 3] = $0 }
     END { if (r != "") printf "%s", r; else if (e != "") printf "%s", e; else for (i = NR - 2; i <= NR; i++) if (i > 0) print l[i % 3] }'
 }
-# cfg-write CHANGES [--gbos G]: CHANGES has KEY=value lines (at most 40 lines, 4096 bytes). Every line is checked against the tags
-# first; one bad line and nothing is written ("refused ..." lines, exit 1). Then gbos.cfg is copied to gbos.cfg.bak and rewritten
-# through gbos.cfg.part: each key's last active line is replaced, a key gbos.cfg does not set is appended under SU_CFG_HDR, every other
+# cfg-write CHANGES [--dessert G]: CHANGES has KEY=value lines (at most 40 lines, 4096 bytes). Every line is checked against the tags
+# first; one bad line and nothing is written ("refused ..." lines, exit 1). Then dessert.cfg is copied to dessert.cfg.bak and rewritten
+# through dessert.cfg.part: each key's last active line is replaced, a key dessert.cfg does not set is appended under SU_CFG_HDR, every other
 # line stays as it was. Written lines end in a plain newline even in a CRLF file, so their values source without a CR. Prints
 # cfg-read's answer.
 cmd_cfg_write() {
-  _chg=${1:-}; _cg=; [ "${2:-}" = --gbos ] && _cg=${3:-}
-  [ -n "$_chg" ] && [ -f "$_chg" ] || su_die "usage: cfg-write CHANGES [--gbos G]"
-  su_need_root; su_gbos "$_cg"; su_tmp
-  [ -f "$G/gbos.cfg" ] || { echo "refused: there is no gbos.cfg in $G"; exit 1; }
+  _chg=${1:-}; _cg=; [ "${2:-}" = --dessert ] && _cg=${3:-}
+  [ -n "$_chg" ] && [ -f "$_chg" ] || su_die "usage: cfg-write CHANGES [--dessert G]"
+  su_need_root; su_dessert "$_cg"; su_tmp
+  [ -f "$G/dessert.cfg" ] || { echo "refused: there is no dessert.cfg in $G"; exit 1; }
   _src=$(su_cfg_source "$G")
-  [ -n "$_src" ] || { echo "refused: this system has no boot option descriptions yet (update gbOS86)"; exit 1; }
+  [ -n "$_src" ] || { echo "refused: this system has no boot option descriptions yet (update Project Dessert x86)"; exit 1; }
   [ "$(wc -c < "$_chg")" -le 4096 ] || { echo "refused: the changes are longer than 4096 bytes"; exit 1; }
   [ "$(wc -l < "$_chg")" -le 40 ] || { echo "refused: more than 40 changes"; exit 1; }
   su_cfg_catalog "$_src" "$W/cat" 2>/dev/null
@@ -1661,53 +1661,53 @@ cmd_cfg_write() {
   done < "$_chg"
   [ $_bad = 0 ] || exit 1
   su_rw_check "$G"
-  cp "$G/gbos.cfg" "$W/new" || su_die "cannot read $G/gbos.cfg"
+  cp "$G/dessert.cfg" "$W/new" || su_die "cannot read $G/dessert.cfg"
   while IFS= read -r _l; do
     _k=${_l%%=*}; _v=${_l#*=}
     case "$_v" in *' '*) _nl="$_k=\"$_v\"";; *) _nl="$_k=$_v";; esac
     _n=$(grep -n "^$_k=" "$W/new" | tail -n 1 | cut -d: -f1)
     if [ -n "$_n" ]; then
       SU_CFG_N=$_n SU_CFG_LINE=$_nl awk '{ if (NR == ENVIRON["SU_CFG_N"] + 0) print ENVIRON["SU_CFG_LINE"]; else print }' "$W/new" > "$W/new2" \
-        && mv -f "$W/new2" "$W/new" || su_die "cannot rewrite gbos.cfg"
+        && mv -f "$W/new2" "$W/new" || su_die "cannot rewrite dessert.cfg"
     else
       [ -s "$W/new" ] && [ "$(tail -c 1 "$W/new" | od -An -tx1 | tr -d ' \n')" != 0a ] && echo >> "$W/new"
       grep -qxF "$SU_CFG_HDR" "$W/new" || echo "$SU_CFG_HDR" >> "$W/new"
       printf '%s\n' "$_nl" >> "$W/new"
     fi
   done < "$W/ok"
-  cp "$G/gbos.cfg" "$G/gbos.cfg.bak" && cp "$W/new" "$G/gbos.cfg.part" && sync && mv -f "$G/gbos.cfg.part" "$G/gbos.cfg" && sync \
-    || su_die "writing $G/gbos.cfg failed (the previous one is in gbos.cfg.bak)"
+  cp "$G/dessert.cfg" "$G/dessert.cfg.bak" && cp "$W/new" "$G/dessert.cfg.part" && sync && mv -f "$G/dessert.cfg.part" "$G/dessert.cfg" && sync \
+    || su_die "writing $G/dessert.cfg failed (the previous one is in dessert.cfg.bak)"
   su_log "boot options changed by the app: $(tr '\n' ' ' < "$W/ok")"
-  [ -n "${SU_CFG_NOREAD:-}" ] || cmd_cfg_read --gbos "$G"
+  [ -n "${SU_CFG_NOREAD:-}" ] || cmd_cfg_read --dessert "$G"
 }
-# cfg-restore [--dismiss] [--gbos G]: sets each tagged option gbos.cfg.before-update sets (menu 1's copy of the laptop's previous
-# gbos.cfg) back to that value, through cfg-write; values the tags no longer allow are left out (cfg-read lists them as saved_bad).
-# --dismiss changes nothing. Either way the file then becomes gbos.cfg.before-update.done, so the app stops offering it. Prints
+# cfg-restore [--dismiss] [--dessert G]: sets each tagged option dessert.cfg.before-update sets (menu 1's copy of the laptop's previous
+# dessert.cfg) back to that value, through cfg-write; values the tags no longer allow are left out (cfg-read lists them as saved_bad).
+# --dismiss changes nothing. Either way the file then becomes dessert.cfg.before-update.done, so the app stops offering it. Prints
 # cfg-read's answer.
 cmd_cfg_restore() {
   _cg=; _dis=0
-  while [ $# -gt 0 ]; do case "$1" in --dismiss) _dis=1; shift;; --gbos) _cg=${2:-}; shift 2;; *) su_die "cfg-restore: unknown option $1";; esac; done
-  su_need_root; su_gbos "$_cg"; su_tmp
-  [ -f "$G/gbos.cfg.before-update" ] || { echo "refused: there are no saved boot options"; exit 1; }
+  while [ $# -gt 0 ]; do case "$1" in --dismiss) _dis=1; shift;; --dessert) _cg=${2:-}; shift 2;; *) su_die "cfg-restore: unknown option $1";; esac; done
+  su_need_root; su_dessert "$_cg"; su_tmp
+  [ -f "$G/dessert.cfg.before-update" ] || { echo "refused: there are no saved boot options"; exit 1; }
   su_rw_check "$G"
   if [ $_dis = 0 ]; then
     _src=$(su_cfg_source "$G")
-    [ -n "$_src" ] || { echo "refused: this system has no boot option descriptions yet (update gbOS86)"; exit 1; }
+    [ -n "$_src" ] || { echo "refused: this system has no boot option descriptions yet (update Project Dessert x86)"; exit 1; }
     su_cfg_catalog "$_src" "$W/cat" 2>/dev/null
     su_cfg_saved "$G" "$W/cat" | sed -n 's/^saved //p' > "$W/restore"
-    [ -s "$W/restore" ] && SU_CFG_NOREAD=1 cmd_cfg_write "$W/restore" --gbos "$G"
+    [ -s "$W/restore" ] && SU_CFG_NOREAD=1 cmd_cfg_write "$W/restore" --dessert "$G"
   fi
-  mv -f "$G/gbos.cfg.before-update" "$G/gbos.cfg.before-update.done" && sync || su_die "cannot set gbos.cfg.before-update aside"
-  if [ $_dis = 0 ]; then su_log "boot options restored from gbos.cfg.before-update"; else su_log "saved boot options dismissed"; fi
-  cmd_cfg_read --gbos "$G"
+  mv -f "$G/dessert.cfg.before-update" "$G/dessert.cfg.before-update.done" && sync || su_die "cannot set dessert.cfg.before-update aside"
+  if [ $_dis = 0 ]; then su_log "boot options restored from dessert.cfg.before-update"; else su_log "saved boot options dismissed"; fi
+  cmd_cfg_read --dessert "$G"
 }
 
 # super-part G NAME BYTES OUT [RUNTIME_OUT]: the first BYTES of logical partition NAME (e.g. system_a) of the installed super.img,
-# found through super.layout, to the file OUT; with RUNTIME_OUT also a copy of gbos/installer/ota (AOSP's ota_extractor, from the
+# found through super.layout, to the file OUT; with RUNTIME_OUT also a copy of dessert/installer/ota (AOSP's ota_extractor, from the
 # signed set). For the app's Google-delta path (GoogleDelta.java): the app applies Google's delta OTA to these partitions itself,
 # as its own user; this only reads Google's public partitions out of super.img. BYTES is at most the partition's size.
 cmd_super_part() {
-  su_gbos "$1"; _sn=$2; _sb=$3; _so=$4; _sr=${5:-}
+  su_dessert "$1"; _sn=$2; _sb=$3; _so=$4; _sr=${5:-}
   case "$_sn" in [a-z]*) ;; *) su_die "bad partition name";; esac
   echo "$_sn" | grep -qE '^[a-z][a-z0-9_]{0,35}$' || su_die "bad partition name"
   echo "$_sb" | grep -qE '^[1-9][0-9]{0,12}$' || su_die "bad size"
@@ -1726,7 +1726,7 @@ cmd_super_part() {
   [ "$(stat -c %s "$_so")" = "$_sb" ] || { rm -f "$_so"; su_die "reading $_sn: short"; }
   echo "part $_sn $_sb"
   if [ -n "$_sr" ]; then
-    [ -f "$G/installer/ota/bin/ota_extractor" ] || su_die "this system has no gbos/installer/ota (the app falls back to Google's full image)"
+    [ -f "$G/installer/ota/bin/ota_extractor" ] || su_die "this system has no dessert/installer/ota (the app falls back to Google's full image)"
     rm -rf "$_sr"; cp -r "$G/installer/ota" "$_sr" || su_die "copying installer/ota failed"
     echo "runtime $(sed -n 1p "$_sr/VERSION" 2>/dev/null)"
   fi
@@ -1739,7 +1739,7 @@ cmd_super_part() {
 # (the bind mount's own tmpfs file; netd's resolver reads it on every lookup), never unmounted. A restart restores the block anyway
 # (hook.sh writes it fresh), so an app that dies mid-download leaves it open at most until then. Root's record:
 SU_HOSTS=${SU_HOSTS:-/system/etc/hosts}
-SU_HOSTSREC=${SU_HOSTSREC:-/data/misc/gbos86/ota-hosts-open}
+SU_HOSTSREC=${SU_HOSTSREC:-/data/misc/dessert86/ota-hosts-open}
 SU_OTA_RE='^(0\.0\.0\.0|::)[[:space:]]+ota(-cache[0-9]+)?\.googlezip\.net[[:space:]]*$'
 cmd_ota_hosts() { # open|close
   [ -f "$SU_HOSTS" ] || su_die "no $SU_HOSTS"
@@ -1768,7 +1768,7 @@ cmd_ota_hosts() { # open|close
 # Installing a Google build straight from Google (docs/google-direct-update-study.md, phase 1). The proof is the OTA payload's
 # metadata (payload_metadata.bin, named in the OTA zip's ota-property-files): the "CrAU" v2 header, the DeltaArchiveManifest and its
 # Signatures. Google signs SHA-256(header + manifest) with its OTA key (PKCS#1 v1.5, update_engine's metadata signature), and the
-# manifest names every partition's new size and sha256 (and, for a delta, the old ones). gbos/google-ota.pub holds that key, taken
+# manifest names every partition's new size and sha256 (and, for a delta, the old ones). dessert/google-ota.pub holds that key, taken
 # from the system's otacerts.zip by tools/google_ota_key.sh and shipped in our signed set: "gbos86-google-ota-key 1", then
 # "rsa BITS E MODULUS_HEX" (BITS 2048|3072|4096, E 3|65537).
 # su_google_proof PROOF PUBFILE OUTDIR: 0 when one of the proof's signatures is good; writes OUTDIR/parts ("NAME NEW_SIZE NEW_SHA
@@ -1780,7 +1780,7 @@ su_google_pub() { # FILE -> "BITS E MODULUS" (upper-case hex)
 }
 su_google_proof() {
   SU_ERR=
-  _k=$(su_google_pub "$2") || { SU_ERR="no Google OTA key (gbos/google-ota.pub)"; return 1; }
+  _k=$(su_google_pub "$2") || { SU_ERR="no Google OTA key (dessert/google-ota.pub)"; return 1; }
   set -- "$1" "$2" "$3" $_k
   _z=$(su_size "$1"); [ -n "$_z" ] && [ "$_z" -ge 24 ] && [ "$_z" -le 67108864 ] || { SU_ERR="the proof is missing or has a bad size"; return 1; }
   _hd=$(od -An -v -tx1 -N24 "$1" | tr -d ' \n')
@@ -1862,13 +1862,13 @@ cmd_google_proof() { # PROOF [--pub FILE] [--out DIR]: check a Google OTA proof,
 # docs/google-direct-update-study.md; the PC's tools/port_build.py does the full port). Checked on the new build's partitions,
 # mounted as stage0 mounts them (ROOT = system_a, ROOT/vendor, ROOT/system_ext, ...):
 #   STOP  another Android release or branch, not newer than the running build, a patch original (patched/MANIFEST early/bind) or a
-#         watched file Google changed, an anchor of gbos/port_anchors.txt gone, a software-rendering pin (hook.sh) that no longer
+#         watched file Google changed, an anchor of dessert/port_anchors.txt gone, a software-rendering pin (hook.sh) that no longer
 #         matches when this laptop renders in software
 #   WARN  APEX files that changed (their libcrypto may stay Google's: slower Play installs, no harm)
 #   INFO  what cannot be checked here (instruction scan: a build that needs a new emulated instruction crashes its try and is rolled back)
 # su_port_check ROOT MANIFEST ANCHORS HOOK OUTDIR GPU_SW RUN_RELEASE RUN_BRANCH RUN_DATE [OLDROOT]: writes OUTDIR/report (one
 # "OK|INFO|WARN|STOP text" per line), OUTDIR/MANIFEST (patched/MANIFEST for the new build: only its build line changes),
-# OUTDIR/fingerprint. 0 = hash-only, 3 = needs a gbOS86 port, 1 = cannot check.
+# OUTDIR/fingerprint. 0 = hash-only, 3 = needs a Project Dessert x86 port, 1 = cannot check.
 su_pc() { echo "$*" >> "$_pco/report"; case $1 in STOP) _pcs=$((_pcs + 1));; WARN) _pcw=$((_pcw + 1));; esac; }
 su_prop() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 su_port_check() {
@@ -1882,7 +1882,7 @@ su_port_check() {
   _date=$(su_prop "$_bp" ro.build.date.utc); _br=$(echo "$_id" | cut -d. -f1-2)
   if [ -z "$_fp" ] || [ -z "$_rel" ] || [ -z "$_id" ] || [ -z "$_date" ]; then su_pc STOP "build: system/build.prop has no fingerprint, release, id or date"
   else
-    [ "$_rel" = "$_rrel" ] && su_pc OK "build: Android $_rel, as installed" || su_pc STOP "build: Android $_rel, the installed system is $_rrel (a new release needs a gbOS86 port)"
+    [ "$_rel" = "$_rrel" ] && su_pc OK "build: Android $_rel, as installed" || su_pc STOP "build: Android $_rel, the installed system is $_rrel (a new release needs a Project Dessert x86 port)"
     [ "$_br" = "$_rbr" ] && su_pc OK "build: branch $_br, as installed" || su_pc STOP "build: branch $_br ($_id), the installed system is $_rbr"
     case "$_rdate" in
       =*) [ "$_date" = "${_rdate#=}" ] && su_pc OK "build: the installed one ($_date)" || su_pc STOP "build: not the installed one ($_date, installed ${_rdate#=})";;
@@ -1925,8 +1925,8 @@ su_port_check() {
       *) su_pc STOP "port_anchors.txt: unknown kind $_k";;
     esac
   done < "$_anc"
-  # 4. software rendering pins (hook.sh gbos_gpu_bind): only a problem on a laptop that renders in software
-  for _v in GBOS_GRALLOC_SHA:lib64/libminigbm_gralloc.so GBOS_LIBGBM_SHA:lib64/libgbm.so GBOS_VKINTEL_SHA:lib64/hw/vulkan.intel.so; do
+  # 4. software rendering pins (hook.sh dessert_gpu_bind): only a problem on a laptop that renders in software
+  for _v in DESSERT_GRALLOC_SHA:lib64/libminigbm_gralloc.so DESSERT_LIBGBM_SHA:lib64/libgbm.so DESSERT_VKINTEL_SHA:lib64/hw/vulkan.intel.so; do
     _n=${_v%%:*}; _f=$_r/vendor/${_v#*:}
     _l=$(sed -n "s/^$_n=\"\{0,1\}\([0-9a-f ]*\)\"\{0,1\}\$/\1/p" "$_hook" | head -n 1)
     _h=missing; [ -f "$_f" ] && _h=$(su_sha "$_f")
@@ -1972,10 +1972,10 @@ su_super_umount() {
   [ -f "$1.loops" ] && while read -r _d; do losetup -d "$_d" 2>/dev/null; done < "$1.loops"
   rm -f "$1.loops"
 }
-cmd_port_check() { # SUPER LAYOUT --out DIR [--gbos G] [--gpu-sw 0|1] [--running RELEASE BRANCH DATE] [--old ROOT] | --tree ROOT ...
-  _sup=; _lay=; _tree=; _o=; _g=$(dirname "$0"); _gsw=${GBOS_GPU_SW:-0}; _rr=; _rb=; _rd=; _ol=
+cmd_port_check() { # SUPER LAYOUT --out DIR [--dessert G] [--gpu-sw 0|1] [--running RELEASE BRANCH DATE] [--old ROOT] | --tree ROOT ...
+  _sup=; _lay=; _tree=; _o=; _g=$(dirname "$0"); _gsw=${DESSERT_GPU_SW:-0}; _rr=; _rb=; _rd=; _ol=
   while [ $# -gt 0 ]; do case $1 in
-    --tree) _tree=$2; shift 2;; --out) _o=$2; shift 2;; --gbos) _g=$2; shift 2;; --gpu-sw) _gsw=$2; shift 2;; --old) _ol=$2; shift 2;;
+    --tree) _tree=$2; shift 2;; --out) _o=$2; shift 2;; --dessert) _g=$2; shift 2;; --gpu-sw) _gsw=$2; shift 2;; --old) _ol=$2; shift 2;;
     --running) _rr=$2; _rb=$3; _rd=$4; shift 4;;
     -*) su_die "port-check: unknown option $1";;
     *) if [ -z "$_sup" ]; then _sup=$1; else _lay=$1; fi; shift;;
@@ -1997,24 +1997,24 @@ cmd_port_check() { # SUPER LAYOUT --out DIR [--gbos G] [--gpu-sw 0|1] [--running
   [ $_rc = 1 ] && su_die "${SU_ERR:-port check failed}"
   cat "$_o/report"
   if [ $_rc = 0 ]; then echo "port-check: hash-only: $(cat "$_o/fingerprint") can be installed as it is ($_pcw warnings)"
-  else echo "port-check: needs a gbOS86 port ($_pcs stops, $_pcw warnings)"; fi
+  else echo "port-check: needs a Project Dessert x86 port ($_pcs stops, $_pcw warnings)"; fi
   return $_rc
 }
 
 # ---------------------------------------------------------------------------------------------------------------- a set made on the laptop
 # A Google build installed straight from Google (phase 1 of docs/google-direct-update-study.md): the app builds the new super.img from
 # Google's delta (GoogleDelta.buildSuperDirect), `google-stage` (root) checks it and puts a "local" bundle into update.inbox:
-#   local           "gbos86-local-google 1", "base <sha256 of the installed system.manifest>", "seq N", "created YYYY-MM-DDTHH:MM:SSZ"
+#   local           "dessert86-local-google 1", "base <sha256 of the installed system.manifest>", "seq N", "created YYYY-MM-DDTHH:MM:SSZ"
 #   google.proof    Google's signed payload metadata (su_google_proof)
 #   files/super.img files/super.layout files/patched/MANIFEST    nothing else
 # Boot (su_verify_local) checks it all again before Android runs: made for exactly the installed set; Google's signature with the
-# installed gbos/google-ota.pub; the installed layout's partitions, same order, each with Google's signed size and sha256 in super.img;
+# installed dessert/google-ota.pub; the installed layout's partitions, same order, each with Google's signed size and sha256 in super.img;
 # patched/MANIFEST = the installed one with only its build line changed, to super.img's own fingerprint. It then writes the set's
 # manifest (the installed one with those three files and the build fields changed) into the bundle, and the update goes on like any
 # other: switch, try, commit, rollback (with the /data checkpoint, a failed try with a new Google build goes back, /data too).
 # Not covered by Google's signature: super.img's partition table (liblp metadata) and the gaps; stage0 maps the partitions from
 # super.layout itself, which is checked.
-SU_LOCAL_HEADER="gbos86-local-google 1"
+SU_LOCAL_HEADER="dessert86-local-google 1"
 su_local_check_super() { # SUPER LAYOUT PARTS INSTALLED_LAYOUT: the layout and every partition against Google's signed sizes and hashes
   [ "$(awk '{ print $1 }' "$2")" = "$(awk '{ print $1 }' "$4")" ] || { SU_ERR="super.layout has other partitions than the installed one"; return 1; }
   [ "$(awk 'NF != 3' "$2" | wc -l)" = 0 ] || { SU_ERR="bad super.layout"; return 1; }
@@ -2042,7 +2042,7 @@ su_verify_local() { # BUNDLE OUTDIR: the checks above; writes BUNDLE/manifest an
     find . -type f | grep -vxE "\./local|\./google\.proof|\./manifest|\./files/super\.img|\./files/super\.layout|\./files/patched/MANIFEST"; } | head -n 1)
   [ -z "$_x" ] || { SU_ERR="the local bundle has something it may not: $_x"; return 1; }
   for _f in local google.proof files/super.img files/super.layout files/patched/MANIFEST; do [ -f "$_lb/$_f" ] || { SU_ERR="the local bundle lacks $_f"; return 1; }; done
-  [ "$(head -n 1 "$_lb/local")" = "$SU_LOCAL_HEADER" ] && [ "$(wc -l < "$_lb/local")" = 4 ] || { SU_ERR="not a gbOS86 local bundle (or a newer format)"; return 1; }
+  [ "$(head -n 1 "$_lb/local")" = "$SU_LOCAL_HEADER" ] && [ "$(wc -l < "$_lb/local")" = 4 ] || { SU_ERR="not a Project Dessert x86 local bundle (or a newer format)"; return 1; }
   _base=$(sed -n 's/^base \([0-9a-f]\{64\}\)$/\1/p' "$_lb/local"); _lseq=$(sed -n 's/^seq \([1-9][0-9]\{0,11\}\)$/\1/p' "$_lb/local")
   _lcr=$(sed -n 's/^created \([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z\)$/\1/p' "$_lb/local")
   [ -n "$_base" ] && [ -n "$_lseq" ] && [ -n "$_lcr" ] || { SU_ERR="the local bundle's local file is not valid"; return 1; }
@@ -2091,7 +2091,7 @@ su_local_record_ok() {
     }' "$1" "$2"
 }
 # su_local_keepdata KIND: what the audit needs later about a local set, in update/local.new (made update/local at the commit):
-# google.proof, base.manifest (the gbOS86 set it was made from) and base.manifest.sig when that set's signature is known
+# google.proof, base.manifest (the Project Dessert x86 set it was made from) and base.manifest.sig when that set's signature is known
 su_local_keepdata() {
   rm -rf "$U/local.new"; mkdir -p "$U/local.new" || return 1
   if [ "$1" = keep ]; then
@@ -2109,13 +2109,13 @@ su_local_keepdata() {
   fi
   sync
 }
-# su_keep_google BUNDLE OUTDIR (stage0): a gbOS86 set with an older Google build than the one installed straight from Google,
+# su_keep_google BUNDLE OUTDIR (stage0): a Project Dessert x86 set with an older Google build than the one installed straight from Google,
 # staged with `stage --keep-google` (which ran the port check: the set's patches fit the installed build). After su_verify_bundle
 # (our signature): Google's kept proof against the installed super.img (each partition), then the set becomes local: its
 # patched/MANIFEST gets the installed build line, its manifest the installed Google build and super.img/super.layout.
 su_keep_google() {
   _kb=$1; _ko=$2
-  [ "$(head -n 1 "$_kb/keep-google")" = "gbos86-keep-google 1" ] && [ "$(wc -l < "$_kb/keep-google")" = 2 ] || { SU_ERR="bad keep-google file (or a newer format)"; return 1; }
+  [ "$(head -n 1 "$_kb/keep-google")" = "dessert86-keep-google 1" ] && [ "$(wc -l < "$_kb/keep-google")" = 2 ] || { SU_ERR="bad keep-google file (or a newer format)"; return 1; }
   _kl=$(sed -n 's/^local \([0-9a-f]\{64\}\)$/\1/p' "$_kb/keep-google")
   [ -n "$_kl" ] && [ "$_kl" = "$(su_sha "$G/system.manifest")" ] || { SU_ERR="the update was staged to keep another installed Google build"; return 1; }
   _kli=$(su_local_installed "$G"); _kgb=${_kli#google_build=}
@@ -2142,11 +2142,11 @@ su_keep_google() {
   cp "$_ko/delivered.keep" "$_ko/p/delivered"; [ $_kd = 1 ] && echo 1 > "$_ko/p/kdelivered"
   cp "$_ko/derived" "$_kb/manifest.part" && mv -f "$_kb/manifest.part" "$_kb/manifest" || { SU_ERR="cannot write the set's manifest"; return 1; }
   SU_ID=$(su_sha "$_ko/derived")
-  su_log "gbOS86 set seq $(su_mval "$_ko/p" seq) (made for Google build $_pgb) keeps the installed Google build $_kgb from Google; set $SU_ID"
+  su_log "Project Dessert x86 set seq $(su_mval "$_ko/p" seq) (made for Google build $_pgb) keeps the installed Google build $_kgb from Google; set $SU_ID"
   return 0
 }
 su_running_props() { # -> _gsw _rr _rb _rd of the running Android (tests: SYSUPDATE_TEST_*)
-  if [ -z "${_gsw:-}" ]; then [ "$(getprop ro.gbos.software_rendering 2>/dev/null)" = 1 ] && _gsw=1 || _gsw=0; fi
+  if [ -z "${_gsw:-}" ]; then [ "$(getprop ro.dessert.software_rendering 2>/dev/null)" = 1 ] && _gsw=1 || _gsw=0; fi
   _rr=$(getprop ro.build.version.release 2>/dev/null); _rb=$(getprop ro.build.id 2>/dev/null | cut -d. -f1-2); _rd=$(getprop ro.build.date.utc 2>/dev/null)
   if [ -n "$SU_TEST" ]; then _rr=${SYSUPDATE_TEST_RELEASE:-$_rr}; _rb=${SYSUPDATE_TEST_BRANCH:-$_rb}; _rd=${SYSUPDATE_TEST_DATE:-$_rd}; fi
 }
@@ -2155,35 +2155,35 @@ su_local_installed() { # G: "google_build=N" when the installed set was made on 
   _il=$(cat "$1/update/installed-local" 2>/dev/null)
   case "$_il" in "set=$(su_sha "$1/system.manifest") "*) echo "$_il" | sed -n 's/.* \(google_build=[0-9]*\).*/\1/p';; esac
 }
-cmd_google_stage() { # SUPER LAYOUT PROOF [--gbos G] [--seq N] [--status FILE] [--gpu-sw 0|1]: check, then put a local bundle into update.inbox
+cmd_google_stage() { # SUPER LAYOUT PROOF [--dessert G] [--seq N] [--status FILE] [--gpu-sw 0|1]: check, then put a local bundle into update.inbox
   _sup=; _lay=; _pr=; _g=; _seq=; SU_STATUSF=; _gsw=
   while [ $# -gt 0 ]; do case $1 in
-    --gbos) _g=$2; shift 2;; --seq) _seq=$2; shift 2;; --status) SU_STATUSF=$2; shift 2;; --gpu-sw) _gsw=$2; shift 2;;
+    --dessert) _g=$2; shift 2;; --seq) _seq=$2; shift 2;; --status) SU_STATUSF=$2; shift 2;; --gpu-sw) _gsw=$2; shift 2;;
     -*) su_die "google-stage: unknown option $1";;
     *) if [ -z "$_sup" ]; then _sup=$1; elif [ -z "$_lay" ]; then _lay=$1; else _pr=$1; fi; shift;;
   esac; done
-  [ -f "$_sup" ] && [ -f "$_lay" ] && [ -f "$_pr" ] || su_die "usage: google-stage SUPER LAYOUT PROOF [--gbos G] [--seq N]"
-  su_need_root; su_gbos "$_g"; su_rw_check "$G"; su_tmp
-  [ -f "$U/state" ] && su_die "an update is already being installed or tried (gbos/update/state); wait for it to finish"
-  [ -f "$G/system.manifest" ] || su_die "no installed set (gbos/system.manifest): install with the stick first"
+  [ -f "$_sup" ] && [ -f "$_lay" ] && [ -f "$_pr" ] || su_die "usage: google-stage SUPER LAYOUT PROOF [--dessert G] [--seq N]"
+  su_need_root; su_dessert "$_g"; su_rw_check "$G"; su_tmp
+  [ -f "$U/state" ] && su_die "an update is already being installed or tried (dessert/update/state); wait for it to finish"
+  [ -f "$G/system.manifest" ] || su_die "no installed set (dessert/system.manifest): install with the stick first"
   case "${_seq:=$(date -u +%Y%m%d%H%M)}" in ''|0*|*[!0-9]*) su_die "google-stage: bad --seq";; esac
   _oseq=$(su_manifest_field "$G/system.manifest" seq)
   [ "$_seq" -gt "${_oseq:-0}" ] || su_die "google-stage: seq $_seq is not newer than the installed set's ($_oseq)"
   _sup=$(realpath "$_sup" 2>/dev/null) || su_die "no such file: $_sup"
-  case "$_sup" in "$G"/*) su_die "super.img is already on GBOSSYS; google-stage copies from elsewhere";; esac
+  case "$_sup" in "$G"/*) su_die "super.img is already on DESSERTSYS; google-stage copies from elsewhere";; esac
   # private copies of the small inputs; super.img is copied through one checked descriptor (su_copy_checked) and checked after
   cp "$_lay" "$W/super.layout" && cp "$_pr" "$W/google.proof" || su_die "cannot read the inputs"
   su_progress "checking Google's signature"
   su_google_proof "$W/google.proof" "$G/google-ota.pub" "$W/gp" || su_die "$SU_ERR"
   awk '{ print $1 }' "$W/super.layout" | sed 's/_a$//' | while read -r _n; do grep -q "^$_n " "$W/gp/parts" || { echo "$_n"; break; }; done > "$W/lackp"
-  [ -s "$W/lackp" ] && { su_say "NEEDS-PORT: Google's update has no $(cat "$W/lackp") partition (a new layout needs a gbOS86 port)"; exit 3; }
+  [ -s "$W/lackp" ] && { su_say "NEEDS-PORT: Google's update has no $(cat "$W/lackp") partition (a new layout needs a Project Dessert x86 port)"; exit 3; }
   su_running_props
   _free=$(su_free_kb "$G"); _need=$(( $(su_kb "$(su_size "$_sup")") + SU_MARGIN_KB ))
-  [ "${_free:-0}" -ge "$_need" ] || su_die "not enough space on GBOSSYS: the update needs $((_need / 1024)) MB, $((${_free:-0} / 1024)) MB are free"
-  _name=gbos86-update-$(printf '%012d' "$_seq")-local
+  [ "${_free:-0}" -ge "$_need" ] || su_die "not enough space on DESSERTSYS: the update needs $((_need / 1024)) MB, $((${_free:-0} / 1024)) MB are free"
+  _name=dessert86-update-$(printf '%012d' "$_seq")-local
   _bd=${INBOX:?}/$_name.part
   rm -rf "${_bd:?}"; mkdir -p "$_bd/files/patched" || su_die "cannot write to $INBOX"
-  su_progress "copying super.img to GBOSSYS (a few minutes)"
+  su_progress "copying super.img to DESSERTSYS (a few minutes)"
   su_copy_checked "$_sup" "$_bd/files/super.img" || { rm -rf "${_bd:?}"; su_die "$SU_ERR"; }
   cp "$W/super.layout" "$_bd/files/super.layout" && cp "$W/google.proof" "$_bd/google.proof" || { rm -rf "${_bd:?}"; su_die "cannot write to $INBOX"; }
   su_progress "checking every partition against Google's signature (a minute)"
@@ -2203,7 +2203,7 @@ cmd_google_stage() { # SUPER LAYOUT PROOF [--gbos G] [--seq N] [--status FILE] [
   if [ "$_rc" != 0 ]; then
     rm -rf "${_bd:?}"
     grep '^STOP' "$W/pc.report" 2>/dev/null | head -n 8 >&2
-    [ "$_rc" = 3 ] && { su_say "NEEDS-PORT: Google build $(su_fp_build "$_lfp") needs a gbOS86 port (gbos/update/port-check.txt)"; exit 3; }
+    [ "$_rc" = 3 ] && { su_say "NEEDS-PORT: Google build $(su_fp_build "$_lfp") needs a Project Dessert x86 port (dessert/update/port-check.txt)"; exit 3; }
     su_die "${SU_ERR:-port check failed}"
   fi
   [ -n "$(su_fp_build "$_lfp")" ] || { rm -rf "${_bd:?}"; su_die "cannot read the new super.img's build fingerprint"; }

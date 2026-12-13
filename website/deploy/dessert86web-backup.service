@@ -1,0 +1,9 @@
+[Unit]
+Description=TODO-DOMAIN database snapshot
+
+[Service]
+Type=oneshot
+User=dessert86web
+Group=dessert86web
+Environment=DESSERT_DATA=/var/www/dessert86/data
+ExecStart=/usr/bin/python3 /var/www/dessert86/app.py backup

@@ -1,14 +1,14 @@
 #!/bin/sh
-# Check a gbOS86 system-update bundle on the PC, two independent ways (docs/system-update.md):
+# Check a Project Dessert x86 system-update bundle on the PC, two independent ways (docs/system-update.md):
 #   1. the device's own code (usb/sysupdate.sh verify) under the stick's busybox: signature in bc, strict manifest, bundle contents, hashes;
 #   2. openssl: the same signature against a PEM rebuilt from sysupdate.pub's modulus (openssl asn1parse -genconf).
-# Both must pass. Usage: verify_system_update.sh BUNDLE [--pub sysupdate.pub] [--installed GBOSDIR]
-#   --pub defaults to usb/sysupdate.pub; --installed also checks the final set against an installed gbos/ folder (e.g. a copy of GBOSSYS).
+# Both must pass. Usage: verify_system_update.sh BUNDLE [--pub sysupdate.pub] [--installed DESSERTDIR]
+#   --pub defaults to usb/sysupdate.pub; --installed also checks the final set against an installed dessert/ folder (e.g. a copy of DESSERTSYS).
 #   BUSYBOX=/path/to/busybox picks the busybox (default: kernel/out/busybox of the main checkout, as on the stick).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "verify_system_update: $*" >&2; exit 1; }
-B=${1:-}; [ -n "$B" ] && [ -d "$B" ] || die "usage: verify_system_update.sh BUNDLE [--pub FILE] [--installed GBOSDIR]"
+B=${1:-}; [ -n "$B" ] && [ -d "$B" ] || die "usage: verify_system_update.sh BUNDLE [--pub FILE] [--installed DESSERTDIR]"
 shift
 PUB=$ROOT/usb/sysupdate.pub; INST=
 while [ $# -gt 0 ]; do case "$1" in --pub) PUB=$2; shift 2;; --installed) INST=$2; shift 2;; *) die "unknown option $1";; esac; done

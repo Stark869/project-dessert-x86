@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- gbOS86: as the Updater's AppTheme: light/dark from the system, no action bar; each screen draws its own MD3 top app
-         bar (org.gbos86.ui.M3.topAppBar), edge to edge. -->
+    <!-- Project Dessert x86: as the Updater's AppTheme: light/dark from the system, no action bar; each screen draws its own MD3 top app
+         bar (org.dessert86.ui.M3.topAppBar), edge to edge. -->
     <style name="Theme.PcWayland" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

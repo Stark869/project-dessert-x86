@@ -32,7 +32,7 @@ struct mount_step {
 struct plan_input {
 	const char *dev;          /* /dev */
 	const char *media_root;   /* /data/media */
-	const char *wayland_root; /* /data/misc/gbos-wayland */
+	const char *wayland_root; /* /data/misc/dessert-wayland */
 	unsigned user_id;
 	const char *user;
 	const char *x11_bundle;   /* /system_ext/pc-x11, or NULL */

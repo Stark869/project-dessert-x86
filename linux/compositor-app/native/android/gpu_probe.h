@@ -1,4 +1,4 @@
-// gbOS86: can a Linux app's GPU buffer reach the screen without a copy? The device's EGL is ANGLE, which offers no dmabuf
+// Project Dessert x86: can a Linux app's GPU buffer reach the screen without a copy? The device's EGL is ANGLE, which offers no dmabuf
 // import on Android (eglQueryDmaBufFormatsEXT lists nothing), so instead of asking EGL this tests the real path: buffers
 // the gralloc allocates (GPU-only and CPU-mappable, every RGB format), re-imported from their dmabufs through the
 // compositor's own minigbm handle (android/importer.cc) and sampled by the GPU. What passes is what linux-dmabuf offers;
@@ -20,7 +20,7 @@ struct GpuProbe {
     bool isUsable() const { return canCreateFromHandle && !proven.empty(); }
 };
 
-// Runs once per process (later calls return the first result). Logs each line under the tag gbos-gpu.
+// Runs once per process (later calls return the first result). Logs each line under the tag dessert-gpu.
 const GpuProbe& probeGpu();
 
 }  // namespace pcwl

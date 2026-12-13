@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """port_build.py WORK [--write] [--isa] [--kernel-config FILE] [--baseline MANIFEST]
 
-Port gbOS86 to a Google build: re-apply every binary substitution to the new build's files, regenerate what we derive
+Port Project Dessert x86 to a Google build: re-apply every binary substitution to the new build's files, regenerate what we derive
 from them, and say what in the boot scripts no longer matches. Run it through tools/port_build.sh (extracts Google's
-partitions and runs this inside the gbos-erofs container); porting.md explains the whole flow.
+partitions and runs this inside the dessert-erofs container); porting.md explains the whole flow.
 
 WORK is a directory holding the extracted build:  system/  vendor/  system_ext/  [product/]  and  apex/<name>/  (APEX payloads).
 
@@ -33,7 +33,7 @@ USB = os.path.join(ROOT, 'usb')
 PY = sys.executable
 
 # kind: early = bound by early_patch.sh (and again by hook.sh as a fail-safe), bind = hook.sh, apex = apex_patch.sh
-# (tree, path in tree, path on the device as seen by hook.sh, patcher, patched file relative to the gbos folder)
+# (tree, path in tree, path on the device as seen by hook.sh, patcher, patched file relative to the dessert folder)
 TARGETS = [
     ('early', 'system', 'lib64/libz.so', '/new/system/lib64/libz.so', 'patch_libz_adler.py', 'patched/system.libz.so'),
     ('early', 'vendor', 'lib64/libz.so', '/new/vendor/lib64/libz.so', 'patch_libz_adler.py', 'patched/vendor.libz.so'),
@@ -272,12 +272,12 @@ def anchors(root):
             for rc in glob.glob(os.path.join(base(root, tree), 'etc/init', '*.rc')) + glob.glob(os.path.join(base(root, tree), 'etc/init/hw', '*.rc')):
                 if re.search(r'^service %s\b' % svc, open(rc, errors='replace').read(), re.M):
                     hit = True
-        need(hit, 'service %s is defined (gbos.rc starts it in early-fs)' % svc, 'start of an undefined service is ignored: KeyMint may never get its VM')
-    # hook.sh's software-rendering swaps (gbos_gpu_bind) check Google's originals against hand-listed sha256s; a new build's copy that
+        need(hit, 'service %s is defined (dessert.rc starts it in early-fs)' % svc, 'start of an undefined service is ignored: KeyMint may never get its VM')
+    # hook.sh's software-rendering swaps (dessert_gpu_bind) check Google's originals against hand-listed sha256s; a new build's copy that
     # is not listed leaves AMD, Haswell/Broadwell and virtual GPUs with no Vulkan driver at all (zygote crash loop; build 17068098)
     hook = open(os.path.join(ROOT, 'usb', 'hook.sh')).read()
-    for var, rel in (('GBOS_GRALLOC_SHA', 'lib64/libminigbm_gralloc.so'), ('GBOS_LIBGBM_SHA', 'lib64/libgbm.so'),
-                     ('GBOS_VKINTEL_SHA', 'lib64/hw/vulkan.intel.so')):
+    for var, rel in (('DESSERT_GRALLOC_SHA', 'lib64/libminigbm_gralloc.so'), ('DESSERT_LIBGBM_SHA', 'lib64/libgbm.so'),
+                     ('DESSERT_VKINTEL_SHA', 'lib64/hw/vulkan.intel.so')):
         m = re.search(r'^%s="?([0-9a-f ]+)"?$' % var, hook, re.M)
         f = os.path.join(base(root, 'vendor'), rel)
         if not m or not os.path.isfile(f):
@@ -286,12 +286,12 @@ def anchors(root):
         h = sha(f)
         if h in m.group(1).split():
             note('OK', 'anchor: hook.sh %s lists vendor/%s (%s)' % (var, rel, h[:12]))
-        elif var == 'GBOS_VKINTEL_SHA':
+        elif var == 'DESSERT_VKINTEL_SHA':
             note('FAIL', 'anchor: vendor/%s is new (%s): add it to hook.sh %s (replaced whole, so listing it is enough)' % (rel, h, var))
         else:
             note('FAIL', 'anchor: vendor/%s is new (%s): its amdgpu patch (tools/patch_*_amdgpu.py) must be redone and %s updated' % (rel, h, var))
-    # sepolicy domains gbos.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
-    note('INFO', 'anchor: not checkable here: SELinux types used by gbos.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
+    # sepolicy domains dessert.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
+    note('INFO', 'anchor: not checkable here: SELinux types used by dessert.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
          'first-stage init expectations. Boot once and read stage0-dmesg.txt')
 
 
@@ -355,7 +355,7 @@ def main(argv):
     print('shipped for   : %s\n' % (old_build or 'unknown (no MANIFEST yet)'))
 
     # 1. patches
-    entries = []   # (kind, device target, sha, file relative to gbos)
+    entries = []   # (kind, device target, sha, file relative to dessert)
     copies = []    # (temp file, repo path)
     for kind, tree, rel, target, patcher, shipped in TARGETS:
         e = patch_one(root, tree, rel, patcher, shipped, outdir, '%s/%s' % (tree, rel))
@@ -425,10 +425,10 @@ def main(argv):
     warns = [r for r in results if r[0] == 'WARN']
 
     # 5. manifest text (always built; written only with --write)
-    lines = ['# gbOS86 patch manifest: generated by tools/port_build.py, do not edit.',
+    lines = ['# Project Dessert x86 patch manifest: generated by tools/port_build.py, do not edit.',
              '# kind: early = bound before the first dmctl (early_patch.sh) and again by hook.sh; bind = hook.sh; apex = apex_patch.sh',
-             '# early/bind:  <kind> <path on the device in stage0> <sha256 of the ORIGINAL> <patched file relative to gbos/>',
-             '# apex:        apex <path inside every /apex/*> <sha256 of the ORIGINAL> <patched file relative to gbos/>',
+             '# early/bind:  <kind> <path on the device in stage0> <sha256 of the ORIGINAL> <patched file relative to dessert/>',
+             '# apex:        apex <path inside every /apex/*> <sha256 of the ORIGINAL> <patched file relative to dessert/>',
              '# A patch is bound only over a file with exactly that sha256.',
              '# build ' + build]
     lines += ['%s %s %s %s' % e for e in entries]

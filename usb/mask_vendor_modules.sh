@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Hide vendor modules built for Google's kernel before Android ueventd starts.
-gbos_mask_vendor_modules() {
+dessert_mask_vendor_modules() {
   VENDOR_ROOT=${VENDOR_ROOT:-/new}
   VMOD=${VENDOR_MODULES_DIR:-$VENDOR_ROOT/vendor/lib/modules}
   MOUNTS=${MOUNTS_FILE:-/proc/mounts}
@@ -20,7 +20,7 @@ gbos_mask_vendor_modules() {
   }
   if mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$VMOD" \
       && awk -v target="$VMOD" '$2 == target { found=1 } END { exit !found }' "$MOUNTS"; then
-    log "hook: incompatible Google vendor modules masked at $VMOD; using gbos/modules"
+    log "hook: incompatible Google vendor modules masked at $VMOD; using dessert/modules"
     return 0
   fi
   log "hook: failed to mask incompatible Google vendor modules; ueventd may report module ABI errors"

@@ -87,7 +87,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         val touchpadGesture = mapOf(
             MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE to ::onFingerScroll,
             MotionEvent.CLASSIFICATION_PINCH to gestures::onPinch,
-            GbosPlatform.CLASSIFICATION_MULTI_FINGER_SWIPE to gestures::onSwipe,
+            DessertPlatform.CLASSIFICATION_MULTI_FINGER_SWIPE to gestures::onSwipe,
         )[event.classification]
         if (touchpadGesture != null) return touchpadGesture(event)
         drag?.let { return onDrag(it, event) }

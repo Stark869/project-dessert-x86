@@ -1,4 +1,4 @@
 Unmodified copy of modem/{common,daemon,gnss} from CapivaOS (LineageOS for PCs),
 https://github.com/mateusseiboth/android_device_pc_x86_64 commit 4992371abe2df5eca0052ebaabc776cb90aac34a (2026-12-10),
-Apache License 2.0 (LICENSE here). Left out: their init .rc and VINTF files (gbOS86 has its own, see ../README.md),
+Apache License 2.0 (LICENSE here). Left out: their init .rc and VINTF files (Project Dessert x86 has its own, see ../README.md),
 the PcModem app (mobile data; it needs the platform key) and Android.bp. Copyright stays with the CapivaOS authors.

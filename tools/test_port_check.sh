@@ -48,7 +48,7 @@ extract() { # NAME SUPER LAYOUT
   rm -rf "$TR/$1"; mkdir -p "$TR/$1"
   while read -r n s l; do
     case $n in system_a) d=$TR/$1;; vendor_a|system_ext_a) d=$TR/$1/${n%_a}; rm -rf "$d"; mkdir -p "$d";; *) continue;; esac
-    docker run --rm --user "$(id -u):$(id -g)" -v "$(dirname "$2"):/s:ro" -v "$d:/o" gbos-erofs \
+    docker run --rm --user "$(id -u):$(id -g)" -v "$(dirname "$2"):/s:ro" -v "$d:/o" dessert-erofs \
       fsck.erofs --offset=$((s * 512)) --extract=/o --overwrite --no-preserve -d0 "/s/$(basename "$2")" || return 1
   done < "$3"
   touch "$TR/$1/.done"

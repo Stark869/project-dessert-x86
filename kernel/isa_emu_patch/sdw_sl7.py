@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Surface Laptop 7 (Intel, Lunar Lake): SoundWire audio fixes for sound/soc/sdw_utils on 6.18. Run in gbos-kbuild:
+"""Surface Laptop 7 (Intel, Lunar Lake): SoundWire audio fixes for sound/soc/sdw_utils on 6.18. Run in dessert-kbuild:
     python3 kernel/isa_emu_patch/sdw_sl7.py [KERNEL_SRC]        (default /build/src)
 The rebuilt modules are snd-soc-sdw-utils.ko and snd-soc-sof-sdw.ko (no kernel change needed). Idempotent; an anchor that is not
 found exactly once aborts without touching the file.
@@ -46,7 +46,7 @@ edit(UTL,
 
 edit(UTL,
      "int asoc_sdw_parse_sdw_endpoints(struct snd_soc_card *card,\n",
-     "/* gbOS: BIOS-declared SoundWire peripheral that never enumerated (ghost amp on Surface Laptop 7 Intel) */\n"
+     "/* Dessert: BIOS-declared SoundWire peripheral that never enumerated (ghost amp on Surface Laptop 7 Intel) */\n"
      "static bool asoc_sdw_peripheral_unattached(const char *name)\n"
      "{\n"
      "\tstruct device *sdw_dev = bus_find_device_by_name(&sdw_bus_type, NULL, name);\n"
@@ -75,7 +75,7 @@ edit(UTL,
      "\t\t\t\treturn -ENOMEM;\n"
      "\n"
      "\t\t\tif (asoc_sdw_peripheral_unattached(codec_name)) {\n"
-     "\t\t\t\tdev_info(dev, \"gbos: %s is declared by the BIOS but not attached, skipping it\\n\",\n"
+     "\t\t\t\tdev_info(dev, \"dessert: %s is declared by the BIOS but not attached, skipping it\\n\",\n"
      "\t\t\t\t\t codec_name);\n"
      "\t\t\t\t(*num_devs)--; /* keep the codec_conf count in step with what is really added */\n"
      "\t\t\t\tcontinue;\n"

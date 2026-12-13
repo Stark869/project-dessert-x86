@@ -1,4 +1,4 @@
-# MD3 Compliance Audit Report: gbOS86 Updater
+# MD3 Compliance Audit Report: Project Dessert x86 Updater
 
 Target: `updater-app/` (MainActivity, SettingsActivity, BootOptions, `ui/M3.java`, `ui/M3Theme.java`), including the uncommitted M3 changes
 Date: 2026-12-12
@@ -61,7 +61,7 @@ neighbouring palette steps. This also gives the user's contrast setting (Android
 **Typography** (`M3.java:445-498`)
 - `headline` is 26 sp `sans-serif-medium` + `BOLD` (synthetic bold on medium). MD3 headlineSmall/Medium is 24/28 sp, weight 400.
 - `titleLarge` is 20 sp medium; MD3 is 22 sp regular.
-- `eyebrow` ("GBOS X86 UPDATES", "THIS LAPTOP", ...) is an all-caps overline, which is MD2; MD3 dropped it. Use labelLarge/titleSmall in
+- `eyebrow` ("DESSERT X86 UPDATES", "THIS LAPTOP", ...) is an all-caps overline, which is MD2; MD3 dropped it. Use labelLarge/titleSmall in
   `primary`, sentence case, or remove (each card already has a title).
 - Line height is `setLineSpacing(2dp, 1.15)`; MD3 uses fixed line heights (bodyMedium 20 sp, bodySmall 16 sp): `setLineHeight` (API 28).
 - One-off `setTextSize(14/15/22)` overrides at `MainActivity.java:120,291`, `SettingsActivity.java:157,280`, `M3.java:338,408`,

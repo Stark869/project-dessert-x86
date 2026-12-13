@@ -37,8 +37,8 @@ mount -t proc proc /sysroot/proc
 mount -t sysfs sysfs /sysroot/sys
 mount -t selinuxfs selinuxfs /sysroot/sys/fs/selinux 2>&1 || echo "QEMU_NOTE no selinuxfs"
 mount -t tmpfs tmpfs /sysroot/data || fail data
-cp /gbos_thermal_hal /thermal_test_client /thermal_test_props /sysroot/data/
-chmod 755 /sysroot/data/gbos_thermal_hal /sysroot/data/thermal_test_client /sysroot/data/thermal_test_props
+cp /dessert_thermal_hal /thermal_test_client /thermal_test_props /sysroot/data/
+chmod 755 /sysroot/data/dessert_thermal_hal /sysroot/data/thermal_test_client /sysroot/data/thermal_test_props
 mkdir -p /sysroot/data/empty /sysroot/data/fake
 # the same fake tree as test_zones.cpp case 2: a skin zone with trips, a CPU zone above its defaults, a policy-only zone, a fan
 f=/sysroot/data/fake
@@ -69,7 +69,7 @@ cpu_ticks() { set -- $(cat /proc/$1/stat); echo $((${14} + ${15})); }  # utime +
 run() { # name, hal args...
   name=$1; shift
   echo "QEMU_CASE_BEGIN $name"
-  GBOS_THERMAL_TRACE=1 chroot /sysroot /data/gbos_thermal_hal "$@" &
+  DESSERT_THERMAL_TRACE=1 chroot /sysroot /data/dessert_thermal_hal "$@" &
   HAL=$!
   # The client waits for the service, so this also covers the HAL's start-up; give up after 40 s.
   timeout 40 chroot /sysroot /data/thermal_test_client

@@ -11,8 +11,8 @@
  * If a device ever needs an XML placement file, build with the generated parser
  * instead (build_compact.py uses INPUTS/xsdc-output when it exists).
  */
-#ifndef GBOS_SENSOR_HAL_CONFIGURATION_STUB_H
-#define GBOS_SENSOR_HAL_CONFIGURATION_STUB_H
+#ifndef DESSERT_SENSOR_HAL_CONFIGURATION_STUB_H
+#define DESSERT_SENSOR_HAL_CONFIGURATION_STUB_H
 
 #include <cstdint>
 #include <optional>

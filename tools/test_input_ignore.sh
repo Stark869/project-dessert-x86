@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host test for usb/hook.sh gbos_ignore_input_devices: IGNORE_INPUT_DEVICES in gbos.cfg adds names to Google's
+# Host test for usb/hook.sh dessert_ignore_input_devices: IGNORE_INPUT_DEVICES in dessert.cfg adds names to Google's
 # /vendor/etc/excluded-input-devices.xml (a copy bind-mounted over it), so Android never opens those input devices.
 set -eu
 
@@ -8,9 +8,9 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-sed -n '/^gbos_ignore_input_devices() {/,/^}/p' "$ROOT/usb/hook.sh" > "$T/fn.sh"
-[ -s "$T/fn.sh" ] || fail "gbos_ignore_input_devices missing from hook.sh"
-grep -q '^gbos_ignore_input_devices$' "$ROOT/usb/hook.sh" || fail "gbos_ignore_input_devices not called in hook.sh"
+sed -n '/^dessert_ignore_input_devices() {/,/^}/p' "$ROOT/usb/hook.sh" > "$T/fn.sh"
+[ -s "$T/fn.sh" ] || fail "dessert_ignore_input_devices missing from hook.sh"
+grep -q '^dessert_ignore_input_devices$' "$ROOT/usb/hook.sh" || fail "dessert_ignore_input_devices not called in hook.sh"
 . "$T/fn.sh"
 
 log() { printf '%s\n' "$*" >> "$T/log"; }
@@ -21,7 +21,7 @@ mount() {
 }
 
 NEWROOT=$T/new
-GBOS_INPUT_IGNORE_DIR=$T/dev-input
+DESSERT_INPUT_IGNORE_DIR=$T/dev-input
 mkdir -p "$NEWROOT/vendor/etc"
 cat > "$NEWROOT/vendor/etc/excluded-input-devices.xml" <<'EOF'
 <!-- Google's comment -->
@@ -33,12 +33,12 @@ cp "$NEWROOT/vendor/etc/excluded-input-devices.xml" "$T/google.xml"
 
 # Not set: nothing happens.
 unset IGNORE_INPUT_DEVICES || true
-gbos_ignore_input_devices
+dessert_ignore_input_devices
 [ ! -e "$T/mounts" ] && cmp -s "$T/google.xml" "$NEWROOT/vendor/etc/excluded-input-devices.xml" || fail "changed without IGNORE_INPUT_DEVICES"
 
 # Two names (comma-separated, spaces kept, blanks around commas trimmed), one with XML specials.
 IGNORE_INPUT_DEVICES='2.4G Receiver , Foo & <Bar> "Baz"'
-gbos_ignore_input_devices
+dessert_ignore_input_devices
 [ "$(wc -l < "$T/mounts")" -eq 1 ] || fail "not bind-mounted once: $(cat "$T/mounts")"
 X=$NEWROOT/vendor/etc/excluded-input-devices.xml
 grep -q '<device name="Power Button"/>' "$X" || fail "Google's entry lost"
@@ -52,10 +52,10 @@ case "$(cat "$T/mounts")" in "$T/dev-input/excluded-input-devices.xml -> $X") ;;
 # Google's file missing (another build): log and leave it alone.
 rm -f "$X" "$T/mounts" "$T/log"
 IGNORE_INPUT_DEVICES='2.4G Receiver'
-gbos_ignore_input_devices || fail "missing file made the hook fail"
+dessert_ignore_input_devices || fail "missing file made the hook fail"
 [ ! -e "$T/mounts" ] && grep -q 'NOT applied' "$T/log" || fail "missing file not reported: $(cat "$T/log" 2>/dev/null)"
 
 [ ! -e "$T/errors" ] || fail "$(cat "$T/errors")"
-grep -q '^#IGNORE_INPUT_DEVICES=' "$ROOT/usb/gbos.cfg" || fail "IGNORE_INPUT_DEVICES not documented in usb/gbos.cfg"
+grep -q '^#IGNORE_INPUT_DEVICES=' "$ROOT/usb/dessert.cfg" || fail "IGNORE_INPUT_DEVICES not documented in usb/dessert.cfg"
 sh -n "$ROOT/usb/hook.sh"
 echo "INPUT_IGNORE_TEST_PASS"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">gbOS Linux</string>
+    <string name="app_name">Dessert Linux</string>
     <string name="terminal_view_label">Terminal</string>
     <string name="terminal_space">space</string>
 
@@ -101,9 +101,9 @@
     <string name="feature_kvm_missing">This PC has no KVM.</string>
     <string name="feature_vpn">Containers use the VPN</string>
     <string name="feature_screen_reader">Start Orca with each container</string>
-    <!-- gbOS86 restyle -->
+    <!-- Project Dessert x86 restyle -->
     <string name="container_release">%1$s %2$s</string>
-    <string name="home_empty_title">Linux on gbOS86</string>
+    <string name="home_empty_title">Linux on Project Dessert x86</string>
     <string name="home_empty_text">Install a distribution to get a Linux terminal, and its apps as windows.</string>
     <plurals name="home_count">
         <item quantity="one">%1$d Linux container</item>

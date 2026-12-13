@@ -1,5 +1,5 @@
 #!/bin/sh
-# Surface Laptop 7 (Intel, Lunar Lake): ACPI match for the Surface Aggregator platform hub (MSHW0551). Run inside gbos-kbuild.
+# Surface Laptop 7 (Intel, Lunar Lake): ACPI match for the Surface Aggregator platform hub (MSHW0551). Run inside dessert-kbuild.
 # Mainline already defines ssam_node_group_sl7 (battery, AC, fan, platform profile, internal keyboard) but only references it from
 # the device-tree table (the Snapdragon Surface Laptop 7), so on x86 nothing binds and keyboard/battery never appear.
 # The same entry linux-surface carries in patches/6.19/0007-surface-sam.patch (see nierdal's write-up in linux-surface issue #1710).

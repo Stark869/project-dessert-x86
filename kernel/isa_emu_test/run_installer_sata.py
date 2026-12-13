@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """run_installer_sata.py KERNEL [--keep DIR] -- test usb/install.sh on an emulated SATA disk (QEMU q35, ICH9 AHCI + ide-hd).
 
-KERNEL is a BOOTX64.EFI (kernel with the stage0 initramfs). The test builds a fake USB stick (MBR, p1 EFI with KERNEL, p2 FAT "GBOS"
+KERNEL is a BOOTX64.EFI (kernel with the stage0 initramfs). The test builds a fake USB stick (MBR, p1 EFI with KERNEL, p2 FAT "DESSERT"
 with the real install.sh, hwdetect.sh, installer tools and the other stick files; the big items are small dummies) and a 32 GiB qcow2
 SATA disk image, then boots QEMU several times:
   1. wrong serial typed      -> installer must show "(SATA)", the drive's serial, and write NOTHING to the disk
   2. correct serial          -> install; then the host checks the GPT, FAT and ext4 partitions and compares every file
   3. ACTION=update           -> update of the installed copy finds the disk by label and verifies
-  4. no stick, SATA only     -> stage0 must find GBOSSYS on sda
+  4. no stick, SATA only     -> stage0 must find DESSERTSYS on sda
   5. NVMe + SATA present     -> the NVMe is the target, the SATA disk is left alone (old behaviour kept)
   6. NVMe + SATA, INSTALL_DISK=sda -> the SATA disk is the target
   7. two SATA disks          -> refused ("more than one internal disk")
@@ -27,7 +27,7 @@ free_gb = shutil.disk_usage(tempfile.gettempdir()).free / 1e9
 if free_gb < 15:
     # The first runs of this test filled a Mac's disk: the eMMC image grew by ~6 GB while the installer formatted the 25 GB data partition.
     sys.exit(f'refusing to run: only {free_gb:.1f} GB free, need 15 GB (the emulated eMMC image can grow by several GB)')
-work = keep or pathlib.Path(tempfile.mkdtemp(prefix='gbos-sata-'))
+work = keep or pathlib.Path(tempfile.mkdtemp(prefix='dessert-sata-'))
 work.mkdir(parents=True, exist_ok=True)
 FAIL = []
 def check(ok, msg):
@@ -43,9 +43,9 @@ def e2fsck(img, offset):
 # ---------------------------------------------------------------- the stick
 MIB = 1 << 20
 def build_tree(cfg):
-    g = work / 'gbos'
-    shutil.rmtree(g, ignore_errors=True); (g / 'gbos').mkdir(parents=True)
-    G = g / 'gbos'
+    g = work / 'dessert'
+    shutil.rmtree(g, ignore_errors=True); (g / 'dessert').mkdir(parents=True)
+    G = g / 'dessert'
     for f in ['install.sh', 'hook.sh', 'aidiag.sh', 'early_patch.sh', 'hwdetect.sh', 'apex_patch.sh', 'crossystem', 'libkm_compat.so',
               'system_ext_manifest.xml', 'soft_gk', 'bootdisk.img']:
         src = usb / f
@@ -63,14 +63,14 @@ def build_tree(cfg):
     for m in ('sdhci', 'sdhci-uhs2', 'cqhci', 'sdhci-pci'):
         dst = md / 'kernel/drivers/mmc/host'; dst.mkdir(parents=True, exist_ok=True)
         shutil.copy(usb / 'modules/lib/modules' / kver / 'kernel/drivers/mmc/host' / (m + '.ko'), dst / (m + '.ko'))
-    (G / 'gbos.cfg').write_text(cfg)
+    (G / 'dessert.cfg').write_text(cfg)
 
 def pack_stick(path):
-    g = work / 'gbos'
+    g = work / 'dessert'
     efi = work / 'efi'; shutil.rmtree(efi, ignore_errors=True); (efi / 'EFI/BOOT').mkdir(parents=True)
     shutil.copy(kernel, efi / 'EFI/BOOT/BOOTX64.EFI')
     p1, p2 = work / 'p1.fat', work / 'p2.fat'
-    for f, mb, label, src in ((p1, 64, 'EFI', efi), (p2, 160, 'GBOS', g)):
+    for f, mb, label, src in ((p1, 64, 'EFI', efi), (p2, 160, 'DESSERT', g)):
         f.write_bytes(b''); os.truncate(f, mb * MIB)
         r = run(['mkfs.fat', '-F', '32', '-n', label, str(f)]); assert r.returncode == 0, r.stderr
         r = run(['mcopy', '-s', '-i', str(f)] + [str(x) for x in sorted(src.iterdir())] + ['::/']); assert r.returncode == 0, r.stderr
@@ -86,7 +86,7 @@ def pack_stick(path):
 
 def make_stick(path, cfg, edit=None):
     build_tree(cfg)
-    if edit: edit(work / 'gbos/gbos')
+    if edit: edit(work / 'dessert/dessert')
     pack_stick(path)
 
 # ---------------------------------------------------------------- QEMU
@@ -170,7 +170,7 @@ cfg_install = 'MODE=install\nLOAD_I915=0\n'
 
 print('== 1. wrong serial: must cancel and write nothing')
 make_stick(stick, cfg_install)
-txt, ok = qemu(stick, emmc_q, 'gbos_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|no internal', 600, 'cancel')
+txt, ok = qemu(stick, emmc_q, 'dessert_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|no internal', 600, 'cancel')
 check('Target disk: /dev/sda (SATA)' in txt, 'installer picked /dev/sda and reports it as SATA')
 serial = serial_of(txt)
 check(serial == SERIAL, f'serial shown is the drive\'s serial: {serial}')
@@ -182,51 +182,51 @@ if not serial:
     print(txt[-3000:]); sys.exit(1)
 
 print('== 2. correct serial: install')
-txt, ok = qemu(stick, emmc_q, f'gbos_install_confirm={serial}', r'gbOS86 is installed on /dev/sda', 1500, 'install')
+txt, ok = qemu(stick, emmc_q, f'dessert_install_confirm={serial}', r'Project Dessert x86 is installed on /dev/sda', 1500, 'install')
 check(ok, 'installer reports success')
 parts = gpt(emmc)
-check(bool(parts) and [p[0] for p in parts] == ['GBOS_EFI', 'GBOSSYS', 'GBOS_META', 'GBOS_DATA'], f'GPT on the SATA disk: {parts and [p[0] for p in parts]}')
+check(bool(parts) and [p[0] for p in parts] == ['DESSERT_EFI', 'DESSERTSYS', 'DESSERT_META', 'DESSERT_DATA'], f'GPT on the SATA disk: {parts and [p[0] for p in parts]}')
 if parts:
     d = {p[0]: p for p in parts}
     off = lambda n: BASE + d[n][1] * 512
-    r = run(['mdir', '-b', '-i', f'{emmc}@@{off("GBOS_EFI")}', '::EFI/BOOT/BOOTX64.EFI'])
-    check(r.returncode == 0, 'GBOS_EFI has EFI/BOOT/BOOTX64.EFI')
+    r = run(['mdir', '-b', '-i', f'{emmc}@@{off("DESSERT_EFI")}', '::EFI/BOOT/BOOTX64.EFI'])
+    check(r.returncode == 0, 'DESSERT_EFI has EFI/BOOT/BOOTX64.EFI')
     out = work / 'x'; shutil.rmtree(out, ignore_errors=True); out.mkdir()
-    r = run(['mcopy', '-n', '-s', '-i', f'{emmc}@@{off("GBOSSYS")}', '::gbos', str(out)])
-    check(r.returncode == 0, 'read GBOSSYS back with mtools: ' + r.stderr.strip()[:200])
+    r = run(['mcopy', '-n', '-s', '-i', f'{emmc}@@{off("DESSERTSYS")}', '::dessert', str(out)])
+    check(r.returncode == 0, 'read DESSERTSYS back with mtools: ' + r.stderr.strip()[:200])
     bad = []
-    srcg = work / 'gbos/gbos'
+    srcg = work / 'dessert/dessert'
     for f in sorted(p for p in srcg.rglob('*') if p.is_file()):
         rel = f.relative_to(srcg)
-        if rel.name in ('gbos.cfg', 'install.sh'): continue   # gbos.cfg is rewritten; install.sh is never installed (stage0 runs it from the stick)
-        g = out / 'gbos' / rel
+        if rel.name in ('dessert.cfg', 'install.sh'): continue   # dessert.cfg is rewritten; install.sh is never installed (stage0 runs it from the stick)
+        g = out / 'dessert' / rel
         if not g.exists() or g.read_bytes() != f.read_bytes(): bad.append(str(rel))
-    check(not bad, f'every stick file is on GBOSSYS and identical ({len(bad)} differ{": " + ", ".join(bad[:5]) if bad else ""})')
-    cfgi = (out / 'gbos/gbos.cfg').read_text() if (out / 'gbos/gbos.cfg').exists() else ''
-    check('MODE=boot' in cfgi and 'MODE=install' not in cfgi, 'installed gbos.cfg boots normally (MODE=boot)')
-    for n in ('GBOS_META', 'GBOS_DATA'):
+    check(not bad, f'every stick file is on DESSERTSYS and identical ({len(bad)} differ{": " + ", ".join(bad[:5]) if bad else ""})')
+    cfgi = (out / 'dessert/dessert.cfg').read_text() if (out / 'dessert/dessert.cfg').exists() else ''
+    check('MODE=boot' in cfgi and 'MODE=install' not in cfgi, 'installed dessert.cfg boots normally (MODE=boot)')
+    for n in ('DESSERT_META', 'DESSERT_DATA'):
         r = e2fsck(emmc, off(n))
         check(r.returncode == 0, f'e2fsck {n} clean')
-    r = run(['mlabel', '-s', '-i', f'{emmc}@@{off("GBOSSYS")}', '::'])
-    check('GBOSSYS' in (r.stdout + r.stderr), 'GBOSSYS FAT label')
+    r = run(['mlabel', '-s', '-i', f'{emmc}@@{off("DESSERTSYS")}', '::'])
+    check('DESSERTSYS' in (r.stdout + r.stderr), 'DESSERTSYS FAT label')
 
 print('== 3. update of the installed copy')
 if parts:
     make_stick(stick, 'MODE=install\nLOAD_I915=0\nACTION=update\n',
                lambda G: (G / 'hook.sh').write_bytes(b'# changed on the stick, update must copy this\n'))
-    txt, ok = qemu(stick, emmc_q, 'gbos_install_confirm=update-test', r'Update done\.', 900, 'update')
+    txt, ok = qemu(stick, emmc_q, 'dessert_install_confirm=update-test', r'Update done\.', 900, 'update')
     check(ok, 'update completed')
     check('Verifying' in txt and 'verify failed' not in txt, 'update verified')
     out2 = work / 'x2'; shutil.rmtree(out2, ignore_errors=True); out2.mkdir()
-    run(['mcopy', '-n', '-s', '-i', f'{emmc}@@{off("GBOSSYS")}', '::gbos/hook.sh', str(out2)])
-    check((out2 / 'hook.sh').exists() and (out2 / 'hook.sh').read_bytes().startswith(b'# changed on the stick'), 'changed file reached GBOSSYS')
-    r = e2fsck(emmc, off('GBOS_DATA'))
-    check(r.returncode == 0, 'GBOS_DATA still clean after update')
+    run(['mcopy', '-n', '-s', '-i', f'{emmc}@@{off("DESSERTSYS")}', '::dessert/hook.sh', str(out2)])
+    check((out2 / 'hook.sh').exists() and (out2 / 'hook.sh').read_bytes().startswith(b'# changed on the stick'), 'changed file reached DESSERTSYS')
+    r = e2fsck(emmc, off('DESSERT_DATA'))
+    check(r.returncode == 0, 'DESSERT_DATA still clean after update')
 
 if parts:
     print('== 4. boot from the SATA disk alone (no stick)')
-    txt, ok = qemu(None, emmc_q, '', r'found gbos volume on nvme at /dev/sda2|FATAL: no GBOS', 240, 'boot')
-    check('found gbos volume on nvme at /dev/sda2' in txt, 'stage0 found GBOSSYS on /dev/sda2 without the stick')
+    txt, ok = qemu(None, emmc_q, '', r'found dessert volume on nvme at /dev/sda2|FATAL: no DESSERT', 240, 'boot')
+    check('found dessert volume on nvme at /dev/sda2' in txt, 'stage0 found DESSERTSYS on /dev/sda2 without the stick')
 
 def nvme_disk(p, serial='NVME-TEST-123'):
     return ['-drive', f'if=none,id=nv,file={p},format=raw', '-device', f'nvme,drive=nv,serial={serial}']
@@ -234,13 +234,13 @@ def nvme_disk(p, serial='NVME-TEST-123'):
 print('== 5. NVMe and SATA both present: the NVMe stays the target, SATA is left alone')
 nv = work / 'nvme.raw'; fresh_disk(nv); fresh_disk(emmc)
 make_stick(stick, cfg_install)
-txt, ok = qemu(stick, None, 'gbos_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|more than one|no internal', 300, 'both', disk=nvme_disk(nv) + sata(emmc))
+txt, ok = qemu(stick, None, 'dessert_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|more than one|no internal', 300, 'both', disk=nvme_disk(nv) + sata(emmc))
 check('Target disk: /dev/nvme0n1 (NVMe)' in txt and 'serial: NVME-TEST-123' in txt, 'NVMe chosen when a SATA disk is also present')
 check(ok and untouched(emmc), 'SATA disk untouched')
 
 print('== 6. NVMe and SATA, INSTALL_DISK=sda: the SATA disk is the target')
 make_stick(stick, cfg_install + 'INSTALL_DISK=sda\n')
-txt, ok = qemu(stick, None, 'gbos_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|more than one|not one of|no internal', 300, 'pick', disk=nvme_disk(nv) + sata(emmc))
+txt, ok = qemu(stick, None, 'dessert_install_confirm=wrong-serial', r'Cancelled\. Nothing was written|more than one|not one of|no internal', 300, 'pick', disk=nvme_disk(nv) + sata(emmc))
 check('Target disk: /dev/sda (SATA)' in txt, 'INSTALL_DISK=sda selects the SATA disk')
 check(ok and untouched(nv), 'NVMe untouched')
 nv.unlink()
@@ -248,14 +248,14 @@ nv.unlink()
 print('== 7. two SATA disks: refused')
 sb = work / 'sata2.raw'; fresh_disk(sb); fresh_disk(emmc)
 make_stick(stick, cfg_install)
-txt, ok = qemu(stick, None, 'gbos_install_confirm=whatever', r'more than one internal disk|Target disk:', 300, 'two', disk=sata(emmc) + sata(sb, 'sd1', 'SATA-TEST-456', 1))
+txt, ok = qemu(stick, None, 'dessert_install_confirm=whatever', r'more than one internal disk|Target disk:', 300, 'two', disk=sata(emmc) + sata(sb, 'sd1', 'SATA-TEST-456', 1))
 check('more than one internal disk' in txt and 'Target disk:' not in txt, 'two SATA disks: installer refuses and asks for INSTALL_DISK')
 check(untouched(emmc) and untouched(sb), 'neither disk touched')
 sb.unlink()
 
 print('== 8. regression: a USB disk is never a target')
 usbd = work / 'usbdisk.raw'; fresh_disk(usbd)
-txt, ok = qemu(stick, None, 'gbos_install_confirm=whatever', r'no internal NVMe, eMMC or SATA disk found|Target disk:', 300, 'usb',
+txt, ok = qemu(stick, None, 'dessert_install_confirm=whatever', r'no internal NVMe, eMMC or SATA disk found|Target disk:', 300, 'usb',
                disk=['-drive', f'if=none,id=u2,file={usbd},format=raw', '-device', 'usb-storage,drive=u2'])
 check('no internal NVMe, eMMC or SATA disk found' in txt and 'Target disk:' not in txt, 'USB disk refused as an install target')
 check(untouched(usbd), 'USB disk untouched')

@@ -1,5 +1,5 @@
 // Sources keep upstream's layout and Kotlin packages (org.lineageos.pcterminal) so upstream fixes merge; the
-// installed app is org.gbos86.linux, "gbOS Linux". Signing: linux/build_app.sh passes the key outside the repo.
+// installed app is org.dessert86.linux, "Dessert Linux". Signing: linux/build_app.sh passes the key outside the repo.
 plugins {
     id("com.android.application") version "8.7.3"
     id("org.jetbrains.kotlin.android") version "2.0.21"
@@ -11,11 +11,11 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "org.gbos86.linux"
+        applicationId = "org.dessert86.linux"
         minSdk = 33
         targetSdk = 35
-        versionCode = (findProperty("gbosVersionCode") as String? ?: "1").toInt()
-        versionName = findProperty("gbosVersionName") as String? ?: "1.0"
+        versionCode = (findProperty("dessertVersionCode") as String? ?: "1").toInt()
+        versionName = findProperty("dessertVersionName") as String? ?: "1.0"
     }
     sourceSets["main"].apply {
         manifest.srcFile("AndroidManifest.xml")
@@ -29,11 +29,11 @@ android {
         kotlin.srcDirs("core/tests")
     }
     signingConfigs {
-        create("gbos") {
-            storeFile = (findProperty("gbosKeystore") as String?)?.let { file(it) }
-            storePassword = findProperty("gbosKeystorePass") as String?
-            keyAlias = "gbos-linux"
-            keyPassword = findProperty("gbosKeystorePass") as String?
+        create("dessert") {
+            storeFile = (findProperty("dessertKeystore") as String?)?.let { file(it) }
+            storePassword = findProperty("dessertKeystorePass") as String?
+            keyAlias = "dessert-linux"
+            keyPassword = findProperty("dessertKeystorePass") as String?
             storeType = "pkcs12"
         }
     }
@@ -42,7 +42,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("gbos")
+            signingConfig = signingConfigs.getByName("dessert")
         }
     }
     compileOptions {

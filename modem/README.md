@@ -10,21 +10,21 @@ Qualcomm X20, USB `413c:81d7`). This folder runs that engine for Android:
 | `patches/` | applied to a copy at build time: the HAL against GNSS AIDL version 6 (CapivaOS uses 7, which AOSP has not published) |
 | `compat/` | the 5 platform calls the code uses that the NDK lacks (libbase logging and properties, `android_get_control_socket`, 4 libbinder_ndk platform calls) |
 | `aidl/` | AOSP's frozen `android.hardware.gnss` version 6 (Android 17's framework matrix takes 2-7) |
-| `build.sh` | NDK r27d build of `usb/modem/gbos_modemd` and `usb/modem/gbos_gnss` (no AOSP tree) |
+| `build.sh` | NDK r27d build of `usb/modem/dessert_modemd` and `usb/modem/dessert_gnss` (no AOSP tree) |
 | `qemu_test.sh` | Binder test on Google's own servicemanager, VINTF and `features.xml` (local images only), see below |
 
-How it runs (`usb/hook.sh`, `# --- gps service`): only where `hwdetect.sh gbos_wwan_load` loaded the modem drivers
-(`kernel/gbos_wwan`, `WWAN=` in gbos.cfg) and `GPS` is not `0`:
-- `gbos_modemd` (CapivaOS `pc-modemd`, root): finds the modem in sysfs (MBIM or QMI control on `/dev/cdc-wdmN`, serial ports),
+How it runs (`usb/hook.sh`, `# --- gps service`): only where `hwdetect.sh dessert_wwan_load` loaded the modem drivers
+(`kernel/dessert_wwan`, `WWAN=` in dessert.cfg) and `GPS` is not `0`:
+- `dessert_modemd` (CapivaOS `pc-modemd`, root): finds the modem in sysfs (MBIM or QMI control on `/dev/cdc-wdmN`, serial ports),
   starts its GNSS engine by trying a list of strategies (QMI LOC over MBIM, a port that already streams NMEA, vendor AT
   commands) and forwards NMEA on `/dev/socket/pc_modemd`. Mobile data is forced off (`persist.sys.pc.modem.enabled false`):
   CapivaOS gives Android the network with a platform-signed app, which Google's image cannot take.
-- `gbos_gnss` (CapivaOS `android.hardware.gnss-service.pc`, `hal_gnss_default`): `IGnss/default`, start/stop, locations from
+- `dessert_gnss` (CapivaOS `android.hardware.gnss-service.pc`, `hal_gnss_default`): `IGnss/default`, start/stop, locations from
   RMC/GGA, satellites from GSV/GSA, NMEA callbacks; every extension reports unsupported.
-- The hook declares the HAL in the vendor VINTF manifest folder (tmpfs copy + `gbos-gnss.xml`) and turns the GPS feature on.
+- The hook declares the HAL in the vendor VINTF manifest folder (tmpfs copy + `dessert-gnss.xml`) and turns the GPS feature on.
 
 Check on a boot: stage0-dmesg `hwdetect: wwan: modem 413c:81d7: loaded ...` and `hook: gps: ...`; logcat tags `pc-modemd`
-(each GNSS strategy and its result) and `pc-gnss`; `adb shell /postinstall/gbos/modem/gbos_modemd --report`.
+(each GNSS strategy and its result) and `pc-gnss`; `adb shell /postinstall/dessert/modem/dessert_modemd --report`.
 
 Tests: `tools/test_gps.sh` (hook wiring, host), `modem/qemu_test.sh` (a fake daemon feeds NMEA: the client gets version 6, the
 location, satellites and NMEA through Google's servicemanager; the real daemon stays up without a modem). Neither has a modem:

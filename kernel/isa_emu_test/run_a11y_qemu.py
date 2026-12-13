@@ -5,7 +5,7 @@ Boots KERNEL (with the stage0 initramfs inside) in QEMU with a stick that has MO
 `hda-duplex` sound card whose output is recorded to a WAV file, and checks:
   1. kmsg.log on the stick has "a11y: espeakup running" (Speakup in the kernel, /dev/softsynth, sound card found, mixer, espeakup started)
   2. the recorded audio is not silence (the boot menu was spoken)
-  3. with A11Y=0 in gbos.cfg the reader is not started and the audio is silent (the opt-out works)
+  3. with A11Y=0 in dessert.cfg the reader is not started and the audio is silent (the opt-out works)
 Prints ISA_EMU_A11Y_PASS on success. Needs qemu-system-x86_64, mkfs.fat and mtools (Homebrew). Does not need the Android images."""
 import os, pathlib, shutil, subprocess, sys, tempfile, time
 
@@ -16,7 +16,7 @@ keep = None
 if '--keep' in args:
     i = args.index('--keep'); keep = pathlib.Path(args[i + 1]); del args[i:i + 2]
 kernel = pathlib.Path(args[0]).resolve()
-work = keep or pathlib.Path(tempfile.mkdtemp(prefix='gbos-a11y-'))
+work = keep or pathlib.Path(tempfile.mkdtemp(prefix='dessert-a11y-'))
 work.mkdir(parents=True, exist_ok=True)
 FAIL = []
 def check(ok, msg):
@@ -26,12 +26,12 @@ def run(cmd, **kw): return subprocess.run(cmd, capture_output=True, text=True, e
 MIB = 1 << 20
 
 def make_stick(path, cfg):
-    t = work / 'tree'; shutil.rmtree(t, ignore_errors=True); (t / 'gbos').mkdir(parents=True)
-    shutil.copytree(usb / 'a11y', t / 'gbos/a11y')
-    (t / 'gbos/gbos.cfg').write_text(cfg)
+    t = work / 'tree'; shutil.rmtree(t, ignore_errors=True); (t / 'dessert').mkdir(parents=True)
+    shutil.copytree(usb / 'a11y', t / 'dessert/a11y')
+    (t / 'dessert/dessert.cfg').write_text(cfg)
     # busybox is copied from the initramfs by stage0 itself; nothing else is needed to reach the menu.
     path.write_bytes(b''); os.truncate(path, 96 * MIB)
-    r = run(['mkfs.fat', '-F', '32', '-n', 'GBOS', str(path)]); assert r.returncode == 0, r.stderr
+    r = run(['mkfs.fat', '-F', '32', '-n', 'DESSERT', str(path)]); assert r.returncode == 0, r.stderr
     r = run(['mcopy', '-s', '-i', str(path)] + [str(x) for x in sorted(t.iterdir())] + ['::/']); assert r.returncode == 0, r.stderr
 
 def boot(stick, wav, secs):
@@ -48,7 +48,7 @@ def boot(stick, wav, secs):
     except subprocess.TimeoutExpired: p.kill(); p.wait()
 
 def kmsg(stick):
-    r = run(['mtype', '-i', str(stick), '::gbos/logs/boot-1/kmsg.log'])
+    r = run(['mtype', '-i', str(stick), '::dessert/logs/boot-1/kmsg.log'])
     return r.stdout
 
 def loud_samples(wav):

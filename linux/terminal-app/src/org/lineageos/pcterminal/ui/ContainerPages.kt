@@ -178,7 +178,7 @@ fun ManagePage(ui: TerminalUi, viewModel: TerminalViewModel) {
     }
     ErrorBanner(ui.error, viewModel::onErrorShown)
     Page {
-        if (ui.containers.isEmpty()) item { GbosCard { Supporting(stringResource(R.string.manage_empty)) } }
+        if (ui.containers.isEmpty()) item { DessertCard { Supporting(stringResource(R.string.manage_empty)) } }
         items(ui.containers, key = { it.name }) { container ->
             ManageCard(
                 container, ui.usage[container.name], container.name in ui.busy || ui.backup != null, viewModel, onDialog = { dialog = it },
@@ -215,7 +215,7 @@ private fun ManageCard(
     onBackup: () -> Unit,
 ) {
     val isRunning = container.state == ContainerState.RUNNING
-    GbosCard {
+    DessertCard {
         ContainerHeader(container)
         usage?.let { UsageTiles(it) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

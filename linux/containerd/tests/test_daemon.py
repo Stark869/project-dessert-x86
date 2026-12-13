@@ -1,4 +1,4 @@
-"""The gbos-linuxd binary (CapivaOS pc-containerd) on its socket: JSON lines, fds both ways, one process per connection.
+"""The dessert-linuxd binary (CapivaOS pc-containerd) on its socket: JSON lines, fds both ways, one process per connection.
 
 TrialTest runs a real container as a normal user (--rootless: one id mapped, no root needed) when
 PCC_TRIAL_ROOTFS names a rootfs.tar.xz of images.linuxcontainers.org and user namespaces are allowed:
@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EXE = HERE.parent / "build/gbos-linuxd"
+EXE = HERE.parent / "build/dessert-linuxd"
 TRIAL_ROOTFS = os.environ.get("PCC_TRIAL_ROOTFS")
 
 
@@ -105,8 +105,8 @@ class Client:
 
 
 class InitSocketTest(unittest.TestCase):
-    # On Android init creates /dev/socket/gbos-linuxd and passes its fd in an environment variable
-    # whose name has every non-alphanumeric character as "_": ANDROID_SOCKET_gbos_linuxd.
+    # On Android init creates /dev/socket/dessert-linuxd and passes its fd in an environment variable
+    # whose name has every non-alphanumeric character as "_": ANDROID_SOCKET_dessert_linuxd.
     def test_serves_on_the_socket_init_created(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -116,7 +116,7 @@ class InitSocketTest(unittest.TestCase):
         path = str(root / "init-sock")
         bound = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         bound.bind(path)
-        env = dict(os.environ, ANDROID_SOCKET_gbos_linuxd=str(bound.fileno()))
+        env = dict(os.environ, ANDROID_SOCKET_dessert_linuxd=str(bound.fileno()))
         proc = subprocess.Popen([str(EXE), "--root", str(root), "--rootless"], env=env,
                                 pass_fds=[bound.fileno()])
         self.addCleanup(proc.wait)
@@ -134,7 +134,7 @@ class InitSocketTest(unittest.TestCase):
             reply, _ = client.ask({"id": 1, "cmd": "list"})
             client.close()
             break
-        self.assertIsNone(proc.poll(), "gbos-linuxd exited")
+        self.assertIsNone(proc.poll(), "dessert-linuxd exited")
         self.assertTrue(reply and reply.get("ok"), reply)
 
 

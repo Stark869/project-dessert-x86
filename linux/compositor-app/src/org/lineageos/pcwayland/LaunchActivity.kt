@@ -24,7 +24,7 @@ class LaunchActivity : Activity() {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(EXTRA_SHORTCUT)
         val action = intent.getStringExtra(EXTRA_ACTION)
-        CompositorService.start(this) // in the foreground: allowed even when WaylandApp's own start was refused (gbOS86)
+        CompositorService.start(this) // in the foreground: allowed even when WaylandApp's own start was refused (Project Dessert x86)
         finish()
         if (id != null) launch(applicationContext, id, action)
     }
@@ -34,7 +34,7 @@ class LaunchActivity : Activity() {
         const val EXTRA_ACTION = "org.lineageos.pcwayland.extra.ACTION"
 
         // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
-        private const val TERMINAL_PACKAGE = "org.gbos86.linux" // gbOS86
+        private const val TERMINAL_PACKAGE = "org.dessert86.linux" // Project Dessert x86
         private const val TERMINAL_RUN = "org.lineageos.pcterminal.RunActivity"
         private const val ACTION_RUN = "org.lineageos.pcterminal.action.RUN"
         private const val EXTRA_CONTAINER = "org.lineageos.pcterminal.extra.CONTAINER"
