@@ -4,7 +4,7 @@
 #
 # Trust: the bundle's manifest is signed (RSA-3072, PKCS#1 v1.5, SHA-256) and the check runs here in plain busybox (bc).
 # Android never activates anything. Copying a bundle into dessert/update.inbox/ (from Windows, with "stage" below, or with the
-# Project Dessert x86 Updater app) only puts files there. The next boot's stage0 checks everything again before Android runs, switches the files
+# Dessert Toolbox app) only puts files there. The next boot's stage0 checks everything again before Android runs, switches the files
 # over with renames (a journal makes a power cut safe), counts boots and rolls back after SYSUPDATE_ATTEMPTS failed ones.
 #
 #   boot G LOGDIR BOOTN [--efi-dir DIR]    stage0 (early_patch.sh / stage0_init.sh): finish/undo a pending update, else activate the inbox.
@@ -1013,7 +1013,7 @@ cmd_status() {
   return 0
 }
 
-# One request from the Project Dessert x86 Updater app. init starts this (seclabel u:r:shell:s0, as root) when the app sets the property
+# One request from the Dessert Toolbox app. init starts this (seclabel u:r:shell:s0, as root) when the app sets the property
 # sys.dessert86.sysupdate to "<android user id>.<counter>". The request itself is read from the app's private folder, which only the app
 # (and root) can write, and it is deleted after reading, so another app setting the property can at most re-run nothing.
 cmd_request() {
@@ -1181,7 +1181,7 @@ cmd_cleanup() {
   return 0
 }
 
-# init, at boot_completed (hook.sh adds the service when dessert/dessert86-updater.apk exists): install or update the Project Dessert x86 Updater app
+# init, at boot_completed (hook.sh adds the service when dessert/dessert86-updater.apk exists): install or update the Dessert Toolbox app
 # with pm, like the KernelSU manager. Skipped when the same APK (by sha256) was installed before. Log: logs/boot-N/updater-app.txt.
 cmd_install_app() {
   su_dessert "${1:-}"; _n=${2:-0}
@@ -1524,7 +1524,7 @@ su_rw_check() { # G: refuse with the reason when G cannot be written (after su_d
 # it shows and which values they allow come from "#@" tag lines in usb/dessert.cfg, shipped as dessert/dessert.cfg.default (the laptop's own
 # dessert.cfg is never updated, so it lacks options added later). dessert.cfg is sourced as root by stage0: only tagged keys, only the values
 # their tags allow, and only characters that mean nothing to the shell are ever written.
-SU_CFG_HDR='# Set by the Project Dessert x86 Updater app (Settings > Experimental > Boot options)'
+SU_CFG_HDR='# Set by the Dessert Toolbox app (Settings > Experimental > Boot options)'
 su_cfg_source() { # G: the file the tags come from (dessert.cfg.default, else dessert.cfg), or nothing
   for _cs in "$1/dessert.cfg.default" "$1/dessert.cfg"; do [ -f "$_cs" ] && tr -d '\r' < "$_cs" | grep -q '^#@option ' && { echo "$_cs"; return 0; }; done
   return 0

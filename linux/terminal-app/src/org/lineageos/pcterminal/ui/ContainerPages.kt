@@ -95,6 +95,7 @@ private fun ContainerHeader(container: Container) {
 fun PickerPage(ui: TerminalUi, viewModel: TerminalViewModel) {
     ErrorBanner(ui.error, viewModel::onErrorShown)
     Page {
+        item { DessertBanner(R.drawable.dessert_linux_header) }
         item { HomeHero(ui, viewModel) }
         if (ui.containers.isNotEmpty()) item { SectionHeader(stringResource(R.string.manage_title)) }
         items(ui.containers, key = { it.name }) { container ->

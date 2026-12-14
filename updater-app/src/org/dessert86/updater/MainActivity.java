@@ -33,7 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Project Dessert x86 Updater (Material 3 Edition).
+ * Dessert Toolbox (Material 3 Edition).
  * Not a trust anchor: it never installs anything itself. It finds updates (the signed feed on the project's GitHub
  * releases), downloads them, and asks the root service (sysupdate.sh request) to copy them into DESSERTSYS's update.inbox.
  * The next boot's stage0 checks the signature and every file again before anything changes, and rolls back an update

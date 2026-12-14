@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Project Dessert x86 Updater app (updater-app/) into usb/dessert86-updater.apk. No Gradle, no libraries: javac, d8, aapt2, zipalign, apksigner.
+# Build the Dessert Toolbox app (updater-app/) into usb/dessert86-updater.apk. No Gradle, no libraries: javac, d8, aapt2, zipalign, apksigner.
 #
 #   updater-app/build.sh                 release build, signed with the key in $DESSERT86_APP_KEYSTORE
 #   updater-app/build.sh --test-key      signed with a throwaway key made in build/ (for trying it; it cannot later be updated
@@ -87,7 +87,7 @@ PY
 if [ $TESTKEY = 1 ]; then
   KS=$ROOT/build/updater-app-testkey.p12; PASS=dessert86-test
   [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$PASS" -alias updater -keyalg RSA -keysize 3072 \
-    -validity 10000 -dname "CN=Project Dessert x86 Updater test key" >/dev/null
+    -validity 10000 -dname "CN=Dessert Toolbox test key" >/dev/null
   SIGN="--ks $KS --ks-pass pass:$PASS"
 else
   KS=${DESSERT86_APP_KEYSTORE:-$HOME/.config/dessert86/updater-app.p12}
@@ -100,7 +100,7 @@ else
   if [ ! -f "$KS" ]; then
     echo "== making the release signing key $KS (back it up somewhere safe)"
     keytool -genkeypair -keystore "$KS" -storetype PKCS12 ${DESSERT86_APP_KEYSTORE_PASS:+-storepass "$DESSERT86_APP_KEYSTORE_PASS"} \
-      -alias updater -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Project Dessert x86 Updater"
+      -alias updater -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Dessert Toolbox"
     chmod 600 "$KS"
   fi
   SIGN="--ks $KS${DESSERT86_APP_KEYSTORE_PASS:+ --ks-pass env:DESSERT86_APP_KEYSTORE_PASS}"

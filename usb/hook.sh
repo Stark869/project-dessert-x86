@@ -357,7 +357,7 @@ dessert_enable_latitude7320_brightness
 
 # Settings > System > Software update > "Project Dessert x86 updates": a static overlay of Google's Settings (usb/display/
 # dessert-updater-settings.apk, tools/build_settings_updater_overlay.sh) turns on the "additional system update" entry Settings
-# keeps for device makers and points it at the Project Dessert x86 Updater. Only with the updater installed; SETTINGS_UPDATER=0 skips it.
+# keeps for device makers and points it at the Dessert Toolbox. Only with the updater installed; SETTINGS_UPDATER=0 skips it.
 # /vendor/overlay is writable when the Latitude sensor step overlaid /vendor (above); otherwise a tmpfs takes its place with
 # Google's overlays bound back in (as /vendor/apex below). Runs after the sensor step: its overlayfs would hide this tmpfs.
 dessert_settings_updater_entry() {

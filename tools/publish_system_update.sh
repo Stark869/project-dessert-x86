@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publish a Project Dessert x86 system update on the project's GitHub Releases, where the Project Dessert x86 Updater app finds it (docs/system-update.md,
+# Publish a Project Dessert x86 system update on the project's GitHub Releases, where the Dessert Toolbox app finds it (docs/system-update.md,
 # "Updates from GitHub"). One command for the maintainer:
 #
 #   tools/publish_system_update.sh --key /media/offline/dessert86-key/sysupdate-private.pem --tree /path/to/stick/dessert
@@ -224,7 +224,7 @@ if [ $YES = 0 ]; then
 fi
 say "uploading"
 _nf=$T/notes; { echo "Project Dessert x86 system update $SEQ (Google build $GB, commit $COMMIT)."; echo
-  echo "Installed by the Project Dessert x86 Updater app on the laptop. The files are signed; the laptop checks them before installing."
+  echo "Installed by the Dessert Toolbox app on the laptop. The files are signed; the laptop checks them before installing."
   sed -n 's/^note /- /p' "$REL/dessert86-update.feed"; } > "$_nf"
 # shellcheck disable=SC2046
 gh release create "$TAG" --repo "$REPO" --title "Project Dessert x86 system update $SEQ" --notes-file "$_nf" --latest=false \
@@ -232,7 +232,7 @@ gh release create "$TAG" --repo "$REPO" --title "Project Dessert x86 system upda
 # the feed moves only after the release it points to is complete
 gh release view sysupdate-feed --repo "$REPO" >/dev/null 2>&1 \
   || gh release create sysupdate-feed --repo "$REPO" --title "Project Dessert x86 update feed" --latest=false \
-       --notes "Where the Project Dessert x86 Updater app looks for system updates. Do not delete: the app reads dessert86-update.feed from here." \
+       --notes "Where the Dessert Toolbox app looks for system updates. Do not delete: the app reads dessert86-update.feed from here." \
   || die "creating the feed release failed"
 gh release upload sysupdate-feed --repo "$REPO" --clobber "$REL/dessert86-update.feed" || die "uploading the feed failed"
 cp "$REL/$NAME.manifest" "$BASESDIR/$SEQ.manifest"

@@ -1689,3 +1689,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   The laptop's lab install (NVMe partitions 4 (lab system) and 5 (lab data), the lab EFI folder, the lab refind.conf that lists only the lab kernel, the
   lab UEFI entry) is removed by `C:\Users\Public\dessert\Remove-Lab-Install.ps1`, which the owner runs as Administrator and which
   asks for the NVMe serial; it checks each partition's GUID first. Then the Dessert stick installs dual-boot in the freed ~108 GB.
+- 2026-12-14: **Banners for the Linux apps; the Updater is now "Dessert Toolbox".** Dessert Linux (home page, Compose
+  `DessertBanner`) and Dessert Linux apps (AppsActivity, `M3.banner`) show a banner in the Toolbox banner's style, drawn by
+  `java tools/banners/LinuxBanners.java OUTDIR` (Java2D, no image tools needed; Segoe UI from Windows' fonts): pastel blobs with
+  line-art Linux and dessert icons, "Project Dessert" + "linux" / "linux apps". Each has its own pastel palette and pale ground
+  (owner's choice): Dessert Linux cool (aqua, sky, periwinkle, lilac, lemon, slate) on ice blue, Dessert Linux apps warm
+  (pistachio, lemon, lilac, strawberry, apricot, coral) on blush. Same crop as the Toolbox (3.8:1 wide, 2.3:1 narrow).
+  The app's visible name is "Dessert Toolbox" everywhere (launcher, settings, messages, the dessert.cfg header line sysupdate.sh
+  writes and test_cfg_editor checks); the package stays org.dessert86.updater and the Android Settings entry stays
+  "Project Dessert x86 updates". Not on hardware yet.
