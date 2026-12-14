@@ -167,9 +167,9 @@ REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/v35
 FW=dessert86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.
 # The kernel only accepts a manager APK with the official signing certificate, so the release APK is used, not a Play Store copy.
-REL_KSU=https://github.com/tiann/KernelSU/releases/download/v3.3.1
-KSU_APK=KernelSU_v3.3.1_32680-release.apk;                  KSU_APK_SHA=b4a059ace71de2fa65cc7f12b1c58d55fc23ab25e057ee4230ce779742abe450
-KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=5324a1e8f2f3c74dc69624c4cd973fb9bc1d5da3614a2f2e694583f73bd13cbd
+REL_KSU=https://github.com/tiann/KernelSU/releases/download/v3.3.2
+KSU_APK=KernelSU_v3.3.2_32767-release.apk;                  KSU_APK_SHA=6ec8cf9be90b88328e9298702b43be42c1d12f8843c34dddf8de6bee38115790
+KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0bd2db4b49dcc376bfed343f1a0116d047a8ec621ee782f5a5651c1
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/Stark869/project-dessert-x86/releases/download/v38
@@ -236,7 +236,7 @@ have_parts || NEED="$NEED\n  - Google's recovery image: $GOOGLE (7.7 GB, from dl
 have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 [ -f usb/firmware/rtl_nic/rtl8168h-2.fw ] || NEED="$NEED\n  - $FW (70 MB, from this project's GitHub release)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
-have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (19 MB, from the KernelSU release on GitHub)"
+have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
   printf 'This will download:%b\n' "$NEED"
 fi

@@ -21,7 +21,7 @@ if [ ! -c /dev/null ]; then
 fi
 
 # Updater lab test (branch lab/updater-test only, never on main): the published test update changes this number
-log "hook: Project Dessert x86 lab marker 90"
+log "hook: Project Dessert x86 lab marker 91"
 
 # Reset one-shot MODE=live back to MODE=ask so subsequent boots prompt the user
 if [ -f "$G/dessert.cfg" ] && grep -q '^MODE=live' "$G/dessert.cfg" 2>/dev/null; then

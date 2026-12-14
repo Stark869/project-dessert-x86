@@ -13,7 +13,7 @@ bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
 BB=$(ls "$ROOT"/kernel/out/busybox 2>/dev/null | head -1)
 
 # --- 1. the kernel's expectations about the manager APK -------------------------------------------
-# kernel/manager/apk_sign.c (KernelSU v3.3.1): the certificate must be 827 bytes with this hash.
+# kernel/manager/apk_sign.c (KernelSU v3.3.2): the certificate must be 827 bytes with this hash.
 EXP_SIZE=827
 EXP_SHA=c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6
 APK=$ROOT/usb/ksu/manager.apk
@@ -94,6 +94,21 @@ EOF
 chmod 755 "$W/bin/pm"
 PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out2.txt" 2>&1
 grep -q "already installed" "$W/out2.txt" && ok "a second run does not reinstall the manager" || bad "the manager is installed again on every boot"
+[ -s "$W/data/adb/dessert-ksu-manager.sha256" ] && ok "the installed APK's sha256 is recorded" || bad "no dessert-ksu-manager.sha256 after the install"
+# a new APK on the stick (KernelSU update): the installed manager is updated, once
+printf '#!/bin/sh\ncase "$1" in\n  path) echo package:/data/app/base.apk; exit 0;;\n  install) echo Success; exit 0;;\nesac\nexit 0\n' > "$W/bin/pm"
+echo "newer manager" >> "$W/stick/dessert/ksu/manager.apk"
+PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out4.txt" 2>&1
+grep -q "updating it" "$W/out4.txt" && grep -q "pm install: Success" "$W/out4.txt" && ok "a new APK on the stick updates the installed manager" \
+  || bad "a new APK on the stick is not installed over the old manager"
+PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out5.txt" 2>&1
+grep -q "already installed" "$W/out5.txt" && ok "after the update the manager is not installed again" || bad "the updated manager is installed again"
+# a manager the user updated to a newer version: pm refuses the downgrade once, then it is left alone
+printf '#!/bin/sh\ncase "$1" in\n  path) echo package:/data/app/base.apk; exit 0;;\n  install) echo "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"; exit 1;;\nesac\nexit 0\n' > "$W/bin/pm"
+echo "older manager" >> "$W/stick/dessert/ksu/manager.apk"
+PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > /dev/null 2>&1
+PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out6.txt" 2>&1
+grep -q "already installed" "$W/out6.txt" && ok "a refused downgrade is not retried every boot" || bad "a refused downgrade is retried every boot"
 grep -q "already in" "$W/out2.txt" && ok "a second run keeps the existing ksud" || bad "ksud is copied again on every boot"
 [ -f "$W/stick/dessert/logs/boot-1/ksu.txt" ] && ok "the log lands in logs/boot-N/ksu.txt" || bad "no log written"
 
