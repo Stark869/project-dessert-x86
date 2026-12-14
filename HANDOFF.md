@@ -1686,6 +1686,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   packs it from build/capiva-deps, byte-identical to the lab's (c7c94e7e…). Not on hardware yet.
 - 2026-12-14: **The lab is dropped.** Dessert has every lab commit (the last, build.cmd's Python offer, ported); lapis/parts is now a
   hard-linked copy (no symlink into the old checkout); the update signing key is also in ~/.config/dessert86/sysupdate-private.pem.
-  The laptop's lab install (NVMe partitions 4 GBOSSYS and 5, \EFI\gbos86, the lab refind.conf that lists only the lab kernel, the
+  The laptop's lab install (NVMe partitions 4 (lab system) and 5 (lab data), the lab EFI folder, the lab refind.conf that lists only the lab kernel, the
   lab UEFI entry) is removed by `C:\Users\Public\dessert\Remove-Lab-Install.ps1`, which the owner runs as Administrator and which
   asks for the NVMe serial; it checks each partition's GUID first. Then the Dessert stick installs dual-boot in the freed ~108 GB.
