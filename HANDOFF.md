@@ -1679,3 +1679,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   commit 3c6a91d (kernel #74, new Updater app), full bundle 792 MB, no delta (first Dessert update). Signed with the lab key
   (matches usb/sysupdate.pub).
 - 2026-12-14 **build.cmd offers to install Python** (Windows, docker-free build). When no Python 3.8+ runs (the Microsoft Store's `python` alias is skipped, since it only prints a message), it explains what it will do and asks Y/N; Y downloads python.org's 3.14.6 installer (~30 MB, curl.exe with a progress bar, PowerShell otherwise) to %TEMP%, runs it only if Windows reports a valid Authenticode signature from the Python Software Foundation, installs per user (`/passive InstallAllUsers=0 InstallLauncherAllUsers=0 PrependPath=1`, no admin), deletes the installer, finds the new Python under %LOCALAPPDATA%\Programs\Python (this window's PATH is old) and goes on with the build. N shows the manual steps. A double-click keeps the window open at the end (`pause`). Tested here with cmd.exe on this Windows 11 PC (no Python, no winget): N path; Y path with the real download and signature check (install step stubbed, so Python was not installed); an unsigned download is deleted and not run. Not tested: the real install and the build starting right after it. The fsck.fat/mtools/e2fsprogs that test_build_windows.sh asks for are only that Linux test's image checks; Windows users never need them.
+- 2026-12-14: **Image with kernel #74:** `./build.sh --looper -y` -> dist/Dessert86-looper-20261214.img, sha256 ef3b968fc769…, 21 GB
+  logical / 4.6 GB sparse. Checked read-only: GPT DESSERT_EFI/DESSERTSYS/DESSERT_META/DESSERT_DATA, BOOTX64.EFI on both EFI copies =
+  #74 (3cf05cfd…), the Updater APK (new banner/colours) and linux/x11-bundle.tar.gz equal usb/, no old names in any text file
+  except the kept key names. The X11 bundle had been missing from Dessert (and from Dessert update 91): `linux/pack_x11_bundle.sh usb`
+  packs it from build/capiva-deps, byte-identical to the lab's (c7c94e7e…). Not on hardware yet.
+- 2026-12-14: **The lab is dropped.** Dessert has every lab commit (the last, build.cmd's Python offer, ported); lapis/parts is now a
+  hard-linked copy (no symlink into the old checkout); the update signing key is also in ~/.config/dessert86/sysupdate-private.pem.
+  The laptop's lab install (NVMe partitions 4 GBOSSYS and 5, \EFI\gbos86, the lab refind.conf that lists only the lab kernel, the
+  lab UEFI entry) is removed by `C:\Users\Public\dessert\Remove-Lab-Install.ps1`, which the owner runs as Administrator and which
+  asks for the NVMe serial; it checks each partition's GUID first. Then the Dessert stick installs dual-boot in the freed ~108 GB.
