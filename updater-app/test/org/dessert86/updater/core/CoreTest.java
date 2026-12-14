@@ -157,8 +157,8 @@ public class CoreTest {
             ReportCrypto.encrypt(in, o, mod);
         }
         byte[] enc = read("report.enc");
-        check("report: header and size (header + 384 + 16 + data + 32)", new String(enc, 0, 26, "US-ASCII").equals(ReportCrypto.HEADER)
-                && enc.length == 26 + 384 + 16 + read("report.tar.gz").length + 32);
+        check("report: header and size (header + 384 + 16 + data + 32)", new String(enc, 0, ReportCrypto.HEADER.length(), "US-ASCII").equals(ReportCrypto.HEADER)
+                && enc.length == ReportCrypto.HEADER.length() + 384 + 16 + read("report.tar.gz").length + 32);
         throwsWith("report: a 2048-bit key is refused", "RSA-3072", () -> ReportCrypto.encrypt(new java.io.ByteArrayInputStream(new byte[1]),
                 new java.io.ByteArrayOutputStream(), mod.substring(256)));
         String url = ReportCrypto.issueUrl("owner/repo", "dessert86-0123abcd", 202611241104L, "R5", "dessert86-report-0123abcd-202611261200.zip");

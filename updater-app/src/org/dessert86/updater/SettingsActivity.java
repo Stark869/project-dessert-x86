@@ -123,6 +123,13 @@ public class SettingsActivity extends Activity {
         contentCol.addView(featCard);
         addMarginBottom(featCard, 16);
 
+        // Card: Appearance (Project Dessert's colors, or the system's wallpaper colors)
+        LinearLayout lookCard = card("Appearance", "Colors");
+        lookCard.addView(checkTile("Use the system colors", M3Theme.SYSTEM_COLORS, false,
+                "Follows your wallpaper's colors, like Google's own apps (Android 12 and later). Off: Project Dessert's own colors."));
+        contentCol.addView(lookCard);
+        addMarginBottom(lookCard, 16);
+
         // Card: where the app appears (launcher icon / Google's Settings entry)
         LinearLayout appCard = card("App access", "Where Project Dessert x86 Updater appears");
         final boolean entry = Launcher.settingsEntry(this);
@@ -231,6 +238,7 @@ public class SettingsActivity extends Activity {
         return M3.switchTile(this, label, Prefs.get(this).getBoolean(key, def), help, (sw, on) -> {
             Prefs.get(this).edit().putBoolean(key, on).apply();
             if (key.equals(Prefs.CHECK_BOOT) || key.equals(Prefs.CHECK_DAILY)) CheckJob.schedule(this, false);
+            if (key.equals(M3Theme.SYSTEM_COLORS)) recreate();     // redraw this screen in the new colors
         }, null, null);
     }
 }

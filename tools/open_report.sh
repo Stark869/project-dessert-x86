@@ -12,6 +12,7 @@
 # Needs openssl and (for .zip) unzip or python3.
 set -eu
 HDR="dessert86-report-encrypted 1"
+HL=$(( ${#HDR} + 1 ))   # the header line with its newline (29 bytes)
 die() { echo "open_report: $*" >&2; exit 1; }
 pub_of() {
   _m=$(openssl rsa -in "$1" -noout -modulus 2>/dev/null | sed 's/^Modulus=//') || die "cannot read $1"
@@ -40,10 +41,10 @@ case "${1:-}" in
         E=$(ls "$T"/z/*.enc 2>/dev/null | head -n 1); [ -n "$E" ] || die "no .enc file in $F";;
       *) E=$F;;
     esac
-    [ "$(head -c 26 "$E" | od -An -c | tr -d ' \n')" = "$(printf '%s\n' "$HDR" | od -An -c | tr -d ' \n')" ] || die "$E is not a Project Dessert x86 encrypted report"
-    S=$(wc -c < "$E"); [ "$S" -gt $((26 + 384 + 16 + 32)) ] || die "$E is too short"
+    [ "$(head -c $HL "$E" | od -An -c | tr -d ' \n')" = "$(printf '%s\n' "$HDR" | od -An -c | tr -d ' \n')" ] || die "$E is not a Project Dessert x86 encrypted report"
+    S=$(wc -c < "$E"); [ "$S" -gt $((HL + 384 + 16 + 32)) ] || die "$E is too short"
     head -c $((S - 32)) "$E" > "$T/signed"; tail -c 32 "$E" > "$T/mac"
-    tail -c +27 "$E" | head -c 384 > "$T/wrapped"
+    tail -c +$((HL + 1)) "$E" | head -c 384 > "$T/wrapped"
     openssl pkeyutl -decrypt -inkey "$KEY" -in "$T/wrapped" -out "$T/keys" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
       -pkeyopt rsa_mgf1_md:sha256 2>/dev/null || die "the report was not encrypted for this key"
     [ "$(wc -c < "$T/keys")" = 64 ] || die "bad key block"
@@ -51,8 +52,8 @@ case "${1:-}" in
     WANT=$(od -An -tx1 -v "$T/mac" | tr -d ' \n')
     GOT=$(openssl dgst -sha256 -mac HMAC -macopt "hexkey:$MK" -r "$T/signed" | cut -d' ' -f1)
     [ "$GOT" = "$WANT" ] || die "the report is damaged or was changed (HMAC mismatch)"
-    IV=$(tail -c +$((26 + 384 + 1)) "$E" | head -c 16 | od -An -tx1 -v | tr -d ' \n')
-    tail -c +$((26 + 384 + 16 + 1)) "$T/signed" | openssl enc -d -aes-256-ctr -K "$AK" -iv "$IV" > "$T/report.tar.gz"
+    IV=$(tail -c +$((HL + 384 + 1)) "$E" | head -c 16 | od -An -tx1 -v | tr -d ' \n')
+    tail -c +$((HL + 384 + 16 + 1)) "$T/signed" | openssl enc -d -aes-256-ctr -K "$AK" -iv "$IV" > "$T/report.tar.gz"
     [ -n "$OUT" ] || OUT=$(pwd)
     mkdir -p "$OUT"; tar -C "$OUT" -xzf "$T/report.tar.gz"
     N=$(tar -tzf "$T/report.tar.gz" | head -n 1 | cut -d/ -f1)
