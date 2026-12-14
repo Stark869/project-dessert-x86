@@ -1675,3 +1675,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   found by tools/test_updater_core.sh: the encrypted report header grew from 26 to 29 bytes ("dessert86-report-encrypted 1\n") and
   tools/open_report.sh and CoreTest still cut at 26; both now use the header's length. A scan of every renamed string literal near its
   old length found no other case.
+- 2026-12-14: Dessert update 91 published: release sysupdate-202612140914 on Stark869/project-dessert-x86, set 9a062ee3d87b…,
+  commit 3c6a91d (kernel #74, new Updater app), full bundle 792 MB, no delta (first Dessert update). Signed with the lab key
+  (matches usb/sysupdate.pub).
