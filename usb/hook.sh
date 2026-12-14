@@ -29,6 +29,49 @@ if [ -f "$G/dessert.cfg" ] && grep -q '^MODE=live' "$G/dessert.cfg" 2>/dev/null;
   sync 2>/dev/null || true
 fi
 
+# --- device name --- (tools/test_device_name.sh runs this part)
+# Device name (DEVICE_MODEL in dessert.cfg): "Model" and "Device name" in Settings > About, and the name other devices see.
+# auto (the default, also when dessert.cfg has no DEVICE_MODEL line) = this PC's maker and model from the firmware (DMI), e.g.
+# "Dell Latitude 7320 Detachable"; empty (DEVICE_MODEL=) = Google's own ("ASUS Googlebook 14"); anything else = that name.
+# Resolved here, before dessert.rc is written: its dessert_devname service and the build.prop rewrite use the result.
+dessert_dmi() { tr -d '\000\r' < "${DESSERT_DMI_DIR:-/sys/class/dmi/id}/$1" 2>/dev/null | tr '\n\t' '  ' | sed -e 's/  */ /g' -e 's/^ //; s/ $//'; }
+dessert_dmi_junk() { case "$1" in ''|None|'Default string'|'System Product Name'|'System Version'|'System manufacturer'|'To be filled by O.E.M.'|O.E.M.|'All Series') return 0;; esac; return 1; }
+dessert_name_clean() { # keeps letters, digits, space and ._+-; at most 40 characters, cut at a word
+  printf '%s\n' "$1" | tr -c 'A-Za-z0-9 ._+\n-' ' ' | sed -e 's/  */ /g' -e 's/^[^A-Za-z0-9]*//' -e 's/ *$//' \
+    | awk '{ if (length($0) > 40) { s = substr($0, 1, 41); if (!sub(/ [^ ]*$/, "", s)) s = substr($0, 1, 40); $0 = s } print }'
+}
+dessert_device_model() { # prints "Maker Model" from DMI, or nothing
+  _vend=$(dessert_dmi sys_vendor); _prod=$(dessert_dmi product_name); _ver=$(dessert_dmi product_version)
+  dessert_dmi_junk "$_vend" && _vend=
+  case "$_vend" in
+    Dell*) _vend=Dell ;;
+    LENOVO|Lenovo*) _vend=Lenovo ;;
+    HP|Hewlett-Packard*|'HP '*) _vend=HP ;;
+    ASUSTeK*|ASUS*) _vend=ASUS ;;
+    Acer*) _vend=Acer ;;
+    'Microsoft Corporation') _vend=Microsoft ;;
+    'Samsung Electronics'*|SAMSUNG*) _vend=Samsung ;;
+    'Micro-Star International'*) _vend=MSI ;;
+    *) _vend=$(printf '%s\n' "$_vend" | sed -E 's/,? *(Inc\.?|Corporation|Corp\.?|Co\., *Ltd\.?|Ltd\.?|GmbH|LLC)$//') ;;
+  esac
+  # Lenovo keeps the machine type (e.g. 20XW0026GE) in product_name and the name people know in product_version.
+  [ "$_vend" = Lenovo ] && ! dessert_dmi_junk "$_ver" && _prod=$_ver
+  dessert_dmi_junk "$_prod" && return 0
+  case "$_prod" in "$_vend"*) _m=$_prod ;; *) _m="$_vend $_prod" ;; esac   # "HP EliteBook 840 G7" names its maker already
+  # The app's pattern for this field (and dessert.rc's quoting): letters, digits, space and ._+-, at most 40 characters.
+  dessert_name_clean "$_m"
+}
+[ -n "${DEVICE_MODEL+x}" ] || DEVICE_MODEL=auto
+if [ "$DEVICE_MODEL" = auto ]; then
+  DEVICE_MODEL=$(dessert_device_model)
+  log "hook: device name: ${DEVICE_MODEL:-Google's own (the firmware names no model)} (DEVICE_MODEL=auto)"
+else
+  # A hand-edited dessert.cfg may hold characters dessert.rc cannot quote: keep what the app allows.
+  DEVICE_MODEL=$(dessert_name_clean "$DEVICE_MODEL")
+  log "hook: device name: ${DEVICE_MODEL:-Google's own (DEVICE_MODEL is empty)}"
+fi
+# --- end device name ---
+
 # The dessert FAT volume (the stick, or the NVMe install's DESSERTSYS): report the previous shutdown and run a read-only fsck.fat when it was not
 # clean (fat-check.txt), and start the watcher that remounts it read-only at init's last shutdown step, so the next boot finds it clean.
 # usb/stick_fat.sh; dessert.cfg FAT_FSCK=auto|1|0, FAT_CLEAR_DIRTY=1|0, FAT_REPAIR_LOGS=1|0, FAT_SHUTDOWN_RO=1|0, FAT_SHUTDOWN_SYSRQ=1|0. Reports: fat-check.txt,
@@ -2010,8 +2053,9 @@ service dessert_powerbtn /system/bin/sh -c "sleep 5; $DESSERT_POWERBTN_CMD"
     oneshot
     disabled
 
-# "Device name" in Settings (Settings.Global.device_name): kept in step with DEVICE_MODEL from dessert.cfg.
-service dessert_devname /system/bin/sh -c "sleep 15; [ -n '$DEVICE_MODEL' ] && settings put global device_name '$DEVICE_MODEL'"
+# "Device name" in Settings (Settings.Global.device_name): follows DEVICE_MODEL (resolved at the top of hook.sh) unless it was
+# renamed in Android's Settings (usb/device_name.sh).
+service dessert_devname /system/bin/sh /postinstall/dessert/device_name.sh "$DEVICE_MODEL" "$(sed -n 's/^ro.product.vendor.model=//p' /new/vendor/build.prop 2>/dev/null | tail -n 1 | tr -cd 'A-Za-z0-9 ._+-')" /data/local/tmp/dessert-device-name /postinstall/dessert/logs/boot-$N/device-name.txt
     user root
     group root
     seclabel u:r:shell:s0
@@ -2134,24 +2178,6 @@ if [ "$DENSITY" = "auto" ] || [ -z "$DENSITY" ]; then
 fi
 case "$DENSITY" in ''|*[!0-9]*) DENSITY=;; esac
 
-# Auto-detect real laptop device model from DMI if set to auto
-if [ "$DEVICE_MODEL" = "auto" ]; then
-  _prod=$(cat /sys/class/dmi/id/product_name 2>/dev/null | tr -d '\000\r\n' | sed -e 's/[[:space:]]\+/ /g' -e 's/^ *//; s/ *$//')
-  _vend=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null | tr -d '\000\r\n' | sed -e 's/[[:space:]]\+/ /g' -e 's/^ *//; s/ *$//')
-  case "$_prod" in
-    ''|'None'|'Default string'|'System Product Name'|'To be filled by O.E.M.'|'System Version') _prod="" ;;
-  esac
-  if [ -n "$_prod" ]; then
-    case "$_prod" in
-      *"$_vend"*) DEVICE_MODEL="$_prod" ;;
-      *) DEVICE_MODEL="$_vend $_prod" ;;
-    esac
-    DEVICE_MODEL=$(echo "$DEVICE_MODEL" | sed 's/^ *//; s/ *$//')
-    command -v log >/dev/null 2>&1 && log "hook: auto-detected device model: $DEVICE_MODEL"
-  else
-    DEVICE_MODEL=""
-  fi
-fi
 # DEVICE_SERIAL (dessert.cfg, opt-in): ro.serialno / ro.boot.serialno, which are otherwise unknown here. auto = the laptop's DMI serial.
 # Only letters and digits are kept. The serial itself is never logged (logs go into reports).
 if [ "${DEVICE_SERIAL:-}" = "auto" ]; then
