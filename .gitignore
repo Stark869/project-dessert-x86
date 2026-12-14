@@ -93,6 +93,8 @@ ov5678_lsc.txt
 
 # open thermal HAL: build product of thermal/build.sh (Docker + NDK), not committed
 /usb/dessert_thermal_hal
+# Intel camera HAL pack (tools/ipu6hal/build_pack.sh): proprietary, image-only, never committed or put in an update set
+/usb/ipu6hal/
 /thermal/out/
 /modem/out/
 # Dessert Linux X11 bundle: built and packed (linux/pack_x11_bundle.sh), too big for git
