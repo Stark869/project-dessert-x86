@@ -1,6 +1,8 @@
 #!/bin/sh
-# Build the auth-bound key test app (tests/keytest-app) into build/keytest/dessert86-keytest.apk.
-# Same toolchain as updater-app/build.sh (JDK 17+, Android SDK platform 35 + build-tools), signed with a throwaway test key.
+# Build the auth-bound key test app (tests/keytest-app) into usb/apps/dessert86-keytest.apk (OUT_APK= to build elsewhere).
+# Same toolchain as updater-app/build.sh (JDK 17+, Android SDK platform 35 + build-tools), signed with the updater app's key:
+# DESSERT86_APP_KEYSTORE (default ~/.config/dessert86/updater-app.p12, alias updater, outside every repository; never made
+# here) and its password in DESSERT86_APP_KEYSTORE_PASS, or apksigner asks for it.
 # To run it on the laptop: copy the APK to the stick's dessert/apps/ (installed at the next boot by apps_install.sh),
 # open "Project Dessert x86 Key test", tap Run, enter the PIN/password when asked. Results: screen + logcat tag dessert-keytest.
 set -eu
@@ -23,8 +25,14 @@ with zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[2], 'classes.dex')
 PY
 "$BT/zipalign" -p -f 4 "$OUT/base.apk" "$OUT/aligned.apk"
-KS=$OUT/testkey.p12
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass dessert86-test -alias test -keyalg RSA \
-  -keysize 3072 -validity 10000 -dname "CN=Project Dessert x86 key test" >/dev/null
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:dessert86-test --ks-key-alias test --out "$OUT/dessert86-keytest.apk" "$OUT/aligned.apk"
-echo "built $OUT/dessert86-keytest.apk ($(stat -c %s "$OUT/dessert86-keytest.apk") bytes)"
+KS=${DESSERT86_APP_KEYSTORE:-$HOME/.config/dessert86/updater-app.p12}
+[ -f "$KS" ] || { echo "no keystore $KS (DESSERT86_APP_KEYSTORE)" >&2; exit 1; }
+KSDIR=$(cd "$(dirname "$KS")" && pwd)
+if git -C "$KSDIR" rev-parse --show-toplevel >/dev/null 2>&1; then
+  echo "refusing: the keystore $KS is inside a git work tree; keep it outside every repository" >&2; exit 1
+fi
+APK=${OUT_APK:-$ROOT/usb/apps/dessert86-keytest.apk}
+"$BT/apksigner" sign --ks "$KS"${DESSERT86_APP_KEYSTORE_PASS:+ --ks-pass env:DESSERT86_APP_KEYSTORE_PASS} --ks-key-alias updater \
+  --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
+"$BT/apksigner" verify --print-certs "$APK" | head -n 1
+echo "built $APK ($(stat -c %s "$APK") bytes)"
