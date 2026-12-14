@@ -1,12 +1,112 @@
 @echo off
-rem Project Dessert x86: build the USB image on Windows without WSL or Docker (Python 3.8+ from python.org is all it needs).
+rem Project Dessert x86: build the USB image on Windows without WSL or Docker. Python 3.8+ is all it needs; when it is missing, this offers to
+rem download and install it (python.org's installer, signature checked, for this user only: no administrator rights).
 rem   build.cmd                 menu      build.cmd --standard      build.cmd --looper --data-size 8      build.cmd --help
 rem Runs tools\build_windows.py, which does what ./build.sh does on Linux/macOS.
 setlocal
 cd /d "%~dp0"
-where py >nul 2>nul && (py -3 tools\build_windows.py %* & goto :end)
-where python >nul 2>nul && (python tools\build_windows.py %* & goto :end)
-echo Python 3 is needed: install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then run build.cmd again.
-exit /b 1
+set "PYVER=3.14.6"
+rem Started by a double-click in Explorer: keep the window open at the end, so the messages can be read.
+set "PAUSE_AT_END="
+echo %cmdcmdline% | find /i "%~nx0" >nul && set "PAUSE_AT_END=1"
+
+call :find_python
+if defined PY goto :run
+
+echo.
+echo  Project Dessert x86 needs Python 3 to build the USB image, and this PC does not have it yet.
+echo.
+echo  I can download and install it for you:
+echo    - Python %PYVER% from python.org (about 30 MB)
+echo    - only for your Windows user: no administrator rights needed
+echo    - it does not change anything else on this PC
+echo.
+choice /c YN /m " Download and install Python now"
+if errorlevel 2 goto :manual
+call :install_python || goto :manual
+call :find_python
+if defined PY (
+  echo.
+  echo  Python is ready. Starting the Project Dessert x86 build...
+  echo.
+  goto :run
+)
+echo.
+echo  Python was installed, but this window cannot see it yet.
+echo  Close this window and run build.cmd again.
+goto :fail
+
+:manual
+echo.
+echo  No problem. To install Python yourself:
+echo    1. Open https://www.python.org/downloads/ and download Python 3.
+echo    2. In the installer, tick "Add python.exe to PATH", then click "Install Now".
+echo    3. Run build.cmd again.
+goto :fail
+
+:run
+%PY% tools\build_windows.py %*
+set "RC=%errorlevel%"
+goto :end
+
+:fail
+set "RC=1"
 :end
-exit /b %errorlevel%
+if defined PAUSE_AT_END (
+  echo.
+  pause
+)
+exit /b %RC%
+
+
+:find_python
+rem Sets PY to a Python 3.8+ that really runs: the launcher, python on PATH, or a per-user install this window's PATH does not
+rem know yet (right after :install_python). The Microsoft Store's "python" alias only prints a message and fails, so it is skipped.
+set "PY="
+call :try_python py -3 && exit /b 0
+call :try_python python && exit /b 0
+call :try_python "%LOCALAPPDATA%\Programs\Python\Launcher\py.exe" -3 && exit /b 0
+for /d %%d in ("%LOCALAPPDATA%\Programs\Python\Python3*") do call :try_python "%%d\python.exe" && exit /b 0
+exit /b 1
+
+:try_python
+%* -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul || exit /b 1
+set PY=%*
+exit /b 0
+
+
+:install_python
+set "PYEXE=%TEMP%\dessert86-python-%PYVER%-amd64.exe"
+set "PYURL=https://www.python.org/ftp/python/%PYVER%/python-%PYVER%-amd64.exe"
+echo.
+echo  Downloading Python %PYVER% from python.org...
+del "%PYEXE%" >nul 2>nul
+where curl >nul 2>nul
+if not errorlevel 1 (
+  curl -fL --progress-bar -o "%PYEXE%" "%PYURL%"
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri $env:PYURL -OutFile $env:PYEXE"
+)
+if not exist "%PYEXE%" (
+  echo.
+  echo  The download did not work. Check the internet connection and try again.
+  exit /b 1
+)
+rem Only run an installer signed by the Python Software Foundation (Windows checks the signature).
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath $env:PYEXE; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Python Software Foundation') { exit 1 }"
+if errorlevel 1 (
+  echo.
+  echo  The downloaded file is not signed by the Python Software Foundation, so it was deleted and not run.
+  del "%PYEXE%" >nul 2>nul
+  exit /b 1
+)
+echo  Installing Python %PYVER% (a small progress window opens; this takes about a minute)...
+"%PYEXE%" /passive InstallAllUsers=0 InstallLauncherAllUsers=0 Include_launcher=1 PrependPath=1 Include_test=0 Include_doc=0
+set "INSTALL_RC=%errorlevel%"
+del "%PYEXE%" >nul 2>nul
+if not "%INSTALL_RC%"=="0" (
+  echo.
+  echo  The Python installer stopped with code %INSTALL_RC%.
+  exit /b 1
+)
+exit /b 0
