@@ -45,8 +45,10 @@ Boot the laptop from the stick (**F12** at the logo, Secure Boot off).
 
 ### On Windows (no WSL, no Docker)
 
-Install **Python 3.8+** from [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*), clone or download
-the repository, and run in a Command Prompt or PowerShell (no admin rights needed):
+Clone or download the repository and run `build.cmd` (double-click it, or run it in a Command Prompt or PowerShell; no admin rights
+needed). It needs **Python 3.8+**: when the PC has none, it offers to download Python from python.org (about 30 MB), checks
+that the installer is signed by the Python Software Foundation, installs it for the current user only and goes on with the
+build. Answer N to install it yourself from [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
 ```bat
 build.cmd                              :: menu: standard or persistent image
 build.cmd --standard                   :: dist\Dessert86-YYYYMMDD.img
