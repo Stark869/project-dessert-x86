@@ -40,14 +40,21 @@ fi
 
 # 2. the manager app. pm needs the package manager, which only exists after the framework is up,
 #    so this part is done on the boot_completed run.
+#    The sha256 of the stick's APK that was last installed is kept in /data/adb/dessert-ksu-manager.sha256: a new APK on the stick
+#    (a KernelSU update, which comes with a new kernel) is installed over the old app (pm install -r keeps its data). A manager
+#    the user updated to a newer version themselves is left alone (pm refuses the downgrade; the stamp stops a retry every boot).
+STAMP=/data/adb/dessert-ksu-manager.sha256
 if [ -f $G/ksu/manager.apk ]; then
-  if pm path $PKG >/dev/null 2>&1; then
+  SUM=$(sha256sum $G/ksu/manager.apk 2>/dev/null | cut -d' ' -f1)
+  if pm path $PKG >/dev/null 2>&1 && { [ -z "$SUM" ] || [ "$(cat $STAMP 2>/dev/null)" = "$SUM" ]; }; then
     say "manager $PKG already installed"
   else
+    pm path $PKG >/dev/null 2>&1 && say "manager $PKG installed, but not this stick's APK: updating it"
     cp $G/ksu/manager.apk /data/local/tmp/ksu-manager.apk
     out=$(pm install -r -g /data/local/tmp/ksu-manager.apk 2>&1)
     say "pm install: $out"
     rm -f /data/local/tmp/ksu-manager.apk
+    case "$out" in *Success*|*DOWNGRADE*) mkdir -p /data/adb && echo "$SUM" > $STAMP;; esac
   fi
 else
   say "no manager APK on the stick (dessert/ksu/manager.apk)"

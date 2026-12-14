@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private Report.Made reportMade;
     private Button googleCheckButton, googleInstallButton;
     private long finishingSince;
+    /** Whether this screen was drawn with the system colors (M3Theme.systemColors), to redraw it when the setting changes. */
+    private boolean systemColorsShown;
     private Button checkButton, installButton, stopButton, rebootButton;
     private Button auditButton, deepButton, pickButton, stageFolderButton, cancelButton;
     private ProgressBar bar, reportBar;
@@ -80,6 +82,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        systemColorsShown = M3Theme.systemColors(this);
         M3Theme.applyWindowTheme(this);
 
         LinearLayout root = new LinearLayout(this);
@@ -417,6 +420,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // "Use the system colors" changed in Settings: draw this screen again in the new colors.
+        if (M3Theme.systemColors(this) != systemColorsShown) { recreate(); return; }
         visible = true;
         showGoogleWatch();   // the switch may have changed in Settings
         tick();

@@ -91,6 +91,12 @@ dessert_load_soundwire_codecs() {
   else
     log "hwdetect: SoundWire codec module request failed ($1)"
   fi
+  # Cirrus (Lenovo Yoga Slim 7 14ILL10 / 83JX and other Lunar/Meteor Lake Lenovo/Dell/ASUS): cs42l43 jack/speaker codec, an MFD
+  # (cs42l43-sdw binds the SoundWire device and creates the cs42l43-codec/-pinctrl/-spi children); "sidecar" cs35l56 amps hang off
+  # the cs42l43's SPI controller (snd-soc-cs35l56-spi), others sit on SoundWire (snd-soc-cs35l56-sdw). Harmless without the chips.
+  if modprobe -a -q cs42l43-sdw snd-soc-cs42l43 pinctrl-cs42l43 spi-cs42l43 snd-soc-cs35l56-spi snd-soc-cs35l56-sdw 2>/dev/null; then
+    log "hwdetect: Cirrus SoundWire modules requested (cs42l43-sdw, snd-soc-cs42l43, pinctrl/spi-cs42l43, cs35l56-spi/-sdw)"
+  fi
 }
 
 # Latitude 7320 Detachable: intel_hid (INTC1051; there is no INT33D6 for intel_vbtn) is the only SW_TABLET_MODE source.
@@ -274,6 +280,33 @@ dessert_sdw_link_opts() {
   log "hwdetect: soundwire_intel sdw_link_skip_mask=4 (Latitude 7320 Detachable: link 2 has no codec)" >&2
 }
 
+# Synaptics InterTouch (PS/2 touchpad handed over to RMI4 over SMBus). ThinkPad X1 Extreme Gen 2 (LENOVO 20QV, Synaptics
+# fw 10.32, board id 3512, kernel #68, HANDOFF.md 2026-12-09): psmouse finds the touchpad at 1.4 s, "SMbus companion is not
+# ready yet", so it stays PS/2; coldplug then loads i2c_i801 (~42 s), psmouse re-probes and hands the touchpad to rmi_smbus,
+# whose probe Oopses (invalid opcode in rmi_read_register_desc from rmi_f12_probe) and, with panic=0, hangs the boot on a
+# black screen. psmouse is built in, so modprobe.d cannot set its options: write the parameter (0644) in sysfs before
+# coldplug, and the re-probe keeps the touchpad and TrackPoint on PS/2 (pointing, tap, two-finger scroll). The value comes
+# from MODOPTS="psmouse.synaptics_intertouch=N" on any laptop (MODOPTS wins), else 0 on the X1 Extreme Gen 2 only.
+dessert_synaptics_intertouch() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  _si_p=$sys/module/psmouse/parameters/synaptics_intertouch
+  _si_v=; _si_why=
+  for _si_o in $MODOPTS; do
+    case "$_si_o" in psmouse.synaptics_intertouch=*) _si_v=${_si_o#*=}; _si_why="from MODOPTS" ;; esac
+  done
+  if [ -z "$_si_why" ]; then
+    [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "LENOVO" ] || return 0
+    [ "$(cat "$sys/class/dmi/id/product_version" 2>/dev/null)" = "ThinkPad X1 Extreme 2nd" ] || return 0
+    _si_v=0; _si_why="ThinkPad X1 Extreme Gen 2: rmi_smbus Oopses on its touchpad"
+  fi
+  [ -f "$_si_p" ] || { log "hwdetect: psmouse synaptics_intertouch=$_si_v wanted ($_si_why) but psmouse has no such parameter"; return 0; }
+  if echo "$_si_v" > "$_si_p" 2>/dev/null; then
+    log "hwdetect: psmouse synaptics_intertouch=$_si_v ($_si_why)"
+  else
+    log "hwdetect: psmouse synaptics_intertouch=$_si_v ($_si_why) could not be written"
+  fi
+}
+
 # MODOPTS="module.param=value ..." (dessert.cfg): configure module parameters generically via /etc/modprobe.d/
 # and /etc/modprobe.conf so that when modalias coldplug loads a driver for a detected device, the parameters
 # are applied naturally without hardcoding drivers or loading modules for hardware not present.
@@ -351,7 +384,11 @@ dessert_long_modaliases() {
 # match on the whole of a long modalias finds, by name (-b: the MODOPTS blacklist still applies).
 dessert_coldplug_pass() {
   dessert_load_tps68470_children || return 1
-  _cp_ma=$(find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null | sort -u)
+  # SoundWire peripherals have no `modalias` file until a driver is bound (drivers/soundwire/bus_type.c puts it in the *driver's*
+  # dev_groups), so an unbound codec is invisible to the find; its uevent carries MODALIAS= (sdw_slave_uevent). Lenovo Yoga Slim 7
+  # 14ILL10 (83JX): the cs42l43 (sdw:m01FAp4243) stayed unbound and there was no sound card.
+  _cp_ma=$({ find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null
+    cat /sys/bus/soundwire/devices/*/uevent 2>/dev/null | sed -n 's/^MODALIAS=//p'; } | sort -u)
   { echo "$_cp_ma" | grep -v '^dmi:'; dessert_dmi_modules; } \
     | sort -u | xargs modprobe -a -q 2>/dev/null
   DESSERT_LONG_MODS=$(echo "$_cp_ma" | dessert_long_modaliases)
@@ -880,9 +917,12 @@ dessert_hw_report() {
     echo "== sound speaker nodes"
     for c in /proc/asound/card*/codec#*; do [ -f "$c" ] && { echo "--- $c"; awk '/^Node 0x(02|03|14|17|21) /{print; p=1; next} /^Node /{p=0} p' "$c" | head -n 80; }; done
     echo "== sound dmesg"; dmesg | grep -iE 'sof|snd_|hdaudio|hda_|hdac|dmic|tplg|topology|skl_hda|dspcfg|audio|tas2[0-9]+|TAS2XXX' | head -n 80
-    echo "== soundwire"; for d in /sys/bus/soundwire/devices/*; do [ -e $d ] && echo "${d##*/} modalias=$(cat $d/modalias 2>/dev/null) driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##') status=$(cat $d/status 2>/dev/null)"; done
+    # modalias from uevent: the sysfs modalias file only exists once a driver is bound. A BIOS-declared peripheral that is not on the
+    # board stays UNATTACHED (the rt711 next to the cs42l43 on the Yoga Slim 7 14ILL10).
+    echo "== soundwire"; for d in /sys/bus/soundwire/devices/*; do [ -e $d ] && echo "${d##*/} modalias=$(sed -n 's/^MODALIAS=//p' $d/uevent 2>/dev/null) driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##') status=$(cat $d/status 2>/dev/null)"; done
+    echo "== spi devices (cs42l43 sidecar amps)"; for d in /sys/bus/spi/devices/*; do [ -e $d ] && echo "${d##*/} modalias=$(cat $d/modalias 2>/dev/null) driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##')"; done
     echo "soundwire_intel sdw_link_skip_mask=$(cat /sys/module/soundwire_intel/parameters/sdw_link_skip_mask 2>/dev/null || echo '(no parameter)')"
-    echo "== soundwire dmesg"; dmesg | grep -iE 'sdw|soundwire|rt1320|rt721|sdca|asoc|tplg' | grep -v find_sdca_function | tail -n 60
+    echo "== soundwire dmesg"; dmesg | grep -iE 'sdw|soundwire|rt1320|rt721|sdca|asoc|tplg|cs42l43|cs35l56|cs_dsp|wm_adsp' | grep -v find_sdca_function | tail -n 80
     echo "== rfkill"; for r in /sys/class/rfkill/*; do [ -e $r ] && echo "$(cat $r/name) $(cat $r/type) soft=$(cat $r/soft) hard=$(cat $r/hard)"; done
     echo "== missing firmware"; dmesg | grep -iE 'firmware.*(failed|not found|-2\))|Direct firmware load.*failed|failed to load.*(ucode|\.bin|\.sfi)' | sort -u
     echo "== MODOPTS"; echo "${MODOPTS:-(none)}"
@@ -948,6 +988,7 @@ dessert_hwdetect() {
   [ -f $G/dessert.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
   [ -d $G/firmware ] && echo -n $G/firmware > $DESSERT_FWPATH
   if dessert_modules_mount && dessert_modopts; then
+    dessert_synaptics_intertouch
     dessert_load_soundwire_codecs "before coldplug"
     if dessert_coldplug; then dessert_preload_usb_net; dessert_wait_devices ${1:-15}; dessert_modcache_save; fi
   fi

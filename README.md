@@ -448,7 +448,7 @@ Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The
    fetches all of it into the docker volume `dessert-ksrc` (`/build/{src,inputs,out}`): the kernel tree,
    `clang-r584948b` (LLVM 22.0.1, the toolchain the shipped kernel was built with; the AOSP prebuilts
    repo publishes the `b` build of that clang, not the `c` one) and the KernelSU sources
-   (`/build/inputs/KernelSU`, tag v3.3.1).
+   (`/build/inputs/KernelSU`, tag v3.3.2).
 4. **Config:** `kernel/configure_whl.py RECOVERY_KERNEL.config /build/out/.config`, then `make olddefconfig`;
    set `CONFIG_CMDLINE` from `kernel/isa_emu_patch/debug_cmdline.txt` (`debug_config.sh`) and
    `CONFIG_INITRAMFS_SOURCE=/build/out/dessert_stage0.cpio`.
