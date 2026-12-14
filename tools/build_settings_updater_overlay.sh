@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build (or, with --check, verify) usb/display/dessert-updater-settings.apk: a static overlay of Google's Settings that shows the
-# Project Dessert x86 Updater as Settings > System > Software update > "Project Dessert x86 updates" (updater-app/settings-overlay/res/values/config.xml)
+# Dessert Toolbox as Settings > System > Software update > "Project Dessert x86 updates" (updater-app/settings-overlay/res/values/config.xml)
 # with tools/build_static_rro.py (no aapt2/apksigner needed; needs python3 with the `cryptography` package). The APK is
 # committed; rebuild it only when the values change. hook.sh (dessert_settings_updater_entry) puts it in /vendor/overlay.
 #   tools/build_settings_updater_overlay.sh [OUT.apk]      build (signed with a throwaway key; no key is kept)

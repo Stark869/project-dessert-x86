@@ -110,7 +110,7 @@ write_installed_cfg() {
   _wd=${1:-/mnt/nsys/dessert}
   { grep -v -e '^MODE=' -e '^ACTION=' $G/dessert.cfg; echo 'MODE=boot'; } > "$_wd/dessert.cfg.part"
   if [ -f "$_wd/dessert.cfg" ] && ! cmp -s "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"; then
-    cp "$_wd/dessert.cfg" "$_wd/dessert.cfg.before-update" && say "  dessert.cfg: the laptop's boot options were kept (Updater app > Settings > Experimental can restore them)" \
+    cp "$_wd/dessert.cfg" "$_wd/dessert.cfg.before-update" && say "  dessert.cfg: the laptop's boot options were kept (Dessert Toolbox > Settings > Experimental can restore them)" \
       || say "  could not save the previous dessert.cfg"
   fi
   mv -f "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"
@@ -145,7 +145,7 @@ FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
 # The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
 [ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
-# The Project Dessert x86 Updater app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
+# The Dessert Toolbox app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
 [ -f "$G/dessert86-updater.apk" ] && FILES="$FILES dessert86-updater.apk"
 # The tagged dessert.cfg the Updater app's boot options read (deploy_stick.sh / make_dessert86_image.sh put it on the stick; sets carry it).
 [ -f "$G/dessert.cfg.default" ] && FILES="$FILES dessert.cfg.default"
@@ -234,7 +234,7 @@ grow_dessertsys() {
   [ -n "$_next" ] || _next=$(( $(cat /sys/block/$(basename $_d)/size) - 2048 ))
   _gap=$(( _next - _ds - _dz ))
   say ""
-  say "This laptop's Dessert system partition (DESSERTSYS) is $_gib GiB. The Updater app needs 12 GiB to install new Google builds."
+  say "This laptop's Dessert system partition (DESSERTSYS) is $_gib GiB. Dessert Toolbox needs 12 GiB to install new Google builds."
   say "The stick can grow it now: Android's data partition gives 12 GiB from its end (apps, accounts and settings stay), a new"
   say "12 GiB DESSERTSYS is made there and every file is copied and checked. About 5 to 15 minutes. Keep the charger plugged in."
   for _ps in ${GROW_PSU:-/sys/class/power_supply}/*; do

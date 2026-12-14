@@ -1,10 +1,18 @@
-// Project Dessert x86: the look of Dessert Linux, the same Material 3 language as the Project Dessert x86 Updater (updater-app/src/.../ui/M3.java):
+// Project Dessert x86: the look of Dessert Linux, the same Material 3 language as the Dessert Toolbox (updater-app/src/.../ui/M3.java):
 // cards on surfaceContainer with an outlineVariant hairline and 20dp corners, 24dp inside; pill buttons; 8dp status
 // badges with static success colours; a 64dp top app bar on surface that takes surfaceContainer once the page scrolls;
 // 16dp window margins (24dp from 600dp), content at most 840dp wide.
 package org.lineageos.pcterminal.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -170,6 +178,24 @@ fun Page(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
             contentPadding = PaddingValues(start = margin, end = margin, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
+        )
+    }
+}
+
+/**
+ * The Project Dessert banner at the top of a page, as in the Updater (ui/M3.banner there): full width, centre-cropped to 3.8:1 on
+ * wide windows (840dp+, at most 220dp high) or 2.3:1 (at most 170dp), rounded like the cards, decorative (no description).
+ */
+@Composable
+fun DessertBanner(@DrawableRes image: Int) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = LocalConfiguration.current.screenWidthDp >= 840
+        val height = minOf(maxWidth / (if (wide) 3.8f else 2.3f), if (wide) 220.dp else 170.dp)
+        Image(
+            painterResource(image), contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().height(height).clip(CardShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CardShape),
         )
     }
 }

@@ -35,6 +35,10 @@ class AppsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, M3.dp(context, 8), 0, M3.dp(context, 24))
         }
+        // The Project Dessert banner, as in the Updater (same crop and sizes)
+        val wide = M3.wide(this)
+        content.addView(M3.banner(this, R.drawable.dessert_linux_apps_header, if (wide) 3.8f else 2.3f, 20, if (wide) 220 else 170),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = M3.dp(this@AppsActivity, 16) })
         content.addView(M3.headline(this, getString(R.string.apps_heading)).apply { isAccessibilityHeading = true })
         count = M3.bodySmall(this, "").apply { setPadding(0, M3.dp(context, 4), 0, M3.dp(context, 16)) }
         content.addView(count)

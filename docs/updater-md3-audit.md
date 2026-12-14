@@ -1,4 +1,4 @@
-# MD3 Compliance Audit Report: Project Dessert x86 Updater
+# MD3 Compliance Audit Report: Dessert Toolbox
 
 Target: `updater-app/` (MainActivity, SettingsActivity, BootOptions, `ui/M3.java`, `ui/M3Theme.java`), including the uncommitted M3 changes
 Date: 2026-12-12

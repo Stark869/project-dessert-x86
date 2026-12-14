@@ -21,7 +21,7 @@ ok() { echo "ok - $*"; }
 bad() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 SU() { "$BB" sh "$ROOT/usb/sysupdate.sh" "$@"; }
-HDR='# Set by the Project Dessert x86 Updater app (Settings > Experimental > Boot options)'
+HDR='# Set by the Dessert Toolbox app (Settings > Experimental > Boot options)'
 echo "Latitude 7320 Detachable" > "$T/dmi"
 
 # ------------------------------------------------------------------------------------------------ fixture

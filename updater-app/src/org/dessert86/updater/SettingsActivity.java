@@ -131,7 +131,7 @@ public class SettingsActivity extends Activity {
         addMarginBottom(lookCard, 16);
 
         // Card: where the app appears (launcher icon / Google's Settings entry)
-        LinearLayout appCard = card("App access", "Where Project Dessert x86 Updater appears");
+        LinearLayout appCard = card("App access", "Where Dessert Toolbox appears");
         final boolean entry = Launcher.settingsEntry(this);
         final boolean[] quiet = {false};   // true while the switch is set to the real state (not a user's tap)
         final Switch[] hideSw = new Switch[1];

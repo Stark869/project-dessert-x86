@@ -75,7 +75,7 @@ public final class ReportCrypto {
      */
     public static String issueUrl(String repo, String reportId, long seq, String googleName, String fileName) {
         String title = "Bug report " + reportId + (seq > 0 ? " (update " + seq + ")" : "");
-        String body = "Encrypted bug report from the Project Dessert x86 Updater app. Only the maintainer can open it (tools/open_report.sh).\n\n"
+        String body = "Encrypted bug report from the Dessert Toolbox app. Only the maintainer can open it (tools/open_report.sh).\n\n"
                 + "- Report: " + reportId + "\n"
                 + "- Project Dessert x86 update: " + (seq > 0 ? seq : "installed from the USB stick") + "\n"
                 + "- Googlebook OS: " + googleName + "\n\n"

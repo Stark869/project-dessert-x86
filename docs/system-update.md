@@ -5,7 +5,7 @@ Google build (`super.img`), our scripts and patches, firmware, modules and the k
 and settings (`/data`) are kept.
 
 The update arrives as a **bundle**: a plain folder named `dessert86-update-<number>-<id>`, signed by the project's key. The maintainer
-publishes bundles on the project's GitHub releases with one command, and the **Project Dessert x86 Updater** app on the laptop finds them (it checks
+publishes bundles on the project's GitHub releases with one command, and the **Dessert Toolbox** app on the laptop finds them (it checks
 after each start and tells you with a notification), downloads them and hands them over. No second computer is needed. Nothing in
 Android installs it. It is only copied onto the system partition (DESSERTSYS), and the next start checks it again, before Android
 runs, and only then switches it in. If the new system does not finish starting three times, the previous one comes back by itself.
@@ -22,7 +22,7 @@ in `dessert/sysupdate.pub`. An install gets both from the stick (install or menu
 
 Get the bundle onto DESSERTSYS in one of these ways. All of them only put files into `dessert/update.inbox/` on DESSERTSYS:
 
-1. **The Project Dessert x86 Updater app, from GitHub** (the usual way). After each start it looks for a published update and shows a
+1. **The Dessert Toolbox app, from GitHub** (the usual way). After each start it looks for a published update and shows a
    notification "Project Dessert x86 update N available". Open the app, tap **Download and install**, then **Restart now** when it says the update
    is ready. Details: [The app](#the-app).
 2. **The app, from a folder** you copied to the laptop yourself (for example to Downloads): Choose update folder, Copy this folder to

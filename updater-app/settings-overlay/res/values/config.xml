@@ -5,7 +5,7 @@
      (system_dashboard_fragment.xml, key additional_system_update_settings, AdditionalSystemUpdatePreferenceController):
      hidden while config_additional_system_update_setting_enable is false (Google's value), and its intent opens
      additional_system_update / additional_system_update_menu (both empty in Google's build). This overlay turns it on and
-     points it at the Project Dessert x86 Updater's main screen. Only the default title is set: other languages keep Google's
+     points it at the Dessert Toolbox's main screen. Only the default title is set: other languages keep Google's
      translation of "Additional system updates". -->
 <resources>
     <bool name="config_additional_system_update_setting_enable">true</bool>
