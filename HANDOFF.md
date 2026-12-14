@@ -1735,3 +1735,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Settings is kept. Log: logs/boot-N/device-name.txt.
   - `tools/test_device_name.sh` (fake DMI folders, stubbed `settings`) passes under sh, dash and the stick's busybox. Not on
     hardware yet.
+- 2026-12-14 **Dessert 94 published** (sysupdate-202612141435, set f1872830…, commit 3f24d3e, full 877 MB, delta 90 MB from
+  91/92/93): the device name change (PR #7). Against the installer image Dessert86-20261214.img (c574ef47…) it differs only in
+  hook.sh, device_name.sh and dessert.cfg.default, plus the three files only update sets carry (data_checkpoint.sh,
+  google-ota.pub, port_anchors.txt); 4888 files and the kernel are identical. The owner installs from that image and updates to
+  94 in the app; no new image was built (a rebuild was started and stopped before it replaced the image; its hash checked).
