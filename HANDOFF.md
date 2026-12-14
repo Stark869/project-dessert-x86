@@ -1698,3 +1698,27 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   The app's visible name is "Dessert Toolbox" everywhere (launcher, settings, messages, the dessert.cfg header line sysupdate.sh
   writes and test_cfg_editor checks); the package stays org.dessert86.updater and the Android Settings entry stays
   "Project Dessert x86 updates". Not on hardware yet.
+- 2026-12-14 **Local payloads that never reached Dessert, rebuilt for kernel #74.** The first Dessert image
+  (Dessert86-looper-20261214) and updates 91 and 92 lacked three untracked payloads the lab laptop had: the sensor sub-HAL
+  (build.sh log "Experimental Sensors sub-HAL: not included"), the open thermal HAL (usb/dessert_thermal_hal) and the Intel
+  camera HAL pack (dessert/ipu6hal: root.tgz + intel-ipu6-psys.ko). All rebuilt in this checkout:
+  - *Camera pack:* `REBUILD_HAL=1 sh tools/ipu6hal/build_pack.sh` with the Intel checkouts copied from the main checkout
+    (ipu6-camera-hal 7ccab62, ipu6-camera-bins 30e8766, ipu6-drivers e52f5e8) and the laptop's DriverStore tuning. PSYS module
+    `6.18.21-dessert-whl #74` (b5d72918…); root.tgz 5bd1f1c9… (93 entries, same list as the lab pack, no old names).
+    `/usb/ipu6hal/` is now in .gitignore: the pack is proprietary and image-only.
+  - *Sensor sub-HAL:* `sh sensors/trogdor/image_payload.sh build-docker build/sensor-hal-inputs/INPUTS build/sensor-experimental/android.hardware.sensors@2.1-trogdor-subhal.so`
+    (inputs hard-linked from the main checkout). It now names its sensors "dessert (HID sensor hub)".
+    test_sensor_image_payload, test_sensor_hal_enable and test_build_lists pass.
+  - *Thermal HAL:* thermal/build.sh in dessert-kbuild with the local NDK 27.3.13750724 mounted as android-ndk-r27d and
+    build-tools 35.0.0's aidl (no download). `thermal/qemu_test.sh` PASS (needed an unzip; a Python stand-in was used).
+  - *Installer image* dist/Dessert86-20261214.img (standard, MODE=ask, sha256 c574ef47…): `DESSERT_USB_SOURCE=build/image-usb`
+    (usb/ hard-linked + ipu6hal/) and `DESSERT_CFG_SET="CAMERA_BRIDGE=1 CAMERA_LIBCAMERA=both CAMERA_INTEL_HAL=both
+    CAMERA_IDLE_STOP=15 CAMERA_INTEL_ENHANCE_FRONT=40,20 FINGERPRINT=1 DEBUG_LOGS=1"` (the lab-80 camera image's settings)
+    `./build.sh --standard --generic -y`. Checked read-only: labels EFI/DESSERT, BOOTX64.EFI 3cf05cfd… (#74) on both copies,
+    ipu6hal/, sensors/ and dessert_thermal_hal equal the builds, the cfg keys, 4 calibration files, current Toolbox APK; old
+    names only in the kept key names. The looper image cannot dual-boot (no installer menu): use this one for the laptop.
+  - The user ran Remove-Lab-Install.ps1 first: NVMe partitions 4 and 5 are gone (Get-Partition shows 1, 2, 3, 6; 107.6 GB free).
+    The laptop's own config went with them; the user has an older image stored to recover other settings from.
+  - *Dessert 93 published* (sysupdate-202612141253, set b7598cea…, commit e5dc10d, full 877 MB, delta 90 MB from 91 and 92):
+    adds sensors/ (sub-HAL 14e7fdea…) and dessert_thermal_hal (d0e58332…) back; the update tree build/dessert-tree/dessert
+    is usb/ hard-linked + super.img/super.layout + sensors/ copied in. No Intel files (only installer/ipu6hal's feeder).
