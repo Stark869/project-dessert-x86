@@ -1722,3 +1722,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Dessert 93 published* (sysupdate-202612141253, set b7598cea…, commit e5dc10d, full 877 MB, delta 90 MB from 91 and 92):
     adds sensors/ (sub-HAL 14e7fdea…) and dessert_thermal_hal (d0e58332…) back; the update tree build/dessert-tree/dessert
     is usb/ hard-linked + super.img/super.layout + sensors/ copied in. No Intel files (only installer/ipu6hal's feeder).
+- 2026-12-14 **Device name defaults to the PC's maker and model (owner's request).** Every install showed Google's
+  "ASUS Googlebook 14". `DEVICE_MODEL` (Toolbox > Settings > Experimental > Boot options > Device name) is now `auto` by default,
+  also on installs whose own dessert.cfg has no DEVICE_MODEL line: the maker and model from DMI, tidied ("Dell Inc." -> "Dell",
+  ASUSTeK -> ASUS, Lenovo's product_version instead of its machine type, ", Inc."/"Corporation" dropped, letters, digits, space
+  and ._+- only, at most 40 characters cut at a word). The 7320 gets "Dell Latitude 7320 Detachable". `DEVICE_MODEL=` (an
+  emptied field) keeps Google's name; any other value is used as typed.
+  - *Bug fixed on the way:* auto was resolved after dessert.rc was written, so DEVICE_MODEL=auto set Android's device name
+    to the word "auto". The name is now resolved at the top of hook.sh (`# --- device name ---` part).
+  - *Android's Device name* (Settings.Global.device_name) is set by new usb/device_name.sh (service dessert_devname) only while
+    it is empty, Google's own, or the name it set last time (/data/local/tmp/dessert-device-name), so a rename in Android's
+    Settings is kept. Log: logs/boot-N/device-name.txt.
+  - `tools/test_device_name.sh` (fake DMI folders, stubbed `settings`) passes under sh, dash and the stick's busybox. Not on
+    hardware yet.
