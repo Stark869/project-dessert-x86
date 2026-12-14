@@ -1,8 +1,7 @@
 # Rebuild list after the Project Dessert x86 rename (2026-12-13)
 
-**Done 2026-12-14** (kernel #73; see HANDOFF.md): every file below was rebuilt. 51 hold no old name. `dessert-linux.apk`,
-`dessert-wayland.apk` and `dessert86-keytest.apk` are signed with the lab key, whose certificate is named `CN=gbOS86 Updater test key`:
-that name is in their signature block, not in their code.
+**Done 2026-12-14** (kernel #73; see HANDOFF.md): every file below was rebuilt and none holds the old name. The APKs are
+signed with Project Dessert's own app key (`~/.config/dessert86/`), not the lab key.
 
 The rename changed every name in text and source. These prebuilt binaries were left as they
 were and still carry the old name inside them, so they must be rebuilt (on the build Mac: the

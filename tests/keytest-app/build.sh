@@ -2,7 +2,7 @@
 # Build the auth-bound key test app (tests/keytest-app) into usb/apps/dessert86-keytest.apk (OUT_APK= to build elsewhere).
 # Same toolchain as updater-app/build.sh (JDK 17+, Android SDK platform 35 + build-tools), signed with the updater app's key:
 # DESSERT86_APP_KEYSTORE (default ~/.config/dessert86/updater-app.p12, alias updater, outside every repository; never made
-# here) and its password in DESSERT86_APP_KEYSTORE_PASS, or apksigner asks for it.
+# here) and its password in DESSERT86_APP_KEYSTORE_PASS, else the file next to it (updater-app.pass), else apksigner asks.
 # To run it on the laptop: copy the APK to the stick's dessert/apps/ (installed at the next boot by apps_install.sh),
 # open "Project Dessert x86 Key test", tap Run, enter the PIN/password when asked. Results: screen + logcat tag dessert-keytest.
 set -eu
@@ -31,6 +31,8 @@ KSDIR=$(cd "$(dirname "$KS")" && pwd)
 if git -C "$KSDIR" rev-parse --show-toplevel >/dev/null 2>&1; then
   echo "refusing: the keystore $KS is inside a git work tree; keep it outside every repository" >&2; exit 1
 fi
+[ -n "${DESSERT86_APP_KEYSTORE_PASS:-}" ] || [ ! -f "${KS%.p12}.pass" ] || DESSERT86_APP_KEYSTORE_PASS=$(cat "${KS%.p12}.pass")
+export DESSERT86_APP_KEYSTORE_PASS
 APK=${OUT_APK:-$ROOT/usb/apps/dessert86-keytest.apk}
 "$BT/apksigner" sign --ks "$KS"${DESSERT86_APP_KEYSTORE_PASS:+ --ks-pass env:DESSERT86_APP_KEYSTORE_PASS} --ks-key-alias updater \
   --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
