@@ -45,12 +45,12 @@ size() { "$TC/bin/llvm-readelf" -sW "$1" | awk -v s="$2" '$8 == s { print $3; ex
 	-I "$MAIN/build/src/libcamera/include" -I "$MAIN/build/src/libcamera/src/libcamera" -nostdlib++ \
 	-o "$tmp/test.so" "$ROOT/kernel/libcamera-dessert/dessert_test.cpp" "$ROOT/kernel/libcamera-dessert/dessert_ipu6.cpp" \
 	"$MAIN/build/libcamera-vendor/libc++.so" "$VLIB" -llog
-for pair in _ZTVN9libcamera15PipelineHandlerE:_ZTVN9libcamera23PipelineHandlerDessertTestE \
-	    _ZTVN9libcamera6Camera7PrivateE:_ZTVN9libcamera18DessertTestCameraDataE \
-	    _ZTVN9libcamera19CameraConfigurationE:_ZTVN9libcamera27DessertTestCameraConfigurationE \
-	    _ZTVN9libcamera15PipelineHandlerE:_ZTVN9libcamera23PipelineHandlerDessertIpu6E \
-	    _ZTVN9libcamera6Camera7PrivateE:_ZTVN9libcamera18DessertIpu6CameraDataE \
-	    _ZTVN9libcamera19CameraConfigurationE:_ZTVN9libcamera27DessertIpu6CameraConfigurationE; do
+for pair in _ZTVN9libcamera15PipelineHandlerE:_ZTVN9libcamera26PipelineHandlerDessertTestE \
+	    _ZTVN9libcamera6Camera7PrivateE:_ZTVN9libcamera21DessertTestCameraDataE \
+	    _ZTVN9libcamera19CameraConfigurationE:_ZTVN9libcamera30DessertTestCameraConfigurationE \
+	    _ZTVN9libcamera15PipelineHandlerE:_ZTVN9libcamera26PipelineHandlerDessertIpu6E \
+	    _ZTVN9libcamera6Camera7PrivateE:_ZTVN9libcamera21DessertIpu6CameraDataE \
+	    _ZTVN9libcamera19CameraConfigurationE:_ZTVN9libcamera30DessertIpu6CameraConfigurationE; do
 	base=$(size "$VLIB" "${pair%%:*}"); ours=$(size "$tmp/test.so" "${pair#*:}")
 	[ -n "$base" ] && [ "$base" = "$ours" ] || {
 		echo "vtable size mismatch: ${pair%%:*} $base vs ${pair#*:} $ours" >&2

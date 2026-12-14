@@ -11,7 +11,7 @@
 #
 # Signing key: DESSERT86_APP_KEYSTORE (default ~/.config/dessert86/updater-app.p12), made on the first release build with keytool. It must
 # never be inside the repository (this script refuses). Keep a backup: losing it means every laptop has to uninstall the app once.
-# Password: DESSERT86_APP_KEYSTORE_PASS, or keytool/apksigner ask for it.
+# Password: DESSERT86_APP_KEYSTORE_PASS, else the file next to the keystore (updater-app.pass), else keytool/apksigner ask for it.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
@@ -95,6 +95,8 @@ else
   if git -C "$KSDIR" rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "refusing: the keystore $KS is inside a git work tree; keep it outside every repository" >&2; exit 1
   fi
+  [ -n "${DESSERT86_APP_KEYSTORE_PASS:-}" ] || [ ! -f "${KS%.p12}.pass" ] || DESSERT86_APP_KEYSTORE_PASS=$(cat "${KS%.p12}.pass")
+  export DESSERT86_APP_KEYSTORE_PASS
   if [ ! -f "$KS" ]; then
     echo "== making the release signing key $KS (back it up somewhere safe)"
     keytool -genkeypair -keystore "$KS" -storetype PKCS12 ${DESSERT86_APP_KEYSTORE_PASS:+-storepass "$DESSERT86_APP_KEYSTORE_PASS"} \

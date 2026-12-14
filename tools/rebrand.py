@@ -25,7 +25,28 @@ rules = [
 rules = [(re.compile(a), b) for a, b in rules]
 keep = re.compile('|'.join(KEEP))
 
+def mangled(s):
+    # Itanium C++ names carry each identifier's length (_ZTVN9libcamera18GbosIpu6CameraDataE): rename the
+    # identifier and fix its length, or the name no longer matches the symbol in the rebuilt library.
+    out, i = [], 0
+    for m in re.finditer(r'(?<=[A-Za-z_])\d+(?=[A-Za-z_])', s):
+        if m.start() < i:
+            continue
+        n = int(m.group(0))
+        ident = s[m.end():m.end() + n]
+        if len(ident) == n and re.fullmatch(r'\w+', ident) and re.search(r'(?i)gbos', ident):
+            new = rename(ident)
+            out.append(s[i:m.start()] + str(len(new)) + new)
+            i = m.end() + n
+    return ''.join(out) + s[i:]
+
+def rename(s):
+    for r, n in rules:
+        s = r.sub(n, s)
+    return s
+
 def tr(s):
+    s = mangled(s)
     held = []
     def hold(m):
         held.append(m.group(0)); return '\0%d\0' % (len(held) - 1)
