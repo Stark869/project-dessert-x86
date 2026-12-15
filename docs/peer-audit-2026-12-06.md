@@ -11,7 +11,7 @@ Similar projects on GitHub, and what we could import into Project Dessert x86. R
 | [danbyumagic/gbrunch](https://github.com/danbyumagic/gbrunch) | Googlebook OS on Intel laptops via a Debian "toolbox" USB; one HP (Meteor Lake) tested | 103 |
 | [akari-sora/googlebook-anywhere](https://github.com/akari-sora/googlebook-anywhere) (main repo on GitLab) | Googlebook OS on Acer Spin 714 (KANO) Chromebooks, A/B slots, keep-data updater | 7 |
 | [merckhung/googlebook_image_rebuilder](https://github.com/merckhung/googlebook_image_rebuilder) | Googlebook OS rebuilt for ASUS CX34/CX54 and LG 15U50U | 20 |
-| [skylartaylor/dessert-vm](https://github.com/skylartaylor/dessert-vm) | Googlebook OS (ARM) in a GPU-accelerated VM on Apple Silicon | 274 |
+| [skylartaylor/gbos-vm](https://github.com/skylartaylor/gbos-vm) | Googlebook OS (ARM) in a GPU-accelerated VM on Apple Silicon | 274 |
 | [Giovix64/googlebook-nabu](https://github.com/Giovix64/googlebook-nabu) | Googlebook OS on Xiaomi Pad 5 (ARM) | 21 |
 | [mateusseiboth/android_device_pc_x86_64](https://github.com/mateusseiboth/android_device_pc_x86_64) ("CapivaOS") | **LineageOS 24 (Android 17) for x86_64 PCs**, Googlebook-style desktop, Mesa, own installer + updater | 481 |
 | [BlissRoms-x86](https://github.com/BlissRoms-x86) / [Android-Generic](https://github.com/Android-Generic) | BlissOS and Android-Generic (LineageOS/AOSP based x86 builds): Mesa, VA-API, iptsd, ALSA UCM, firmware | — |

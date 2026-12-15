@@ -94,7 +94,7 @@ def layout(req, title, body, desc='', nav=''):
 <div class="acct" id="acct">%s</div></div></header>
 <main class="wrap">%s</main>
 <footer><div class="wrap foot"><div><strong>Project Dessert x86</strong> Googlebook OS on everyday x86 laptops<br>
-<span class="mut">Community project. Not affiliated with or endorsed by Google. Android and Chrome are trademarks of Google LLC.</span></div>
+<span class="mut">Community project, built on <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">gbOS86</a>. Not affiliated with or endorsed by Google. Android and Chrome are trademarks of Google LLC.</span></div>
 <div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a><a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
 <script src="/static/site.js?v=%s" defer></script></body></html>''' % (e(full), e(desc), e(full), e(desc), CSS_V, links, acct, body.replace('<!--CAP-->', captcha()), JS_V)
 

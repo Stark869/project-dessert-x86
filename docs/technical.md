@@ -77,7 +77,7 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 | Not done / limited | |
 |---|---|
 | Speed | Some instructions are still emulated in the kernel (see "Why it's slow") |
-| Night Light | Drawn by the GPU into each frame (the pipe ignores userspace gamma and CTM: that's the colour fix). Since lab 73, on i915 the HWC's colour pipeline and overlay planes are off so fullscreen video is tinted too (`NIGHTLIGHT_FIX`, from [dessert86-nightlight-fix](https://github.com/VigneshVijayK/dessert86-nightlight-fix)); not yet confirmed on the Latitude 7320 |
+| Night Light | Drawn by the GPU into each frame (the pipe ignores userspace gamma and CTM: that's the colour fix). Since lab 73, on i915 the HWC's colour pipeline and overlay planes are off so fullscreen video is tinted too (`NIGHTLIGHT_FIX`, from [dessert86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix)); not yet confirmed on the Latitude 7320 |
 | ARM-only games (Houdini) | Since lab 73 Houdini is loaded through libnb ([SGNight/libnb](https://github.com/SGNight/libnb), `tools/libnb`), which fixes the freezes in ARM64 games in memory without changing Google's file (`LIBNB=0` turns it off). Booted in QEMU (zygote: 7 applied, 7/7 verified live); not yet tried with a game on hardware |
 | Linux Terminal (AVF) | Secretkeeper hang fixed; VM boot not yet confirmed |
 | Auth-bound keystore keys | `soft_gk`'s auth tokens aren't trusted by the software KeyMint |

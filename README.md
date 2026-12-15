@@ -5,6 +5,7 @@
 <a href="#-what-works">What works</a> ·
 <a href="#-known-bugs">Known bugs</a> ·
 <a href="#-tested-laptops">Tested laptops</a> ·
+<a href="#-credits">Credits</a> ·
 <a href="docs/technical.md">Technical reference</a> ·
 <a href="https://discord.gg/h9AD9fSnDT">Discord</a>
 </p>
@@ -191,6 +192,24 @@ first).
 **8** of 21 machines reported by users work fully and 10 partly: Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad
 T470 and T480, HP Envy 13, Acer Aspire Lite AL15-52 and Intel NUC8 work. The Dell Latitude 7320 Detachable is the
 maintainer's test machine. The full list, with what works on each: [technical reference → Tested laptops](docs/technical.md#tested-laptops).
+
+---
+
+## 🍬 Credits
+
+Project Dessert x86 is built on **[gbOS86](https://github.com/linuxkid473/gbos-x86)**. The kernel with its CPU-instruction
+emulation, the boot scripts, the installer and most of the hardware support come from it. Thanks to its maintainer and to
+[everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
+
+Also used, with thanks:
+
+- [CapivaOS](https://github.com/mateusseiboth/android_device_pc_x86_64) (Apache-2.0): the base of the Dessert Linux app
+- [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid) (MIT): the Phone Hub fix
+- [VigneshVijayK/gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix) (MIT): the Night Light fix
+- [SGNight/libnb](https://github.com/SGNight/libnb): the loader that keeps ARM-only apps from freezing
+- [KernelSU](https://github.com/tiann/KernelSU): root for apps
+- [rEFInd](https://www.rodsbooks.com/refind/) by Roderick W. Smith: the startup menu
+- Google: Googlebook OS itself, and BoringSSL, which we build from Google's source
 
 ---
 

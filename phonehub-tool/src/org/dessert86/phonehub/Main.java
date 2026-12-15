@@ -22,7 +22,7 @@ import java.util.List;
  *   pbfix IN OUT                    see PbFix
  *
  * The database is opened through Android's own SQLite, so it is WAL-safe while Play services has it open.
- * Adapted from thewraith420/dessert-waydroid (android/dbexec_app, android/userrestrict_app; MIT licence).
+ * Adapted from thewraith420/gbos-waydroid (android/dbexec_app, android/userrestrict_app; MIT licence).
  */
 public final class Main {
     private Main() {}
