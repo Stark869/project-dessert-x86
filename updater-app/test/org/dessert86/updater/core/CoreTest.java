@@ -236,6 +236,13 @@ public class CoreTest {
                     && ErrorReports.outcome(400) == ErrorReports.Outcome.DROP && ErrorReports.outcome(413) == ErrorReports.Outcome.DROP
                     && ErrorReports.outcome(429) == ErrorReports.Outcome.RETRY && ErrorReports.outcome(503) == ErrorReports.Outcome.RETRY
                     && ErrorReports.outcome(-1) == ErrorReports.Outcome.RETRY);
+            byte[] ans = Http.post("http://127.0.0.1:" + port + "/relay/ok", new byte[1000], 4096, h);
+            String as = new String(ans, "US-ASCII");
+            check("errors: posting to the relay sends the headers and body", ErrorReports.issueOf(as) == 7 && as.contains("\"sig\":\"ef5634663371\"")
+                    && as.contains("\"bytes\":1000"));
+            int st = 0;
+            try { Http.post("http://127.0.0.1:" + port + "/relay/busy", new byte[10], 4096, h); } catch (Http.StatusException e) { st = e.code; }
+            check("errors: a refused post says its HTTP status (Http.StatusException)", st == 429);
             check("errors: issue number from the relay's answer", ErrorReports.issueOf("{\"issue\":42,\"stored\":true}") == 42
                     && ErrorReports.issueOf("nonsense") == 0);
         }

@@ -25,6 +25,10 @@ VERSION_NAME=${VERSION_NAME:-2.0}
 REPO=${REPO:-$(sed -n 's/^REPO=//p' "$ROOT/tools/release.conf" 2>/dev/null | tail -n 1)}
 REPO=${REPO:-$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -n 's#^\(https://github\.com/\|git@github\.com:\|ssh://git@github\.com/\)\([^/]*/[^/]*\)$#\2#p' | sed 's/\.git$//')}
 echo "$REPO" | grep -qE '^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$' || { echo "bad REPO=$REPO" >&2; exit 1; }
+# The relay the automatic error reports go to (tools/report-relay; REPORT_URL= in dessert.cfg overrides it, "off" turns it off).
+# Empty: this build sends no reports unless dessert.cfg names a relay.
+REPORT_URL=${REPORT_URL:-$(sed -n 's/^REPORT_URL=//p' "$ROOT/tools/release.conf" 2>/dev/null | tail -n 1)}
+echo "$REPORT_URL" | grep -qE '^(https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?)?$' || { echo "bad REPORT_URL=$REPORT_URL" >&2; exit 1; }
 # Build stamp (tools/apk_stamp.py reads it back; tools/release.sh refuses an APK whose repo or sources are not the release's):
 # the git tree of updater-app/ at HEAD, "-dirty" when updater-app/ has uncommitted changes, and the HEAD commit.
 SRC_TREE=$(git -C "$ROOT" rev-parse HEAD:updater-app 2>/dev/null || echo unknown)
@@ -56,6 +60,8 @@ package org.dessert86.updater;
 final class BuildInfo {
     private BuildInfo() {}
     static final String DEFAULT_REPO = "$REPO";
+    /** The automatic error reports' relay (empty: none built in). */
+    static final String DEFAULT_REPORT_URL = "$REPORT_URL";
     /** Read from the dex by tools/apk_stamp.py: keep it one string, in this format. */
     static final String BUILD_STAMP = "dessert86-build repo=${REPO:--} tree=$SRC_TREE commit=$SRC_COMMIT";
 }

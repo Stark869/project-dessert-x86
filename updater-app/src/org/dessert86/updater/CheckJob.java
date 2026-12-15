@@ -16,7 +16,7 @@ import org.dessert86.updater.core.Feed;
  * It never downloads the update itself.
  */
 public class CheckJob extends JobService {
-    static final int JOB_BOOT = 1, JOB_DAILY = 2, JOB_CLEANUP = 3;
+    static final int JOB_BOOT = 1, JOB_DAILY = 2, JOB_CLEANUP = 3, JOB_REPORT = 4, JOB_REPORT_PERIODIC = 5;
     private volatile Thread worker;
 
     static void schedule(Context c, boolean atBoot) {
@@ -36,6 +36,23 @@ public class CheckJob extends JobService {
             js.cancel(JOB_DAILY);
         }
         if (!Prefs.checkAtBoot(c)) js.cancel(JOB_BOOT);
+        scheduleReports(c, atBoot);
+    }
+
+    /** Automatic error reports (AutoReport), only after the owner said yes: 5 minutes after every start, and every 6 hours. */
+    static void scheduleReports(Context c, boolean atBoot) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        ComponentName cn = new ComponentName(c, CheckJob.class);
+        if (!Boolean.TRUE.equals(Prefs.autoReports(c))) {
+            js.cancel(JOB_REPORT);
+            js.cancel(JOB_REPORT_PERIODIC);
+            return;
+        }
+        if (atBoot) js.schedule(new JobInfo.Builder(JOB_REPORT, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setMinimumLatency(5 * 60 * 1000L).setOverrideDeadline(6 * 3600 * 1000L).build());
+        if (js.getPendingJob(JOB_REPORT_PERIODIC) == null)
+            js.schedule(new JobInfo.Builder(JOB_REPORT_PERIODIC, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(6 * 3600 * 1000L).setPersisted(true).build());
     }
 
     @Override
@@ -47,6 +64,15 @@ public class CheckJob extends JobService {
                     if (r != null) Prefs.get(this).edit().putString("last_cleanup", r).apply();
                 } catch (Exception e) {
                     Prefs.get(this).edit().putString("last_cleanup", "Cleanup failed: " + e.getMessage()).apply();
+                }
+                jobFinished(params, false);
+                return;
+            }
+            if (params.getJobId() == JOB_REPORT || params.getJobId() == JOB_REPORT_PERIODIC) {
+                try {
+                    AutoReport.run(this);
+                } catch (Exception e) {
+                    Prefs.get(this).edit().putString("last_report_error", String.valueOf(e.getMessage())).apply();
                 }
                 jobFinished(params, false);
                 return;

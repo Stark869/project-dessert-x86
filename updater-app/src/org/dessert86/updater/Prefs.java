@@ -41,6 +41,28 @@ final class Prefs {
     }
     static long numberOf(Context c, long seq) { return seq > 0 ? get(c).getLong("number_" + seq, 0) : 0; }
 
+    // ---- automatic error reports (AutoReport): unset = the owner was not asked yet, which means no
+    static final String AUTO_REPORTS = "auto_reports", REPORTS_SINCE = "reports_since", REPORTS_SENT_LOG = "reports_sent_log",
+            REPORTS_HISTORY = "reports_history";
+    static Boolean autoReports(Context c) { return get(c).contains(AUTO_REPORTS) ? get(c).getBoolean(AUTO_REPORTS, false) : null; }
+    /** sinceBoot: the boot the owner said yes in; only that boot and later ones are scanned. */
+    static void setAutoReports(Context c, boolean on, int sinceBoot) {
+        SharedPreferences.Editor e = get(c).edit().putBoolean(AUTO_REPORTS, on);
+        if (on && sinceBoot > 0 && !get(c).contains(REPORTS_SINCE)) e.putInt(REPORTS_SINCE, sinceBoot);
+        e.apply();
+    }
+    static int reportsSince(Context c) { return get(c).getInt(REPORTS_SINCE, 0); }
+    /** "Sent reports" in Settings: the newest 20 lines, millis TAB status TAB title, newest last. */
+    static void addReportHistory(Context c, String status, String title) {
+        String h = get(c).getString(REPORTS_HISTORY, "") + System.currentTimeMillis() + "\t" + status.replace('\t', ' ').replace('\n', ' ')
+                + "\t" + title.replace('\t', ' ').replace('\n', ' ') + "\n";
+        String[] ls = h.split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (int i = Math.max(0, ls.length - 20); i < ls.length; i++) if (!ls[i].isEmpty()) sb.append(ls[i]).append('\n');
+        get(c).edit().putString(REPORTS_HISTORY, sb.toString()).apply();
+    }
+    static String reportHistory(Context c) { return get(c).getString(REPORTS_HISTORY, ""); }
+
     static boolean validSource(String s) { return s.matches("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"); }
 
     static String feedUrl(Context c) {
