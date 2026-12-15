@@ -1784,3 +1784,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - Device name `Dell Latitude 7320 Detachable` (DEVICE_MODEL=auto; device-name.txt: already set by Android from the model).
   - Phone Hub fix "all set" (rebuilt jar), crash.txt empty, Intel camera HAL front and rear on, trogdor sensor sub-HAL in
     hals.conf, open thermal HAL, Goodix fingerprint HAL.
+- 2026-12-15 **Own rEFInd theme `dessert-m3` replaces BsxM1.** Drawn by `tools/make_refind_theme.py` (pure Python, no image
+  libraries) in a dark greyish-blue (slate) M3 palette: surface background, laptop glyph for Dessert, generic 2x2 tile glyph for Windows,
+  tonal rounded selection with a primary ring, own reboot/shutdown/firmware/arrow icons; label font is rEFInd's built-in one.
+  Ours, so tracked (`.gitignore` excludes only other themes). `make_dessert86_image.sh` now takes `${REFIND_THEME:-dessert-m3}`
+  and falls back to the first folder. Staging tested on a scratch tree; not seen on the laptop yet.

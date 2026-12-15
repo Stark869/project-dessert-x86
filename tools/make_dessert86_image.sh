@@ -100,10 +100,10 @@ if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then
 fi
 for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$U/$_w" ] && cp "$U/$_w" "$STAGE/dessert/$_w"; done
 [ -d "$U/refind" ] && cp -r "$U/refind" "$STAGE/dessert/"
-# rEFInd theme (usb/refind-theme/<name>/theme.conf, gitignored): goes into refind/themes/, and the image's refind.conf
+# rEFInd theme (usb/refind-theme/<name>/theme.conf; dessert-m3 is ours and tracked, others gitignored; REFIND_THEME=<name> picks one): goes into refind/themes/, and the image's refind.conf
 # gets the include line and the theme's Windows and Dessert icons (what Install-rEFInd-Theme.bat does on a laptop).
 RT=$U/refind-theme; [ -d "$RT" ] || RT=$ROOT/usb/refind-theme
-_th=$(ls -d "$RT"/*/ 2>/dev/null | head -1); _th=${_th%/}
+_th=$RT/${REFIND_THEME:-dessert-m3}; [ -f "$_th/theme.conf" ] || { _th=$(ls -d "$RT"/*/ 2>/dev/null | head -1); _th=${_th%/}; }
 if [ -d "$STAGE/dessert/refind" ] && [ -n "$_th" ] && [ -f "$_th/theme.conf" ]; then
   _tn=$(basename "$_th"); _rc=$STAGE/dessert/refind/refind.conf
   mkdir -p "$STAGE/dessert/refind/themes"; cp -r "$_th" "$STAGE/dessert/refind/themes/"

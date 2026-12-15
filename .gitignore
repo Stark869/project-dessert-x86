@@ -82,7 +82,8 @@ __pycache__/
 # Camera calibration extracted from proprietary Windows tuning files (tools/extract_aiqb_ccm.py): stick only
 /usb/camera/
 # rEFInd theme for the Windows dual-boot menu (BsxM1 port, icons without a stated licence): image-only, see tools/make_dessert86_image.sh
-/usb/refind-theme/
+/usb/refind-theme/*
+!/usb/refind-theme/dessert-m3/
 *.aiqb
 ov5678_ccm.txt
 ov8856_ccm.txt
