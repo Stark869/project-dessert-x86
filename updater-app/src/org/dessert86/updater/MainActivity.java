@@ -94,8 +94,9 @@ public class MainActivity extends Activity {
                 M3.iconButton(this, R.drawable.ic_settings, "Settings", v -> startActivity(new Intent(this, SettingsActivity.class))));
 
         boolean wide = M3.wide(this);
-        // dessert_header.jpg (1344x756): the title and "toolbox" sit at rows ~330-500, centre ~0.55 of the height.
-        ImageView banner = M3.banner(this, R.drawable.dessert_header, wide ? 3.0f : 2.3f, 20, wide ? 320 : 170, 0.55f);
+        // dessert_header.jpg (1344x756, 16:9) is shown whole: a cropped strip cut the desserts along its top and bottom edges.
+        // Its edges are a plain cream (#FAF9F4), which fills the sides when the column is wider than the picture at that height.
+        ImageView banner = M3.bannerWhole(this, R.drawable.dessert_header, 0xFFFAF9F4, 20, wide ? 300 : 240);
         LinearLayout.LayoutParams banLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         banLp.bottomMargin = M3.dp(this, 16);
         root.addView(banner, banLp);

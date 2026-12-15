@@ -1837,3 +1837,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Modules in build/dessert-tree are #76's (build id 103011cc…); every out-of-tree module, the camera pack's intel-ipu6-psys
   included, matches #76's symbol CRCs, so none was rebuilt. #74 kept in build/kernel74-backup. Next: the app installs it, then
   read the boot logs (`Linux version ... #76` in kmsg.log; rollback after 3 failed starts).
+- 2026-12-15 **Update 95 (kernel #76) works on the 7320.** Logs read from Windows (Read-Dessert-Logs.ps1, copy in
+  build/boot-logs/nvme3; boot-4 = the update boot). `Linux version ... #76`; stage0 "trying the new set, boot 1 of 3", then
+  `dessert-sysupdate: committed set fdf690e01991…` after the data checkpoint; clean shutdown (fat-shutdown: dirty flag cleared).
+  crash.txt and pstore empty, no Oops/WARNING/hung task. Suspend watchdog: `hook: suspend watchdog: Y`. Location step 1b ran:
+  user 10's `network_location_opt_in` is unset (they never agreed to Google's location), so user 0 was left alone (as designed).
+  Both cameras opened in Google's camera app and the bridges converted frames. The only kernel messages not in the #74 boots are
+  IPU6 `csi2-N error` / `stream stop|close time out`, but the camera was not used in those boots and the same errors are logged
+  since November (HANDOFF 2026-11-17, os-diagnostic-2026-11-17): not a #76 regression. No suspend happened in that boot, so the
+  watchdog is untested in a real sleep. Vendor init logs an avc denial creating `dpm_watchdog_all_cpu_backtrace` (harmless).
+- 2026-12-15 **Toolbox banner no longer cut** (owner: "the toolbox banner is still cut"). The 16:9 picture was cropped to a 3:1
+  (wide) or 2.3:1 strip, which cut the desserts along its top and bottom. New `M3.bannerWhole`: full column width, height from
+  the picture's aspect up to 300 dp (wide) / 240 dp, the whole picture centred, the sides filled with its edge cream #FAF9F4.

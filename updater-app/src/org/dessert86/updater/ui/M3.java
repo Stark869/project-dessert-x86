@@ -307,6 +307,31 @@ public final class M3 {
         return v;
     }
 
+    /**
+     * The whole banner picture, never cropped, across the full width of the column: its height follows the picture's aspect
+     * ratio up to maxHeightDp; past that the picture is centred and the sides are filled with fill, the picture's own
+     * background colour, so the banner keeps the cards' width without cutting anything off.
+     */
+    public static ImageView bannerWhole(Context c, int drawableRes, int fill, int radiusDp, int maxHeightDp) {
+        ImageView v = new ImageView(c) {
+            @Override
+            protected void onMeasure(int w, int h) {
+                int width = View.MeasureSpec.getSize(w);
+                android.graphics.drawable.Drawable d = getDrawable();
+                int dw = d == null ? 0 : d.getIntrinsicWidth(), dh = d == null ? 0 : d.getIntrinsicHeight();
+                int height = dw > 0 && dh > 0 ? Math.round((float) width * dh / dw) : 0;
+                if (maxHeightDp > 0) height = Math.min(height, dp(c, maxHeightDp));
+                setMeasuredDimension(width, height);
+            }
+        };
+        v.setImageResource(drawableRes);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setBackground(roundRectBorder(fill, M3Theme.outlineVariant(c), dp(c, 1), dp(c, radiusDp)));
+        v.setClipToOutline(true);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+
     // -------------------------------------------------------------------------------- Motion
     /**
      * MD3 motion for views that appear, disappear or change size inside group: enter with emphasized-decelerate (400ms), exit with
