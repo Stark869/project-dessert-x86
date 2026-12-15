@@ -1902,3 +1902,4 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     sensors: wiring a detected sensor into it is the next step, once a tester's camera.txt shows the media graph.
   - *Firmware:* ipu6ep_fw.bin, ipu6epadln_fw.bin, ipu6epmtl_fw.bin (same bins commit; FIRMWARE_SOURCE.txt) added to usb/firmware
     and the publish tree, so the kernel's IPU driver can start on Alder/Raptor/Meteor Lake.
+- 2026-12-15 Public camera pack published (owner's go): release `camera-pack-7ccab62-30e8766` (not "latest"; the update feed is untouched), dessert-ipu6-camera-pack-7ccab62-30e8766.tar sha256 25167d73…, download checked against it. Scanned before upload: no personal data (only Intel's own build paths in their static library, a tz author in Debian's glibc notice).
