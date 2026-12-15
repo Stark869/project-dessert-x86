@@ -17,7 +17,8 @@ import org.dessert86.updater.core.Feed;
  */
 public class CheckJob extends JobService {
     static final int JOB_BOOT = 1, JOB_DAILY = 2, JOB_CLEANUP = 3, JOB_REPORT = 4, JOB_REPORT_PERIODIC = 5;
-    private volatile Thread worker;
+    /** One thread per running job: the report jobs can run next to the update check, and onStopJob stops the right one. */
+    private final java.util.Map<Integer, Thread> workers = new java.util.concurrent.ConcurrentHashMap<>();
 
     static void schedule(Context c, boolean atBoot) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -57,7 +58,7 @@ public class CheckJob extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        worker = new Thread(() -> {
+        Thread worker = new Thread(() -> {
             if (params.getJobId() == JOB_CLEANUP) {
                 try {
                     String r = Updater.cleanupAfterCommit(this);
@@ -84,13 +85,14 @@ public class CheckJob extends JobService {
             }
             jobFinished(params, false);
         });
+        workers.put(params.getJobId(), worker);   // a finished job's thread left here is harmless to interrupt
         worker.start();
         return true;
     }
 
     @Override
     public boolean onStopJob(JobParameters params) {
-        Thread w = worker;
+        Thread w = workers.remove(params.getJobId());
         if (w != null) w.interrupt();
         return true;
     }

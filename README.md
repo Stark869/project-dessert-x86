@@ -143,7 +143,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 - **From the stick:** boot it, choose **2**, then **1 (Update)**. Apps and data are kept, and the logs of the last boots are
   copied to the stick.
 - **Error reports:** if you agree (Dessert Toolbox asks once), crashes of Project Dessert itself are sent to the maintainer
-  automatically. The reports are encrypted, and crashes of your own apps are never sent. You can turn it off in Settings.
+  automatically. The reports are encrypted, and crashes of your own apps never cause a report. You can turn it off in Settings.
 
 ---
 

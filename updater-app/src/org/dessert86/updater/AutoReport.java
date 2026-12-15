@@ -36,9 +36,13 @@ final class AutoReport {
         CheckJob.scheduleReports(c, true);
     }
 
-    static void disable(Context c) {
+    /** The owner said no: nothing more is sent, not even a report collected before. */
+    static synchronized void disable(Context c) {
         Prefs.setAutoReports(c, false, 0);
         CheckJob.scheduleReports(c, false);
+        File dir = new File(c.getFilesDir(), "auto");
+        new File(dir, "pending.enc").delete();
+        new File(dir, "pending.meta").delete();
     }
 
     /** "Sent reports" for Settings, newest first: date · title · status. */
@@ -57,7 +61,8 @@ final class AutoReport {
         return sb.length() == 0 ? "None yet" : sb.toString();
     }
 
-    static void run(Context c) throws Exception {
+    /** synchronized: the boot job and the 6-hour job can overlap, and both use pending.enc and the sent log. */
+    static synchronized void run(Context c) throws Exception {
         if (!Boolean.TRUE.equals(Prefs.autoReports(c))) return;
         File dir = new File(c.getFilesDir(), "auto");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot make " + dir);
@@ -93,7 +98,7 @@ final class AutoReport {
         String desc = "Automatic error report\nkind: " + f.kind + "\nboot: " + f.boot + "\ntitle: " + f.title + "\n";
         String reportId = null;
         for (int boots = 2; ; boots = 1) {
-            Report.Collected k = Report.collect(c, desc, boots, null);
+            Report.Collected k = Report.collect(c, desc, boots, f.boot, null);
             try (InputStream in = new FileInputStream(k.tgz); OutputStream o = new FileOutputStream(enc)) {
                 ReportCrypto.encrypt(in, o, info.reportPub);
             } finally {

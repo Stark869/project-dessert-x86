@@ -2,7 +2,7 @@
 // Dessert Toolbox POSTs an encrypted report (only the maintainer's key opens it) with a few clear X-Dessert-* headers. The relay
 // checks it, keeps the file as a release asset in the private reports repository and opens or comments on one issue per signature.
 // The only secret, GITHUB_TOKEN (fine-grained: that repository only, Contents + Issues read/write), is a Worker secret, never here.
-// Bindings (wrangler.toml): REPO (var), RELAY (KV: rate limits and per-signature state). Tests: tools/test_report_relay.sh.
+// Bindings (wrangler.toml): REPO (var), RELAY (KV: per-signature state), LIMITER (Durable Object RelayLimiter: rate limits). Tests: tools/test_report_relay.sh.
 
 const MAGIC = 'dessert86-report-encrypted 1\n';
 const MIN_BYTES = MAGIC.length + 384 + 16 + 32;
@@ -25,9 +25,33 @@ const pad = (n) => String(n).padStart(2, '0');
 
 class GitHubError extends Error {}
 
-async function counter(kv, key, ttl) {
-  const n = parseInt((await kv.get(key)) || '0', 10);
-  return { n, bump: () => kv.put(key, String(n + 1), { expirationTtl: ttl }) };
+// The rate limits, in one Durable Object: it takes one request at a time (here also a promise chain), so parallel uploads cannot
+// read the same count the way they could with KV. Counts live in memory; an evicted (idle) object starts again from zero.
+// An IP over its own limit is refused before it touches the day's budget.
+export class RelayLimiter {
+  constructor(state, env) { this.counts = new Map(); this.queue = Promise.resolve(); }
+  take(ip, now) {
+    const d = new Date(now);
+    const day = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
+    const ipKey = `ip:${ip}:${day}${pad(d.getUTCHours())}`, dayKey = `day:${day}`;
+    for (const k of this.counts.keys()) if (!k.endsWith(day) && !k.includes(`:${day}`)) this.counts.delete(k);
+    const nIp = this.counts.get(ipKey) || 0, nDay = this.counts.get(dayKey) || 0;
+    if (nIp >= PER_IP_HOUR || nDay >= PER_DAY) return false;
+    this.counts.set(ipKey, nIp + 1);
+    this.counts.set(dayKey, nDay + 1);
+    return true;
+  }
+  async fetch(request) {
+    const { ip, now } = await request.json();
+    const ok = await (this.queue = this.queue.then(() => this.take(String(ip), Number(now))));
+    return new Response(JSON.stringify({ ok }), { headers: { 'Content-Type': 'application/json' } });
+  }
+}
+
+async function allowed(env, ip, now) {
+  const stub = env.LIMITER.get(env.LIMITER.idFromName('limits'));
+  const r = await stub.fetch('https://limiter/', { method: 'POST', body: JSON.stringify({ ip, now }) });
+  return (await r.json()).ok === true;
 }
 
 export async function handle(request, env, gh, now = Date.now()) {
@@ -44,14 +68,11 @@ export async function handle(request, env, gh, now = Date.now()) {
   if (buf.byteLength > MAX_BYTES) return answer(413, { error: 'too big' });
   if (buf.byteLength < MIN_BYTES || new TextDecoder().decode(buf.subarray(0, MAGIC.length)) !== MAGIC) return answer(400, { error: 'not a report' });
 
+  if (!env.LIMITER) return answer(503, { error: 'relay not set up (no LIMITER binding)' });
   const d = new Date(now);
   const day = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  const perIp = await counter(env.RELAY, `ip:${ip}:${day}${pad(d.getUTCHours())}`, 7200);
-  const perDay = await counter(env.RELAY, `day:${day}`, 172800);
-  if (perIp.n >= PER_IP_HOUR || perDay.n >= PER_DAY) return answer(429, { error: 'too many reports, try later' });
-  await perIp.bump();
-  await perDay.bump();
+  if (!(await allowed(env, ip, now))) return answer(429, { error: 'too many reports, try later' });
 
   const seq = parseInt(f.seq, 10);
   const sigKey = `sig:${f.sig}`;

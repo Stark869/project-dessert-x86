@@ -10,3 +10,12 @@ REPO = "Stark869/dessert-reports"
 [[kv_namespaces]]
 binding = "RELAY"
 id = "SET-AT-SETUP"
+
+# the rate limits (RelayLimiter in worker.js): one SQLite-backed Durable Object (free plan)
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "RelayLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayLimiter"]

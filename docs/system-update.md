@@ -174,9 +174,11 @@ Design: `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.
   Error reports has the switch and the **Sent reports** list (the last 20: date, what crashed, sent / waiting / not sent).
 * **What counts:** crashes of our processes only (`crash.txt`: Java FATAL EXCEPTION, native crashes), kernel oopses and panics
   (`pstore-prev/`), and boots that never reached `sys.boot_completed`. `hook.sh` writes `logs/boot-N/boot-completed` at that point.
-  Only boots from the one the owner said yes in are scanned (`sysupdate.sh errors G --since N`). Crashes of apps the user installed
-  (`pm path` outside the system partitions) are never sent.
-* **What is sent:** the Bug report card's report, encrypted with `dessert/report.pub`. Only these travel unencrypted:
+  Only boots from the one the owner last said yes in, and of those the newest 3, are scanned (`sysupdate.sh errors G --since N`).
+  Crashes of apps the user installed (`pm path` outside the system partitions) never cause a report. An app process (uid 10000
+  and up) counts only by its package. A kernel dump split over several pstore records is one error per boot.
+* **What is sent:** the Bug report card's report, encrypted with `dessert/report.pub`. It holds the error's own boot and the one
+  before it (`report --last N`). Only these travel unencrypted:
   * a signature (sha256 of kind and title)
   * a title made only of fixed parts (process, exception class or signal, top frame; never a message)
   * the update number, the Google build, the laptop model and the report id

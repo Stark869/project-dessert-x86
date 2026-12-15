@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
             askCard.addView(M3.body(this, "When something in Project Dessert x86 crashes, Dessert Toolbox can send a report to the maintainer "
                     + "by itself. The report holds this laptop's recent logs, with serial numbers, Wi-Fi names, accounts and e-mail addresses "
                     + "removed, and is encrypted so only the maintainer can read it. Sent with it, not encrypted: what crashed, the update "
-                    + "number, the Googlebook OS build and the laptop model. Crashes of apps you installed are never sent. You can change "
+                    + "number, the Googlebook OS build and the laptop model. Crashes of apps you installed never cause a report. You can change "
                     + "this in Settings."));
             final TextView askStatus = M3.bodySmall(this, "");
             askCard.addView(askStatus);

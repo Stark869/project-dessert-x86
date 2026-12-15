@@ -23,7 +23,7 @@ G=$T/dessert; L=$G/logs
 mkdir -p "$L/boot-4" "$L/boot-5" "$L/boot-6/pstore-prev"
 printf 'MODEL=auto\nREPORT_URL=https://relay.example/\n' > "$G/dessert.cfg"
 # a fake pm: only the bank app is installed from the Play Store
-printf '#!/bin/sh\ncase "$2" in com.example.bank) echo package:/data/app/~~x/com.example.bank-1/base.apk;; com.vendor.tool) echo package:/product/app/Tool/Tool.apk;; esac\n' > "$T/pm"
+printf '#!/bin/sh\necho "$2" >> "${0%%/*}/pm.log"\ncase "$2" in com.example.bank) echo package:/data/app/~~x/com.example.bank-1/base.apk;; com.vendor.tool) echo package:/product/app/Tool/Tool.apk;; esac\n' > "$T/pm"
 chmod +x "$T/pm"; export SU_PM=$T/pm
 # boot 4: started (kmsg.log) and never reached boot_completed
 echo 'Linux version 6.18 #76' > "$L/boot-4/kmsg.log"
@@ -52,11 +52,13 @@ nv() { # PID UID NAME SIGLINE FRAME...
   nv 51 0 /system/bin/surfaceflinger 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0' \
     '/apex/com.android.runtime/lib64/bionic/libc.so (abort+177)' '/system/lib64/libgui.so (android::Foo::bar(int, char const*)+12)'
   nv 52 10123 com.example.bank 'signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------' '/data/app/~~x/com.example.bank-1/lib/x86_64/libz.so (zz+1)'
+  nv 53 10124 /system/bin/app_process64 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0' '/data/app/~~y/com.example.game-2/lib/x86_64/libq.so (qq+1)'
   printf '\000\000\000\000garbage\000\n'
   printf '12-15 07:51:01.725  1400  1400 E AndroidRuntime: FATAL EXCEPTION: main\n'
 } > "$L/boot-5/crash.txt"
 # boot 6 (current): a kernel oops kept by pstore from boot 5's end
 printf '<4>[  12.3] BUG: kernel NULL pointer dereference, address: 0000000000000008\n<4>[  12.3] RIP: 0010:i915_gem_foo+0x12/0x40 [i915]\n' > "$L/boot-6/pstore-prev/dmesg-efi-17000000010"
+printf '<6>[  12.2] usb 1-1: new device\n' > "$L/boot-6/pstore-prev/dmesg-efi-17000000020"
 echo 'Linux version 6.18 #76' > "$L/boot-6/kmsg.log"
 
 ER() { "$BB" sh "$ROOT/usb/sysupdate.sh" errors "$G" "$@"; }
@@ -74,7 +76,15 @@ check "errors: NULs and a truncated block give no bad line" "[ \$(grep -c '^erro
 check "errors: --since 5 leaves boot 4 out" "! grep -q 'boot=4' '$T/since5' && grep -q 'boot=5' '$T/since5'"
 _s=$(printf 'boot|boot did not finish' | sha256sum | cut -c1-12)
 check "errors: sig is sha256(kind|title) first 12 hex" "grep -qx 'error boot=4 kind=boot sig=$_s title=boot did not finish' '$T/all'"
-check "errors: the same error has the same sig in another boot" "mkdir -p '$L/boot-3' && echo x > '$L/boot-3/kmsg.log' && ER --since 3 | grep -qx 'error boot=3 kind=boot sig=$_s title=boot did not finish'"
+check "errors: an app-uid process with a system path is judged by its package" "! grep -q 'app_process64\|libq' '$T/all'"
+check "errors: one kernel line per boot (a dump split over pstore records)" "[ \$(grep -c 'kind=kernel' '$T/all') = 1 ]"
+check "errors: pm is asked once per package in a run" ": > '$T/pm.log' && ER >/dev/null && [ \$(grep -cx com.example.bank '$T/pm.log') = 1 ]"
+check "errors: only the newest 3 boots are scanned" "mkdir -p '$L/boot-3' && echo x > '$L/boot-3/kmsg.log' && ! ER --since 0 | grep -q 'boot=3' && rm -r '$L/boot-3'"
+# the report a sent error carries holds that error's boot: --last N = the newest boot to include
+RP() { SU_PI=$T/rp SU_DMESG=true "$BB" sh "$ROOT/usb/sysupdate.sh" report "$G" "$T/ro" --desc "$T/desc" --id-file "$T/rid" "$@"; }
+mkdir -p "$T/rp" "$T/ro"; echo 'Automatic error report' > "$T/desc"
+check "report: --last 5 takes boots 4 and 5, not the newest" "RP --last 5 > '$T/rp1' 2>&1 && mkdir -p '$T/rx' && tar -C '$T/rx' -xzf '$T/ro'/*.tar.gz && [ -d \$(echo '$T/rx'/dessert86-report-*)/logs/boot-5 ] && [ -d \$(echo '$T/rx'/dessert86-report-*)/logs/boot-4 ] && [ ! -e \$(echo '$T/rx'/dessert86-report-*)/logs/boot-6 ] && grep -q 'boots: \[boot-5 (previous), boot-4 (previous)\]' '$T/rx'/dessert86-report-*/REPORT.md"
+check "report: the request takes last N" "grep -q \"s/^last \" '$ROOT/usb/sysupdate.sh' && grep -q -- '--last \"\$_rlast\"' '$ROOT/usb/sysupdate.sh'"
 check "errors: no stderr noise" "[ ! -s '$T/all.err' ] && [ ! -s '$T/init.err' ]"
 check "errors: REPORT_URL=off and no dessert.cfg" "printf 'REPORT_URL=off\r\n' > '$G/dessert.cfg' && ER --init | grep -qx 'report_url=off' && rm '$G/dessert.cfg' && ER --init | grep -qx 'report_url='"
 check "errors: is a request action (since, init)" "grep -q '^    errors)' '$ROOT/usb/sysupdate.sh' && grep -q \"s/^since \" '$ROOT/usb/sysupdate.sh' && grep -q \"s/^init \" '$ROOT/usb/sysupdate.sh'"

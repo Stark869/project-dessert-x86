@@ -51,8 +51,8 @@ final class Report {
         String id, baseName;
     }
 
-    /** Collects the last BOOTS (1 or 2) boots' logs with this description. The caller deletes tgz. */
-    static Collected collect(Context c, String description, int boots, Root.Listener l) throws Exception {
+    /** Collects BOOTS (1 or 2) boots' logs with this description, the newest being lastBoot (0: the running one). The caller deletes tgz. */
+    static Collected collect(Context c, String description, int boots, int lastBoot, Root.Listener l) throws Exception {
         File dir = c.getFilesDir();
         File desc = new File(dir, "report-desc.txt");
         try (FileOutputStream f = new FileOutputStream(desc)) {
@@ -63,6 +63,7 @@ final class Report {
         try {
             Map<String, String> extra = new java.util.HashMap<>();
             extra.put("boots", boots == 1 ? "1" : "2");
+            if (lastBoot > 0) extra.put("last", Integer.toString(lastBoot));
             r = Root.call(c, "report", extra, l);
         } finally {
             desc.delete();
@@ -82,7 +83,7 @@ final class Report {
     static Made make(Context c, Updater.Info info, String description, Root.Listener l) throws Exception {
         if (!info.hasReportKey()) throw new Exception("This system has no report key (dessert/report.pub), so reports cannot be encrypted. "
                 + "Update Project Dessert x86 first.");
-        Collected k = collect(c, description, 2, l);
+        Collected k = collect(c, description, 2, 0, l);
         File tgz = k.tgz;
         Made made = new Made();
         made.id = k.id;

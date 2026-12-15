@@ -45,11 +45,12 @@ final class Prefs {
     static final String AUTO_REPORTS = "auto_reports", REPORTS_SINCE = "reports_since", REPORTS_SENT_LOG = "reports_sent_log",
             REPORTS_HISTORY = "reports_history";
     static Boolean autoReports(Context c) { return get(c).contains(AUTO_REPORTS) ? get(c).getBoolean(AUTO_REPORTS, false) : null; }
-    /** sinceBoot: the boot the owner said yes in; only that boot and later ones are scanned. */
+    /** sinceBoot: the boot the owner said yes in (every time they do); only that boot and later ones are scanned. */
     static void setAutoReports(Context c, boolean on, int sinceBoot) {
         SharedPreferences.Editor e = get(c).edit().putBoolean(AUTO_REPORTS, on);
-        if (on && sinceBoot > 0 && !get(c).contains(REPORTS_SINCE)) e.putInt(REPORTS_SINCE, sinceBoot);
-        e.apply();
+        if (on && sinceBoot > 0) e.putInt(REPORTS_SINCE, sinceBoot);
+        if (!on) e.remove(REPORTS_SINCE);
+        e.commit();
     }
     static int reportsSince(Context c) { return get(c).getInt(REPORTS_SINCE, 0); }
     /** "Sent reports" in Settings: the newest 20 lines, millis TAB status TAB title, newest last. */

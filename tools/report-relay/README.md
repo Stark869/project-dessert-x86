@@ -7,7 +7,7 @@ A Cloudflare Worker that receives the automatic error reports sent by Dessert To
   - Keeps the file as a release asset (release `reports-YYYY-MM`), only the first 5 per signature and update.
   - Opens one issue per signature, with labels `auto`, `kind-…` and `sig-…`. Later reports of the same error add a comment.
   - Reopens a closed issue only for a newer update.
-- **Limits:** 5 reports per IP per hour, 200 per day overall. Bodies over 8 MiB are refused, and so is anything that isn't a report.
+- **Limits:** 5 reports per IP per hour, 200 per day overall, counted in one Durable Object (`RelayLimiter`) so parallel uploads cannot slip past. Bodies over 8 MiB are refused, and so is anything that isn't a report.
 - **Free plan:** it fits Cloudflare's free plan (Workers and KV).
 
 ## Setup (once)

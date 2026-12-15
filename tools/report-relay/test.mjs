@@ -1,7 +1,7 @@
 // Tests of the error report relay (worker.js) with a fake GitHub and a fake KV: node --test tools/report-relay/test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handle } from './worker.js';
+import { handle, RelayLimiter } from './worker.js';
 
 const MAGIC = 'dessert86-report-encrypted 1\n';
 function body(n = 1000) {
@@ -53,7 +53,12 @@ function github({ fail = false } = {}) {
   return { s, gh };
 }
 const NOW = Date.UTC(2026, 11, 15, 10, 30, 0);
-const env = () => ({ REPO: 'Stark869/dessert-reports', RELAY: kv() });
+// the Durable Object binding, routed to one RelayLimiter in this process
+function limiterBinding() {
+  const lim = new RelayLimiter({}, {});
+  return { idFromName: (n) => n, get: () => ({ fetch: (url, init) => lim.fetch(new Request(url, init)) }) };
+}
+const env = () => ({ REPO: 'Stark869/dessert-reports', RELAY: kv(), LIMITER: limiterBinding() });
 
 test('rejects GET', async () => {
   const { gh } = github();
@@ -141,4 +146,24 @@ test('GitHub 500 → 502, nothing counted against the signature', async () => {
   const { gh } = github({ fail: true }); const e = env();
   assert.equal((await handle(req(), e, gh, NOW)).status, 502);
   assert.equal(await e.RELAY.get('sig:ef5634663371'), null);
+});
+
+test('limiter: 10 parallel uploads from one IP, exactly 5 pass', async () => {
+  const { gh } = github(); const e = env();
+  const rs = await Promise.all(Array.from({ length: 10 }, () => handle(req(), e, gh, NOW)));
+  assert.equal(rs.filter((r) => r.status === 200).length, 5);
+  assert.equal(rs.filter((r) => r.status === 429).length, 5);
+});
+test('limiter: an IP over its limit does not use the day budget', async () => {
+  const lim = new RelayLimiter({}, {});
+  const take = async (ip) => (await (await lim.fetch(new Request('https://limiter/', { method: 'POST', body: JSON.stringify({ ip, now: NOW }) }))).json()).ok;
+  for (let i = 0; i < 50; i++) await take('203.0.113.9');
+  let ok = 0;
+  for (let i = 0; i < 195; i++) if (await take(`10.2.${i >> 8}.${i & 255}`)) ok++;
+  assert.equal(ok, 195);
+});
+test('limiter: no binding, no reports (fails closed)', async () => {
+  const { gh, s } = github();
+  assert.equal((await handle(req(), { REPO: 'x/y', RELAY: kv() }, gh, NOW)).status, 503);
+  assert.equal(s.calls.length, 0);
 });
