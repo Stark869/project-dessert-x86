@@ -202,7 +202,7 @@ Project Dessert x86 is free, and we aren't selling anything. If it's useful to y
 donate. A donation is a thank-you for the time and effort that goes into the project. It doesn't buy the software, support,
 features or anything from Google, and the project stays free whether you give or not.
 
-<p><a href="https://www.paypal.me/DavideAlferes"><b>Donate with PayPal</b></a></p>
+<p><a href="https://ko-fi.com/project_dessert"><b>Ko-fi</b></a> · <a href="https://www.paypal.me/DavideAlferes"><b>PayPal</b></a></p>
 
 ---
 
