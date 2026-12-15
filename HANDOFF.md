@@ -1760,3 +1760,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Windows mounted DESSERTSYS as D:* and wrote System Volume Information to it (the lab partition was hidden by hand). The
     installer now creates DESSERTSYS with GPT attribute 63 (no drive letter) in both layouts (checked with the stick's sfdisk
     2.42.3 on a scratch disk: attrs="GUID:63"); tools/install_dualboot.sh sets it with sgdisk -A.
+  - *New installer image* dist/Dessert86-20261215.img (sha256 ec72becf…), from d6c4643 (main 399c10b + this change), same
+    payloads and camera/debug settings as 20261214 plus SKIP_SETUP=0, the device name default (auto) and the rebuilt Phone Hub
+    jar. Checked read-only: BOOTX64.EFI 3cf05cfd… (#74) on both copies; install.sh, hook.sh, phonehub-tool.jar, device_name.sh,
+    the Toolbox APK, thermal and sensor HALs and the Intel camera pack equal their sources. To get Google's setup the laptop needs
+    an empty data partition: C:\Users\Public\dessert\Remove-Dessert-Install.ps1 (admin, typed NVMe serial; checks partitions 5
+    and 6 by GUID, label and size; dry run passed on the laptop) deletes DESSERTSYS and DESSERT_DATA only, then a fresh 1) Dual-Boot.
