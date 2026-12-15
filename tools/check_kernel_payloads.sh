@@ -10,7 +10,8 @@
 # Checks, against the kernel's own version string (bzImage setup header: "RELEASE (builder) #N ..."):
 #   modules/lib/modules/RELEASE/ exists, and its dessert-build-id is module_build_id.sh of this kernel and that tree;
 #   every kmod/**.ko (and ipu6hal/*.ko, the image-only camera pack) has vermagic RELEASE (out-of-tree modules: Bluetooth, volume keys, v4l2loopback, wwan, PSYS);
-#   every kmod/**.ko.kernel stamp (read by the camera script) says "RELEASE #N", and its .ko is in the set.
+#   every kmod/**.ko.kernel stamp (read by the camera script) says "RELEASE #N", and its .ko is in the set;
+#   kmod/kmod.kernel (tools/build_kmods.sh: CRCs checked against Module.symvers) names this kernel and lists every kmod .ko.
 # Prints one line per problem and exits 1 if there is any; prints "kernel payloads: ok (RELEASE #N, ...)" otherwise.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -63,6 +64,23 @@ while IFS="$(printf '\t')" read -r p s; do
   [ "$got" = "$WANT" ] || no "$p says '$got', the kernel is '$WANT': the device refuses that module (rebuild: tools/build_ipu6_psys.sh)"
   [ -n "$(src "${p%.kernel}")" ] || no "$p has no $(basename "${p%.kernel}") next to it in the set"
 done < "$T/st"
+
+# kmod/kmod.kernel (tools/build_kmods.sh): written only after every kmod .ko's symbol CRCs matched this kernel's
+# Module.symvers. The vermagic above cannot tell two builds of the same release apart (#76 and #78 are both 6.18.21-dessert-whl).
+if [ "$_nk" -gt 0 ] || [ -n "$(src kmod/kmod.kernel)" ]; then
+  _km=$(src kmod/kmod.kernel)
+  if [ -z "$_km" ]; then
+    no "kmod/kmod.kernel is missing: run tools/build_kmods.sh (it checks every kmod module against the kernel build)"
+  else
+    got=$(head -n 1 "$_km" | tr -d '\r')
+    [ "$got" = "$WANT" ] || no "kmod/kmod.kernel was written for '$got', the kernel is '$WANT': run tools/build_kmods.sh"
+    grep -E '^kmod/[^	]*\.ko	' "$T/list" | while IFS="$(printf '\t')" read -r p s; do
+      h=$(sha256sum < "$s" | cut -d' ' -f1)
+      grep -qxF "$h  $p" "$_km" || echo "$p is not the module tools/build_kmods.sh checked for this kernel (rebuild: tools/build_kmods.sh)"
+    done > "$T/kmbad"
+    if [ -s "$T/kmbad" ]; then sed 's/^/kernel payloads: /' "$T/kmbad"; bad=1; fi
+  fi
+fi
 
 [ $bad = 0 ] || exit 1
 echo "kernel payloads: ok ($WANT; module tree, $_nk out-of-tree modules, $_ns stamps)"

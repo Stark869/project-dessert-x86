@@ -87,7 +87,11 @@ cp /build/out/.config.new /build/out/.config
 /build/src/scripts/config --file /build/out/.config \\
   --set-str CMDLINE "\$(cat /host/kernel/isa_emu_patch/generic_cmdline.txt)" \\
   --set-str INITRAMFS_SOURCE ""
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null
+make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null 2> /tmp/olddefconfig.err || { cat /tmp/olddefconfig.err >&2; exit 1; }
+cat /tmp/olddefconfig.err >&2
+# A request the kernel refuses ("symbol value 'm' invalid for X": an on/off option asked for as a module) silently leaves X off:
+# Broadcom PCIe/USB Wi-Fi and the whole ChromeOS menu were off that way until kernel #78. Stop instead.
+if grep -q "invalid for" /tmp/olddefconfig.err; then echo "ERROR: configure_whl.py asks for values the kernel refuses (above)" >&2; exit 1; fi
 
 # 3. the kernel and the modules
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage modules
@@ -126,21 +130,13 @@ for m in btusb btintel btrtl; do
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
 EOF
-# 6. Intel's PSYS driver (usb/kmod/intel-ipu6-psys.ko + .kernel stamp) is tied to this exact build: the camera script
-# refuses a stamp from another build, and the Intel camera HAL silently fell back on kernel #76 (2026-12-15). Rebuild it
-# here, so a kernel never ships without it. Needs the Intel checkout (tools/build_ipu6_psys.sh); without it, say so loudly.
-IPU6_DRIVERS=${IPU6_DRIVERS:-$ROOT/build/intel/ipu6-drivers}
-if [ -d "$IPU6_DRIVERS/drivers" ]; then
-  sh "$ROOT/tools/build_ipu6_psys.sh" "$IPU6_DRIVERS" "$ROOT/usb/kmod/intel-ipu6-psys.ko" > /dev/null \
-    || { echo "ERROR: the PSYS driver did not build for this kernel (tools/build_ipu6_psys.sh)" >&2; exit 1; }
-  echo "PSYS driver: usb/kmod/intel-ipu6-psys.ko for $(cat "$ROOT/usb/kmod/intel-ipu6-psys.ko.kernel")"
-  for _p in "$ROOT/build/ipu6hal-pack" "$ROOT/build/image-usb/ipu6hal"; do
-    [ -d "$_p" ] && cp "$ROOT/usb/kmod/intel-ipu6-psys.ko" "$ROOT/usb/kmod/intel-ipu6-psys.ko.kernel" "$_p/"
-  done
-else
-  echo "WARNING: no Intel ipu6-drivers checkout at $IPU6_DRIVERS: usb/kmod/intel-ipu6-psys.ko was NOT rebuilt;"
-  echo "         tools/check_kernel_payloads.sh (run by every update and image build) will refuse this kernel until it is."
-fi
+# 6. Every out-of-tree module in usb/kmod is tied to this exact build (vermagic, symbol CRCs, the PSYS .kernel stamp the camera
+# script reads): rebuild them all, check their CRCs against Module.symvers and record that in usb/kmod/kmod.kernel. Kernel #76
+# shipped with a stale PSYS stamp (Intel camera HAL off) and #78 first came out with #76's v4l2loopback/volume-key/modem modules.
+sh "$ROOT/tools/build_kmods.sh" || { echo "ERROR: the out-of-tree modules do not match this kernel (tools/build_kmods.sh)" >&2; exit 1; }
+for _p in "$ROOT/build/ipu6hal-pack" "$ROOT/build/image-usb/ipu6hal"; do
+  [ -d "$_p" ] && cp "$ROOT/usb/kmod/intel-ipu6-psys.ko" "$ROOT/usb/kmod/intel-ipu6-psys.ko.kernel" "$_p/"
+done
 sh "$ROOT/tools/check_kernel_payloads.sh" "$ROOT/usb/out/BOOTX64.EFI" "$ROOT/usb" || echo "WARNING: usb/ is not ready to ship with this kernel (above)"
 echo "kernel: usb/out/BOOTX64.EFI ($(wc -c < "$ROOT/usb/out/BOOTX64.EFI" | tr -d " ") bytes)"
 echo "modules: $(find "$ROOT/usb/modules" -name '*.ko' | wc -l) in usb/modules/"
