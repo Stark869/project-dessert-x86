@@ -1813,3 +1813,20 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   unconditionally; here the user's choice is copied. To check on the laptop: `phonehub-fix.txt` `1b.` line (if it says
   value '' the consent is not stored there and this does nothing), then whether Night Light's sunset schedule switches on.
   Tests: `test_firmware_lockdown.sh` (44), `test_phonehub_fix.sh`.
+- 2026-12-15 **Upstream's other-laptop fixes ported (host-tested; kernel build below; NOT on any laptop yet).** Dessert started from
+  lab 90 (a 7320 build), so upstream main's work for other laptops from 2026-11-24 to 12-08 was missing. Compared by content
+  after the gbos→dessert rename (`docs/audit-2026-12-15.md` in the upstream checkout). Ported: ADX emulation for Haswell
+  (upstream 06ec147; `isa-emu/test_core.c` 213385 checks pass); `kernel/surface` (Surface Pro 4-7/Book/Laptop 1-3 Wi-Fi
+  quirks and IPTS), `kernel/max98390` (Galaxy Book4/5 speakers), AMD eDP sRGB, Infinix INBOOK X3 quirk, Speakup bound, and
+  the config options lab had dropped (SND_HDA_RECONFIG/HWDEP, so `HDA_PINS` works again; AMD ACP DMIC; CS35L41 SPI;
+  serial-multi-instantiate; Elantech PS/2; AMD_PMC; RNDIS). Already in Dessert in its own form (checked, nothing done):
+  Surface iptsd scripts and configs, audio volmax/gen_config/mixer (upstream's own test_audio_config passes on Dessert),
+  RADV animations, native-bridge choice, sof-ace-tplg copies, mrvl firmware. Left out on purpose: `DEVICE_SERIAL=auto`
+  (puts the real DMI serial in ro.serialno: a privacy choice) and `DEVICE_MODEL=auto`; upstream's Intel camera HAL options
+  (Dessert uses libcamera). Also: three third-party repository names that the rebrand had renamed are back, and
+  `test_gpu_select.sh` passes again (it ran with set -u and never set DEVICE_SERIAL).
+  **Kernel #76 built** from this tree (worktree, `CLANG_DIR=/build/inputs/clang-r584948b`: the volume has r584948b, the script
+  defaults to r584948c): all five patch sets applied, every new option in `.config`, 489 modules. `run_isa_qemu.py` (now
+  upstream's version, counts t.c's checks and takes a CPU model): 19/19 on Skylake-Client and on Haswell (ADCX/ADOX
+  emulated). The repo's `usb/out/BOOTX64.EFI` and `usb/modules` were NOT replaced: shipping #76 needs a 7320 boot test first
+  (new module tree, SND_HDA_HWDEP/RECONFIG, PS/2 options built in).
