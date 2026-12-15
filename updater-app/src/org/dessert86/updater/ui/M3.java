@@ -265,6 +265,14 @@ public final class M3 {
      * and cropped to the middle.
      */
     public static ImageView banner(Context c, int drawableRes, float aspect, int radiusDp, int maxHeightDp) {
+        return banner(c, drawableRes, aspect, radiusDp, maxHeightDp, 0.5f);
+    }
+
+    /**
+     * As above, but the crop keeps the picture's row at focusY (0 = top, 1 = bottom) in the middle of the banner when
+     * it can, so text that sits off-centre in the picture is not cut.
+     */
+    public static ImageView banner(Context c, int drawableRes, float aspect, int radiusDp, int maxHeightDp, float focusY) {
         ImageView v = new ImageView(c) {
             @Override
             protected void onMeasure(int w, int h) {
@@ -273,9 +281,26 @@ public final class M3 {
                 if (maxHeightDp > 0) desiredH = Math.min(desiredH, dp(c, maxHeightDp));
                 setMeasuredDimension(width, desiredH);
             }
+
+            @Override
+            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                super.onSizeChanged(w, h, oldw, oldh);
+                android.graphics.drawable.Drawable d = getDrawable();
+                if (d == null || w == 0 || h == 0) return;
+                int dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
+                if (dw <= 0 || dh <= 0) return;
+                float scale = Math.max((float) w / dw, (float) h / dh);
+                float dx = (w - dw * scale) / 2f;
+                float dy = h / 2f - focusY * dh * scale;
+                dy = Math.max(h - dh * scale, Math.min(0f, dy));
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.setScale(scale, scale);
+                m.postTranslate(Math.round(dx), Math.round(dy));
+                setImageMatrix(m);
+            }
         };
         v.setImageResource(drawableRes);
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.setScaleType(ImageView.ScaleType.MATRIX);
         v.setBackground(roundRectBorder(M3Theme.surfaceContainerLow(c), M3Theme.outlineVariant(c), dp(c, 1), dp(c, radiusDp)));
         v.setClipToOutline(true);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
