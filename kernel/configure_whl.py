@@ -78,7 +78,10 @@ _m('MWIFIEX', 'MWIFIEX_PCIE', 'MWIFIEX_USB', 'MWIFIEX_SDIO')
 _m('IWLDVM', 'RTW88', 'RTW88_PCI', 'RTW88_8822BE', 'RTW88_8822CE', 'RTW88_8723DE', 'RTW88_8821CE',
    'RTW89', 'RTW89_PCI', 'RTW89_8852AE', 'RTW89_8852BE', 'RTW89_8852BTE', 'RTW89_8852CE', 'RTW89_8851BE', 'RTW89_8922AE',
    'MT76_CORE', 'MT7921E', 'MT7921U', 'MT7925E', 'MT7615E', 'MT76x2E',
-   'ATH10K', 'ATH10K_PCI', 'ATH11K', 'ATH11K_PCI', 'ATH12K', 'BRCMFMAC', 'BRCMFMAC_PCIE', 'BRCMFMAC_USB')
+   'ATH10K', 'ATH10K_PCI', 'ATH11K', 'ATH11K_PCI', 'ATH12K', 'BRCMFMAC')
+# The bus back-ends are on/off options inside brcmfmac: 'm' was refused ("symbol value 'm' invalid"), so through kernel #76
+# brcmfmac drove no PCIe or USB card at all (audit 2026-12-15).
+_y('BRCMFMAC_PCIE', 'BRCMFMAC_USB')
 # Bluetooth (USB btusb covers Intel/Realtek/MediaTek/Qualcomm/Broadcom; Intel 8087:* on USB, newer on PCIe).
 _m('BT_INTEL', 'BT_RTL', 'BT_MTK', 'BT_QCA', 'BT_BCM', 'BT_INTEL_PCIE', 'BT_HCIBTUSB')
 _y('BT_HCIBTUSB_BCM', 'BT_HCIBTUSB_MTK', 'BT_HCIBTUSB_RTL', 'BT_HCIBTUSB_INTEL')
@@ -133,7 +136,7 @@ _m('SURFACE_KBD')
 # to the installer until this root-port driver is in the kernel (HP 14s-dq2509TU, Core i3-1115G4, 8086:9a0b).
 _y('VMD')
 # Laptop platform drivers (hotkeys, rfkill, fan/thermal, battery thresholds). The vendor menus gate the drivers.
-_y('X86_PLATFORM_DEVICES', 'X86_PLATFORM_DRIVERS_DELL', 'X86_PLATFORM_DRIVERS_HP', 'ACPI_VIDEO', 'RFKILL_INPUT')
+_y('X86_PLATFORM_DEVICES', 'X86_PLATFORM_DRIVERS_DELL', 'X86_PLATFORM_DRIVERS_HP', 'ACPI_VIDEO')
 # INTEL_PMC_CORE (s2idle/S0ix residency and the substate blockers in debugfs) depends on INTEL_PMT_TELEMETRY, which depends on
 # INTEL_VSEC: with VSEC off all three were silently dropped (kernel #64 had no pmc_core; Latitude 7320 sleep work, 2026-11-29).
 _m('INTEL_VSEC', 'INTEL_PMT_TELEMETRY', 'INTEL_PMT_CLASS')
@@ -149,7 +152,9 @@ _m('DELL_LAPTOP', 'DELL_WMI', 'DELL_SMBIOS', 'DELL_WMI_DESCRIPTOR', 'THINKPAD_AC
    'ASUS_WMI', 'ASUS_NB_WMI', 'ACER_WMI', 'SAMSUNG_LAPTOP', 'MSI_WMI', 'TOSHIBA_ACPI', 'SONY_LAPTOP',
    'FUJITSU_LAPTOP', 'PANASONIC_LAPTOP', 'LG_LAPTOP', 'INTEL_HID_EVENT', 'INTEL_VBTN', 'INTEL_WMI_SBL_FW_UPDATE',
    'INTEL_PMC_CORE', 'INT3400_THERMAL', 'INT340X_THERMAL', 'INTEL_RAPL', 'X86_PKG_TEMP_THERMAL', 'WMI',
-   'CHROME_PLATFORMS', 'ACPI_WMI', 'RFKILL_INPUT')
+   'ACPI_WMI')
+# RFKILL_INPUT stays off on purpose: with it the kernel itself blocks every radio on the airplane key, and Android, which does
+# not watch rfkill, would keep showing Wi-Fi connected on a dead radio. (It was requested as 'm', which the kernel refused.)
 # AMD s2idle: without amd_pmc the SoC never reaches S0i3 during suspend (amdgpu logs "Power consumption will be higher as the kernel
 # has not been compiled with CONFIG_AMD_PMC", ~40% battery overnight; issue 51). Binds by ACPI id (AMDI0005..) through coldplug.
 # AMD_PMF is left out: it needs AMDTEE + AMD_SFH_HID and is not required for S0i3.
@@ -207,6 +212,38 @@ _m('SND_AMD_ACP_CONFIG', 'SND_SOC_AMD_RENOIR', 'SND_SOC_AMD_RENOIR_MACH', 'SND_S
    'SND_SOC_AMD_ACP_COMMON', 'SND_SOC_AMD_ACP_PCI', 'SND_AMD_ASOC_RENOIR', 'SND_AMD_ASOC_REMBRANDT', 'SND_AMD_ASOC_ACP63',
    'SND_AMD_ASOC_ACP70', 'SND_SOC_AMD_LEGACY_MACH')
 
+# ---- Intel 8th gen and newer: drivers missing through kernel #76 (docs/kernel-driver-audit-2026-12-15.md) ----
+# ChromeOS hardware (converted Chromebooks, MrChromebox firmware): the menu is an on/off option; 'm' was refused, so all of it was off.
+_y('CHROME_PLATFORMS')
+_m('CROS_EC', 'CROS_EC_LPC', 'CHROMEOS_LAPTOP', 'CROS_KBD_LED_BACKLIGHT', 'CHROMEOS_TBMC', 'CROS_EC_CHARDEV', 'HID_GOOGLE_HAMMER')
+# 1. Webcam sensors and lens motors of 11th-14th gen laptops (ACPI ids INT3474, OVTIDB10, INT3537, SONY319A, ...). Driver only:
+#    Android still needs the camera bridge/libcamera setup per sensor.
+_m('VIDEO_OV01A10', 'VIDEO_OV02C10', 'VIDEO_OV02E10', 'VIDEO_OV2740', 'VIDEO_OV13B10', 'VIDEO_OV08X40', 'VIDEO_OV5670',
+   'VIDEO_OV9734', 'VIDEO_OV7251', 'VIDEO_HI556', 'VIDEO_HI846', 'VIDEO_HI847', 'VIDEO_IMX208', 'VIDEO_IMX258',
+   'VIDEO_IMX319', 'VIDEO_IMX355', 'VIDEO_GC08A3', 'VIDEO_DW9719', 'VIDEO_DW9768', 'VIDEO_IPU3_CIO2')
+# 2. Meteor Lake / Arrow Lake cameras: the sensor sits behind Intel's visual sensing controller (MEI over SPI) and the
+#    La Jolla Cove USB bridge (GPIO/I2C/SPI).
+_m('USB_LJCA', 'GPIO_LJCA', 'I2C_LJCA', 'SPI_LJCA', 'INTEL_MEI_VSC_HW', 'INTEL_MEI_VSC', 'INTEL_VSC')
+# 3. Graphics security controller: HuC (hardware video decode) authentication on Meteor Lake and newer, Arc PXP.
+_m('INTEL_MEI_GSC', 'INTEL_MEI_GSC_PROXY', 'INTEL_MEI_PXP')
+# 4. Thermal and power: hybrid-core feedback, TCC offset, uncore frequency, DPTF participants, per-core temperatures.
+_y('ACPI_DPTF', 'INTEL_HFI_THERMAL')
+_m('DPTF_POWER', 'DPTF_PCH_FIVR', 'INT3406_THERMAL', 'INTEL_TCC_COOLING', 'INTEL_UNCORE_FREQ_CONTROL', 'INTEL_POWERCLAMP',
+   'SENSORS_CORETEMP', 'INTEL_TPMI', 'INTEL_RAPL_TPMI', 'INTEL_UNCORE_FREQ_CONTROL_TPMI')
+# 5. Laptop keys, tablet mode and extras (upstream issues 9, 20, 31/32, 58).
+_m('FUJITSU_TABLET', 'LENOVO_YMC', 'LENOVO_WMI_CAMERA', 'LENOVO_WMI_HOTKEY_UTILITIES', 'SAMSUNG_GALAXYBOOK', 'HUAWEI_WMI',
+   'MSI_EC', 'ASUS_WIRELESS', 'ACER_WIRELESS', 'XIAOMI_WMI', 'TOSHIBA_WMI', 'SYSTEM76_ACPI', 'GIGABYTE_WMI',
+   'HID_ASUS', 'HID_LENOVO', 'HID_ELAN')
+# 6. Speaker amps on SPI (the I2C variants are above).
+_m('SND_HDA_SCODEC_CS35L56_SPI', 'SND_HDA_SCODEC_TAS2781_SPI')
+# 7. PCIe 4G/5G modems (driver only; Android telephony is separate): Intel 7560, MediaTek T700 (Fibocom FM350), Qualcomm MHI.
+_m('IOSM', 'MTK_T7XX', 'MHI_BUS_PCI_GENERIC', 'MHI_WWAN_CTRL', 'MHI_WWAN_MBIM')
+# 8. USB SD readers (MISC_RTSX_USB had no SD driver), Goodix touchscreens, ISH firmware loading, LPSS in ACPI mode and its DMA,
+#    Meteor Point PCH pins (Core Ultra desktops/NUCs), Type-C mux through the PMC, Realtek USB Wi-Fi dongles.
+_y('INPUT_TOUCHSCREEN', 'PINCTRL_METEORPOINT')
+_m('MMC_REALTEK_USB', 'TOUCHSCREEN_GOODIX', 'INTEL_ISH_FIRMWARE_DOWNLOADER', 'MFD_INTEL_LPSS_ACPI', 'INTEL_IDMA64',
+   'TYPEC_MUX_INTEL_PMC', 'RTW88_USB', 'RTW88_8822CU', 'RTW88_8821CU', 'RTW89_USB', 'RTW89_8852BU', 'RTW89_8851BU')
+
 # These must come out exactly as requested after olddefconfig.
 REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BINDER_IPC', 'BLK_DEV_NVME',
             'KSU', 'VMD', 'IPU_BRIDGE', 'VIDEO_INTEL_IPU6', 'VIDEO_OV5675', 'VIDEO_OV8856', 'VIDEO_DW9714',
@@ -216,7 +253,10 @@ REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BIND
             'MOUSE_PS2_ELANTECH', 'MOUSE_PS2_ELANTECH_SMBUS', 'MOUSE_ELAN_I2C_SMBUS',
             'SND_HDA_SCODEC_MAX98390_I2C', 'SURFACE_KBD',
             'INTEL_VSEC', 'INTEL_PMT_TELEMETRY', 'INTEL_PMC_CORE',
-            'UCSI_ACPI', 'INTEL_MEI_HDCP', 'X86_MSR']
+            'UCSI_ACPI', 'INTEL_MEI_HDCP', 'X86_MSR',
+            'BRCMFMAC_PCIE', 'BRCMFMAC_USB', 'CHROME_PLATFORMS', 'CROS_EC_LPC', 'VIDEO_OV02C10', 'VIDEO_HI556',
+            'USB_LJCA', 'INTEL_VSC', 'INTEL_MEI_GSC_PROXY', 'INTEL_HFI_THERMAL', 'SENSORS_CORETEMP', 'FUJITSU_TABLET',
+            'SAMSUNG_GALAXYBOOK', 'SND_HDA_SCODEC_TAS2781_SPI', 'MTK_T7XX', 'MMC_REALTEK_USB']
 
 
 def parse(text):

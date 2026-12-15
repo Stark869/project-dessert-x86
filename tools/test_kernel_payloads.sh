@@ -21,12 +21,13 @@ d[0x400:0x400 + len(s)] = s
 open('$1', 'wb').write(d)"
 }
 ko() { printf 'junk\0vermagic=%s SMP preempt mod_unload modversions \0more\0' "$2" > "$1"; }
-stick() { # DIR KERNEL STAMP KO_VERMAGIC -> a dessert/ folder for that kernel
+stick() { # DIR KERNEL STAMP KO_VERMAGIC [KMOD_MANIFEST_KERNEL] -> a dessert/ folder for that kernel
   rm -rf "$1"; mkdir -p "$1/modules/lib/modules/$REL" "$1/kmod/wwan"
   echo dep > "$1/modules/lib/modules/$REL/modules.dep"; echo k > "$1/modules/lib/modules/$REL/a.ko"
   sh "$ROOT/kernel/module_build_id.sh" "$2" "$1/modules/lib/modules/$REL" > "$1/modules/lib/modules/$REL/dessert-build-id"
   ko "$1/kmod/v4l2loopback.ko" "$4"; ko "$1/kmod/wwan/option.ko" "$4"; ko "$1/kmod/intel-ipu6-psys.ko" "$4"
   echo "$3" > "$1/kmod/intel-ipu6-psys.ko.kernel"
+  { echo "${5:-$3}"; (cd "$1" && sha256sum kmod/intel-ipu6-psys.ko kmod/v4l2loopback.ko kmod/wwan/option.ko); } > "$1/kmod/kmod.kernel"
 }
 kernel "$T/k76" 76; kernel "$T/k74" 74
 
@@ -59,6 +60,18 @@ ko "$T/s/ipu6hal/intel-ipu6-psys.ko" "$REL"; echo "$REL #74" > "$T/s/ipu6hal/int
 out=$(sh "$C" "$T/k76" "$T/s" 2>&1); rc=$?
 [ $rc = 1 ] && echo "$out" | grep -q "ipu6hal/intel-ipu6-psys.ko.kernel says '$REL #74'" && ok "an image's stale camera pack refused" || bad "pack: rc=$rc $out"
 
+# The #78 case: right release name and vermagic, but a module that build_kmods.sh did not check for this kernel build.
+stick "$T/s" "$T/k76" "$REL #76" "$REL"; ko "$T/s/kmod/v4l2loopback.ko" "$REL"; echo older >> "$T/s/kmod/v4l2loopback.ko"
+out=$(sh "$C" "$T/k76" "$T/s" 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q 'kmod/v4l2loopback.ko is not the module tools/build_kmods.sh checked' \
+  && ok "a stale module with the right vermagic is refused (not in kmod.kernel)" || bad "stale same-release module: rc=$rc $out"
+stick "$T/s" "$T/k76" "$REL #76" "$REL" "$REL #74"
+out=$(sh "$C" "$T/k76" "$T/s" 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q "kmod.kernel was written for '$REL #74'" && ok "kmod.kernel for another build refused" || bad "manifest kernel: rc=$rc $out"
+stick "$T/s" "$T/k76" "$REL #76" "$REL"; rm "$T/s/kmod/kmod.kernel"
+out=$(sh "$C" "$T/k76" "$T/s" 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q 'kmod/kmod.kernel is missing' && ok "kmod/ without kmod.kernel refused" || bad "no manifest: rc=$rc $out"
+
 # List mode (make_system_update): sources anywhere, paths as in the set.
 stick "$T/s" "$T/k76" "$REL #76" "$REL"; rm -rf "$T/s/ipu6hal"
 (cd "$T/s" && find modules kmod -type f | while read -r p; do printf '%s\t%s\n' "$p" "$T/s/$p"; done; printf 'hook.sh\t/dev/null\n') > "$T/list"
@@ -72,7 +85,10 @@ fi
 grep -q 'check_kernel_payloads.sh' "$ROOT/tools/make_system_update.sh" && ok "make_system_update runs the check" || bad "make_system_update does not run it"
 grep -q 'check_kernel_payloads.sh' "$ROOT/tools/make_dessert86_image.sh" && ok "the image build runs the check" || bad "image build does not run it"
 grep -q -- '--no-kernel-check is only for test sets (--src)' "$ROOT/tools/make_system_update.sh" && ok "the check can be skipped only for test sets (--src)" || bad "--no-kernel-check not limited to --src"
-grep -q 'build_ipu6_psys.sh' "$ROOT/kernel/build_kernel.sh" && ok "the kernel build rebuilds the PSYS driver" || bad "build_kernel.sh does not rebuild PSYS"
+grep -q 'grep -q "invalid for" /tmp/olddefconfig.err' "$ROOT/kernel/build_kernel.sh" && ok "the kernel build stops on a config value the kernel refuses" || bad "refused config values not caught"
+grep -q 'tools/build_kmods.sh' "$ROOT/kernel/build_kernel.sh" && ok "the kernel build rebuilds and checks every kmod module" || bad "build_kernel.sh does not run build_kmods.sh"
+grep -q 'build_ipu6_psys.sh' "$ROOT/tools/build_kmods.sh" && grep -q 'build_volkeys.sh' "$ROOT/tools/build_kmods.sh" && grep -q 'build_v4l2loopback.sh' "$ROOT/tools/build_kmods.sh" \
+  && grep -q 'dessert_wwan/build.sh' "$ROOT/tools/build_kmods.sh" && ok "build_kmods rebuilds PSYS, volume keys, v4l2loopback and wwan" || bad "build_kmods misses a module"
 
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo KERNEL_PAYLOADS_TEST_PASS || exit 1

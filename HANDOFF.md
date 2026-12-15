@@ -1863,3 +1863,23 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     may pass `--no-kernel-check`. kernel/build_kernel.sh now rebuilds the PSYS driver (needs build/intel/ipu6-drivers, else a
     loud warning), refreshes the local packs' copies, and runs the check. Tests: test_kernel_payloads (14 checks, including the
     exact #74-stamp-on-#76 case), test_ipu6hal_shipped (+8: which driver is chosen).
+- 2026-12-15 **Kernel #78: drivers for Intel 8th gen and newer (audit docs/kernel-driver-audit-2026-12-15.md), host- and QEMU-tested, NOT on a laptop yet.** (#77 does not exist: the build counter went up twice.) BOOTX64.EFI 579e6389…, 591 modules (#76: 489), module build id f099fddf….
+  - *Config fixes:* `BRCMFMAC_PCIE`/`_USB` and `CHROME_PLATFORMS` were requested as `m`, which the kernel refuses for on/off options, so
+    Broadcom PCIe/USB Wi-Fi and every ChromeOS driver were off since the lab; now `y` (+ CROS_EC, CROS_EC_LPC, CHROMEOS_LAPTOP,
+    CROS_KBD_LED_BACKLIGHT, CHROMEOS_TBMC, CROS_EC_CHARDEV, HID_GOOGLE_HAMMER). `RFKILL_INPUT` stays off on purpose: the kernel
+    would block the radios on the airplane key behind Android's back.
+  - *New modules:* webcam sensors (OV01A10, OV02C10, OV02E10, OV2740, OV13B10, OV08X40, OV5670, OV9734, OV7251, Hi-556/846/847,
+    IMX208/258/319/355, GC08A3, DW9719/DW9768, IPU3 CIO2); Meteor Lake camera path (USB_LJCA + GPIO/I2C/SPI, MEI VSC, INTEL_VSC);
+    MEI GSC/GSC proxy/PXP; thermal (HFI, DPTF + participants, TCC, uncore freq + TPMI, powerclamp, coretemp, INT3406); laptop
+    extras (FUJITSU_TABLET, LENOVO_YMC, Lenovo WMI camera/hotkeys, SAMSUNG_GALAXYBOOK, HUAWEI_WMI, MSI_EC, ASUS/Acer wireless,
+    Xiaomi/Toshiba WMI, System76, Gigabyte WMI, HID_ASUS/LENOVO/ELAN); CS35L56/TAS2781 over SPI; IOSM, MTK_T7XX, MHI WWAN;
+    MMC_REALTEK_USB, Goodix touchscreen, ISH firmware loader, LPSS ACPI + iDMA64, Meteor Point pinctrl, Type-C PMC mux,
+    Realtek USB Wi-Fi (8822CU/8821CU/8852BU/8851BU).
+  - *Same release name, new CRCs:* the first #78 came out with #76's v4l2loopback, volume-key and modem modules (vermagic
+    `6.18.21-dessert-whl` fits both; 2-20 CRCs differed per module), which insmod would refuse. New `tools/build_kmods.sh`
+    rebuilds every usb/kmod module (volume keys, new `tools/build_v4l2loopback.sh`, wwan, PSYS), checks each one's CRCs
+    against Module.symvers and writes `usb/kmod/kmod.kernel` (kernel + sha256 of each); check_kernel_payloads.sh refuses a set
+    whose kmod/ is not listed there for its kernel. build_kernel.sh runs build_kmods.sh, and now stops when olddefconfig
+    reports "symbol value ... invalid" (how the fixes above went unnoticed). test_kernel_payloads: 19 checks.
+  - *Tests:* run_isa_qemu 19/19 on Skylake-Client and Haswell (kernel/isa_emu_test/t was a stale 16-check build: rebuilt with
+    clang r584948b), run_volkeys_qemu VOLKEYS_TEST_PASS, dessert_wwan/qemu_test WWAN_QEMU_TEST_PASS.
