@@ -26,6 +26,37 @@ import java.util.Map;
 final class AutoReport {
     private AutoReport() {}
 
+    /** The owner said yes (the card or Settings): only boots from this one on are scanned. Not on the main thread (Root). */
+    static void enable(Context c) throws Exception {
+        Map<String, String> extra = new HashMap<>();
+        extra.put("init", "1");
+        Root.Result r = Root.call(c, "errors", extra, null);
+        if (!r.ok) throw new Exception("The laptop could not answer: " + r.body);
+        Prefs.setAutoReports(c, true, Math.max(1, ErrorReports.parse(r.body).current));
+        CheckJob.scheduleReports(c, true);
+    }
+
+    static void disable(Context c) {
+        Prefs.setAutoReports(c, false, 0);
+        CheckJob.scheduleReports(c, false);
+    }
+
+    /** "Sent reports" for Settings, newest first: date · title · status. */
+    static String historyText(Context c) {
+        String[] ls = Prefs.reportHistory(c).split("\n");
+        StringBuilder sb = new StringBuilder();
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+        for (int i = ls.length - 1; i >= 0; i--) {
+            String[] p = ls[i].split("\t", 3);
+            if (p.length < 3) continue;
+            long t;
+            try { t = Long.parseLong(p[0]); } catch (NumberFormatException e) { continue; }
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(df.format(new java.util.Date(t))).append(" · ").append(p[2]).append(" · ").append(p[1]);
+        }
+        return sb.length() == 0 ? "None yet" : sb.toString();
+    }
+
     static void run(Context c) throws Exception {
         if (!Boolean.TRUE.equals(Prefs.autoReports(c))) return;
         File dir = new File(c.getFilesDir(), "auto");

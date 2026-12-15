@@ -100,6 +100,29 @@ public class SettingsActivity extends Activity {
         contentCol.addView(schedCard);
         addMarginBottom(schedCard, 16);
 
+        // Card: automatic error reports (AutoReport)
+        LinearLayout errCard = card("Error reports", "Automatic error reports");
+        final TextView sent = M3.bodySmall(this, AutoReport.historyText(this));
+        sent.setTextIsSelectable(true);
+        errCard.addView(M3.switchTile(this, "Send error reports", Boolean.TRUE.equals(Prefs.autoReports(this)),
+                "Encrypted reports when Project Dessert x86 crashes", (sw, on) -> {
+                    if (!on) { AutoReport.disable(this); return; }
+                    new Thread(() -> {
+                        try {
+                            AutoReport.enable(this);
+                        } catch (Exception e) {
+                            runOnUiThread(() -> { sw.setChecked(false); sent.setText("Could not turn it on: " + e.getMessage()); });
+                        }
+                    }).start();
+                }, null, null));
+        errCard.addView(M3.divider(this));
+        TextView sentTitle = M3.titleSmall(this, "Sent reports");
+        sentTitle.setPadding(0, M3.dp(this, 8), 0, M3.dp(this, 4));
+        errCard.addView(sentTitle);
+        errCard.addView(sent);
+        contentCol.addView(errCard);
+        addMarginBottom(errCard, 16);
+
         // Card 2: Storage Maintenance
         LinearLayout storageCard = card("Storage", "Disk maintenance");
         storageCard.addView(checkTile("Prune old boot logs when space is tight", Prefs.PRUNE_LOGS, false,
