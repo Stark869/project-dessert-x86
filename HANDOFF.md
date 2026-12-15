@@ -1883,3 +1883,22 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     reports "symbol value ... invalid" (how the fixes above went unnoticed). test_kernel_payloads: 19 checks.
   - *Tests:* run_isa_qemu 19/19 on Skylake-Client and Haswell (kernel/isa_emu_test/t was a stale 16-check build: rebuilt with
     clang r584948b), run_volkeys_qemu VOLKEYS_TEST_PASS, dessert_wwan/qemu_test WWAN_QEMU_TEST_PASS.
+- 2026-12-15 **Groundwork for other laptops (host-tested only, no such laptop tried):**
+  - *PCIe modems:* `hwdetect.sh dessert_wwan_pci` loads `iosm` / `mtk_t7xx` / `mhi_pci_generic` (+ `mhi_wwan_ctrl`, `mhi_wwan_mbim`) for a
+    PCI device the driver claims in modules.alias (49 ids in #78), sets DESSERT_WWAN_MODEM so the GPS service starts, logs
+    `hwdetect: wwan: PCIe modem ...`. `pc-modemd` already read the kernel's wwan class; `tools/test_modem_finder.sh` now compiles
+    its finder on the host against simulated iosm/t7xx/MHI/USB sysfs (12 checks); test_wwan 21 checks.
+  - *Camera sensor report:* every boot's `camera.txt` has "camera sensors": platform from the IPU's PCI id (same table as
+    Intel's HalAdaptor.cpp, checked by test_ipu6_public_pack), each ACPI sensor (driver from modules.alias, bound or not,
+    media entity), facing from the firmware's `_PLD` panel (`physical_location/panel`), and whether Intel's public tuning
+    covers it (`usb/installer/ipu6hal/intel-sensors.txt`, made by `tools/ipu6hal/make_sensor_index.py` from the HAL checkout),
+    plus the HAL's availableSensors line. The read-only media topology is now captured on any laptop with an IPU, not only the
+    7320. On the 7320 it says 0 of 2 covered (Intel has no public Tiger Lake OV5678/OV8856 tuning: the private pack stays).
+  - *Public camera pack:* `tools/ipu6hal/build_public_pack.sh` → build/ipu6hal-public (30 MB tar): libcamhal for ipu6/ipu6ep/
+    ipu6epmtl behind Intel's adaptor, Intel's libraries and firmware unmodified with their notice, Intel's configs and tuning
+    (checked byte-identical to the HAL repo), Debian libraries with package versions and copyright files. Intel's bins
+    checkout is sparse (Tiger Lake only) but its commit's files were all local: exported with GIT_NO_LAZY_FETCH, no download.
+    Not published anywhere yet. The camera launcher (ipu6-camera-bridge.sh, ipu6hal-camera.sh) still assumes the 7320's two
+    sensors: wiring a detected sensor into it is the next step, once a tester's camera.txt shows the media graph.
+  - *Firmware:* ipu6ep_fw.bin, ipu6epadln_fw.bin, ipu6epmtl_fw.bin (same bins commit; FIRMWARE_SOURCE.txt) added to usb/firmware
+    and the publish tree, so the kernel's IPU driver can start on Alder/Raptor/Meteor Lake.

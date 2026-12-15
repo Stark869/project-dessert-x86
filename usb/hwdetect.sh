@@ -165,12 +165,45 @@ dessert_volkeys_load() {
 # Built-in LTE/GPS modems: the kernel has no modem drivers, so dessert/kmod/wwan carries the kernel's own cdc-wdm, qmi_wwan,
 # cdc_mbim, usbserial, usb_wwan, option, qcserial (kernel/dessert_wwan/build.sh, built for this kernel). Loaded only where a known
 # modem is plugged in: Dell DW5821e (413c:81d7, Qualcomm X20; Latitude 7320 and other Latitudes). WWAN in dessert.cfg:
-#   auto (default) known modems only     1  load them anyway (another modem)     0  never
+#   auto (default) known modems only     1  load them anyway (another modem)     0  never (USB and PCIe)
 # After loading, the modem has /dev/cdc-wdmN (QMI or MBIM control) and /dev/ttyUSB* (AT, NMEA); hook.sh dessert_gps_select runs the
 # GPS service on top (DESSERT_WWAN_MODEM). Logs one line with what appeared.
+# PCIe modems (M.2 cards on Core Ultra and other recent laptops) have drivers in the kernel itself: iosm (Intel 7560 /
+# Fibocom L860), mtk_t7xx (MediaTek T700 / Fibocom FM350) and mhi_pci_generic (Qualcomm-based Quectel, Foxconn, Sierra ...).
+# They create the kernel's wwan class (/dev/wwan0mbim0, wwan0at0 ...), which pc-modemd already finds. A PCI device counts as a
+# modem when one of those drivers claims its modalias in modules.alias (no list of IDs to keep here); the driver is loaded
+# (plus the MHI WWAN client drivers) and DESSERT_WWAN_MODEM names it, so hook.sh starts the GPS service for it too. The
+# modem's firmware may need seconds before its wwan devices appear: pc-modemd keeps looking.
+dessert_wwan_pci() {
+  _pa=${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias}
+  [ -f "$_pa" ] || return 0
+  _pal=$(awk '$1 == "alias" && $2 ~ /^pci:/ && ($3 == "iosm" || $3 == "mtk_t7xx" || $3 == "mhi_pci_generic") { print $2, $3 }' "$_pa" 2>/dev/null)
+  [ -n "$_pal" ] || return 0
+  _pf=
+  for _pd in "$sys"/bus/pci/devices/*; do
+    [ -f "$_pd/modalias" ] || continue
+    _pm=$(cat "$_pd/modalias" 2>/dev/null)
+    while read -r _pp _pdrv; do
+      # modules.alias patterns are shell globs (pci:v00008086d00007560sv*sd*bc*sc*i*)
+      case "$_pm" in $_pp)
+        _pid=$(sed 's/^0x//' "$_pd/vendor" 2>/dev/null):$(sed 's/^0x//' "$_pd/device" 2>/dev/null)
+        _pf="${_pf:+$_pf, }${_pd##*/} $_pid ($_pdrv)"
+        ${DESSERT_MODPROBE:-modprobe} "$_pdrv" 2>/dev/null || _pf="$_pf FAILED to load"
+        [ "$_pdrv" = mhi_pci_generic ] && { ${DESSERT_MODPROBE:-modprobe} mhi_wwan_ctrl 2>/dev/null; ${DESSERT_MODPROBE:-modprobe} mhi_wwan_mbim 2>/dev/null; }
+        break ;;
+      esac
+    done <<EOF
+$_pal
+EOF
+  done
+  [ -n "$_pf" ] || return 0
+  case "$_pf" in *FAILED*) ;; *) DESSERT_WWAN_MODEM="PCIe $_pf" ;; esac
+  log "hwdetect: wwan: PCIe modem $_pf; wwan devices now: $(ls "$sys"/class/wwan 2>/dev/null | tr '\n' ' ')(the modem may add more as its firmware starts)"
+}
 dessert_wwan_load() {
   sys=${DESSERT_SYSFS_ROOT:-/sys}; _ww=${WWAN:-auto}; _wf=
   [ "$_ww" = 0 ] && return 0
+  dessert_wwan_pci
   for _wd in "$sys"/bus/usb/devices/*; do
     [ -f "$_wd/idVendor" ] || continue
     case "$(cat "$_wd/idVendor" 2>/dev/null):$(cat "$_wd/idProduct" 2>/dev/null)" in 413c:81d7) _wf="${_wf:+$_wf }413c:81d7" ;; esac
@@ -186,7 +219,7 @@ dessert_wwan_load() {
   done
   sleep 1
   # hook.sh dessert_gps_select starts the GPS service only for a modem whose drivers loaded.
-  case " $_wok " in *" option "*|*" qmi_wwan "*|*" cdc_mbim "*) DESSERT_WWAN_MODEM=${_wf:-WWAN=1} ;; esac
+  case " $_wok " in *" option "*|*" qmi_wwan "*|*" cdc_mbim "*) DESSERT_WWAN_MODEM="${DESSERT_WWAN_MODEM:+$DESSERT_WWAN_MODEM, }${_wf:-WWAN=1}" ;; esac
   log "hwdetect: wwan: modem ${_wf:-(WWAN=1)}: loaded${_wok:- none}${_wbad:+, FAILED$_wbad}; $(ls /dev/cdc-wdm* /dev/ttyUSB* 2>/dev/null | tr '\n' ' ')"
 }
 # --- end wwan load ---
@@ -663,13 +696,128 @@ dessert_report_camera_bus_devices() {
   return 0
 }
 
+# --- camera sensor detect (tested by tools/test_camera_sensor_detect.sh) ---
+# Which MIPI camera sensors this laptop has, and whether Intel's public camera pack (tools/ipu6hal/build_public_pack.sh:
+# Intel's HAL, libraries and the tuning in its repository) covers them. Read-only, for every laptop's camera.txt, so the
+# first tester of a new laptop only has to boot and send logs.
+#   platform  the IPU's PCI id, mapped like Intel's HAL adaptor (HalAdaptor.cpp): 9a19 Tiger Lake = ipu6; 465d, 462e, a75d
+#             Alder/Raptor Lake = ipu6ep; 7d19 Meteor Lake = ipu6epmtl; 4e19 Jasper Lake = ipu6sepla (no pack)
+#   sensors   ACPI camera devices on I2C (i2c-OVTI02C1:00 ...): the kernel driver modules.alias gives for the ACPI id, whether
+#             it bound, and its media entity ("ov02c10 3-0036", the name the HAL matches) from /sys/class/video4linux
+#   facing    the firmware's _PLD panel (physical_location/panel): front = user-facing ("-uf" profile), back = world-facing
+#             ("-wf"); when the firmware gives none, the profile Intel has decides, marked "guess"
+#   tuning    usb/installer/ipu6hal/intel-sensors.txt (tools/ipu6hal/make_sensor_index.py): PLATFORM PROFILE TUNINGS
+# dessert_camera_sensors prints one record per sensor: SENSOR|ACPI|DRIVER|BOUND|ENTITY|PANEL|FACING|PROFILE|TUNINGS
+# (PROFILE "-" when Intel has none for this platform); dessert_report_camera_sensors the readable report and the HAL's
+# availableSensors line (PROFILE-PORT for ports 0-7: the HAL keeps the port the sensor is linked to).
+DESSERT_IPU6_INDEX_DEFAULT=/postinstall/dessert/installer/ipu6hal/intel-sensors.txt
+dessert_ipu6_platform() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  for _cd in "$sys"/bus/pci/devices/*; do
+    [ "$(cat "$_cd/vendor" 2>/dev/null)" = 0x8086 ] || continue
+    case "$(cat "$_cd/device" 2>/dev/null)" in
+      0x9a19) echo "ipu6 ${_cd##*/} 8086:9a19 Tiger Lake" ;;
+      0x465d) echo "ipu6ep ${_cd##*/} 8086:465d Alder Lake-P" ;;
+      0x462e) echo "ipu6ep ${_cd##*/} 8086:462e Alder Lake-N" ;;
+      0xa75d) echo "ipu6ep ${_cd##*/} 8086:a75d Raptor Lake" ;;
+      0x7d19) echo "ipu6epmtl ${_cd##*/} 8086:7d19 Meteor Lake" ;;
+      0x4e19) echo "ipu6sepla ${_cd##*/} 8086:4e19 Jasper Lake" ;;
+      0x645d|0xb05d) echo "ipu7 ${_cd##*/} 8086:$(sed 's/^0x//' "$_cd/device") Lunar/Panther Lake" ;;
+      *) continue ;;
+    esac
+    return 0
+  done
+  return 1
+}
+dessert_camera_sensors() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  _ci=${DESSERT_IPU6_INDEX:-$DESSERT_IPU6_INDEX_DEFAULT}
+  _ca=${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias}
+  # After switch_root (the dessert_cameradiag service) the module tree is only on the system partition.
+  [ -f "$_ca" ] || _ca=/postinstall/dessert/modules/lib/modules/$(uname -r)/modules.alias
+  _cp=$(dessert_ipu6_platform | cut -d' ' -f1)
+  for _cd in "$sys"/bus/i2c/devices/i2c-*; do
+    [ -d "$_cd" ] || continue
+    _cn=${_cd##*/}; _hid=${_cn#i2c-}; _hid=${_hid%%:*}
+    case "$_cn" in *-VCM|*-vcm) continue ;; esac
+    # The kernel driver for this ACPI id (modules.alias: "alias acpi*:OVTI02C1:* ov02c10"), else the bound driver's name.
+    _cm=$(awk -v h="$_hid" '$1 == "alias" && ($2 == "acpi*:" h ":*" || $2 == "acpi:" h ":") { print $3; exit }' "$_ca" 2>/dev/null)
+    _cb=$(readlink "$_cd/driver" 2>/dev/null | sed 's#.*/##')
+    _cs=${_cm:-$_cb}
+    # Camera sensors only: a driver name Intel's index knows, or the sensor families the kernel has drivers for.
+    case "$_cs" in
+      ov[0-9]*|hi[0-9]*|hm[0-9]*|imx[0-9]*|gc[0-9]*|s5k*|ar0[0-9]*|og0*|mt9*|t4ka3|ov[0-9][0-9][a-z]*) ;;
+      *) grep -q "^[a-z0-9]* $_cs-[uw]f " "$_ci" 2>/dev/null || continue ;;
+    esac
+    _ce=
+    for _cv in "$sys"/class/video4linux/v4l-subdev*; do
+      [ -f "$_cv/name" ] || continue
+      [ "$(readlink -f "$_cv/device" 2>/dev/null)" = "$(readlink -f "$_cd" 2>/dev/null)" ] && { _ce=$(cat "$_cv/name"); break; }
+    done
+    _cpan=$(cat "$_cd/physical_location/panel" 2>/dev/null || cat "$_cd/firmware_node/physical_location/panel" 2>/dev/null)
+    case "$_cpan" in front) _cf=front ;; back) _cf=rear ;; *) _cf=unknown ;; esac
+    # Intel's profile for this platform: the one for the firmware's facing, else whichever Intel has (facing "guess").
+    _cuf=$(awk -v p="$_cp" -v s="$_cs-uf" '$1 == p && $2 == s { print $3 }' "$_ci" 2>/dev/null)
+    _cwf=$(awk -v p="$_cp" -v s="$_cs-wf" '$1 == p && $2 == s { print $3 }' "$_ci" 2>/dev/null)
+    _cpr=-; _ct=-
+    case "$_cf" in
+      front) if [ -n "$_cuf" ]; then _cpr=$_cs-uf; _ct=$_cuf; elif [ -n "$_cwf" ]; then _cpr=$_cs-wf; _ct=$_cwf; fi ;;
+      rear)  if [ -n "$_cwf" ]; then _cpr=$_cs-wf; _ct=$_cwf; elif [ -n "$_cuf" ]; then _cpr=$_cs-uf; _ct=$_cuf; fi ;;
+      *)     if [ -n "$_cuf" ] && [ -z "$_cwf" ]; then _cpr=$_cs-uf; _ct=$_cuf; _cf="front (guess)"
+             elif [ -n "$_cwf" ] && [ -z "$_cuf" ]; then _cpr=$_cs-wf; _ct=$_cwf; _cf="rear (guess)"
+             elif [ -n "$_cuf" ]; then _cpr=$_cs-uf; _ct=$_cuf; _cf="unknown (both profiles: user-facing used)"; fi ;;
+    esac
+    echo "$_cs|$_hid|${_cm:--}|${_cb:-no}|${_ce:--}|${_cpan:-none}|$_cf|$_cpr|$_ct"
+  done
+}
+dessert_report_camera_sensors() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  _ci=${DESSERT_IPU6_INDEX:-$DESSERT_IPU6_INDEX_DEFAULT}
+  echo "== camera sensors (Intel IPU6 camera pack coverage)"
+  _cpl=$(dessert_ipu6_platform) || { echo "no Intel IPU6/IPU7 camera unit on PCI: MIPI cameras need one (USB webcams do not)"; return 0; }
+  read -r _cver _cbdf _cid _cname <<EOF
+$_cpl
+EOF
+  _cdrv=$(readlink "$sys/bus/pci/devices/$_cbdf/driver" 2>/dev/null | sed 's#.*/##')
+  echo "platform: $_cname ($_cid, $_cbdf, driver ${_cdrv:-none}): Intel config folder $_cver"
+  case "$_cver" in
+    ipu6sepla) echo "  Intel's camera libraries have no Jasper Lake build: no camera pack for this platform" ;;
+    ipu7) echo "  IPU7 (Lunar/Panther Lake) needs Intel's ipu7 HAL and libraries: not in this pack" ;;
+  esac
+  [ -f "$_ci" ] || echo "  (no $_ci: tuning coverage unknown)"
+  _cn=0; _ccov=0; _cav=
+  _crec=$(dessert_camera_sensors)
+  while IFS='|' read -r _s _h _m _b _e _p _f _pr _t; do
+    [ -n "$_s" ] || continue
+    _cn=$((_cn + 1))
+    echo "sensor $_cn: $_s (ACPI $_h)"
+    echo "  kernel driver: $([ "$_m" = - ] && echo "none in modules.alias for $_h" || echo "$_m"), bound: $_b$([ "$_b" = no ] && echo " (driver missing, not loaded, or the sensor's power controller INT3472 did not probe)")"
+    echo "  media entity: $([ "$_e" = - ] && echo "none (no subdev yet)" || echo "\"$_e\"")"
+    echo "  facing: $_f (firmware _PLD panel: $_p)"
+    if [ "$_pr" = - ]; then
+      echo "  Intel tuning: none for $_s on $_cver$(grep -o "^[a-z0-9]* $_s-[uw]f" "$_ci" 2>/dev/null | cut -d' ' -f1 | sort -u | tr '\n' ' ' | sed 's/^\(..*\) $/ (Intel has it for: \1)/')"
+    else
+      _ccov=$((_ccov + 1))
+      echo "  Intel tuning: $_cver/sensors/$_pr.xml, module tunings $_t$(echo "$_t" | grep -q , && echo " (the HAL picks the module from the sensor's EEPROM, else the first)")"
+      for _port in 0 1 2 3 4 5 6 7; do _cav="${_cav:+$_cav,}$_pr-$_port"; done
+    fi
+  done <<EOF
+$_crec
+EOF
+  [ "$_cn" = 0 ] && echo "no ACPI camera sensor on I2C (none in the firmware, or the I2C controller driver did not load)"
+  echo "coverage: Intel tuning for $_ccov of $_cn sensor(s) on $_cver"
+  [ -n "$_cav" ] && echo "availableSensors for libcamhal_profile.xml: $_cav"
+  return 0
+}
+# --- end camera sensor detect ---
 dessert_report_camera_media_graph() {
   sys=${DESSERT_SYSFS_ROOT:-/sys}
   vendor=$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)
   product=$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)
+  # Read-only (the helper only queries the topology), so every laptop with an Intel camera unit gets it: its entity names
+  # and links (which CSI2 port each sensor is on) are what a new laptop's camera support starts from.
   if [ "$vendor" != "Dell Inc." ] || [ "$product" != "Latitude 7320 Detachable" ]; then
-    echo "== media topology capture (not Latitude 7320 Detachable; skipped)"
-    return 0
+    dessert_ipu6_platform > /dev/null || { echo "== media topology capture (no Intel IPU6/IPU7; skipped)"; return 0; }
   fi
   helper=${DESSERT_CAMERA_MEDIA_GRAPH_BIN:-/postinstall/dessert/installer/bin/camera-media-graph}
   node=${DESSERT_CAMERA_MEDIA_NODE:-/dev/media0}
