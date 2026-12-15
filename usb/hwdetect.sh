@@ -368,7 +368,7 @@ dessert_dmi_modules() {
 # Busybox modprobe also cuts every other modalias and alias pattern to 55 characters (MODULE_NAME_LEN - 1) before matching. The
 # CPU modalias is ~900 characters of feature numbers, so only aliases that stop at family/model matched (intel_rapl_common,
 # intel_pmc_core) and x86_pkg_temp_thermal (feature 01C6, the CPU package temperature) never loaded (Latitude 7320 boot 51; ported
-# from itakosu55/project-dessert-x86-dynabook cba560b). Match the whole string here, as udev/kmod do. DMI is left to dessert_dmi_modules above.
+# from itakosu55/gbos-x86-dynabook cba560b). Match the whole string here, as udev/kmod do. DMI is left to dessert_dmi_modules above.
 # stdin: modaliases, one per line; prints the matching module names. MODALIASES_FILE= is only for tests.
 dessert_long_modaliases() {
   _lm_al=${MODALIASES_FILE:-${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias}}

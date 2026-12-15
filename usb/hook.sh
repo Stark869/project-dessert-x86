@@ -560,7 +560,7 @@ dessert_latitude_thermal_config() {
 # default, so Android knows no temperature at all. Give it the CPU package sensor when the kernel has one (x86_pkg_temp_thermal,
 # loaded by hwdetect.sh's long-modalias match: a thermal zone of type x86_pkg_temp). Report only: every threshold is NAN, so Android
 # never throttles or powers off because of it (Intel CPUs run at 95-100 C under load by design); the CPU's own thermal control stays
-# in charge. Nothing without the zone: the HAL rejects a config whose sensor it cannot find. Ported from itakosu55/project-dessert-x86-dynabook
+# in charge. Nothing without the zone: the HAL rejects a config whose sensor it cannot find. Ported from itakosu55/gbos-x86-dynabook
 # cba560b. THERMAL= is only for tests.
 dessert_thermal_config() {
   for _tz in "${THERMAL:-/sys/class/thermal}"/thermal_zone*; do
