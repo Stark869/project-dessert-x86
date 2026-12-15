@@ -1790,7 +1790,7 @@ service dessert_gservices_ota /system/bin/sh -c "for t in 1 2 3 4 5 6 7 8 9 10 1
     disabled
 
 # Capture camera probe state as soon as Android finishes booting.
-service dessert_cameradiag /system/bin/sh -c ". /postinstall/dessert/hwdetect.sh; ( date; dessert_report_camera_bus_devices; dessert_report_camera_media_graph; dessert_report_camera_debug ) > /postinstall/dessert/logs/boot-$N/camera.txt 2>&1"
+service dessert_cameradiag /system/bin/sh -c ". /postinstall/dessert/hwdetect.sh; ( date; dessert_report_camera_bus_devices; dessert_report_camera_sensors; dessert_report_camera_media_graph; dessert_report_camera_debug ) > /postinstall/dessert/logs/boot-$N/camera.txt 2>&1"
     user root
     group root
     seclabel u:r:shell:s0

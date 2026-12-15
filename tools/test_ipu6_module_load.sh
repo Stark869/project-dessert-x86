@@ -125,8 +125,17 @@ export GRAPH_FAIL
 printf 'Other vendor\n' > "$DESSERT_SYSFS_ROOT/class/dmi/id/sys_vendor"
 calls_before=$(wc -l < "$GRAPH_CALLS")
 dessert_report_camera_media_graph > "$TMP/graph-report"
-grep -q '^== media topology capture (not Latitude 7320 Detachable; skipped)$' "$TMP/graph-report"
+# Another laptop without an Intel camera unit: skipped, the helper not run.
+grep -q '^== media topology capture (no Intel IPU6/IPU7; skipped)$' "$TMP/graph-report"
 test "$(wc -l < "$GRAPH_CALLS")" -eq "$calls_before"
+# Another laptop with one (Alder Lake-P IPU, 8086:465d): the read-only topology is captured too.
+mkdir -p "$DESSERT_SYSFS_ROOT/bus/pci/devices/0000:00:05.0"
+printf '0x8086\n' > "$DESSERT_SYSFS_ROOT/bus/pci/devices/0000:00:05.0/vendor"
+printf '0x465d\n' > "$DESSERT_SYSFS_ROOT/bus/pci/devices/0000:00:05.0/device"
+dessert_report_camera_media_graph > "$TMP/graph-report"
+grep -q '^media model=ipu6 driver=intel-ipu6$' "$TMP/graph-report"
+test "$(wc -l < "$GRAPH_CALLS")" -eq "$((calls_before + 1))"
+rm -rf "$DESSERT_SYSFS_ROOT/bus/pci/devices/0000:00:05.0"
 printf 'Dell Inc.\n' > "$DESSERT_SYSFS_ROOT/class/dmi/id/sys_vendor"
 
 mkdir -p "$DESSERT_SYSFS_ROOT/kernel/debug" "$DESSERT_SYSFS_ROOT/bus/i2c/devices/i2c-OVTI8856:00/power" "$DESSERT_SYSFS_ROOT/bus/i2c/drivers/ov8856"
