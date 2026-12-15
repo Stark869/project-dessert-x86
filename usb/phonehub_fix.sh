@@ -8,6 +8,10 @@
 # every boot, and changes only what is not already set:
 #   1. user 0 (the headless system user): clear no_share_location and turn location on. Otherwise Android hides the
 #      Wi-Fi name from every app, Nearby included, and the link cannot use the LAN.
+#   1b. user 0: Google's network location consent (network_location_opt_in in Play services' partner settings), copied
+#      from the signed-in user, and only when that user has agreed to it. Without it the system user has no location, so
+#      Night Light's sunset-to-sunrise schedule (Twilight) and the lock-screen weather get none. Idea from n0white/gbos-x86
+#      (c9c5c4f), which sets it unconditionally. Not copied = logged with the user's value, and retried every poll.
 #   2. ACCESS_LOCAL_NETWORK for the Cross-device app, in every user that has it.
 #   3. Play services flag overrides, written as rows in that user's phenotype.db (the FLAG_OVERRIDE broadcast is refused on
 #      a release-keys build):
@@ -95,6 +99,34 @@ ph_location() {
   PH_LOC_DONE=1
 }
 
+# Prints user $1's network_location_opt_in value ("" = no row).
+ph_nlp_get() {
+  content query --user "$1" --uri content://com.google.settings/partner --where "name='network_location_opt_in'" 2>/dev/null \
+    | sed -n 's/.*value=\([^,]*\).*/\1/p' | head -n 1 | tr -d ' \r'
+}
+
+PH_NLP_DONE=0
+PH_NLP_LOGGED=
+ph_nlp() {
+  [ "$PH_NLP_DONE" = 1 ] && return 0
+  _cu=$(am get-current-user 2>/dev/null | tr -d ' \r\n')
+  case "$_cu" in ''|0|*[!0-9]*) return 1 ;; esac
+  _v=$(ph_nlp_get "$_cu")
+  if [ "$_v" != 1 ]; then
+    [ "$PH_NLP_LOGGED" = "$_cu:$_v" ] || ph_log "1b. user $_cu has not agreed to Google's network location (value '$_v'): user 0 left as is"
+    PH_NLP_LOGGED="$_cu:$_v"; return 1
+  fi
+  _z=$(ph_nlp_get 0)
+  if [ "$_z" = 1 ]; then ph_log "1b. user 0 network location consent: already on"; PH_NLP_DONE=1; return 0; fi
+  if [ -n "$_z" ]; then
+    content update --user 0 --uri content://com.google.settings/partner --bind value:s:1 --where "name='network_location_opt_in'" 2>/dev/null
+  else
+    content insert --user 0 --uri content://com.google.settings/partner --bind name:s:network_location_opt_in --bind value:s:1 2>/dev/null
+  fi
+  ph_log "1b. user 0 network location consent: copied from user $_cu (was '$_z', now '$(ph_nlp_get 0)')"
+  PH_NLP_DONE=1
+}
+
 ph_grant() {   # $1 = user
   pm list packages --user "$1" "$PH_APP" 2>/dev/null | grep -qx "package:$PH_APP" || return 0
   dumpsys package "$PH_APP" 2>/dev/null | grep -q 'ACCESS_LOCAL_NETWORK: granted=true' && return 0
@@ -165,6 +197,7 @@ ph_users() {
 PH_T=0
 while :; do
   ph_location
+  ph_nlp
   PH_ALL=0; PH_ANY=0
   for PH_U in $(ph_users); do
     PH_ANY=1

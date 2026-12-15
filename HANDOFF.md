@@ -1802,3 +1802,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   rename had also renamed six other people's repositories in links and MIT attributions (gbos86-nightlight-fix,
   gbos-waydroid, gbos-vm, gbos86-winbuilder, gbos86-notes, gbos-x86-personal); their real names are back. Never rename
   third-party names in a rebrand.
+- 2026-12-15 **Suspend watchdog on, and user 0's network location consent (from the 2026-12-15 peer audit; host-tested only,
+  NOT on the laptop yet).** (1) The kernel had `CONFIG_DPM_WATCHDOG=y` (warn 10 s, panic 25 s) but `DPM_WATCHDOG_ENABLED`
+  off, so it never fired. `hook.sh` now writes `Y` to `/sys/module/pm/parameters/dpm_watchdog_enabled` (no kernel rebuild;
+  `SUSPEND_WATCHDOG=0` = off; log line `hook: suspend watchdog: Y`): a driver hanging in suspend/resume leaves a panic in
+  pstore, so the next boot's `pstore-prev` names it (aimed at boot 41's silent freeze after a wake). `panic=0` still means
+  frozen after the panic. Idea from CapivaOS `aa10d53`. (2) `phonehub_fix.sh` step 1b copies the signed-in user's
+  `network_location_opt_in` (Play services' partner settings) to the headless user 0, only when that user agreed, so
+  Twilight (Night Light sunset schedule) and lock-screen weather can get a location. n0white/gbos-x86 `c9c5c4f` sets it
+  unconditionally; here the user's choice is copied. To check on the laptop: `phonehub-fix.txt` `1b.` line (if it says
+  value '' the consent is not stored there and this does nothing), then whether Night Light's sunset schedule switches on.
+  Tests: `test_firmware_lockdown.sh` (44), `test_phonehub_fix.sh`.

@@ -5,6 +5,7 @@
 #   dessert_effects_on_cpu      camera effects on the CPU when there is no NPU
 #   dessert_stage0_fstab_overlay + dessert_has_emmc   vold limited to USB (second NVMe always, MMC when an eMMC disk exists)
 #   dessert_pstore_release      EFI pstore records deleted once copied
+#   dessert_suspend_watchdog    the kernel's suspend/resume watchdog switched on (SUSPEND_WATCHDOG)
 # plus the check_tpm_clear wiring. Each function is pulled out of hook.sh, so what is tested is what boots.
 #   sh tools/test_firmware_lockdown.sh        Prints FIRMWARE_LOCKDOWN_TEST_PASS.
 set -u
@@ -114,6 +115,16 @@ r=$(dessert_pstore_release "$P" "$C")
   && ok "pstore: copied record deleted, truncated and missing copies kept ($r)" || bad "pstore: got '$r'"
 rm -rf "$P"/*; [ "$(dessert_pstore_release "$P" "$C")" = "0 0" ] && ok "pstore: empty store -> 0 0" || bad "pstore empty"
 grep -q 'cp -r /sys/fs/pstore $L/pstore-prev' "$HERE/../usb/stage0_init.sh" && ok "stage0 copies pstore to pstore-prev (what the release checks)" || bad "stage0 pstore copy changed"
+
+# ---------------------------------------------------------------- suspend watchdog
+block "suspend watchdog" "end suspend watchdog"
+W=$T/dpm_watchdog_enabled; echo N > "$W"
+[ "$(dessert_suspend_watchdog "$W" 1)" = Y ] && ok "suspend watchdog: on by default (SUSPEND_WATCHDOG=1)" || bad "watchdog not on: $(cat "$W")"
+[ "$(dessert_suspend_watchdog "$W" 0)" = N ] && ok "suspend watchdog: SUSPEND_WATCHDOG=0 turns it off" || bad "watchdog not off"
+[ "$(dessert_suspend_watchdog "$W" junk)" = Y ] && ok "suspend watchdog: any other value = on" || bad "watchdog junk value"
+[ "$(dessert_suspend_watchdog "$T/nope" 1)" = missing ] && ok "suspend watchdog: no parameter file -> 'missing'" || bad "watchdog missing file"
+grep -q 'dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}"' "$HOOK" \
+  && ok "hook.sh calls it on pm.dpm_watchdog_enabled" || bad "hook.sh call changed"
 
 # ---------------------------------------------------------------- check_tpm_clear
 grep -q '^  rm -f /tmp/sysinit/check_tpm_clear.rc' "$HOOK" && ok "check_tpm_clear.rc removed from the system init copy" || bad "check_tpm_clear still starts"
