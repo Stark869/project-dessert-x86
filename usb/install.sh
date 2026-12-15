@@ -618,7 +618,7 @@ if [ "$INSTALL_MODE" = clean ]; then
   tool sfdisk --wipe always --wipe-partitions always $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed"
 label: gpt
 size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="DESSERT_EFI"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS"
+size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS", attrs="GUID:63"
 size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_META"
 type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
 EOF
@@ -669,8 +669,10 @@ else
   fi
   case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
 
+  # attrs GUID:63 on DESSERTSYS = "no drive letter" for a basic data partition: Windows leaves it unmounted, so it never writes
+  # System Volume Information to it or offers to repair it (the old lab install hid it by hand; Dessert NVMe boot-1 2026-12-15 had it as D:).
   tool sfdisk --force --no-reread --append $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed to add the partitions (see install.log); the disk's existing partitions were not changed"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS"
+size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS", attrs="GUID:63"
 type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
 EOF
   tool partx -u $TD 2>/dev/null || partprobe $TD 2>/dev/null || blockdev --rereadpt $TD 2>/dev/null || true

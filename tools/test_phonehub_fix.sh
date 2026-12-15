@@ -119,4 +119,13 @@ grep -q 'already on' "$L" || fail "location not seen as done"
 rm -rf "$D/user/10"; : > "$L"
 run 60
 grep -q 'no signed-in user' "$L" || fail "no-user case"
+# The jar must hold the class phonehub_fix.sh starts (the rename to org.dessert86 once left the old package's classes in the
+# compressed jar: ClassNotFoundException at every boot, NVMe boot-1 2026-12-15).
+CLS=$(sed -n 's/.*app_process \/system\/bin \([A-Za-z0-9_.]*\).*/\1/p' "$ROOT/usb/phonehub_fix.sh" | head -n 1)
+[ -n "$CLS" ] || fail "no class name in phonehub_fix.sh"
+python3 -I - "$ROOT/usb/phonehub-tool.jar" "$CLS" <<'EOF' || fail "phonehub-tool.jar has no class $CLS (rebuild: sh phonehub-tool/build.sh)"
+import sys, zipfile
+dex = zipfile.ZipFile(sys.argv[1]).read("classes.dex")
+sys.exit(0 if ("L" + sys.argv[2].replace(".", "/") + ";").encode() in dex else 1)
+EOF
 echo "test_phonehub_fix: PASS"

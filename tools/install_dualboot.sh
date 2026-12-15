@@ -225,6 +225,9 @@ if [ $ALREADY_PARTITIONED -eq 0 ]; then
     sleep 1
   done
   [ -b "$SYS_PART" ] && [ -b "$META_PART" ] && [ -b "$DATA_PART" ] || die "The new partitions ($SYS_PART $META_PART $DATA_PART) have no device nodes; run partprobe $TARGET_DISK or reboot, then run this again."
+  # GPT attribute 63 on DESSERTSYS = "no drive letter" (basic data partition): Windows leaves it unmounted (as usb/install.sh does).
+  _sysn=$(printf '%s\n' "$SYS_PART" | sed 's/.*[^0-9]\([0-9][0-9]*\)$/\1/')
+  sgdisk -A "$_sysn:set:63" "$TARGET_DISK" >/dev/null 2>&1 || say "Note: could not hide DESSERTSYS from Windows (sgdisk -A $_sysn:set:63); Windows may give it a drive letter."
 fi
 
 # Format partitions (needs_mkfs: see above)

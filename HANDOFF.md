@@ -1747,3 +1747,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `refind/themes/` and gives the image's refind.conf the include line and the theme's icons; without the folder it ships the plain
   menu. Fixed: the image only had `refind/` at the stick root, but install.sh copies `$G/refind` (`dessert/refind`), so a dual-boot
   install never got rEFInd in `\EFI\dessert86\`; the image now has both. Staging tested on a scratch tree; no image built.
+- 2026-12-15 **First Dessert NVMe boot (Latitude 7320, image Dessert86-20261214, kernel 6.18.21-dessert-whl #74), logs read from
+  Windows (build/boot-logs/nvme-boot-1).** Cameras up through the Intel HAL (front and rear), fingerprint HAL, open thermal HAL,
+  boot_completed at 40 s; gservices-ota.txt "ok" (the SetupWizard update-offer override works on hardware). Three problems:
+  - *No setup screen:* by design, SKIP_SETUP=1 was still the default (the 2026-12-05 update-step fix only acts with SKIP_SETUP=0).
+    The owner wants Google's setup: dessert.cfg now ships **SKIP_SETUP=0**, and the option is tagged (Toolbox > Boot options >
+    Device > "Skip Google's setup"). A dessert.cfg without the line still skips. The wizard only runs on an empty /data.
+  - *Phone Hub fix crashed at every boot:* `ClassNotFoundException: org.dessert86.phonehub.Main`. The rename left
+    the old package's classes inside the compressed usb/phonehub-tool.jar (git grep cannot see into it). Rebuilt with
+    phonehub-tool/build.sh; test_phonehub_fix now checks the jar holds the class phonehub_fix.sh starts. A scan of every tracked
+    jar/apk/zip/tar.gz found no other old name.
+  - *Windows mounted DESSERTSYS as D:* and wrote System Volume Information to it (the lab partition was hidden by hand). The
+    installer now creates DESSERTSYS with GPT attribute 63 (no drive letter) in both layouts (checked with the stick's sfdisk
+    2.42.3 on a scratch disk: attrs="GUID:63"); tools/install_dualboot.sh sets it with sgdisk -A.
