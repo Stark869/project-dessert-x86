@@ -1772,3 +1772,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   count the old 33 MB kernel it overwrites. install.sh now adds EFI/dessert86's size to the free space (says so) and deletes the
   old BOOTX64.EFI before copying the new one. Simulated under the stick's busybox: 19 MB free + 32 MB old = OK; 19 MB and no old
   folder still stops. test_install_dualboot/dirs/super_check and test_build_lists pass. Not on hardware yet.
+- 2026-12-15 **Reinstall on the 7320 worked; first boot of image Dessert86-20261215 (kernel #74) checked from Windows.** Logs read
+  with the new `tools/Read-Dessert-Logs.ps1` (admin, read-only FAT32 parser over the raw NVMe: 80 files, 42 MB from partition 5,
+  never mounted; tested first on a scratch FAT32 image made with the stick's mkfs.fat: long names, multi-cluster, fragmented and
+  empty files identical). Copy in build/boot-logs/nvme2-boot-1. Results:
+  - DESSERTSYS (partition 5) has no drive letter (GPT attribute 63 works); the dual-boot install replaced the old EFI/dessert86.
+  - *Google's setup ran and finished* (SKIP_SETUP=0): CheckFrp, Wi-Fi, CompatCheckinAndUpdate, GmsCheckin, CheckPlayEarlyUpdate,
+    AccountCheck; `[keg] Checking update: isFirstHumanUser=true updateUrl= updateRequiredSetup=` (the Gservices override
+    emptied both: no "System update" screen); user_setup_complete=true at 09:49. gservices-ota.txt: the first try found no GSF
+    provider, the retry said ok.
+  - Device name `Dell Latitude 7320 Detachable` (DEVICE_MODEL=auto; device-name.txt: already set by Android from the model).
+  - Phone Hub fix "all set" (rebuilt jar), crash.txt empty, Intel camera HAL front and rear on, trogdor sensor sub-HAL in
+    hals.conf, open thermal HAL, Goodix fingerprint HAL.

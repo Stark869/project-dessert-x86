@@ -12,6 +12,11 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
   match), and commit.
 
 ## Workflow with the user
+- **Default for logs when this machine is the dual-boot laptop (WSL on the 7320's Windows):** read the NVMe install's logs
+  straight from disk with `tools/Read-Dessert-Logs.ps1` (owner's choice, 2026-12-15). Copy it (CRLF) to
+  `C:\Users\Public\dessert\`, run it elevated from WSL (command in its header; the owner accepts the UAC prompt), then read
+  `C:\Users\Public\dessert\nvmelogs\logs/boot-N/` (strip NULs). It is read-only: it parses FAT32 from the raw disk and never
+  mounts the hidden DESSERTSYS partition. No stick boot needed; use the stick route below on other laptops or to apply an update.
 - The laptop has no shell/adb. All evidence comes from logs on the stick. Ask the user to boot the stick
   and choose **1 (Update)**, which copies the NVMe install's last 3 boots to
   `dessert/logs/boot-N/nvme-logs/` on the stick. Then plug the stick into the Mac.
