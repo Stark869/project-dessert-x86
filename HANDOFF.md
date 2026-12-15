@@ -1766,3 +1766,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     the Toolbox APK, thermal and sensor HALs and the Intel camera pack equal their sources. To get Google's setup the laptop needs
     an empty data partition: C:\Users\Public\dessert\Remove-Dessert-Install.ps1 (admin, typed NVMe serial; checks partitions 5
     and 6 by GUID, label and size; dry run passed on the laptop) deletes DESSERTSYS and DESSERT_DATA only, then a fresh 1) Dual-Boot.
+- 2026-12-15 **Dual-boot reinstall refused: "the EFI system partition /dev/nvme0n1p1 has only 19 MB free; the kernel needs 40 MB"**
+  (stick logs/boot-1/install.log, image Dessert86-20261215). Remove-Dessert-Install.ps1 deleted the two Dessert partitions but
+  left \EFI\dessert86 on Windows' 100 MB ESP on purpose (the reinstall rewrites it), and install.sh's free-space check did not
+  count the old 33 MB kernel it overwrites. install.sh now adds EFI/dessert86's size to the free space (says so) and deletes the
+  old BOOTX64.EFI before copying the new one. Simulated under the stick's busybox: 19 MB free + 32 MB old = OK; 19 MB and no old
+  folder still stops. test_install_dualboot/dirs/super_check and test_build_lists pass. Not on hardware yet.

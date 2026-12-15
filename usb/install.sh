@@ -654,8 +654,13 @@ else
   [ -n "$TARGET_EFI" ] && [ -b "$TARGET_EFI" ] || die "no EFI system partition found on $TD"
   mkdir -p /mnt/nefi
   mount -t vfat -o ro $TARGET_EFI /mnt/nefi || die "cannot mount the EFI system partition $TARGET_EFI"
-  efi_free_kb=$(df -k /mnt/nefi | awk 'NR==2{print $4}'); umount /mnt/nefi
-  [ "${efi_free_kb:-0}" -ge 45000 ] || die "the EFI system partition $TARGET_EFI has only $(( ${efi_free_kb:-0} / 1024 )) MB free; the kernel needs 40 MB"
+  efi_free_kb=$(df -k /mnt/nefi | awk 'NR==2{print $4}')
+  # A previous install's EFI/dessert86 (a removed install leaves it, and Windows' 100 MB ESP cannot hold a second kernel) is
+  # overwritten below: its space counts as free. Laptop 2026-12-15: 19 MB free + the old 33 MB kernel.
+  efi_old_kb=$(du -sk /mnt/nefi/EFI/dessert86 2>/dev/null | awk '{print $1}'); umount /mnt/nefi
+  [ "${efi_old_kb:-0}" -gt 0 ] && say "  EFI/dessert86 from an earlier install ($(( efi_old_kb / 1024 )) MB) will be replaced."
+  efi_free_kb=$(( ${efi_free_kb:-0} + ${efi_old_kb:-0} ))
+  [ "$efi_free_kb" -ge 45000 ] || die "the EFI system partition $TARGET_EFI has only $(( efi_free_kb / 1024 )) MB free; the kernel needs 40 MB"
   [ $free_mb -ge 21000 ] || die "only about $(( free_mb / 1024 )) GB of unallocated space on $TD; dual-boot needs 21 GB (12 GB system + 8 GB data at least). Shrink a partition in Windows/Linux first."
 
   say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
@@ -752,6 +757,7 @@ copy_large_file() {
 say "Copying the kernel ..."
 if [ "$INSTALL_MODE" = dualboot ]; then
   mkdir -p /mnt/nefi/EFI/dessert86
+  rm -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI   # an earlier install's kernel: its space was counted as free above
   cp $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
   for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$G/$_w" ] && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true; done
   [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
