@@ -183,6 +183,70 @@ public class CoreTest {
         check("sysinfo: clocks and percent", SysInfo.clock(4400000).equals("4.4 GHz") && SysInfo.clock(800000).equals("800 MHz")
                 && SysInfo.percent(1, 3) == 33 && SysInfo.percent(5, 0) == 0 && SysInfo.percent(9, 4) == 100);
 
+        // ---- automatic error reports (ErrorReports; the scan format is usb/sysupdate.sh errors, tools/test_error_scan.sh)
+        {
+            String scanOut = "current=6\nreport_url=https://relay.example/\nmodel=Latitude 7320 Detachable\n"
+                    + "error boot=5 kind=app sig=ef5634663371 title=com.android.systemui crashed: java.lang.NullPointerException at com.android.systemui.Foo.bar\n"
+                    + "error boot=4 kind=boot sig=7eb8ef19ff33 title=boot did not finish\n"
+                    + "error boot=5 kind=native sig=7fa49ddca4b1 title=bad&title\n"
+                    + "error boot=5 kind=weird sig=7fa49ddca4b2 title=x\n"
+                    + "error boot=5 kind=kernel sig=XYZ title=x\nsomething else\n";
+            ErrorReports.Scan sc = ErrorReports.parse(scanOut);
+            check("errors: parse keeps good lines and drops a line with a bad title, kind or sig", sc.current == 6 && sc.errors.size() == 2
+                    && "https://relay.example/".equals(sc.reportUrl) && "Latitude 7320 Detachable".equals(sc.model)
+                    && "app".equals(sc.errors.get(0).kind) && sc.errors.get(0).boot == 5 && "ef5634663371".equals(sc.errors.get(0).sig));
+            check("errors: parse of nothing", ErrorReports.parse("").errors.isEmpty() && ErrorReports.parse(null).current == 0);
+            long now = 1_800_000_000_000L, day = 86_400_000L;
+            ErrorReports.Found nx = ErrorReports.next(sc.errors, "", now);
+            check("errors: next() picks the lowest boot", nx != null && nx.boot == 4 && "boot".equals(nx.kind));
+            String log1 = ErrorReports.recordSent("", nx, now);
+            ErrorReports.Found nx2 = ErrorReports.next(sc.errors, log1, now);
+            check("errors: next() skips a pair already sent", nx2 != null && nx2.boot == 5 && "app".equals(nx2.kind));
+            ErrorReports.Found again = new ErrorReports.Found(9, "app", "ef5634663371", "com.android.systemui crashed: x");
+            String log2 = ErrorReports.recordSent(log1, nx2, now - 3 * day);
+            check("errors: next() skips a signature sent 3 days ago from another boot",
+                    ErrorReports.next(java.util.Collections.singletonList(again), log2, now) == null);
+            String log3 = ErrorReports.recordSent(log1, nx2, now - 8 * day);
+            check("errors: next() sends it again after 8 days",
+                    ErrorReports.next(java.util.Collections.singletonList(again), log3, now) == again);
+            check("errors: nothing left", ErrorReports.next(sc.errors, log2, now) == null);
+            String big = "";
+            for (int i = 0; i < 250; i++) big = ErrorReports.recordSent(big, new ErrorReports.Found(i, "boot", "7eb8ef19ff33", "boot did not finish"), now);
+            check("errors: recordSent keeps 200 lines, the newest", big.split("\n").length == 200 && big.startsWith("sent 50 ") && big.contains("sent 249 "));
+            check("errors: relayUrl: off, cfg URL, built-in, http refused", ErrorReports.relayUrl("off", "https://b.example/") == null
+                    && "https://c.example/x".equals(ErrorReports.relayUrl("https://c.example/x", "https://b.example/"))
+                    && "https://b.example/".equals(ErrorReports.relayUrl("", "https://b.example/"))
+                    && "https://b.example/".equals(ErrorReports.relayUrl(null, "https://b.example/"))
+                    && ErrorReports.relayUrl("", "") == null && ErrorReports.relayUrl("ftp://x", "") == null
+                    && ErrorReports.relayUrl("https://x.example/a b", "") == null);
+            check("errors: relayUrl: plain http only to 127.0.0.1 in tests", "http://127.0.0.1:8080/".equals(ErrorReports.relayUrl("http://127.0.0.1:8080/", ""))
+                    && ErrorReports.relayUrl("http://relay.example/", "") == null);
+            String[] h = ErrorReports.headers(nx2, 95, "16833189", "Latitude 7320 Detachable", "dessert86-0123abcd");
+            check("errors: headers carry the 7 fields", h.length == 14 && "X-Dessert-Sig".equals(h[0]) && "ef5634663371".equals(h[1])
+                    && "X-Dessert-Kind".equals(h[2]) && "app".equals(h[3]) && "X-Dessert-Title".equals(h[4]) && h[5].equals(nx2.title)
+                    && "X-Dessert-Seq".equals(h[6]) && "95".equals(h[7]) && "X-Dessert-Google".equals(h[8]) && "16833189".equals(h[9])
+                    && "X-Dessert-Model".equals(h[10]) && "Latitude 7320 Detachable".equals(h[11]) && "X-Dessert-Report".equals(h[12])
+                    && "dessert86-0123abcd".equals(h[13]));
+            check("errors: headers clean the Google build and model", "ab".equals(ErrorReports.headers(nx2, 0, "a b\n", "Mé\r\nX", "dessert86-0123abcd")[9])
+                    && "MX".equals(ErrorReports.headers(nx2, 0, "", "Mé\r\nX", "dessert86-0123abcd")[11]));
+            check("errors: bootsFor 8 MiB / 9 MiB with 2 / with 1", ErrorReports.bootsFor(8388608, 2) == 0 && ErrorReports.bootsFor(8388609, 2) == 1
+                    && ErrorReports.bootsFor(9 << 20, 1) == -1 && ErrorReports.bootsFor(100, 1) == 0);
+            check("errors: pendingExpired 6 vs 8 days", !ErrorReports.pendingExpired(now - 6 * day, now) && ErrorReports.pendingExpired(now - 8 * day, now));
+            check("errors: outcome 200/400/413/429/503/-1", ErrorReports.outcome(200) == ErrorReports.Outcome.SENT
+                    && ErrorReports.outcome(400) == ErrorReports.Outcome.DROP && ErrorReports.outcome(413) == ErrorReports.Outcome.DROP
+                    && ErrorReports.outcome(429) == ErrorReports.Outcome.RETRY && ErrorReports.outcome(503) == ErrorReports.Outcome.RETRY
+                    && ErrorReports.outcome(-1) == ErrorReports.Outcome.RETRY);
+            byte[] ans = Http.post("http://127.0.0.1:" + port + "/relay/ok", new byte[1000], 4096, h);
+            String as = new String(ans, "US-ASCII");
+            check("errors: posting to the relay sends the headers and body", ErrorReports.issueOf(as) == 7 && as.contains("\"sig\":\"ef5634663371\"")
+                    && as.contains("\"bytes\":1000"));
+            int st = 0;
+            try { Http.post("http://127.0.0.1:" + port + "/relay/busy", new byte[10], 4096, h); } catch (Http.StatusException e) { st = e.code; }
+            check("errors: a refused post says its HTTP status (Http.StatusException)", st == 429);
+            check("errors: issue number from the relay's answer", ErrorReports.issueOf("{\"issue\":42,\"stored\":true}") == 42
+                    && ErrorReports.issueOf("nonsense") == 0);
+        }
+
         if (fails == 0) System.out.println("CORE_JAVA_PASS");
         else System.out.println(fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);

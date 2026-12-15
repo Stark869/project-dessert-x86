@@ -57,6 +57,12 @@ public final class Http {
         }
     }
 
+    /** A POST the server answered with a status other than 200 (still an IOException for callers that do not care). */
+    public static final class StatusException extends IOException {
+        public final int code;
+        StatusException(int code, String url) { super("HTTP " + code + " for " + url); this.code = code; }
+    }
+
     /** POSTs body (with the given headers, name/value pairs) and returns the answer, at most max bytes (GoogleWatch's check-in). */
     public static byte[] post(String url, byte[] body, int max, String... headers) throws IOException {
         HttpURLConnection c = open(url, 0, null);
@@ -67,7 +73,7 @@ public final class Http {
             c.setFixedLengthStreamingMode(body.length);
             try (java.io.OutputStream o = c.getOutputStream()) { o.write(body); }
             int code = c.getResponseCode();
-            if (code != 200) throw new IOException("HTTP " + code + " for " + url);
+            if (code != 200) throw new StatusException(code, url);
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];

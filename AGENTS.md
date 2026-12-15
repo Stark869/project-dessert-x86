@@ -12,6 +12,8 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
   match), and commit.
 
 ## Workflow with the user
+- **Automatic error reports** from laptops that opted in arrive as issues (label `auto`) in the private `Stark869/dessert-reports`;
+  `sh tools/fetch_reports.sh` downloads and opens them. Relay: `tools/report-relay/` (Cloudflare Worker, token is a Worker secret).
 - **Default for logs when this machine is the dual-boot laptop (WSL on the 7320's Windows):** read the NVMe install's logs
   straight from disk with `tools/Read-Dessert-Logs.ps1` (owner's choice, 2026-12-15). Copy it (CRLF) to
   `C:\Users\Public\dessert\`, run it elevated from WSL (command in its header; the owner accepts the UAC prompt), then read

@@ -1,0 +1,21 @@
+# The automatic error reports' relay (worker.js, README.md). No secret here: GITHUB_TOKEN is set with `npx wrangler secret put GITHUB_TOKEN`.
+name = "dessert-report-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPO = "Stark869/dessert-reports"
+
+# id: from `npx wrangler kv namespace create RELAY` (setup step 3 in README.md)
+[[kv_namespaces]]
+binding = "RELAY"
+id = "SET-AT-SETUP"
+
+# the rate limits (RelayLimiter in worker.js): one SQLite-backed Durable Object (free plan)
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "RelayLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayLimiter"]

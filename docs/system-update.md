@@ -166,6 +166,30 @@ The app's default update source is this checkout's GitHub `origin` (or `REPO=OWN
 * **Permissions:** internet, network state (the check waits for a network), notifications (granted by the boot service when it first
   installs the app; "Don't allow" is kept), start at boot, and a foreground service for the download.
 
+### Automatic error reports
+
+Design: `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.
+
+* **Consent:** a card asks once: "Send error reports automatically?". Nothing is sent until the owner says yes. Settings > General >
+  Error reports has the switch and the **Sent reports** list (the last 20: date, what crashed, sent / waiting / not sent).
+* **What counts:** crashes of our processes only (`crash.txt`: Java FATAL EXCEPTION, native crashes), kernel oopses and panics
+  (`pstore-prev/`), and boots that never reached `sys.boot_completed`. `hook.sh` writes `logs/boot-N/boot-completed` at that point.
+  Only boots from the one the owner last said yes in, and of those the newest 3, are scanned (`sysupdate.sh errors G --since N`).
+  Crashes of apps the user installed (`pm path` outside the system partitions) never cause a report. An app process (uid 10000
+  and up) counts only by its package. A kernel dump split over several pstore records is one error per boot.
+* **What is sent:** the Bug report card's report, encrypted with `dessert/report.pub`. It holds the error's own boot and the one
+  before it (`report --last N`). Only these travel unencrypted:
+  * a signature (sha256 of kind and title)
+  * a title made only of fixed parts (process, exception class or signal, top frame; never a message)
+  * the update number, the Google build, the laptop model and the report id
+* **How often:** 5 minutes after every start and every 6 hours, one report per run. A signature already sent from this laptop in
+  the last 7 days is not sent again. A report that cannot be sent (no network, relay busy) is kept and retried for 7 days.
+  A report over 8 MiB is collected again with one boot only.
+* **Where it goes:** `REPORT_URL` built into the app (`tools/release.conf`, `updater-app/build.sh`). `REPORT_URL=` in
+  `dessert.cfg` overrides it (`off` turns it off). It is a Cloudflare Worker (`tools/report-relay/`) that files the report as a
+  release asset and an issue in the private `Stark869/dessert-reports` repository, one issue per signature.
+* **Reading them:** run `sh tools/fetch_reports.sh` (needs the report key). GitHub notifies the maintainer of each new issue.
+
 ### Experimental: new Google builds straight from Google
 
 With the setting on, an update that brings a new Google build is installed without the stick. The app reads the directory of Google's

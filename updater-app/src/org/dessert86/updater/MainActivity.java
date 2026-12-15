@@ -101,6 +101,40 @@ public class MainActivity extends Activity {
         banLp.bottomMargin = M3.dp(this, 16);
         root.addView(banner, banLp);
 
+        // ---------------------------------------------------------------- Card: may we send error reports? (once, until answered)
+        if (Prefs.autoReports(this) == null && !BuildInfo.DEFAULT_REPORT_URL.isEmpty()) {
+            final LinearLayout askCard = M3.card(this, 24);
+            askCard.addView(M3.eyebrow(this, "Error reports"));
+            TextView askTitle = M3.titleLarge(this, "Send error reports automatically?");
+            askTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
+            askCard.addView(askTitle);
+            askCard.addView(M3.body(this, "When something in Project Dessert x86 crashes, Dessert Toolbox can send a report to the maintainer "
+                    + "by itself. The report holds this laptop's recent logs, with serial numbers, Wi-Fi names, accounts and e-mail addresses "
+                    + "removed, and is encrypted so only the maintainer can read it. Sent with it, not encrypted: what crashed, the update "
+                    + "number, the Googlebook OS build and the laptop model. Crashes of apps you installed never cause a report. You can change "
+                    + "this in Settings."));
+            final TextView askStatus = M3.bodySmall(this, "");
+            askCard.addView(askStatus);
+            ViewGroup askActions = M3.buttonRow(this);
+            askActions.setPadding(0, M3.dp(this, 12), 0, 0);
+            askActions.addView(M3.filledButton(this, "Send reports", v -> new Thread(() -> {
+                try {
+                    AutoReport.enable(this);
+                    runOnUiThread(() -> askCard.setVisibility(View.GONE));
+                } catch (Exception e) {
+                    runOnUiThread(() -> askStatus.setText("Could not turn it on: " + e.getMessage()));
+                }
+            }).start()));
+            askActions.addView(M3.textButton(this, "Don't send", v -> {
+                AutoReport.disable(this);
+                askCard.setVisibility(View.GONE);
+            }));
+            askCard.addView(askActions);
+            LinearLayout.LayoutParams aslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aslp.bottomMargin = M3.dp(this, 16);
+            root.addView(askCard, aslp);
+        }
+
         // ---------------------------------------------------------------- Hero Card: Updates
         LinearLayout updateCard = M3.card(this, 24);
         LinearLayout updateHeader = new LinearLayout(this);

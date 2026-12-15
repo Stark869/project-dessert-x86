@@ -45,9 +45,14 @@ final class Report {
         return android.content.Intent.createChooser(i, "Share the bug report");
     }
 
-    static Made make(Context c, Updater.Info info, String description, Root.Listener l) throws Exception {
-        if (!info.hasReportKey()) throw new Exception("This system has no report key (dessert/report.pub), so reports cannot be encrypted. "
-                + "Update Project Dessert x86 first.");
+    /** The logs the root service collected and redacted (sysupdate.sh report): the unencrypted .tar.gz in the app's own folder. */
+    static final class Collected {
+        File tgz;
+        String id, baseName;
+    }
+
+    /** Collects BOOTS (1 or 2) boots' logs with this description, the newest being lastBoot (0: the running one). The caller deletes tgz. */
+    static Collected collect(Context c, String description, int boots, int lastBoot, Root.Listener l) throws Exception {
         File dir = c.getFilesDir();
         File desc = new File(dir, "report-desc.txt");
         try (FileOutputStream f = new FileOutputStream(desc)) {
@@ -56,7 +61,10 @@ final class Report {
         }
         Root.Result r;
         try {
-            r = Root.call(c, "report", null, l);
+            Map<String, String> extra = new java.util.HashMap<>();
+            extra.put("boots", boots == 1 ? "1" : "2");
+            if (lastBoot > 0) extra.put("last", Integer.toString(lastBoot));
+            r = Root.call(c, "report", extra, l);
         } finally {
             desc.delete();
         }
@@ -64,11 +72,22 @@ final class Report {
         Map<String, String> m = Root.keyValues(r.body);
         String file = m.get("file");
         if (file == null || !file.matches("dessert86-report-[0-9a-f]{8}-[0-9]{12}\\.tar\\.gz")) throw new Exception("unexpected answer: " + r.body);
-        File tgz = new File(dir, "report/" + file);
-        if (!tgz.isFile()) throw new Exception("the report file is missing");
+        Collected k = new Collected();
+        k.tgz = new File(dir, "report/" + file);
+        if (!k.tgz.isFile()) throw new Exception("the report file is missing");
+        k.id = m.getOrDefault("id", "dessert86-unknown");
+        k.baseName = file.substring(0, file.length() - ".tar.gz".length());
+        return k;
+    }
+
+    static Made make(Context c, Updater.Info info, String description, Root.Listener l) throws Exception {
+        if (!info.hasReportKey()) throw new Exception("This system has no report key (dessert/report.pub), so reports cannot be encrypted. "
+                + "Update Project Dessert x86 first.");
+        Collected k = collect(c, description, 2, 0, l);
+        File tgz = k.tgz;
         Made made = new Made();
-        made.id = m.getOrDefault("id", "dessert86-unknown");
-        String base = file.substring(0, file.length() - ".tar.gz".length());
+        made.id = k.id;
+        String base = k.baseName;
         made.fileName = base + ".zip";
         if (l != null) l.running("Encrypting the report ...");
         ContentResolver cr = c.getContentResolver();

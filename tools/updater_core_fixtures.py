@@ -85,6 +85,20 @@ def serve(root, portfile):
         def log_message(self, *a):
             pass
 
+        def do_POST(self):
+            # a stand-in for the error report relay (tools/report-relay): /relay/ok answers 200 with an issue number and echoes the
+            # Sig header and body length; /relay/busy answers 429
+            n = int(self.headers.get('Content-Length', '0'))
+            self.rfile.read(n)
+            if self.path == '/relay/ok':
+                b = ('{"issue":7,"stored":true,"sig":"%s","bytes":%d}' % (self.headers.get('X-Dessert-Sig', ''), n)).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+            else:
+                self.send_error(429 if self.path == '/relay/busy' else 404)
+
         def do_GET(self):
             path = self.path.split('?')[0]
             drop = path.startswith('/drop/')
