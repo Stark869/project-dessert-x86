@@ -1830,3 +1830,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   upstream's version, counts t.c's checks and takes a CPU model): 19/19 on Skylake-Client and on Haswell (ADCX/ADOX
   emulated). The repo's `usb/out/BOOTX64.EFI` and `usb/modules` were NOT replaced: shipping #76 needs a 7320 boot test first
   (new module tree, SND_HDA_HWDEP/RECONFIG, PS/2 options built in).
+- 2026-12-15: **Repo made public; Dessert update 95 published (kernel #76), not on the laptop yet.** While the repo was private the
+  Toolbox app's anonymous feed download got 404, so updates 91–94 never reached the laptop through the app (it got its system
+  from image Dessert86-20261215). Public now: feed and bundles download without login. Release sysupdate-202612151300, set
+  fdf690e01991…, commit ac8e2dc (#76 from PR #20 + the Discord README change), full 899 MB, delta 65 MB (bases 1015/1253/1435).
+  Modules in build/dessert-tree are #76's (build id 103011cc…); every out-of-tree module, the camera pack's intel-ipu6-psys
+  included, matches #76's symbol CRCs, so none was rebuilt. #74 kept in build/kernel74-backup. Next: the app installs it, then
+  read the boot logs (`Linux version ... #76` in kmsg.log; rollback after 3 failed starts).
