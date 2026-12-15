@@ -30,8 +30,8 @@ updates (Windows keeps doing those).
 |---|---|
 | [mateusseiboth/android_device_pc_x86_64](https://github.com/mateusseiboth/android_device_pc_x86_64) (CapivaOS, 528★, Apache-2.0, daily commits) | Modem/GPS stack (#1), power HAL (#2). Its README names our laptop (#162, SoundWire speakers), which already works here |
 | [Mhsbrian/OpenBook](https://github.com/Mhsbrian/OpenBook) | AOSP 17 desktop for the ASUS G14 (AMD/NVIDIA); nothing for the 7320 yet |
-| [MrGetAccess/dessert86-winbuilder](https://github.com/MrGetAccess/dessert86-winbuilder) | Builds Project Dessert x86 images on Windows from our releases; its libhoudini patch is covered by our libnb |
+| [MrGetAccess/gbos86-winbuilder](https://github.com/MrGetAccess/gbos86-winbuilder) | Builds gbOS86 images on Windows from our releases; its libhoudini patch is covered by our libnb |
 | [Demoneiso/Viper-FX-RE-x86_64-for-aluminium-os-GoogleBookOS-](https://github.com/Demoneiso/Viper-FX-RE-x86_64-for-aluminium-os-GoogleBookOS-) | Audio effects (#3), untested |
-| [barmynon/dessert86-notes](https://github.com/barmynon/dessert86-notes) | Project Dessert x86 test records for the Dell 7070 Micro and ThinkPad X1 Carbon Gen 9 (for the Tested laptops table) |
-| [thewraith420/dessert-waydroid](https://github.com/thewraith420/dessert-waydroid), [AlexCalamaro/Alloy](https://github.com/AlexCalamaro/Alloy), [FixItFoundry/googlebook-dualboot](https://github.com/FixItFoundry/googlebook-dualboot) | Other directions (Linux host, apps, Google hardware); nothing to port |
+| [barmynon/gbos86-notes](https://github.com/barmynon/gbos86-notes) | gbOS86 test records for the Dell 7070 Micro and ThinkPad X1 Carbon Gen 9 (for the Tested laptops table) |
+| [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid), [AlexCalamaro/Alloy](https://github.com/AlexCalamaro/Alloy), [FixItFoundry/googlebook-dualboot](https://github.com/FixItFoundry/googlebook-dualboot) | Other directions (Linux host, apps, Google hardware); nothing to port |
 | 16 forks pushed since 2026-12-01 | No stars, nothing new found |

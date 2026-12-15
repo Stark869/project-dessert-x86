@@ -3,7 +3,7 @@
 # (service dessert_phonehub_fix, root, seclabel u:r:shell:s0) at boot_completed; PHONEHUB_FIX=0 in dessert.cfg turns it off.
 #   phonehub_fix.sh G LOG        G = the dessert dir as Android sees it (/postinstall/dessert)
 #   phonehub_fix.sh --sql        print the flag-override SQL (tests)
-# Ported from thewraith420/dessert-waydroid host/phonehub/gb-userfixes.sh steps 1-4 (MIT licence), which got Google's
+# Ported from thewraith420/gbos-waydroid host/phonehub/gb-userfixes.sh steps 1-4 (MIT licence), which got Google's
 # Cross-device link (com.google.ambient.streaming) working with a software KeyMint. Here it runs on the laptop itself,
 # every boot, and changes only what is not already set:
 #   1. user 0 (the headless system user): clear no_share_location and turn location on. Otherwise Android hides the

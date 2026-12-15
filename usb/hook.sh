@@ -2204,7 +2204,7 @@ DROP='^ro.boot.hypervisor.protected_vm.supported=|^ro.surface_flinger.has_wide_c
 # build.prop asks for the xe colour pipeline (enable_color_pipeline=true: drm_hwcomposer then tries hardware colour management,
 # "Failed to commit pset ret=-22", Night Light glitches) and forces colour mode 13 (BT.2020) on an sRGB panel; and it lets
 # fullscreen video go on an NV12 overlay plane that the transform never touches (the video loses the tint). Fix from
-# VigneshVijayK/dessert86-nightlight-fix v2.0 (MIT, tested on an Infinix XL422 with our kernel #64). NIGHTLIGHT_FIX=0 in dessert.cfg
+# VigneshVijayK/gbos86-nightlight-fix v2.0 (MIT, tested on an Infinix XL422 with our kernel #64). NIGHTLIGHT_FIX=0 in dessert.cfg
 # keeps Google's values; HWC_OVERLAYS=1 keeps overlay planes (less GPU work for video, but no Night Light over it).
 # Sets NL_I915=1 when it applies. Tested by tools/test_night_light.sh.
 dessert_night_light_drop() {

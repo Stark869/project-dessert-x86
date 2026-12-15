@@ -7,7 +7,7 @@ import java.nio.file.Paths;
  * Switch Quick Access (key 9) and App Cast (key 10) on in Play services' MultideviceSettings.pb: each preference is the
  * 6-byte entry 1a 04 08 KEY 10 STATE, with STATE 2 = off, 1 = on. Writes OUT only when something changed (so the
  * caller can compare) and returns the number of entries changed. No Android classes: tested on the host.
- * From thewraith420/dessert-waydroid host/phonehub/gb-userfixes.sh step 4 (MIT licence).
+ * From thewraith420/gbos-waydroid host/phonehub/gb-userfixes.sh step 4 (MIT licence).
  */
 final class PbFix {
     private PbFix() {}
