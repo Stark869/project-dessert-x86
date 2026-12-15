@@ -8,7 +8,7 @@
 # --- cpu power (tested by tools/test_power.sh) ---
 # hook.sh puts every CPU at governor/EPP "performance" while Android boots, and dessert.rc kept the first four CPUs there for the
 # whole session: intel_pstate's "performance" policy raises the HWP minimum to the maximum (battery, heat). Ported from
-# itakosu55/project-dessert-x86-dynabook cba560b (confirmed on their hardware). At boot_completed Google's powertool sets its own default
+# itakosu55/gbos-x86-dynabook cba560b (confirmed on their hardware). At boot_completed Google's powertool sets its own default
 # (governor powersave + EPP balance_performance) and the power HAL changes it later.
 #   balanced     dessert.rc, at boot_completed, before powertool (system rc actions run before vendor ones), so powertool has the last
 #                word as on Google's own machines. Undoes only the boot-time "performance": EPP drivers (intel_pstate,

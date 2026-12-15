@@ -6,7 +6,7 @@ without touching that file.
 
 1. btrtl: a failed read of the RTL_SEC_PROJ register jumps to err_free with ret still 0, so btrtl_initialize() returns
    ERR_PTR(0) = NULL, IS_ERR() is false and btrtl_setup_realtek() hands NULL to btrtl_download_firmware(): a NULL pointer
-   Oops while Bluetooth starts on a Realtek chip whose register read fails. Fix as in fukayatti/project-dessert-x86-port
+   Oops while Bluetooth starts on a Realtek chip whose register read fails. Fix as in fukayatti/gbos-x86-port
    (kernel/patches/0002-btrtl-fix-null-return-on-read-failure.patch): return the read's error. Not upstream yet.
 2. intel-hid: upstream c085d82613d5 "platform/x86: intel-hid: Protect ACPI notify handler against recursion" (Cc stable, in
    v7.2): ACPI notify handlers may run on several CPUs at once, so two tablet-mode events can both register the lazily

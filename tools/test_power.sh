@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shell unit test of the CPU power / temperature pieces (ported from itakosu55/project-dessert-x86-dynabook cba560b, HANDOFF.md 2026-11-30), against fake sysfs trees (no root, nothing touches the machine):
+# Shell unit test of the CPU power / temperature pieces (ported from itakosu55/gbos-x86-dynabook cba560b, HANDOFF.md 2026-11-30), against fake sysfs trees (no root, nothing touches the machine):
 #   dessert_long_modaliases (usb/hwdetect.sh)   modules that busybox modprobe cannot match on a long modalias (x86_pkg_temp_thermal, dell_laptop)
 #   dessert_cpu_power       (usb/optimize.sh)   governor/EPP hand-back to Google's powertool, software-rendering "performance"
 #   dessert_thermal_config  (usb/hook.sh)       the thermal HAL config, only with an x86_pkg_temp zone
