@@ -62,10 +62,24 @@ elif mode == "file":
         for s in stmts: c.execute(s)
     print("committed %d statements" % len(stmts))
 EOF
-for s in settings cmd am sleep; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$s" "$T" > "$T/bin/$s"; done
+for s in settings cmd sleep; do printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$s" "$T" > "$T/bin/$s"; done
 cat > "$T/bin/settings" <<EOF
 #!/bin/sh
 echo "settings \$*" >> "$T/calls"; [ "\$3" = get ] && cat "$T/locmode" 2>/dev/null; [ "\$3" = put ] && echo "\$6" > "$T/locmode"; true
+EOF
+cat > "$T/bin/am" <<EOF
+#!/bin/sh
+echo "am \$*" >> "$T/calls"; [ "\$1" = get-current-user ] && cat "$T/curuser" 2>/dev/null; true
+EOF
+# content: Play services' partner settings, one file per user (nlp-U = the network_location_opt_in value; no file = no row).
+cat > "$T/bin/content" <<EOF
+#!/bin/sh
+echo "content \$*" >> "$T/calls"; f="$T/nlp-\$3"
+case "\$1" in
+  query) if [ -f "\$f" ]; then echo "Row: 0 _id=4, name=network_location_opt_in, value=\$(cat "\$f")"; else echo "No result found."; fi ;;
+  update) echo 1 > "\$f" ;;
+  insert) [ -f "\$f" ] && exit 1; echo 1 > "\$f" ;;
+esac
 EOF
 cat > "$T/bin/pm" <<EOF
 #!/bin/sh
@@ -114,6 +128,28 @@ grep -q 'phonehub_fix: all set' "$L" || fail "second run did not finish"
 grep -q 'already on' "$L" || fail "location not seen as done"
 ! grep -q 'force-stop\|pm grant' "$T/calls" 2>/dev/null || { cat "$T/calls"; fail "second run restarted or granted"; }
 [ "$(ls "$D/local/tmp/dessert-phonehub/"phenotype-u10-*.db | wc -l)" = "$n" ] || fail "second run made a backup"
+
+# 1b. Network location consent: copied to user 0 only from a current user who agreed; once per boot.
+: > "$L"; : > "$T/calls"; rm -f "$T"/nlp-*
+run
+! grep -q 'content insert\|content update' "$T/calls" || fail "nlp: wrote with no current user"
+echo 10 > "$T/curuser"; echo 0 > "$T/nlp-10"; : > "$L"; : > "$T/calls"
+run
+grep -q "1b. user 10 has not agreed to Google's network location (value '0')" "$L" || { cat "$L"; fail "nlp: refusal not logged"; }
+[ ! -f "$T/nlp-0" ] || fail "nlp: copied a refusal to user 0"
+rm -f "$T/nlp-10"; : > "$L"; run
+grep -q "(value '')" "$L" || fail "nlp: missing row not logged"
+[ ! -f "$T/nlp-0" ] || fail "nlp: copied a missing row"
+echo 1 > "$T/nlp-10"; : > "$L"; run
+grep -q "1b. user 0 network location consent: copied from user 10 (was '', now '1')" "$L" || { cat "$L"; fail "nlp: insert"; }
+echo 0 > "$T/nlp-0"; : > "$L"; : > "$T/calls"; run
+grep -q "copied from user 10 (was '0', now '1')" "$L" || { cat "$L"; fail "nlp: update"; }
+grep -q 'content update --user 0' "$T/calls" || fail "nlp: existing row not updated"
+: > "$L"; : > "$T/calls"; run
+grep -q '1b. user 0 network location consent: already on' "$L" || fail "nlp: second boot"
+! grep -q 'content insert\|content update' "$T/calls" || fail "nlp: rewrote an existing consent"
+[ "$(grep -c '1b\.' "$L")" = 1 ] || fail "nlp: logged more than once"
+rm -f "$T/curuser" "$T"/nlp-*
 
 # No signed-in user: waits, then gives up quietly.
 rm -rf "$D/user/10"; : > "$L"

@@ -2930,6 +2930,20 @@ $(dessert_pstore_release /sys/fs/pstore "$L/pstore-prev")
 EOF
   [ "$_pr_kept$_pr_del" = 00 ] || log "hook: pstore: $_pr_del crash record(s) copied to pstore-prev and deleted from EFI NVRAM, $_pr_kept kept"
 fi
+# --- suspend watchdog (tested by tools/test_firmware_lockdown.sh) ---
+# The kernel has CONFIG_DPM_WATCHDOG (warning at 10 s, panic at 25 s) but not DPM_WATCHDOG_ENABLED, so it never fired. On, a
+# driver that hangs in suspend or resume gets a stack trace in dmesg at 10 s and a panic at 25 s; efi_pstore keeps the panic,
+# and the next boot copies it to logs/boot-N/pstore-prev, which names the driver. Before, such a hang was a silent freeze
+# (boot 41, 2026-12-05, after a wake). With panic=0 the laptop still stays frozen after the panic: hold the power button.
+# Idea from CapivaOS (android_device_pc_x86_64 aa10d53). SUSPEND_WATCHDOG=0 in dessert.cfg = off.
+# $1 = the parameter file, $2 = SUSPEND_WATCHDOG. Prints what the kernel reports afterwards (Y/N), or "missing".
+dessert_suspend_watchdog() {
+  [ -e "$1" ] || { echo missing; return 0; }
+  if [ "$2" = 0 ]; then echo N > "$1" 2>/dev/null; else echo Y > "$1" 2>/dev/null; fi
+  cat "$1" 2>/dev/null
+}
+# --- end suspend watchdog ---
+log "hook: suspend watchdog: $(dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}")"
 # --- firmware lockdown (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: Googlebooks update their own firmware from Android without asking. fwupd starts at every boot ("on boot": the fwupd-binder
 # daemon plus fwupd_blocking_update) with the public LVFS remote enabled and ApprovalRequired=false: on a PC it can match and flash
