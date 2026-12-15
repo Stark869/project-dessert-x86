@@ -163,6 +163,8 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | ✅ | Spoken boot menu and installer | Screen reader in the installer; TalkBack in Android |
 | 🟡 | Night Light, ARM-only games, tablet mode | Built in, not yet confirmed on hardware |
 | 🟡 | Linux Terminal (Android's Linux VM) | Its startup hang is fixed; a full VM boot is not confirmed |
+| 🟡 | GPS from a built-in LTE modem | Dell DW5821e (USB) and PCIe M.2 modems (Intel 7560, MediaTek T700, Quectel/Foxconn): detected and started, not yet confirmed. No calls, SMS or mobile data |
+| 🧪 | MIPI cameras on other Intel laptops | Each boot's `camera.txt` names the sensors and whether Intel's tuning covers them. The [public Intel camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) is ready; the cameras still need wiring per laptop, so please send that log |
 
 The full table, with drivers and details: [technical reference → Status](docs/technical.md#status).
 
@@ -173,9 +175,9 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | | Problem | What to do |
 |---|---|---|
 | 🐢 | **Slower than on newer hardware.** Google built the OS for newer CPUs; the instructions older ones lack are emulated by the kernel | The hottest code is already patched. Newer CPUs are faster |
-| ⚠️ | **Dessert Toolbox says "Check failed".** It can't read the project's GitHub releases while the repository is private | Update from the stick (menu 2 → 1), or copy an update folder to the laptop and use **Install from a folder** |
 | 🔊 | **No sound on many 10th/11th-gen laptops** (SOF audio: Inspiron 7391, ThinkPad T14 Gen 2, Realme Book Slim) | No fix yet. A `hwdetect.txt` from your laptop helps |
 | 📶 | **Core Ultra laptops:** missing GPU firmware, or Wi-Fi 7 cards without a driver | Partly fixed in newer firmware; please report |
+| 📷 | **Built-in cameras only work on the Latitude 7320 Detachable** (other laptops' MIPI cameras are detected but not wired up) | USB webcams work. Send `dessert/logs/boot-N/camera.txt` to help add yours |
 | 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480, where Wi-Fi needs a toggle after sleep) | Shut down instead |
 | 🔐 | **Features that need Google's security chip:** keys tied to the screen lock, Google's on-device AI (Magic Pointer, AICore) | Not fixable on non-Google laptops |
 | 🛡️ | **Not a secure device.** SELinux is permissive and the security services are software stand-ins | Don't keep sensitive data on it |
@@ -184,7 +186,7 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | ⛔ | **CPUs without AVX** (Celeron N3350, older Atoms) can't run Google's OS | Not fixable; the stick stops with a message |
 
 Found something else? Open an issue with your laptop model and the `dessert/logs/boot-N/` folder from the stick (`hwdetect.txt`
-first).
+first, `camera.txt` for cameras).
 
 ---
 
@@ -220,6 +222,7 @@ Also used, with thanks:
 - [SGNight/libnb](https://github.com/SGNight/libnb): the loader that keeps ARM-only apps from freezing
 - [KernelSU](https://github.com/tiann/KernelSU): root for apps
 - [rEFInd](https://www.rodsbooks.com/refind/) by Roderick W. Smith: the startup menu
+- Intel: the [IPU6 camera HAL](https://github.com/intel/ipu6-camera-hal) (Apache-2.0), [camera libraries and firmware](https://github.com/intel/ipu6-camera-bins) and the [PSYS driver](https://github.com/intel/ipu6-drivers)
 - Google: Googlebook OS itself, and BoringSSL, which we build from Google's source
 
 ---
