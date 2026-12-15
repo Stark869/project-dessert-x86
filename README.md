@@ -7,7 +7,7 @@
 <a href="#-tested-laptops">Tested laptops</a> ·
 <a href="#-credits">Credits</a> ·
 <a href="docs/technical.md">Technical reference</a> ·
-<a href="https://discord.gg/h9AD9fSnDT">Discord</a>
+<a href="https://discord.gg/GzF5mC4rzY">Discord</a>
 </p>
 
 **Project Dessert x86** runs Google's **Googlebook OS** (the `lapis` Android 17 desktop build) on ordinary Intel laptops. Run it
@@ -219,4 +219,4 @@ Also used, with thanks:
 - [System updates](docs/system-update.md): how the Dessert Toolbox finds, checks and installs updates
 - [`porting.md`](porting.md): moving to a new Googlebook OS build
 - [`HANDOFF.md`](HANDOFF.md): every bug and fix, by date
-- Community: [Discord](https://discord.gg/h9AD9fSnDT)
+- Community: [Discord](https://discord.gg/GzF5mC4rzY)

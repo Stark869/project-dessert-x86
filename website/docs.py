@@ -137,7 +137,7 @@ def tested_laptops():
 <li><strong>Newer Core Ultra machines</strong> boot but run into missing pieces: <code>xe</code> graphics needs its firmware (<em>Framework 13 Pro</em>), and Wi-Fi 7 cards (<em>OmniBook 7</em>, <em>XPS 16</em>) have no working driver and firmware pair yet.</li>
 <li><strong>Missing firmware</strong> is the usual cause of a device that does nothing. <code>hwdetect.txt</code> lists it under "missing firmware".</li></ul>
 <h2>Report yours</h2>
-<p>Boot the stick, then open <code>dessert/logs/boot-N/hwdetect.txt</code> on another computer. Post it with the laptop's model, CPU, RAM and what works in <a href="/forum/c/hardware">Hardware Compatibility</a>, or on <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a>. To try a driver option on your own, see <code>MODOPTS</code> in <a href="/docs/configuration">Configuration</a>.</p>'''
+<p>Boot the stick, then open <code>dessert/logs/boot-N/hwdetect.txt</code> on another computer. Post it with the laptop's model, CPU, RAM and what works in <a href="/forum/c/hardware">Hardware Compatibility</a>, or on <a href="https://discord.gg/GzF5mC4rzY" rel="noopener" target="_blank">Discord</a>. To try a driver option on your own, see <code>MODOPTS</code> in <a href="/docs/configuration">Configuration</a>.</p>'''
 
 
 @doc('google-hardware', 'Google-only hardware', 'The services and devices that do not exist on other laptops, and what replaces them.')

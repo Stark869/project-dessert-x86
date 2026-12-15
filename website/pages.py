@@ -95,7 +95,7 @@ def layout(req, title, body, desc='', nav=''):
 <main class="wrap">%s</main>
 <footer><div class="wrap foot"><div><strong>Project Dessert x86</strong> Googlebook OS on everyday x86 laptops<br>
 <span class="mut">Community project, built on <a href="https://github.com/linuxkid473/gbos-x86" rel="noopener" target="_blank">gbOS86</a>. Not affiliated with or endorsed by Google. Android and Chrome are trademarks of Google LLC.</span></div>
-<div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a><a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
+<div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/GzF5mC4rzY" rel="noopener" target="_blank">Discord</a><a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
 <script src="/static/site.js?v=%s" defer></script></body></html>''' % (e(full), e(desc), e(full), e(desc), CSS_V, links, acct, body.replace('<!--CAP-->', captcha()), JS_V)
 
 
@@ -124,7 +124,7 @@ def home(req, cats, latest, news, st):
 <p class="eyebrow">Googlebook OS on everyday x86 laptops</p>
 <h1>Run Googlebook OS on the laptop you already own.</h1>
 <p class="lead">Project Dessert x86 is a patched, hardware-detecting build of Google's Googlebook OS for Intel 6th-gen and newer laptops. Boot it from a USB stick, or install it to the SSD.</p>
-<div class="cta"><a class="btn" href="/docs/install">Install guide</a><a class="btn ghost" href="/hardware">Is my laptop supported?</a><a class="btn ghost" href="/forum">Community forum</a><a class="btn ghost" href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Join Discord</a><a class="btn ghost" href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a></div>
+<div class="cta"><a class="btn" href="/docs/install">Install guide</a><a class="btn ghost" href="/hardware">Is my laptop supported?</a><a class="btn ghost" href="/forum">Community forum</a><a class="btn ghost" href="https://discord.gg/GzF5mC4rzY" rel="noopener" target="_blank">Join Discord</a><a class="btn ghost" href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a></div>
 <ul class="chips"><li>SHA-NI / VNNI / GFNI / VAES patched</li><li>Auto-detects Wi-Fi, Bluetooth, sound, touchpad</li><li>Live USB, install or update</li></ul>
 </div><div class="hero-art"><img src="/static/logo.png" alt="Project Dessert x86 logo: a cupcake" width="420" height="420"></div></section>
 
@@ -381,7 +381,7 @@ def about(req):
 <li><strong>Hardware detection.</strong> At boot it reads every device ID, loads the matching driver and firmware, and writes a report.</li></ul>
 <h2>Status</h2>
 <p>Boots to the desktop, sign-in, Play Store, persistent data on the internal drive, and updates from a USB stick. Fully working on a Dell Latitude 5300, an Acer Aspire Lite AL15-52 and a ThinkPad T470; partly on newer machines (see the <a href="/hardware#tested">tested list</a>). Broad Intel support is new and needs your reports.</p>
-<h2>Contact</h2><p>Source code: <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">github.com/Stark869/project-dessert-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
+<h2>Contact</h2><p>Source code: <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">github.com/Stark869/project-dessert-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/GzF5mC4rzY" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
 
 
 # ------------------------------------------------------------------ docs section
