@@ -14,6 +14,7 @@
 #       --pub FILE       the sysupdate.pub the new set carries (key rotation); default: the source's, or KEY's public key
 #       --with-dir NAME  include an optional folder that is left out by default (camera: per-laptop calibration)
 #       --commit-id ID   commit recorded with --src (default 40 zeros);  --no-super-check  skip the docker dump.erofs check
+#       --no-kernel-check  (only with --src: test sets with fake kernels) skip tools/check_kernel_payloads.sh
 #       --omit PATH      listed in the manifest but left out of files/ (repeatable; publish_system_update.sh: --omit super.img)
 #   make_system_update.sh manifest --tree DESSERTDIR --kernel FILE [--seq N] [--out FILE]
 #       an unsigned manifest of exactly what is in DESSERTDIR (e.g. the stick, for dessert/system.manifest; menu 1 copies it to the laptop).
@@ -180,14 +181,14 @@ busybox_path() {
 }
 
 cmd_build() {
-  MODE=worktree; REV=; SRCDIR=; TREE=; KERNEL=; KEY=; BASE=; SEQ=; OUT=$ROOT/build/system-updates; TAR=0; PUB_FILE=; WITH_DIRS=; COMMIT_ID=; SUPER_CHECK=1
+  MODE=worktree; REV=; SRCDIR=; TREE=; KERNEL=; KEY=; BASE=; SEQ=; OUT=$ROOT/build/system-updates; TAR=0; PUB_FILE=; WITH_DIRS=; COMMIT_ID=; SUPER_CHECK=1; KERNEL_CHECK=1
   OMIT=
   while [ $# -gt 0 ]; do
     case "$1" in
       --worktree) MODE=worktree; shift;; --commit) MODE=commit; REV=$2; shift 2;; --src) MODE=src; SRCDIR=$(cd "$2" && pwd); shift 2;;
       --tree) TREE=$(cd "$2" && pwd); shift 2;; --kernel) KERNEL=$2; shift 2;; --key) KEY=$2; shift 2;; --base) BASE=$2; shift 2;;
       --seq) SEQ=$2; shift 2;; --out) OUT=$2; shift 2;; --tar) TAR=1; shift;; --pub) PUB_FILE=$2; shift 2;;
-      --with-dir) WITH_DIRS="$WITH_DIRS $2"; shift 2;; --commit-id) COMMIT_ID=$2; shift 2;; --no-super-check) SUPER_CHECK=0; shift;;
+      --with-dir) WITH_DIRS="$WITH_DIRS $2"; shift 2;; --commit-id) COMMIT_ID=$2; shift 2;; --no-super-check) SUPER_CHECK=0; shift;; --no-kernel-check) KERNEL_CHECK=0; shift;;
       --omit) OMIT="$OMIT $2"; shift 2;;
       *) die "build: unknown option $1";;
     esac
@@ -199,6 +200,12 @@ cmd_build() {
   echo "$SEQ" | grep -qE '^[1-9][0-9]{0,11}$' || die "--seq must be a number (1 to 12 digits)"
   compose
   super_check
+  # Everything tied to one kernel build (module tree, out-of-tree modules, the PSYS stamp) must be this kernel's.
+  if [ "$KERNEL_CHECK" = 1 ]; then
+    sh "$ROOT/tools/check_kernel_payloads.sh" "$KSRC" < "$T/list" || die "the set's modules do not belong to its kernel (above); nothing was built"
+  else
+    [ "$MODE" = src ] || die "--no-kernel-check is only for test sets (--src)"
+  fi
   if [ -n "$BASE" ]; then
     [ -f "$BASE" ] || die "no such base manifest: $BASE"
     _bs=$(sed -n 's/^seq //p' "$BASE" | head -n 1)

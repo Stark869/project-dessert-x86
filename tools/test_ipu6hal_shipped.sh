@@ -46,5 +46,34 @@ grep -q 'ov5675) LKEY=CAMERA_INTEL_LOWLIGHT_FRONT LDEF=150,800,50' "$w" && grep 
   && ok "low-light default: front 150,800,50, rear none" || bad "low-light defaults"
 grep -q 'D=${DESSERT_IPU6HAL_PACK:-$(dirname "$0")}' "$w" && ok "wrapper takes the pack from DESSERT_IPU6HAL_PACK" || bad "wrapper pack variable"
 
+# Which PSYS driver the wrapper loads: dessert/kmod's (carried by update sets) or the pack's (as old as the image),
+# whichever was built for the running kernel; kmod first. kernel_ok() runs with /proc/version and uname -r stubbed.
+kfn=$(awk '/^KMOD=/ { on = 1 } /^prepare\(\) \{/ { exit } on { print }' "$w" | sed "s#/proc/version#$T/procv#")
+[ -n "$kfn" ] || bad "kernel_ok block not found"
+kpick() { # PACK_STAMP KMOD_STAMP RUNNING -> "<chosen ko or REFUSED>"
+  rm -rf "$T/kp" "$T/kk"; mkdir -p "$T/kp" "$T/kk"
+  for x in "kp $1" "kk $2"; do set -- $x; d=$1; shift
+    [ "$*" = - ] || { echo ko > "$T/$d/intel-ipu6-psys.ko"; echo "$*" > "$T/$d/intel-ipu6-psys.ko.kernel"; }
+  done
+  ( uname() { echo 6.18.21-dessert-whl; }; echo "Linux version 6.18.21-dessert-whl (x) $RUN SMP" > "$T/procv"
+    D=$T/kp DESSERT_KMOD_DIR=$T/kk SELF=$T; eval "$kfn"
+    if kernel_ok >/dev/null; then echo "${KO#$T/}"; else echo REFUSED; fi )
+}
+RUN='#76'; r=$(kpick '6.18.21-dessert-whl #74' '6.18.21-dessert-whl #76')
+[ "$r" = kk/intel-ipu6-psys.ko ] && ok "stale pack, kmod built for the running kernel: kmod's" || bad "stale pack: $r"
+r=$(kpick '6.18.21-dessert-whl #76' -)
+[ "$r" = kp/intel-ipu6-psys.ko ] && ok "no kmod copy, pack matches: the pack's" || bad "pack only: $r"
+r=$(kpick '6.18.21-dessert-whl #76' '6.18.21-dessert-whl #76')
+[ "$r" = kk/intel-ipu6-psys.ko ] && ok "both match: kmod's first" || bad "both: $r"
+r=$(kpick '6.18.21-dessert-whl #74' '6.18.21-dessert-whl #75')
+[ "$r" = REFUSED ] && ok "neither built for the running kernel: refused (ipu6-loopback)" || bad "neither: $r"
+RUN='#74'; r=$(kpick '6.18.21-dessert-whl #74' '6.18.21-dessert-whl #76')
+[ "$r" = kp/intel-ipu6-psys.ko ] && ok "rolled back to the image's kernel: the pack's" || bad "rollback: $r"
+grep -q 'insmod "$KO"' "$w" && ok "prepare loads the chosen driver" || bad "insmod does not use KO"
+cmp -s "$w" "$ROOT/usb/installer/ipu6hal/ipu6hal-camera.sh" && ok "shipped wrapper equals tools/ipu6hal's" || bad "wrapper copies differ"
+k=$ROOT/usb/kmod/intel-ipu6-psys.ko
+[ -s "$k" ] && [ "$(tr '\0' '\n' < "$k" | sed -n 's/^vermagic=//p' | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$k.kernel")" ] \
+  && ok "usb/kmod PSYS driver present, its vermagic matches its .kernel ($(cat "$k.kernel"))" || bad "usb/kmod/intel-ipu6-psys.ko missing or mismatched"
+
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo IPU6HAL_SHIPPED_TEST_PASS || exit 1

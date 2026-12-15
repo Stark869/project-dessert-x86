@@ -39,18 +39,32 @@ ready() { grep -q " $R/proc " /proc/mounts; }
 # The PSYS module only loads into the kernel it was built for (vermagic; a rebuilt kernel also has a
 # new signing key and symbol CRCs). Refuse a mismatch with a clear line, so the launcher falls back
 # to ipu6-loopback, instead of a cryptic insmod error. Rebuild: tools/build_ipu6_psys.sh (README).
+# Two copies may exist: the pack's (stick-only, as old as the image) and dessert/kmod's (GPL, our build, carried by every
+# update set with its kernel). The first whose .kernel names the running kernel is used, so a kernel update no longer
+# switches the Intel HAL off until a new image (kernel #76, 2026-12-15).
+KMOD=${DESSERT_KMOD_DIR:-$SELF/../../kmod}
+KO=$D/intel-ipu6-psys.ko
 kernel_ok() {
-    ko=$D/intel-ipu6-psys.ko
     run="$(uname -r) $(sed -n 's/.*\(#[0-9][0-9]*\).*/\1/p' /proc/version | head -n 1)"
-    if [ -s "$ko.kernel" ]; then
+    stamped=
+    for ko in "$KMOD/intel-ipu6-psys.ko" "$D/intel-ipu6-psys.ko"; do
+        [ -s "$ko" ] && [ -s "$ko.kernel" ] || continue
         built=$(head -n 1 "$ko.kernel" | tr -d '\r')
-        [ "$built" = "$run" ] && return 0
-        echo "ipu6hal: intel-ipu6-psys.ko was built for kernel $built, running $run; not loading it (rebuild it with tools/build_ipu6_psys.sh, then tools/ipu6hal/build_pack.sh)"
+        if [ "$built" = "$run" ]; then
+            KO=$ko
+            echo "ipu6hal: PSYS driver $ko (built for $built)"
+            return 0
+        fi
+        stamped="$stamped $ko: $built;"
+    done
+    if [ -n "$stamped" ]; then
+        echo "ipu6hal: no intel-ipu6-psys.ko built for the running kernel $run ($stamped); not loading it (rebuild it with tools/build_ipu6_psys.sh, then tools/ipu6hal/build_pack.sh)"
         return 1
     fi
+    ko=$D/intel-ipu6-psys.ko
     vm=$(tr '\0' '\n' < "$ko" 2>/dev/null | sed -n 's/^vermagic=//p' | head -n 1)
     case "$vm" in
-        "$(uname -r) "*) echo "ipu6hal: no $ko.kernel; vermagic matches $(uname -r), build number unchecked"; return 0 ;;
+        "$(uname -r) "*) echo "ipu6hal: no $ko.kernel; vermagic matches $(uname -r), build number unchecked"; KO=$ko; return 0 ;;
     esac
     echo "ipu6hal: intel-ipu6-psys.ko vermagic '${vm:-none}' does not match the running kernel $run; not loading it (rebuild it with tools/build_ipu6_psys.sh)"
     return 1
@@ -59,7 +73,7 @@ kernel_ok() {
 prepare() {
     if ! grep -q '^intel_ipu6_psys ' /proc/modules; then
         kernel_ok || return 1
-        insmod "$D/intel-ipu6-psys.ko" || {
+        insmod "$KO" || {
             echo "ipu6hal: insmod intel-ipu6-psys.ko failed:"
             dmesg 2>/dev/null | grep -i -E 'psys|module|key' | tail -n 5
             return 1

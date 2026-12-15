@@ -134,6 +134,8 @@ else echo "   camera calibration: not included (no usb/camera/; generic camera c
 # Latitude 7320 Intel camera HAL (ipu6hal/: intel-ipu6-psys.ko, root.tgz from the IPU6 HAL pack): proprietary, never in git.
 # A staged usb tree (DESSERT_USB_SOURCE) with ipu6hal/ gets it on the stick; install.sh copies it when present.
 if [ -d "$U/ipu6hal" ]; then cp -R "$U/ipu6hal" "$G/ipu6hal"; echo "   Intel camera HAL: included (ipu6hal/: $(ls "$U/ipu6hal" | tr '\n' ' '))"; fi
+# The staged stick's kernel-bound payloads (module tree, kmod/, the camera pack's PSYS driver) must all be this kernel's.
+sh "$ROOT/tools/check_kernel_payloads.sh" "$U/out/BOOTX64.EFI" "$G" || { echo "ERROR: modules on the image do not belong to its kernel (above)" >&2; exit 1; }
 # Ensure both '+' and non-'+' versions exist on the FAT32 image filesystem
 for _m in "$G/modules/lib/modules/"*-dessert-whl+; do
   if [ -d "$_m" ]; then
