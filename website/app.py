@@ -278,7 +278,7 @@ def route_home(req):
                      'ORDER BY t.created DESC LIMIT 4').fetchall()
     st = {'members': c.execute("SELECT COUNT(*) FROM users WHERE pw!='!'").fetchone()[0], 'threads': c.execute('SELECT COUNT(*) FROM threads').fetchone()[0],
           'posts': c.execute('SELECT COUNT(*) FROM posts').fetchone()[0]}
-    return page(req, 'Project Dessert x86: GooglebookOS for Non-Google PCs', pages.home(req, cats, latest, news, st),
+    return page(req, 'Project Dessert x86: Googlebook OS on everyday x86 laptops', pages.home(req, cats, latest, news, st),
                 desc='Project Dessert x86 runs Google\'s Googlebook OS on ordinary Intel laptops: patched, with hardware detection for Wi-Fi, Bluetooth, sound, touchpad and display. Guides, hardware reports and a community forum.')
 
 

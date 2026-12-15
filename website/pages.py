@@ -73,7 +73,7 @@ NAV = [('docs', 'Install &amp; Docs', '/docs'), ('hardware', 'Hardware', '/hardw
 
 def layout(req, title, body, desc='', nav=''):
     full = 'Project Dessert x86' if title.startswith('Project Dessert x86') else title + ' | Project Dessert x86'
-    desc = desc or 'Project Dessert x86: GooglebookOS for non-Google PCs. Patched, with hardware detection for Intel 6th-gen and newer laptops.'
+    desc = desc or 'Project Dessert x86: Googlebook OS on everyday x86 laptops. Patched, with hardware detection for Intel 6th-gen and newer laptops.'
     links = ''.join('<a href="%s"%s>%s</a>' % (u, ' class="on"' if k == nav else '', t) for k, t, u in NAV)
     if req.user:
         acct = ('<a class="user" href="/u/%s">%s</a>%s<form method="post" action="/logout" class="inline">%s<button class="link">Log out</button></form>'
@@ -85,15 +85,15 @@ def layout(req, title, body, desc='', nav=''):
 <title>%s</title><meta name="description" content="%s">
 <meta property="og:title" content="%s"><meta property="og:description" content="%s"><meta property="og:type" content="website">
 <meta property="og:image" content="https://TODO-DOMAIN/static/og.png"><meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0b5fff"><link rel="icon" href="/static/favicon.png"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#3e6b55"><link rel="icon" href="/static/favicon.png"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/site.css?v=%s"></head><body>
 <header class="top"><div class="wrap bar">
-<a class="brand" href="/"><img src="/static/laptop.png" alt="" width="46" height="25"><span>gb<b>OS</b>86</span></a>
+<a class="brand" href="/"><img src="/static/icon-256.png" alt="" width="30" height="30"><span>Project <b>Dessert</b></span></a>
 <button class="burger" aria-label="Menu" aria-expanded="false" data-burger>&#9776;</button>
 <nav class="main" id="nav">%s</nav>
 <div class="acct" id="acct">%s</div></div></header>
 <main class="wrap">%s</main>
-<footer><div class="wrap foot"><div><strong>Project Dessert x86</strong> GooglebookOS for Non-Google PCs<br>
+<footer><div class="wrap foot"><div><strong>Project Dessert x86</strong> Googlebook OS on everyday x86 laptops<br>
 <span class="mut">Community project. Not affiliated with or endorsed by Google. Android and Chrome are trademarks of Google LLC.</span></div>
 <div class="flinks"><a href="/docs/install">Install guide</a><a href="/hardware">Hardware</a><a href="/forum">Forum</a><a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a><a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a><a href="/faq">FAQ</a><a href="/contact">Contact</a></div></div></footer>
 <script src="/static/site.js?v=%s" defer></script></body></html>''' % (e(full), e(desc), e(full), e(desc), CSS_V, links, acct, body.replace('<!--CAP-->', captcha()), JS_V)
@@ -121,12 +121,12 @@ def home(req, cats, latest, news, st):
     nw = ''.join('<li><a href="/forum/t/%d">%s</a><span>%s</span></li>' % (n['id'], e(n['title']), ago(n['created'])) for n in news)
     return '''
 <section class="hero"><div class="hero-text">
-<p class="eyebrow">GooglebookOS for Non-Google PCs</p>
+<p class="eyebrow">Googlebook OS on everyday x86 laptops</p>
 <h1>Run Googlebook OS on the laptop you already own.</h1>
 <p class="lead">Project Dessert x86 is a patched, hardware-detecting build of Google's Googlebook OS for Intel 6th-gen and newer laptops. Boot it from a USB stick, or install it to the SSD.</p>
 <div class="cta"><a class="btn" href="/docs/install">Install guide</a><a class="btn ghost" href="/hardware">Is my laptop supported?</a><a class="btn ghost" href="/forum">Community forum</a><a class="btn ghost" href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Join Discord</a><a class="btn ghost" href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">GitHub</a></div>
 <ul class="chips"><li>SHA-NI / VNNI / GFNI / VAES patched</li><li>Auto-detects Wi-Fi, Bluetooth, sound, touchpad</li><li>Live USB, install or update</li></ul>
-</div><div class="hero-art"><img src="/static/logo.png" alt="Project Dessert x86 logo: a laptop running Googlebook OS" width="420" height="420"></div></section>
+</div><div class="hero-art"><img src="/static/logo.png" alt="Project Dessert x86 logo: a cupcake" width="420" height="420"></div></section>
 
 <section class="demo card"><div class="demo-text"><p class="eyebrow">Running on a Dell Latitude 5300</p><h2>See it running</h2>
 <p>Googlebook OS running on a Dell Latitude 5300 business laptop (Intel i5-8365U): the desktop and taskbar, the Bluetooth and Wi-Fi quick settings, the touchpad and keyboard.</p>
@@ -372,7 +372,7 @@ def faq(req):
 
 def about(req):
     return '''<div class="doc"><h1>About Project Dessert x86</h1>
-<p class="lead">GooglebookOS for Non-Google PCs.</p>
+<p class="lead">Googlebook OS on everyday x86 laptops.</p>
 <p>Googlebook OS is Google's laptop operating system, built on Android. It is made for Google's own hardware, with its own security chip, firmware and kernel. Project Dessert x86 makes it start and run on ordinary Intel laptops by replacing the parts that depend on that hardware.</p>
 <h2>How it works</h2>
 <ul><li><strong>A different kernel.</strong> Linux 6.18 built for generic Intel laptops, with an emulator that handles CPU instructions older chips lack.</li>
@@ -381,7 +381,7 @@ def about(req):
 <li><strong>Hardware detection.</strong> At boot it reads every device ID, loads the matching driver and firmware, and writes a report.</li></ul>
 <h2>Status</h2>
 <p>Boots to the desktop, sign-in, Play Store, persistent data on the internal drive, and updates from a USB stick. Fully working on a Dell Latitude 5300, an Acer Aspire Lite AL15-52 and a ThinkPad T470; partly on newer machines (see the <a href="/hardware#tested">tested list</a>). Broad Intel support is new and needs your reports.</p>
-<h2>Contact</h2><p>Source code: <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">github.com/linuxkid473/project-dessert-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
+<h2>Contact</h2><p>Source code: <a href="https://github.com/Stark869/project-dessert-x86" rel="noopener" target="_blank">github.com/Stark869/project-dessert-x86</a>. Questions: the <a href="/forum">forum</a>, <a href="https://discord.gg/h9AD9fSnDT" rel="noopener" target="_blank">Discord</a> or the <a href="/contact">contact form</a>.</p></div>'''
 
 
 # ------------------------------------------------------------------ docs section

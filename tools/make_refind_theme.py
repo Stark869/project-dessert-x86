@@ -122,7 +122,7 @@ def draw(c, shape, color, alpha=1.0):
 
 # --- big icons (128) ----------------------------------------------------------------------------
 def os_dessert86(path):
-    """Laptop: rounded screen with a tonal 'hills' wallpaper, base bar; echoes the gbOS86 logo."""
+    """Laptop: rounded screen with a tonal 'hills' wallpaper, base bar."""
     c = Canvas(128, 128)
     screen = rrect(24, 30, 104, 86, 8)
     draw(c, screen, ON_SURFACE)
