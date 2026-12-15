@@ -6,6 +6,7 @@
 <a href="#-known-bugs">Known bugs</a> ·
 <a href="#-tested-laptops">Tested laptops</a> ·
 <a href="#-credits">Credits</a> ·
+<a href="#-support-the-project">Support</a> ·
 <a href="docs/technical.md">Technical reference</a> ·
 <a href="https://discord.gg/GzF5mC4rzY">Discord</a>
 </p>
@@ -192,6 +193,16 @@ first).
 **8** of 21 machines reported by users work fully and 10 partly: Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad
 T470 and T480, HP Envy 13, Acer Aspire Lite AL15-52 and Intel NUC8 work. The Dell Latitude 7320 Detachable is the
 maintainer's test machine. The full list, with what works on each: [technical reference → Tested laptops](docs/technical.md#tested-laptops).
+
+---
+
+## 💝 Support the project
+
+Project Dessert x86 is free, and we aren't selling anything. If it's useful to you and you'd like to say thanks, you can
+donate. A donation is a thank-you for the time and effort that goes into the project. It doesn't buy the software, support,
+features or anything from Google, and the project stays free whether you give or not.
+
+<p><a href="https://www.paypal.me/DavideAlferes"><b>Donate with PayPal</b></a></p>
 
 ---
 
