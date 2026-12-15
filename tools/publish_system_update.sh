@@ -25,7 +25,7 @@
 #   --no-upload         make and check everything, upload nothing      --yes   upload without asking
 #   --allow-unpushed    publish a commit the remote does not have (the app then calls the system "not in the project's sources")
 #   --notes FILE        release notes (default: the commit subjects since the previous update)
-#   tests: --src USBDIR --commit-id ID (a usb/-like folder instead of git), --bases-dir DIR, --google-url URL, --no-super-check
+#   tests: --src USBDIR --commit-id ID (a usb/-like folder instead of git), --bases-dir DIR, --google-url URL, --no-super-check, --no-kernel-check
 #
 # The private key stays offline (docs/system-update.md, "The signing key"): plug the key stick in, run this, unplug it.
 set -eu
@@ -36,14 +36,14 @@ say() { echo "== $*"; }
 sha() { sha256sum "$1" | cut -c1-64; }
 
 KEY=; TREE=; REV=HEAD; KERNEL=; SEQ=; NBASES=3; REPO=; PARTS=; OUT=$ROOT/build/releases; UPLOAD=1; YES=0; UNPUSHED=0; NOTES=
-SRCDIR=; COMMIT_ID=; BASESDIR=; GURL=; SUPERCHECK=
+SRCDIR=; COMMIT_ID=; BASESDIR=; GURL=; SUPERCHECK=; KERNELCHECK=
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) KEY=$2; shift 2;; --tree) TREE=$2; shift 2;; --commit) REV=$2; shift 2;; --kernel) KERNEL=$2; shift 2;;
     --seq) SEQ=$2; shift 2;; --bases) NBASES=$2; shift 2;; --repo) REPO=$2; shift 2;; --parts) PARTS=$2; shift 2;;
     --out) OUT=$2; shift 2;; --no-upload) UPLOAD=0; shift;; --yes) YES=1; shift;; --allow-unpushed) UNPUSHED=1; shift;;
     --notes) NOTES=$2; shift 2;; --src) SRCDIR=$2; shift 2;; --commit-id) COMMIT_ID=$2; shift 2;; --bases-dir) BASESDIR=$2; shift 2;;
-    --google-url) GURL=$2; shift 2;; --no-super-check) SUPERCHECK=--no-super-check; shift;;
+    --google-url) GURL=$2; shift 2;; --no-super-check) SUPERCHECK=--no-super-check; shift;; --no-kernel-check) KERNELCHECK=--no-kernel-check; shift;;
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0;;
     *) die "unknown option $1 (--help)";;
   esac
@@ -122,7 +122,7 @@ REL=$OUT/$SEQ
 mkdir -p "$REL/full"
 # shellcheck disable=SC2086
 if ! sh "$ROOT/tools/make_system_update.sh" build --key "$KEY" --tree "$TREE" $SRCARGS ${KERNEL:+--kernel "$KERNEL"} --seq "$SEQ" \
-  --out "$REL/full" --omit super.img $SUPERCHECK > "$T/build.log"; then
+  --out "$REL/full" --omit super.img $SUPERCHECK $KERNELCHECK > "$T/build.log"; then
   sed 's/^/  /' "$T/build.log"; rm -rf "$REL"; die "building the set failed (see above); nothing was published"
 fi
 sed 's/^/  /' "$T/build.log"

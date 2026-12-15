@@ -126,6 +126,22 @@ for m in btusb btintel btrtl; do
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
 EOF
+# 6. Intel's PSYS driver (usb/kmod/intel-ipu6-psys.ko + .kernel stamp) is tied to this exact build: the camera script
+# refuses a stamp from another build, and the Intel camera HAL silently fell back on kernel #76 (2026-12-15). Rebuild it
+# here, so a kernel never ships without it. Needs the Intel checkout (tools/build_ipu6_psys.sh); without it, say so loudly.
+IPU6_DRIVERS=${IPU6_DRIVERS:-$ROOT/build/intel/ipu6-drivers}
+if [ -d "$IPU6_DRIVERS/drivers" ]; then
+  sh "$ROOT/tools/build_ipu6_psys.sh" "$IPU6_DRIVERS" "$ROOT/usb/kmod/intel-ipu6-psys.ko" > /dev/null \
+    || { echo "ERROR: the PSYS driver did not build for this kernel (tools/build_ipu6_psys.sh)" >&2; exit 1; }
+  echo "PSYS driver: usb/kmod/intel-ipu6-psys.ko for $(cat "$ROOT/usb/kmod/intel-ipu6-psys.ko.kernel")"
+  for _p in "$ROOT/build/ipu6hal-pack" "$ROOT/build/image-usb/ipu6hal"; do
+    [ -d "$_p" ] && cp "$ROOT/usb/kmod/intel-ipu6-psys.ko" "$ROOT/usb/kmod/intel-ipu6-psys.ko.kernel" "$_p/"
+  done
+else
+  echo "WARNING: no Intel ipu6-drivers checkout at $IPU6_DRIVERS: usb/kmod/intel-ipu6-psys.ko was NOT rebuilt;"
+  echo "         tools/check_kernel_payloads.sh (run by every update and image build) will refuse this kernel until it is."
+fi
+sh "$ROOT/tools/check_kernel_payloads.sh" "$ROOT/usb/out/BOOTX64.EFI" "$ROOT/usb" || echo "WARNING: usb/ is not ready to ship with this kernel (above)"
 echo "kernel: usb/out/BOOTX64.EFI ($(wc -c < "$ROOT/usb/out/BOOTX64.EFI" | tr -d " ") bytes)"
 echo "modules: $(find "$ROOT/usb/modules" -name '*.ko' | wc -l) in usb/modules/"
 echo

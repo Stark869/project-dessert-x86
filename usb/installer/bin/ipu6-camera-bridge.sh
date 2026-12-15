@@ -116,7 +116,8 @@ fi
 INTEL_DIR=${DESSERT_IPU6HAL_DIR:-/postinstall/dessert/ipu6hal}
 INTEL_HAL=$INTEL_DIR/ipu6hal-camera.sh
 # The wrapper and the feeder (our own code) also ship in update sets, in installer/ipu6hal/: that copy is newer than the
-# pack's, so it is used, with root.tgz and the PSYS driver still taken from the pack (DESSERT_IPU6HAL_PACK).
+# pack's, so it is used, with root.tgz taken from the pack (DESSERT_IPU6HAL_PACK) and the PSYS driver from dessert/kmod
+# when that copy was built for the running kernel (update sets carry it), else from the pack.
 INTEL_SHIPPED=${DESSERT_IPU6HAL_SHIPPED:-/postinstall/dessert/installer/ipu6hal}
 if [ -s "$INTEL_SHIPPED/ipu6hal-camera.sh" ] && [ -s "$INTEL_DIR/root.tgz" ]; then
     INTEL_HAL=$INTEL_SHIPPED/ipu6hal-camera.sh

@@ -1849,3 +1849,17 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-15 **Toolbox banner no longer cut** (owner: "the toolbox banner is still cut"). The 16:9 picture was cropped to a 3:1
   (wide) or 2.3:1 strip, which cut the desserts along its top and bottom. New `M3.bannerWhole`: full column width, height from
   the picture's aspect up to 300 dp (wide) / 240 dp, the whole picture centred, the sides filled with its edge cream #FAF9F4.
+- 2026-12-15 **Kernel #76 silently switched the Intel camera HAL off; fixed, and guarded.** camera-bridge-setup.txt of the
+  update-95 boot: `ipu6hal: intel-ipu6-psys.ko was built for kernel 6.18.21-dessert-whl #74, running ... #76; not loading it`
+  then `Intel IPU6 HAL root not ready; both cameras on ipu6-loopback` (no Intel ISP, no Windows tuning; nothing else logged
+  an error). The PSYS driver lives in the image-only pack (dessert/ipu6hal), which updates never touch, so any kernel update
+  did this. The module itself was fine: rebuilt for #76 it is byte-identical (b5d72918…, CRCs unchanged); only the stamp differed.
+  - *Fix:* the shipped wrapper (installer/ipu6hal/ipu6hal-camera.sh, = tools/ipu6hal/) now loads the first PSYS driver whose
+    `.kernel` stamp names the running kernel: dessert/kmod's (GPL, our build, now committed as usb/kmod/intel-ipu6-psys.ko and
+    carried by every update with its kernel), else the pack's (a rollback to the image's kernel still works).
+  - *Guards:* `tools/check_kernel_payloads.sh KERNEL [DIR|< list]` reads the kernel's version from the bzImage header and
+    refuses a set whose module tree build id, kmod/ and ipu6hal/ vermagics or `.ko.kernel` stamps are for another build.
+    make_system_update.sh (so publish_system_update.sh) and make_dessert86_image.sh run it and stop; only test sets (`--src`)
+    may pass `--no-kernel-check`. kernel/build_kernel.sh now rebuilds the PSYS driver (needs build/intel/ipu6-drivers, else a
+    loud warning), refreshes the local packs' copies, and runs the check. Tests: test_kernel_payloads (14 checks, including the
+    exact #74-stamp-on-#76 case), test_ipu6hal_shipped (+8: which driver is chosen).

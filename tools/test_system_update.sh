@@ -83,7 +83,7 @@ mk_tree() { # DIR BUILD TAG: the untracked part (super.img with a build.prop lin
 }
 build() { # NAME SRCDIR TREE SEQ [options] -> prints the bundle folder
   _o=$T/out/$1; shift; _sd=$1; _tr=$2; _sq=$3; shift 3
-  MK build --src "$_sd/usb" --tree "$_tr" --key "$KEY" --seq "$_sq" --out "$_o" --no-super-check --commit-id 1111111111111111111111111111111111111111 "$@" > "$T/build.log" 2>&1 \
+  MK build --src "$_sd/usb" --tree "$_tr" --key "$KEY" --seq "$_sq" --out "$_o" --no-super-check --no-kernel-check --commit-id 1111111111111111111111111111111111111111 "$@" > "$T/build.log" 2>&1 \
     || { cat "$T/build.log" >&2; return 1; }
   ls -d "$_o"/dessert86-update-* | grep -v '\.tar$' | head -n 1
 }
@@ -314,7 +314,7 @@ check "stage refuses when space is short, says how much" "_o=\$( (export SYSUPDA
 mkdir -p "$G/logs/boot-1" "$G/logs/boot-2" "$G/logs/boot-3" "$G/logs/boot-4" "$G/logs/boot-5"
 check "stage --prune-logs deletes old logs but keeps the newest 3" "(export SYSUPDATE_TEST_FREE_KB=100; SU stage '$SB' --dessert '$G' --prune-logs) >/dev/null 2>&1; [ ! -e '$G/logs/boot-1' ] && [ -d '$G/logs/boot-5' ] && [ -d '$G/logs/boot-3' ]"
 rm -rf "$G/update.inbox"
-MK build --src "$T/s2/usb" --tree "$T/t1" --key "$KEY" --seq 201 --out "$T/out/tar" --no-super-check --base "$B1/manifest" --tar >/dev/null 2>&1
+MK build --src "$T/s2/usb" --tree "$T/t1" --key "$KEY" --seq 201 --out "$T/out/tar" --no-super-check --no-kernel-check --base "$B1/manifest" --tar >/dev/null 2>&1
 check "stage from a .tar" "SU stage \"\$(ls '$T/out/tar'/*.tar)\" --dessert '$G' >/dev/null 2>&1 && SU verify \"\$(ls -d '$G/update.inbox'/dessert86-update-*)\" --pub '$PUB' >/dev/null 2>&1"
 rm -rf "$G/update.inbox"; mkdir -p "$T/evil/b"; ln -s /etc "$T/evil/b/files"; (cd "$T/evil" && tar -cf ../evil.tar b)
 check "stage refuses a .tar with links" "! SU stage '$T/evil.tar' --dessert '$G' >/dev/null 2>&1"
@@ -394,7 +394,7 @@ install_set "$B1"
 Bo=$(build vo "$T/s2" "$T/t1" 210 --omit super.img) || bad "build --omit"
 check "--omit super.img: listed in the manifest, not in files/" "grep -q ' super.img$' '$Bo/manifest' && [ ! -e '$Bo/files/super.img' ] && [ -f '$Bo/files/hook.sh' ]"
 check "a full bundle without super.img stages and boots on a laptop with that super.img" "SU stage '$Bo' --dessert '$G' >/dev/null 2>&1 && [ \$(boot) = 0 ] && [ \"\$(st seq)\" = 210 ]"
-PUBLISH() { sh "$ROOT/tools/publish_system_update.sh" --key "$KEY" --no-upload --no-super-check --out "$T/rel" --bases-dir "$T/rel/bases" --repo test/repo "$@"; }
+PUBLISH() { sh "$ROOT/tools/publish_system_update.sh" --key "$KEY" --no-upload --no-super-check --no-kernel-check --out "$T/rel" --bases-dir "$T/rel/bases" --repo test/repo "$@"; }
 mkdir -p "$T/rel/bases"
 PUBLISH --tree "$T/t1" --src "$T/s1/usb" --commit-id 2222222222222222222222222222222222222222 --seq 300 > "$T/p1.log" 2>&1 || { cat "$T/p1.log"; bad "publish 1"; }
 F1=$T/rel/300/dessert86-update.feed
