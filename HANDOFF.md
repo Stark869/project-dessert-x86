@@ -1740,3 +1740,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   hook.sh, device_name.sh and dessert.cfg.default, plus the three files only update sets carry (data_checkpoint.sh,
   google-ota.pub, port_anchors.txt); 4888 files and the kernel are identical. The owner installs from that image and updates to
   94 in the app; no new image was built (a rebuild was started and stopped before it replaced the image; its hash checked).
+- 2026-12-15 **rEFInd menu: touch + the BsxM1 theme in the image.** `usb/refind/refind.conf` has `enable_touch` (one tap starts an
+  entry; needs firmware touch input, otherwise ignored; tried on the 7320's ESP 2026-12-07, result not reported yet). The theme lives
+  untracked in `usb/refind-theme/refind-bsxm1-theme/` (no licence for the icons, so never committed; copied from the Desktop
+  "gbOS86 boot menu" folder, the silver logo tile renamed `os_dessert86.png`). `make_dessert86_image.sh` copies it into
+  `refind/themes/` and gives the image's refind.conf the include line and the theme's icons; without the folder it ships the plain
+  menu. Fixed: the image only had `refind/` at the stick root, but install.sh copies `$G/refind` (`dessert/refind`), so a dual-boot
+  install never got rEFInd in `\EFI\dessert86\`; the image now has both. Staging tested on a scratch tree; no image built.
