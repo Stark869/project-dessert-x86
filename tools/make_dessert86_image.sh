@@ -100,6 +100,27 @@ if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then
 fi
 for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$U/$_w" ] && cp "$U/$_w" "$STAGE/dessert/$_w"; done
 [ -d "$U/refind" ] && cp -r "$U/refind" "$STAGE/dessert/"
+# rEFInd theme (usb/refind-theme/<name>/theme.conf, gitignored): goes into refind/themes/, and the image's refind.conf
+# gets the include line and the theme's Windows and Dessert icons (what Install-rEFInd-Theme.bat does on a laptop).
+RT=$U/refind-theme; [ -d "$RT" ] || RT=$ROOT/usb/refind-theme
+_th=$(ls -d "$RT"/*/ 2>/dev/null | head -1); _th=${_th%/}
+if [ -d "$STAGE/dessert/refind" ] && [ -n "$_th" ] && [ -f "$_th/theme.conf" ]; then
+  _tn=$(basename "$_th"); _rc=$STAGE/dessert/refind/refind.conf
+  mkdir -p "$STAGE/dessert/refind/themes"; cp -r "$_th" "$STAGE/dessert/refind/themes/"
+  _id=icons; [ -d "$_th/icons128" ] && _id=icons128
+  _win=; for _i in os_win11 os_win os_win8 os_windows; do [ -f "$_th/$_id/$_i.png" ] && { _win=$_i; break; }; done
+  _ds=; for _i in os_dessert86 os_android os_chrome; do [ -f "$_th/$_id/$_i.png" ] && { _ds=$_i; break; }; done
+  { printf 'include themes/%s/theme.conf\n\n' "$_tn"; cat "$_rc"; } > "$_rc.new"
+  _ip="\\\\EFI\\\\refind\\\\themes\\\\$_tn\\\\$_id\\\\"
+  [ -n "$_win" ] && sed -i "s#^\( *icon  *\).*\\\\os_win[^\\\\]*\.png *\$#\1$_ip$_win.png#" "$_rc.new"
+  [ -n "$_ds" ] && sed -i "s#^\( *icon  *\).*\\\\os_\(chrome\|android\|dessert86\)\.png *\$#\1$_ip$_ds.png#" "$_rc.new"
+  mv "$_rc.new" "$_rc"
+  echo "   rEFInd theme: $_tn (icons: ${_win:-default} ${_ds:-default})"
+else
+  echo "   rEFInd theme: none (no usb/refind-theme/<name>/theme.conf)"
+fi
+# install.sh copies $G/refind to \EFI\dessert86\refind on a dual boot, next to Setup-Boot-Menu.bat.
+[ -d "$STAGE/dessert/refind" ] && cp -r "$STAGE/dessert/refind" "$G/"
 for d in firmware patched audio installer kmod modules surface ksu thermal display modem linux; do cp -R "$U/$d" "$G/$d"; done
 # Stage0 screen reader (Speakup + espeakup, usb/a11y/, filled by tools/fetch_a11y_tools.sh): only used when booting the stick.
 [ -d "$U/a11y/bin" ] && cp -R "$U/a11y" "$G/a11y"
