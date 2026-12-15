@@ -1042,6 +1042,10 @@ cmd_request() {
   _pbytes=$(sed -n 's/^bytes \([1-9][0-9]\{0,12\}\)$/\1/p' "$W/req" | head -n 1)
   _prt=$(sed -n 's/^runtime \([01]\)$/\1/p' "$W/req" | head -n 1)
   _kg=$(sed -n 's/^keep_google \([01]\)$/\1/p' "$W/req" | head -n 1)
+  # automatic error reports: errors (since N, init 1) and report (boots 1|2)
+  _since=$(sed -n 's/^since \([0-9]\{1,9\}\)$/\1/p' "$W/req" | head -n 1)
+  _init=$(sed -n 's/^init \(1\)$/\1/p' "$W/req" | head -n 1)
+  _rbt=$(sed -n 's/^boots \([12]\)$/\1/p' "$W/req" | head -n 1); _rbt=${_rbt:-2}
   SU_STATUSF=$W/progress
   respond() { { echo "dessert86-sysupdate-response 1"; echo "id $_id"; echo "state $1"; shift; cat; } > "$_rs.part"; chown "$_uid:$_uid" "$_rs.part"; chmod 600 "$_rs.part"; mv -f "$_rs.part" "$_rs"; }
   echo "working" | respond running
@@ -1076,9 +1080,14 @@ cmd_request() {
       if [ -f "$_rdf" ] && [ ! -L "$_rdf" ] && [ "$(stat -c %u "$_rdf")" = "$_uid" ]; then head -c 8192 "$_rdf" > "$W/desc"; else : > "$W/desc"; fi
       _rod=$_ad/files/report; rm -rf "$_rod"; mkdir -p "$_rod"; chown "$_uid:$_uid" "$_rod"; chmod 700 "$_rod"
       echo "collecting the logs ..." | respond running
-      _o=$( ( set -- report "$G" "$_rod" --desc "$W/desc"; if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>&1); _r=$?
+      _o=$( ( set -- report "$G" "$_rod" --desc "$W/desc" --boots "$_rbt"; if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>&1); _r=$?
       for _f in "$_rod"/*; do [ -f "$_f" ] && chown "$_uid:$_uid" "$_f" && chmod 600 "$_f"; done
       if [ $_r = 0 ]; then echo "$_o" | grep -E '^[a-z_]+=' | respond done; else echo "$_o" | tail -n 5 | respond failed; fi;;
+    errors)
+      # the automatic error reports' scan (cmd_errors): init 1 = only current/report_url/model (the app keeps current as the first boot)
+      _o=$( ( set -- errors "$G"; [ "$_init" = 1 ] && set -- "$@" --init; [ -n "$_since" ] && set -- "$@" --since "$_since"
+              if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>/dev/null); _r=$?
+      if [ $_r = 0 ]; then echo "$_o" | respond done; else echo "the error scan failed" | respond failed; fi;;
     launcher)
       # the app hid (1) or showed (0) its launcher icon: Android 10+ otherwise lists a hidden app that requests permissions as an
       # "App info" placeholder (LauncherAppsService, global show_hidden_icon_apps_enabled, default 1). Only this one setting.
@@ -1316,6 +1325,99 @@ native crash|>>> .* <<<|Fatal signal
 Trusty wait|Waited one second for
 BOOT FAILURE|BOOT FAILURE
 sysupdate|dessert-sysupdate:'
+# ---------------------------------------------------------------------------------------------- automatic error reports
+# errors G [--since N] [--init]: the errors in boots N.. (docs/superpowers/specs/2026-12-15-auto-error-reports-design.md), for the
+# Dessert Toolbox app's automatic reports. Prints current=, report_url=, model=, then one line per error:
+#   error boot=N kind=app|native|kernel|boot sig=<12 hex: sha256 of kind|title> title=<fixed parts only>
+# Titles never carry a message (they travel unencrypted); crashes of apps the user installed are left out.
+su_err_awk='
+function flushj() { if (jproc != "" && jexc != "") print "app\tproc:" jproc "\t" jproc " crashed: " jexc (jframe != "" ? " at " jframe : ""); jpid = "" }
+function flushn(  b) {
+  if (nname != "" && nsig != "") { b = nname; sub(/.*\//, "", b); print "native\tuid:" nuid ":" nname "\t" b " crashed: " nsig (nframe != "" ? " in " nframe : "") }
+  npid = ""; nname = ""
+}
+{
+  if (!match($0, /^[0-9][0-9]-[0-9][0-9] [0-9:.]+ +[0-9]+ +[0-9]+ [A-Z] [^:]*: ?/)) next
+  pre = substr($0, 1, RLENGTH); msg = substr($0, RLENGTH + 1); split(pre, a, / +/); pid = a[3]
+  if (msg ~ /^FATAL EXCEPTION/) { flushj(); jpid = pid; jproc = ""; jexc = ""; jframe = ""; next }
+  if (msg ~ /^pid: [0-9]+, .*>>> .* <<</) {
+    flushn(); npid = pid; nuid = ""; nsig = ""; nframe = ""
+    nname = msg; sub(/.*>>> /, "", nname); sub(/ <<<.*/, "", nname); next
+  }
+  if (jpid != "" && pid == jpid) {
+    if (msg ~ /^Process: /) { p = substr(msg, 10); sub(/,.*/, "", p); jproc = p }
+    else if (jproc != "" && jexc == "" && msg !~ /^[ \t]/) { e = msg; sub(/[: ].*/, "", e); jexc = e }
+    else if (jexc != "" && jframe == "" && msg ~ /^[ \t]*at /) { f = msg; sub(/^[ \t]*at /, "", f); sub(/\(.*/, "", f); jframe = f }
+    next
+  }
+  if (npid != "" && pid == npid) {
+    if (msg ~ /^uid: [0-9]+/) { nuid = msg; sub(/^uid: /, "", nuid); sub(/[^0-9].*/, "", nuid) }
+    else if (msg ~ /^signal [0-9]+ \(SIG[A-Z0-9]+\)/) { s = msg; sub(/^[^(]*\(/, "", s); sub(/\).*/, "", s); nsig = s }
+    else if (nframe == "" && msg ~ /^ *#[0-9]+ pc [0-9a-f]+ +[^ ]/) {
+      r = msg; sub(/^ *#[0-9]+ pc [0-9a-f]+ +/, "", r); path = r; sub(/ .*/, "", path); lib = path; sub(/.*\//, "", lib)
+      if (lib == "libc.so" || lib == "libbase.so" || lib == "liblog.so") next
+      fn = ""; if (match(r, / \(/)) { fn = substr(r, RSTART + 2); sub(/\(.*/, "", fn); sub(/\+[0-9]+\).*/, "", fn); sub(/\).*/, "", fn) }
+      if (fn ~ /^BuildId/) fn = ""
+      nframe = lib (fn != "" ? "(" fn ")" : "")
+    }
+  }
+}
+END { flushj(); flushn() }'
+# su_err_pkg_ours PACKAGE: a platform, Google or Project Dessert x86 package, or one installed only on a system partition
+su_err_pkg_ours() {
+  case "$1" in system_server|android|com.android.*|com.google.*|android.*|org.dessert86.*) return 0;; esac
+  if [ -n "$SU_TEST" ]; then _ep=$(${SU_PM:-false} path "$1" 2>/dev/null); else _ep=$(pm path "$1" 2>/dev/null); fi
+  [ -n "$_ep" ] && ! echo "$_ep" | grep -Evq '^package:/(system|system_ext|product|vendor|apex)/'
+}
+# su_err_ours KIND WHO: is this error ours (WHO: proc:PROCESS, uid:UID:NAME or -)
+su_err_ours() {
+  case "$1" in
+    app) _ew=${2#proc:}; su_err_pkg_ours "${_ew%%:*}";;
+    native)
+      _ew=${2#uid:}; _eu=${_ew%%:*}; _enm=${_ew#*:}
+      case "$_eu" in ''|*[!0-9]*) ;; *) [ "$_eu" -lt 10000 ] && return 0;; esac
+      case "$_enm" in /system/*|/system_ext/*|/product/*|/vendor/*|/apex/*) return 0;; /*) return 1;; esac
+      su_err_pkg_ours "${_enm%%:*}";;
+    *) return 0;;
+  esac
+}
+cmd_errors() {
+  _eg=; _esn=0; _ein=0
+  while [ $# -gt 0 ]; do case "$1" in --since) _esn=$2; shift 2;; --init) _ein=1; shift;; -*) su_die "errors: unknown option $1";; *) _eg=$1; shift;; esac; done
+  case "$_esn" in ''|*[!0-9]*) su_die "errors: bad --since";; esac
+  su_dessert "$_eg"; su_tmp
+  _ecur=$(ls "$G/logs" 2>/dev/null | sed -n 's/^boot-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1); _ecur=${_ecur:-0}
+  _eurl=$(sed -n 's/^REPORT_URL=//p' "$G/dessert.cfg" 2>/dev/null | tail -n 1 | tr -cd 'A-Za-z0-9:/._~-')
+  if [ -n "$SU_TEST" ]; then _emd=${SU_DMI_PRODUCT:-}; else _emd=$(cat /sys/class/dmi/id/product_name 2>/dev/null); fi
+  _emd=$(printf '%s' "$_emd" | tr -cd 'A-Za-z0-9 ._()-' | cut -c1-60)
+  echo "current=$_ecur"; echo "report_url=$_eurl"; echo "model=$_emd"
+  [ $_ein = 1 ] && return 0
+  _tab=$(printf '\t')
+  for _en in $(ls "$G/logs" 2>/dev/null | sed -n 's/^boot-\([0-9][0-9]*\)$/\1/p' | sort -n); do
+    [ "$_en" -ge "$_esn" ] || continue
+    _ed=$G/logs/boot-$_en
+    {
+      [ "$_en" -lt "$_ecur" ] && [ -f "$_ed/kmsg.log" ] && [ ! -f "$_ed/boot-completed" ] && printf 'boot\t-\tboot did not finish\n'
+      [ -f "$_ed/crash.txt" ] && tr -d '\000' < "$_ed/crash.txt" | awk "$su_err_awk"
+      for _ef in "$_ed"/pstore-prev/*; do
+        [ -f "$_ef" ] || continue
+        _efn=$(tr -d '\000' < "$_ef" | sed -n 's/.*RIP: [0-9a-fA-F]*:\([A-Za-z0-9_.]*\)+0x.*/\1/p' | head -n 1)
+        if [ -n "$_efn" ]; then printf 'kernel\t-\tkernel oops in %s\n' "$_efn"; else printf 'kernel\t-\tkernel panic\n'; fi
+      done
+    } > "$W/errs"
+    _eseen=
+    while IFS=$_tab read -r _ek _ewho _etl; do
+      su_err_ours "$_ek" "$_ewho" || continue
+      _etl=$(printf '%s' "$_etl" | tr -cd 'A-Za-z0-9._:$<>() /+-' | cut -c1-120)
+      [ -n "$_etl" ] || continue
+      _esg=$(printf '%s|%s' "$_ek" "$_etl" | sha256sum | cut -c1-12)
+      case " $_eseen " in *" $_esg "*) continue;; esac
+      _eseen="$_eseen $_esg"
+      echo "error boot=$_en kind=$_ek sig=$_esg title=$_etl"
+    done < "$W/errs"
+  done
+}
+
 cmd_report() {
   _rg=; _ro=; _rd=; _rb=2; _rid=$SU_REPORT_ID
   while [ $# -gt 0 ]; do case "$1" in --desc) _rd=$2; shift 2;; --boots) _rb=$2; shift 2;; --id-file) _rid=$2; shift 2;;
@@ -2229,6 +2331,7 @@ case "$_cmd" in
   install-app) su_tmp; cmd_install_app "$@";;
   cleanup) cmd_cleanup "$@";;
   report) cmd_report "$@";;
+  errors) su_tmp; cmd_errors "$@";;
   audit) cmd_audit "$@";;
   info) su_tmp; cmd_info "$@";;
   setinfo) su_tmp; cmd_setinfo "$@";;

@@ -1826,6 +1826,8 @@ on boot
     start dessert_nativezygote
 $DESSERT_VIRTUAL_LID_START
 on property:sys.boot_completed=1
+    # marker for the automatic error reports (sysupdate.sh errors): a boot without it never finished
+    write /postinstall/dessert/logs/boot-$N/boot-completed 1
 $DESSERT_DRM_DEBUG_STOP
 $DESSERT_KVM_TRACE_STOP
     # Speakup synth hardware probe causes kernel panic if unassigned
