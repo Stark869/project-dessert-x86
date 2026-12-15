@@ -13,8 +13,6 @@
 live from a USB stick, install it on the internal disk, or put it next to Windows with a touch-friendly startup menu. Play Store
 apps work, and the **Dessert Toolbox** app keeps the system updated.
 
-<p align="center"><img src="docs/demo.gif" alt="Project Dessert x86 running on a Dell Latitude 5300" height="300">&nbsp;&nbsp;<img src="docs/screenshot-dell-latitude-5300.jpg" alt="Googlebook OS on a Dell Latitude 5300" height="300"></p>
-
 > [!NOTE]
 > Independent project, not affiliated with or endorsed by Google. The repository holds no Google OS images: the build script
 > downloads Google's public recovery image and turns it into a USB image on your own PC. `usb/patched/` and `usb/libkm_compat.so`
