@@ -1903,3 +1903,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Firmware:* ipu6ep_fw.bin, ipu6epadln_fw.bin, ipu6epmtl_fw.bin (same bins commit; FIRMWARE_SOURCE.txt) added to usb/firmware
     and the publish tree, so the kernel's IPU driver can start on Alder/Raptor/Meteor Lake.
 - 2026-12-15 Public camera pack published (owner's go): release `camera-pack-7ccab62-30e8766` (not "latest"; the update feed is untouched), dessert-ipu6-camera-pack-7ccab62-30e8766.tar sha256 25167d73…, download checked against it. Scanned before upload: no personal data (only Intel's own build paths in their static library, a tz author in Debian's glibc notice).
+- 2026-12-16 **Update 99 on the 7320 (boot 7, read from the NVMe):** kernel #78 runs, set b0228651… committed; PSYS "built for #78"
+  loaded, both cameras on Intel's HAL; dessert-volkeys loaded; the new camera report is right (Tiger Lake, ov5675 front and
+  ov8856 rear from _PLD, 0 of 2 covered by Intel's public tuning); media topology captured; no Oops, crash.txt empty.
+  **Lock screen came back after the first unlock (every boot since 2026-12-12):** `smartspace_rebind.sh` (lock-screen weather)
+  sent SIGTERM to user 0's SystemUI ~10 s after user 10's Google services started; those only start after the first unlock
+  of a secured user, so the restart always landed after it (boot 7: unlock 08:45:31, `Process 5951 exited due to signal 15`
+  08:45:42) and the restarted SystemUI opened on the lock screen. Now it restarts only while locked: at once with the screen
+  off, after 60 s locked with it on, never unlocked (last `wm_set_keyguard_shown` [display,showing,aod,goingAway] +
+  `screen_toggled` in the events log; read again right before the kill). Weather therefore appears from the first lock on.
