@@ -1582,7 +1582,8 @@ fi
     log "hook: lock-screen diagnostics queued (lockscreen.txt)"
   fi
   # usb/smartspace_rebind.sh, log logs/boot-N/smartspace.txt: once the person's user is current, restart user 0's SystemUI
-  # once so the lock screen's Smartspace (weather) connects for that user, not headless user 0. SMARTSPACE_REBIND=0 = off.
+  # once so the lock screen's Smartspace (weather) connects for that user, not headless user 0: only while the lock
+  # screen is up (never right after an unlock: it would bring the lock screen back). SMARTSPACE_REBIND=0 = off.
   DESSERT_SMARTSPACE_REBIND_START=
   if [ "${SMARTSPACE_REBIND:-1}" != 0 ] && [ -f "$G/smartspace_rebind.sh" ]; then
     DESSERT_SMARTSPACE_REBIND_START="    start dessert_smartspace_rebind"
