@@ -2082,3 +2082,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     health/current/charge for Android (#160), sleep-guard SAM rebind + Battery Saver → 60 Hz (#161, merged by hand over #157),
     SP8 sensor sub-HAL and tablet mode (#159; the sensor HAL is rebuilt for it).
   - *Kernel config:* VIDEO_OV5693, VIDEO_OV13858, VIDEO_OV8858 (drivers only).
+  - *Kernel #82* (#81 does not exist: a first run without CLANG_DIR=/build/inputs/clang-r584948b used up the number). BOOTX64.EFI
+    33690624 bytes, 624 modules (ithc, ov5693, ov13858, ov8858 new), kmod 14 modules, PSYS stamped #82 (build/ipu6hal-pack rebuilt).
+    Release `modules-k82` (r8, dc87d936…) pinned in build.sh. #80 kept in build/kernel80-backup (with the old sensor sub-HAL).
+    The sensor sub-HAL (build/sensor-experimental) is rebuilt with the Surface Pro 8 DMI and copied into the update tree.
+    *Tests:* ISA_EMU_TEST_PASS, VOLKEYS_TEST_PASS, LID_GUARD_TEST_PASS (QEMU, #82), CAMERA_PAYLOAD_OK, kernel payloads ok,
+    test_dessert_fp (Goodix 6384/6f94, FocalTech, Synaptics, Validity selection + DMI file), the five fingerprint protocol suites,
+    run_tests.sh 93 passed / 7 failed (the same 7 as untouched main).
