@@ -2089,3 +2089,22 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     *Tests:* ISA_EMU_TEST_PASS, VOLKEYS_TEST_PASS, LID_GUARD_TEST_PASS (QEMU, #82), CAMERA_PAYLOAD_OK, kernel payloads ok,
     test_dessert_fp (Goodix 6384/6f94, FocalTech, Synaptics, Validity selection + DMI file), the five fingerprint protocol suites,
     run_tests.sh 93 passed / 7 failed (the same 7 as untouched main).
+- 2026-12-17 **gbOS86 "careful" PRs ported: #84, #158, #45 (host/QEMU-tested, NOT on those laptops).**
+  - *#84 Goodix 27c6:533c (XPS 13 9310):* licence checked: the vendored Milan matcher and driver are LGPL-2.1-or-later
+    (seaweeduk/goodix53x5-libfprint PR #334, "goodix-fp-linux-dev contributors"), glue Apache-2.0. Separate HAL
+    `dessert_fp_533c` (fingerprint/gm168sec), built here from source with NDK r27; its gatekeeper token key was the lab's
+    ("gbos soft gatekeeper authtoken ") and now matches soft_gk ("dsrt ..."), else no enrolment would verify.
+  - *#158 Surface Pro 8 cameras:* the PR's INT3472 GPIO 0x08/0x10 handling had no DMI check and left `ret` uninitialised for
+    0x10: rewritten as kernel/surface/sp8_int3472_discrete.py, Surface Pro 8/9 only. ov5693's 0x4800 global-table hunk dropped
+    (this tree never writes it there). ipu6-loopback's new gain floors and lazy start are limited to ov5693/ov13858, so the
+    7320's fallback bridge is unchanged.
+  - *#45 Latitude 5290 2-in-1:* kernel/dell5290_camera after camera_7320.py; all 5290 code DMI-gated; 0200 (dw9714, the 7320's
+    rear VCM) rewritten to keep the lens ramp-down; patches refreshed for `git apply`. IPU3 bridge (device/ipu3-webcam) on any
+    CIO2 8086:9d32; autorotate on the 5290 only. power.sh and the PMIC-first coldplug not taken (already covered).
+  - *7320 checks:* board data unchanged by the 5290 series (diffed), TPS68470 resume hooks DMI-gated, ipu-bridge OVTI5678/8856
+    entries unchanged; see the kernel #83 tests below.
+  - *Kernel #84* (#83 skipped by the build counter): 624 modules, PSYS stamped #84 (build/ipu6hal-pack rebuilt), release
+    `modules-k84` (r9, 5cff78ec…) pinned in build.sh; #82 kept in build/kernel82-backup. intel_skl_int3472_tps68470.ko holds
+    both the Latitude 7320 and 5290 board data. *Tests:* ISA_EMU/VOLKEYS/LID_GUARD QEMU pass, CAMERA_PAYLOAD_OK, ipu6hal,
+    camera config/guard/module-load/sensor-detect, ipu6 bridge + loopback, fingerprint; run_tests.sh 7 failures = main's
+    (install_dirs now knows device/). *On the 7320, look for:* `Linux version ... #84`, both cameras on Intel's HAL as before.
