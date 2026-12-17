@@ -19,6 +19,11 @@ $HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/fingerprint" \
 "$W/goodix_sim_test" | grep -q '^GOODIX_SIM_TEST_PASS$' \
   && ok "simulated sensor: stale-template cleanup policy, duplicate handling, cancel recovery" \
   || bad "Goodix simulated-sensor tests"
+$HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -I"$ROOT/fingerprint" \
+  -o "$W/focaltech_test" "$ROOT/fingerprint/focaltech_test.c"
+"$W/focaltech_test" | grep -q '^FOCALTECH_UNIT_TEST_PASS$' \
+  && ok "FocalTech packet, descriptor, and template-table tests" \
+  || bad "FocalTech unit tests"
 
 sh -n "$ROOT/usb/hook.sh" "$ROOT/usb/install.sh" "$ROOT/fingerprint/build.sh" \
   "$ROOT/fingerprint/build_image.sh" \
@@ -60,6 +65,15 @@ printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_f
   && ok "early-start, lazy oneshot HAL service for exact Goodix USB ID" || bad "Goodix service selection"
 
 [ -z "$(run_service 0)" ] && ok "FINGERPRINT=0 opt-out" || bad "fingerprint opt-out"
+
+RC=$(FINGERPRINT_REPLACE_FOREIGN=1 run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp .*--replace-foreign --log ' \
+  && ok "FINGERPRINT_REPLACE_FOREIGN=1 passes --replace-foreign" || bad "replace-foreign flag"
+! run_service default | grep -q -- '--replace-foreign' \
+  && ok "no --replace-foreign by default" || bad "replace-foreign default"
+grep -q '"--replace-foreign"' "$ROOT/fingerprint/dessert_fp.c" \
+  && grep -q 'delete_foreign' "$ROOT/fingerprint/dessert_fp_policy.h" \
+  && ok "HAL parses --replace-foreign" || bad "HAL ignores --replace-foreign"
 
 # usb/ror_clear.sh rides with the HAL: started at boot_completed as root, only when the script is on the volume.
 : > "$W/dessert/ror_clear.sh"
@@ -115,6 +129,43 @@ grep -q '"--no-dessert-install"' "$ROOT/fingerprint/dessert_fp.c" &&
 printf '6383\n' > "$W/usb/1-1/idProduct"
 [ -z "$(run_service 1)" ] && ok "unmatched USB product does not start HAL" || bad "USB product scoping"
 
+printf '6f94\n' > "$W/usb/1-1/idProduct"
+RC=$(run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp' &&
+  printf '%s\n' "$RC" | grep -q 'exact USB sensor 27c6:6f94' \
+  && ok "Goodix 27c6:6f94 (MagicBook 14 2026) selects the same HAL" || bad "Goodix 6f94 selection"
+
+printf '2808\n' > "$W/usb/1-1/idVendor"
+printf 'a99a\n' > "$W/usb/1-1/idProduct"
+printf '%s\n' "$(run_service 1)" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp' \
+  && ok "FocalTech 2808:a99a starts HAL" || bad "FocalTech service selection"
+printf 'a999\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "unmatched FocalTech product does not start HAL" || bad "FocalTech USB product scoping"
+
+# Validity 9x (ThinkPad T470 138a:0097): the main HAL, with the DMI key material in a file only uid 1000 reads
+mkdir -p "$W/dmi" "$W/dev"; printf '20HD000000\n' > "$W/dmi/product_name"; printf 'PF0TEST1\n' > "$W/dmi/product_serial"
+printf '138a\n' > "$W/usb/1-1/idVendor"; printf '0097\n' > "$W/usb/1-1/idProduct"
+RC=$(DESSERT_DMI="$W/dmi" DESSERT_DEV="$W/dev"; export DESSERT_DMI DESSERT_DEV; run_service 1)
+printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp ' \
+  && [ "$(cat "$W/dev/dessert-fp-dmi" 2>/dev/null)" = "$(printf '20HD000000\nPF0TEST1')" ] \
+  && [ "$(stat -c %a "$W/dev/dessert-fp-dmi")" = 400 ] \
+  && ok "Validity 138a:0097 starts the HAL with its DMI file (0400)" || bad "Validity selection or DMI file"
+grep -q '"/dev/dessert-fp-dmi"' "$ROOT/fingerprint/validity.h" && ok "HAL reads the same DMI file" || bad "DMI file path differs"
+
+# Synaptics Prometheus 06cb:00c4 runs the synaptics.h build, and only when it is on the stick
+printf '06cb\n' > "$W/usb/1-1/idVendor"
+printf '00c4\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "Synaptics 06cb:00c4 without dessert_fp_syna does not start a HAL" || bad "Synaptics started without its binary"
+cp "$W/dessert/dessert_fp" "$W/dessert/dessert_fp_syna"
+printf '%s\n' "$(run_service 1)" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp_syna ' \
+  && ok "Synaptics 06cb:00c4 starts dessert_fp_syna" || bad "Synaptics service selection"
+printf '00c5\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "unmatched Synaptics product does not start HAL" || bad "Synaptics USB product scoping"
+rm -f "$W/dessert/dessert_fp_syna"
+grep -q 'DDESSERT_FP_SYNAPTICS' "$ROOT/fingerprint/build.sh" && grep -q '#include "synaptics.h"' "$ROOT/fingerprint/dessert_fp.c" \
+  && ok "Synaptics HAL build wiring" || bad "Synaptics HAL build wiring"
+
+printf '27c6\n' > "$W/usb/1-1/idVendor"
 printf '6384\n' > "$W/usb/1-1/idProduct"
 mv "$W/dessert/dessert_fp" "$W/dessert/dessert_fp.missing"
 [ -z "$(run_service 1)" ] && ok "missing HAL binary does not start service" || bad "missing binary handling"
@@ -127,7 +178,7 @@ grep -q 'FINGERPRINT=1' "$ROOT/usb/dessert.cfg" &&
   && ok "build, image, deploy, and install packaging" || bad "HAL packaging wiring"
 
 grep -q 'sensor initialization attempt %d/12' "$ROOT/fingerprint/dessert_fp.c" &&
-  grep -q 'no usable Goodix sensor after 12 attempts' "$ROOT/fingerprint/dessert_fp.c" \
+  grep -q 'no usable %s sensor after 12 attempts' "$ROOT/fingerprint/dessert_fp.c" \
   && ok "bounded Goodix startup probe reports each result" || bad "Goodix probe diagnostics"
 
 awk '
