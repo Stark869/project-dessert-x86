@@ -2031,6 +2031,7 @@ $DESSERT_SENSOR_TRIAL_START
 $DESSERT_CAMERA_CAPTURE_START
     start dessert_devname
     start dessert_talkback
+    start dessert_refresh
     start dessert_iptsd
     $SURFACESTART
     $CAMSTART
@@ -2219,6 +2220,14 @@ service dessert_sleep_guard /system/bin/sh /postinstall/dessert/surface/sleep-gu
     user root
     group root
     seclabel u:r:shell:s0
+    disabled
+
+# 120 Hz built-in panels: "Smooth display" on once per /data (usb/display_refresh.sh, logs/boot-N/refresh.txt). PEAK_REFRESH=0 skips it.
+service dessert_refresh /system/bin/sh -c "[ '$PEAK_REFRESH' = 0 ] && exit 0; sh /postinstall/dessert/display_refresh.sh /postinstall/dessert/logs/boot-$N/refresh.txt"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
     disabled
 
 # ACCESSIBILITY=talkback in dessert.cfg: switch Google's TalkBack screen reader on (users 0 and 10, as dessert_skip_setup) so a blind user gets speech
