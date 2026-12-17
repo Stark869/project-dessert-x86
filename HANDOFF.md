@@ -2013,3 +2013,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     test_dmi_coldplug, check_camera_payload CAMERA_PAYLOAD_OK; PSYS rebuilt and stamped #80 (also in build/ipu6hal-pack).
     *On the 7320, look for:* `Linux version ... #80`, PSYS "built for #80" loaded, both cameras on Intel's HAL, no dell_smm_hwmon
     in lsmod.txt, sound as before (SOF/HDA on Tiger Lake).
+- 2026-12-17 **Update 202612171240 published: kernel #80** (set bcab81f4…, commit 9909175 = PR #45, full 919 MB, delta 70 MB covering
+  202612170756/0813/0836). The update tree build/dessert-tree/dessert got #80's modules, kmod and firmware (rsync from usb/); its
+  sensors/, dessert_thermal_hal, dessert_fp and camera payloads were not touched; the image-only Intel camera pack is not in update
+  sets, and the wrapper picks kmod's PSYS stamped #80. Discord #changelogs post still to do (Chrome extension was disconnected).
+- 2026-12-17 **Surface Pro X port read (lhf1a/googlebookos_surface_pro_x):** ARM64 (SQ1/SQ2 = Snapdragon SC8180X), Google's arm64 `mica`
+  build, own 6.18.60 kernel with device trees, GRUB + EL2 boot, Qualcomm display/GPU/video stack, firmware extracted from Windows.
+  Nothing in it fits Dessert's x86_64 build (lapis image, x86 kernel, ISA emulator); supporting that tablet would be a second
+  architecture, and that port already covers it. Ideas worth borrowing for x86 later (MIT tooling, GPL/Apache per file):
+  a userspace IR face-unlock HAL (probe/face, AIDL IFace, Class 2) for the 7320's OV5678 RGB-IR front camera, and an early-boot
+  rescue mode with SSH/USB-gadget ADB (probe/rescue) for laptops without a shell.
