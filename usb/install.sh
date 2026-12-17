@@ -144,6 +144,7 @@ umount /mnt/stickefi 2>/dev/null || true
 FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh"
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
 [ -f "$G/dessert_fp_syna" ] && FILES="$FILES dessert_fp_syna"
+[ -f "$G/dessert_fp_533c" ] && FILES="$FILES dessert_fp_533c"
 # The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
 [ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
 # The Dessert Toolbox app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
@@ -162,7 +163,7 @@ DIRS="firmware patched audio installer kmod modules surface ksu"
 # thermal config), display/ (hook.sh's Latitude 7320 adaptive-brightness overlay and panel curve). Without camera/
 # and thermal/ an installed system silently booted without them. ipu6hal/ (Latitude 7320 images: Intel's IPU6 HAL for
 # CAMERA_INTEL_HAL, read by installer/bin/ipu6-camera-bridge.sh): never part of a system update, so the install is its only way there.
-for d in sensors camera thermal display apps ipu6hal modem linux; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
+for d in sensors camera thermal display apps ipu6hal modem linux device; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
 for f in $FILES; do [ -f $G/$f ] || die "missing dessert/$f on the stick"; done
 for d in $DIRS; do [ -d $G/$d ] || die "missing dessert/$d/ on the stick"; done
 tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in dessert/installer/ don't run"

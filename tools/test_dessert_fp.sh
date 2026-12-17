@@ -152,6 +152,16 @@ printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_f
   && ok "Validity 138a:0097 starts the HAL with its DMI file (0400)" || bad "Validity selection or DMI file"
 grep -q '"/dev/dessert-fp-dmi"' "$ROOT/fingerprint/validity.h" && ok "HAL reads the same DMI file" || bad "DMI file path differs"
 
+# Goodix 27c6:533c (XPS 13 9310) runs dessert_fp_533c, only when it is on the stick
+printf '27c6\n' > "$W/usb/1-1/idVendor"; printf '533c\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "Goodix 533c without dessert_fp_533c does not start a HAL" || bad "533c started without its binary"
+cp "$W/dessert/dessert_fp" "$W/dessert/dessert_fp_533c"
+printf '%s\n' "$(run_service 1)" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp_533c ' \
+  && ok "Goodix 533c starts dessert_fp_533c" || bad "533c service selection"
+rm -f "$W/dessert/dessert_fp_533c"
+grep -q '"dsrt soft gatekeeper authtoken "' "$ROOT/fingerprint/gm168sec/dessert_fp_533c.c" \
+  && ok "533c HAL checks tokens with soft_gk's key" || bad "533c HAL auth key differs from soft_gk"
+
 # Synaptics Prometheus 06cb:00c4 runs the synaptics.h build, and only when it is on the stick
 printf '06cb\n' > "$W/usb/1-1/idVendor"
 printf '00c4\n' > "$W/usb/1-1/idProduct"

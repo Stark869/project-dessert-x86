@@ -24,6 +24,10 @@
 #               Surface Pro 9 (i5-1235U): touch and pen work with it (issue 103, MrDanMak, boot-17: 045E:0C52).
 #   sp8-ithc-hidraw  ithc binds its HID devices as hidraw only: no event nodes, whose EPOLLWAKEUP readers abort s2idle
 #               (gbOS86 PR #157, Surface Pro 8).
+#   surface-pro-8-9-cameras, sp8-ov13858-int3472, sp8-ov5693-fix  Surface Pro 8 front OV5693 / rear OV13858 on IPU6 (gbOS86 PR #158,
+#               hardware-tested on an SP8): 180 degree sensor rotation (SP8/9 by DMI), ipu-bridge entries OVTI5693/OVTID858,
+#               ov13858 power sequencing, ov5693 MIPI clock gate. sp8_int3472_discrete.py: INT3472 GPIO 0x08/0x10 power rails, Surface Pro 8/9 only
+#               (rewritten for this tree; elsewhere those types stay unknown and ignored, as before).
 #
 # Source: github.com/linux-surface/linux-surface patches/6.18/0003-mwifiex.patch, 0005-ipts.patch and 0006-ithc.patch at commit
 # 4c057ebc8f38 (2026-11-23), GPL-2.0, authors as in each patch. The one commit of those series this tree does not need (btusb LE
@@ -54,6 +58,12 @@ apply_once $P/0004-hid-ipts-Fix-size-of-synthesized-HID-data-report.patch
 apply_once $P/0005-iommu-intel-Disable-source-id-verification-for-ITHC.patch
 apply_once $P/0006-hid-Add-support-for-Intel-Touch-Host-Controller.patch
 apply_once $P/sp8-ithc-hidraw.patch
+apply_once $P/surface-pro-8-9-cameras.patch
+apply_once $P/sp8-ov13858-int3472.patch
+apply_once $P/sp8-ov5693-fix.patch
+
+python3 $P/sp8_int3472_discrete.py drivers/platform/x86/intel/int3472/discrete.c
+python3 $P/sp8_ipu_bridge.py drivers/media/pci/intel/ipu-bridge.c
 
 python3 - drivers/iommu/intel/iommu.c <<'EOF'
 import sys

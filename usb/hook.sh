@@ -1477,13 +1477,14 @@ dessert_touchpads() {
 
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
 # FocalTech 2808:a99a (focaltech.h); Validity/Synaptics 9x 138a:0090/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era);
-# Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h).
+# Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
+# runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher).
 # USBDEVS is for regression tests.
 dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
     _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
     case "$_gfp" in
-      27c6:6384|27c6:6f94|2808:a99a|06cb:00c4|138a:0090|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|06cb:00c4|138a:0090|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
     esac
   done
 }
@@ -1611,6 +1612,25 @@ fi
   else
     SURFACESTART="# dessert: no DMI-approved camera bridge or Surface sleep guard"
   fi
+  # IPU3 cameras (Skylake/Kaby Lake CIO2 8086:9d32; gbOS86 PR #45, Latitude 5290 2-in-1): the sensors give raw Bayer, so
+  # device/ipu3-webcam debayers and feeds v4l2loopback for Android's USB camera HAL. It replaces the Surface camera bridge there.
+  # The autorotate daemon (device/dessert-autorotate) only on the Latitude 5290 2-in-1, where it was tested.
+  CAMSTART="# dessert: no IPU3 camera receiver"; AUTOROTATESTART="# dessert: no autorotate daemon"; TABLETDIAGSTART=
+  for d in ${DESSERT_PCI:-/sys/bus/pci/devices}/*; do
+    [ "$(cat $d/vendor 2>/dev/null):$(cat $d/device 2>/dev/null)" = 0x8086:0x9d32 ] || continue
+    if [ "${CAMERA:-1}" != 0 ] && [ -x "$G/device/ipu3-webcam" ]; then
+      CAMSTART="start dessert_ipu3cam"
+      SURFACESTART=$(printf '%s\n' "$SURFACESTART" | sed '/^ *start dessert_camera$/d')
+      log "hook: IPU3 CIO2 found (${d##*/}): camera bridge dessert_ipu3cam queued"
+    fi
+    break
+  done
+  if [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/sys_vendor 2>/dev/null)" = "Dell Inc." ] &&
+     [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/product_name 2>/dev/null)" = "Latitude 5290 2-in-1" ] &&
+     [ "${AUTOROTATE:-tablet}" != 0 ] && [ -x "$G/device/dessert-autorotate" ]; then
+    AUTOROTATESTART="start dessert_autorotate"
+  fi
+  case "$CAMSTART$AUTOROTATESTART" in *start*) TABLETDIAGSTART="start dessert_tabletdiag" ;; esac
   # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
   # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
   DESSERT_IPTS_IDC_START=
@@ -1743,7 +1763,8 @@ fi
   if [ "${FINGERPRINT:-1}" != 0 ]; then
     FPDEV=$(dessert_goodix_fp)
     # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
-    FPBIN=dessert_fp; [ "$FPDEV" = 06cb:00c4 ] && FPBIN=dessert_fp_syna
+    FPBIN=dessert_fp
+    case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; esac
     if [ -x "$G/$FPBIN" ]; then
       if [ -n "$FPDEV" ]; then
         # --no-dessert-install lets a live boot delete old-style (DSRT-<id>-...) sensor templates of earlier
@@ -1801,7 +1822,7 @@ on property:sys.boot_completed=1
         fi
         log "hook: fingerprint: starting $FPBIN for $FPDEV${FPARGS:+ ($FPARGS)}"
       else
-        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a, Synaptics 06cb:00c4, Validity 9x); CrosFP left as-is"
+        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a, Synaptics 06cb:00c4, Goodix 533c, Validity 9x); CrosFP left as-is"
       fi
     else
       log "hook: fingerprint: $FPBIN binary missing; CrosFP left as-is"
@@ -1996,6 +2017,9 @@ $DESSERT_CAMERA_CAPTURE_START
     start dessert_talkback
     start dessert_iptsd
     $SURFACESTART
+    $CAMSTART
+    $AUTOROTATESTART
+    $TABLETDIAGSTART
     start dessert_wmsize
 $DESSERT_DEBUG_DIAGNOSTIC_START
     start dessert_ksu
@@ -2148,6 +2172,28 @@ service dessert_surface_laptop1_touch_idc /system/bin/sh -c "mkdir -p /data/syst
 service dessert_camera /system/bin/sh /postinstall/dessert/surface/surface-camera.sh $N
     user root
     group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# IPU3 camera bridge (Latitude 5290 2-in-1 and other Skylake/Kaby Lake IPU3 laptops), autorotate (5290 only), their diagnostics
+service dessert_ipu3cam /system/bin/sh /postinstall/dessert/device/ipu3-camera.sh $N
+    user root
+    group root camera
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+service dessert_autorotate /system/bin/sh /postinstall/dessert/device/autorotate.sh $N
+    user root
+    group root input
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+service dessert_tabletdiag /system/bin/sh -c "sleep 75; sh /postinstall/dessert/device/diag.sh $N"
+    user root
+    group root input camera
     seclabel u:r:shell:s0
     oneshot
     disabled
