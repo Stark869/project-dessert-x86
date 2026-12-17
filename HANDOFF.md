@@ -2108,3 +2108,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     both the Latitude 7320 and 5290 board data. *Tests:* ISA_EMU/VOLKEYS/LID_GUARD QEMU pass, CAMERA_PAYLOAD_OK, ipu6hal,
     camera config/guard/module-load/sensor-detect, ipu6 bridge + loopback, fingerprint; run_tests.sh 7 failures = main's
     (install_dirs now knows device/). *On the 7320, look for:* `Linux version ... #84`, both cameras on Intel's HAL as before.
+- 2026-12-17 **Update 202612171509 published** (set 5aac35e7…, commit 956822a = PR #53, kernel #84; delta covers 1240/1342/1422).
+  Feed verified live. Discord changelogs for 1422 and 1509 not posted (no Chrome connected).
