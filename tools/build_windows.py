@@ -60,7 +60,7 @@ def build_sh_pins():
     for m in re.finditer(r'(?m)(?:^|;)\s*([A-Z_]+)=([^\s;#]+)', src):
         v.setdefault(m.group(1), m.group(2))
     need = ['REL', 'MODS', 'MODS_SHA', 'REL_FW', 'FW', 'FW_SHA', 'REL_KSU', 'KSU_APK', 'KSU_APK_SHA', 'KSUD', 'KSUD_SHA',
-            'REL_SWR', 'SWR', 'SWR_SHA']
+            'REL_SWR', 'SWR', 'SWR_SHA', 'CAM_FW_URL', 'CAM_FW_SHA']
     missing = [k for k in need if k not in v]
     if missing:
         die('could not read %s from build.sh' % ', '.join(missing))
@@ -628,6 +628,8 @@ def main():
         need.append("%s (14 MB, from this project's GitHub release)" % pins['MODS'])
     if not have_fw:
         need.append("%s (70 MB, from this project's GitHub release)" % pins['FW'])
+    if not os.path.isfile(os.path.join(usb, 'firmware', 'intel', 'ipu', 'ipu6_fw.bin')):
+        need.append("Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)")
     if not have_swr:
         need.append("%s (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)" % pins['SWR'])
     if not have_ksu:
@@ -718,6 +720,12 @@ def main():
         fetch('%s/%s' % (pins['REL_KSU'], pins['KSUD']), os.path.join(usb, 'ksu', 'ksud'), pins['KSUD_SHA'])
     else:
         print('    KernelSU manager + ksud: present')
+
+    cam_fw = os.path.join(usb, 'firmware', 'intel', 'ipu', 'ipu6_fw.bin')
+    if not os.path.isfile(cam_fw):
+        fetch(pins['CAM_FW_URL'], cam_fw, pins['CAM_FW_SHA'])
+    else:
+        print('    IPU6 camera firmware: present')
 
     check_camera_payload(usb, krel if os.path.isdir(os.path.join(usb, 'modules', 'lib', 'modules', krel))
                          else os.path.basename(module_dir(usb, krel) or krel))
