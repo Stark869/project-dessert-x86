@@ -110,6 +110,7 @@ cp "$ROOT/usb/dessert.cfg" "$W/test.cfg"
 # 4. Test AVX2 check in hook.sh
 H="$ROOT/usb/hook.sh"
 grep -q "grep -qw avx2" "$H" && ok "hook.sh: verifies avx2 instruction support" || bad "hook.sh: missing avx2 check"
+grep -q "for _cpu_f in bmi1 abm" "$H" && ok "hook.sh: verifies bmi1/abm (tzcnt/lzcnt) on AVX2 CPUs" || bad "hook.sh: missing bmi1/abm check"
 grep -q "vpbroadcastb" "$H" && ok "hook.sh: explains AVX2 vpbroadcastb requirement" || bad "hook.sh: missing vpbroadcastb explanation"
 
 echo

@@ -161,6 +161,34 @@ dessert_volkeys_load() {
   fi
 }
 
+# Lid guard (tested by tools/test_lid_guard.sh; kernel/dessert_lid_guard, from OpenBook): on resume from s2idle the ACPI power
+# button reports KEY_WAKEUP whatever woke the laptop (EC, USB, a timer), and Android lights the panel with the lid shut ("screen
+# on in the bag"). dessert-lid-guard.ko drops that KEY_WAKEUP while a lid switch reports closed (or was closed at suspend);
+# opening the lid still wakes Android through SW_LID. LID_GUARD=auto (default): loaded on machines with an ACPI lid switch except
+# tablets and detachables (DMI chassis_type 30, 32: a folded keyboard cover can read as a closed lid, and the power button must
+# still wake the screen); 1 = also there; 0 = never. LID_RECHECK=1 also re-reads _LID after resume and reports a lid that
+# claims open but whose _LID says closed (off by default: some firmwares' _LID is wrong, see button.lid_init_state).
+dessert_lid_guard_load() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  case "${LID_GUARD:-auto}" in
+    0) log "hwdetect: lid guard off (LID_GUARD=0)"; return 0 ;;
+    1) ;;
+    *) case "$(cat "$sys/class/dmi/id/chassis_type" 2>/dev/null)" in
+         30|32) log "hwdetect: lid guard not loaded (tablet/detachable chassis; LID_GUARD=1 loads it)"; return 0 ;;
+       esac ;;
+  esac
+  grep -q 'Phys=PNP0C0D/' "${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}" 2>/dev/null || return 0
+  [ -f "$G/kmod/dessert-lid-guard.ko" ] || { log "hwdetect: dessert-lid-guard.ko missing, lid guard not loaded"; return 0; }
+  grep -q '^dessert_lid_guard ' /proc/modules 2>/dev/null && return 0
+  _lg_arg=
+  [ "${LID_RECHECK:-0}" = 1 ] && _lg_arg=recheck_lid=1
+  if ${DESSERT_INSMOD:-insmod} "$G/kmod/dessert-lid-guard.ko" $_lg_arg 2>/dev/null; then
+    log "hwdetect: dessert-lid-guard loaded (no screen wake with the lid closed${_lg_arg:+; _LID re-check on})"
+  else
+    log "hwdetect: dessert-lid-guard load FAILED: $(dmesg 2>/dev/null | grep -i 'lid_guard' | tail -1)"
+  fi
+}
+
 # --- wwan load (tested by tools/test_wwan.sh) ---
 # Built-in LTE/GPS modems: the kernel has no modem drivers, so dessert/kmod/wwan carries the kernel's own cdc-wdm, qmi_wwan,
 # cdc_mbim, usbserial, usb_wwan, option, qcserial (kernel/dessert_wwan/build.sh, built for this kernel). Loaded only where a known

@@ -9,7 +9,8 @@ The unsigned aapt2 output used for the rotation overlay was never listed by `cmd
   build_static_rro.py verify APK [--package PKG --priority N --values VALUES.xml [--target android]]
   build_static_rro.py dump   APK
 
-VALUES.xml is an Android res/values file with <bool>, <integer>, <string> and <string-array> items (plain text strings, default
+VALUES.xml is an Android res/values file with <bool>, <integer>, <string>, <string-array> and float
+<item type="dimen" format="float"> items (plain text strings, default
 configuration only: what a value-only overlay of framework or Settings config needs here). The manifest and resources.arsc are laid out exactly as aapt2 2.19 does
 (verified byte for byte against aapt2's build of sensors/trogdor/display-policy). Entries are stored, with
 resources.arsc 4-byte aligned. Without --key a throwaway RSA-2048 key signs the APK and is discarded: no key
@@ -28,9 +29,9 @@ ATTR_ID = {
     'targetSdkVersion': 0x01010270, 'isStatic': 0x0101055a, 'compileSdkVersion': 0x01010572,
     'compileSdkVersionCodename': 0x01010573,
 }
-T_STRING, T_INT_DEC, T_INT_BOOLEAN = 0x03, 0x10, 0x12
+T_STRING, T_FLOAT, T_INT_DEC, T_INT_BOOLEAN = 0x03, 0x04, 0x10, 0x12
 T_ARRAY = 'array'          # a string-array: a complex (bag) entry, one map item per string
-TYPE_ORDER = ['array', 'bool', 'integer', 'string']   # aapt2 assigns type ids in its ResourceType order
+TYPE_ORDER = ['array', 'bool', 'dimen', 'integer', 'string']   # aapt2 assigns type ids in its ResourceType order
 TAG_TYPE = {'string-array': 'array', 'bool': 'bool', 'integer': 'integer', 'string': 'string'}
 FLAG_COMPLEX = 0x0001
 
@@ -59,6 +60,15 @@ def load_values(path):
     values = {}
     for el in root:
         name = el.get('name')
+        if el.tag == 'item' and el.get('type') == 'dimen' and el.get('format') == 'float' and name:
+            try:
+                fval = float((el.text or '').strip())
+            except ValueError:
+                raise SystemExit('%s: dimen %s must be a float' % (path, name))
+            if name in values.setdefault('dimen', {}):
+                raise SystemExit('%s: duplicate dimen/%s' % (path, name))
+            values['dimen'][name] = (T_FLOAT, struct.unpack('<I', struct.pack('<f', fval))[0])
+            continue
         if el.tag not in TAG_TYPE or not name:
             raise SystemExit('%s: unsupported item <%s name=%r>' % (path, el.tag, name))
         text = (el.text or '').strip()
