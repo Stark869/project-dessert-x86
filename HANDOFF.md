@@ -2044,3 +2044,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (4) *CPU check:* AVX2 CPUs must also report bmi1 and abm (tzcnt/lzcnt silently run as bsf/bsr otherwise).
   (5) *Chrome/Google app battery:* not on any Google sysconfig allowlist, so the "Unrestricted" cause is unknown; optimize.sh logs
   `dessert-battery:` lines to kmsg.log; opt-in `BATTERY_OPTIMIZE_GOOGLE=1` takes them off the deviceidle allowlist.
+- 2026-12-17 **Update A published: sysupdate-202612171342** (set 3516ee26…, commit f2b9ae5, kernel #80, full 919 MB, delta 70 MB
+  covering 202612170813/0836/171240). Feed verified live.
+- 2026-12-17 **gbOS86 #149 study (camera launch, wallpaper apply, Private Space), from Latitude 7320 NVMe logs (nvme3 boot-4).**
+  *Camera:* cold launch 15:01:25.216, window drawn +233 ms, configureStreams 26.521, first frame 26.708 (about 1.5 s); no skipped
+  frames. About 1 s of it is Google's camera-effects pipeline (`desktop_camera_effect_ffi`, MediaPipe in the camera HAL): its first
+  `eglCreateContext` (ES3, then ES2) fails with EGL_BAD_CONTEXT, "FAILED TO INITIALIZE", retried 1 s later and fine. The HAL also
+  logs ~450 libcamera lines/s (debug level; 1308 "Control ... is not valid" errors in 10 s).
+  *Wallpaper:* no wallpaper change in the saved logs; needs a boot where the user changes it.
+  *Private Space (and app cloning):* switched off by Google: product/overlay/FrameworkDesktopOverlay.apk res/xml/config_user_types.xml
+  sets `profile-type android.os.usertype.profile.PRIVATE enabled=0` (and `profile.CLONE enabled=0`); logcat "Private Space not
+  allowed for user UserHandle{10}". Turning it on needs an overlay of that XML that beats the product overlay (priority > 200 in
+  /product/overlay, or /system_ext/overlay); untested whether Google's desktop launcher handles a private profile.
