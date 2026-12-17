@@ -2119,3 +2119,4 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     tomczak021 reported 0cf3:e500 still crashing at discovery after the opcode fix; that part is not addressed.
   - *120 Hz:* display_refresh.sh sets peak_refresh_rate once per /data if the built-in panel has a mode >= 90 Hz (refresh.txt).
   - Modules release modules-k86 (r10, 7522899aea8015614f441a6f6d6c4046e5d174c75df19d03776abf2817bb4ca1). PSYS stamped #86; run_tests 7 failures = main's.
+- 2026-12-17 **Update 202612171923 published** (Update B; set 4486beb8…, commit 914a222 = PR #55, kernel #86; delta covers 1342/1422/1509). Feed verified live.
