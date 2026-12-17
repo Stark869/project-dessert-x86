@@ -1949,3 +1949,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   covering 202612151644/151726/161156; RADV not in the set). Changelog posted in the Project Dessert Discord, #changelogs.
   Not on the laptop yet: check the next boot's logs for `hook: Ctrl+Alt+Del instant reboot: 0` and, in smartspace.txt,
   `restarted the launcher (pid N)` after the SystemUI restart; then press the Win key.
+- 2026-12-17 **Fingerprint would not enroll on the laptop** (boots of 12-15 and 12-16, kernel #78): the sensor still held
+  `GBOS-97177351-u10-3b2b9ef7`, a print from the removed gbOS86 lab install. check-duplicate matched it (status 2) and the
+  HAL kept it as "not created by Project Dessert x86", because the rename turned the lab's `GBOS-` prefix into `DSRT-`.
+  Fix: `fp_name_parse` also reads `GBOS-` names, flagged legacy, never as this /data's, so the install deletes them
+  (FP_DELETE_REPLACED) and the enroll restarts. usb/dessert_fp rebuilt. On the laptop, look in fingerprint.txt for
+  `sensor template GBOS-97177351-u10-3b2b9ef7: from an earlier /data` and a finished enroll.
