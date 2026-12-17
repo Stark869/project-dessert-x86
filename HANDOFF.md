@@ -1990,3 +1990,26 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   update sets carry `patched/vulkan.radv.so`. A new RADV build means a new `radv-rN` release and new pins. Untested on AMD with the
   2-queue/Vulkan 1.4 patches: on an AMD laptop check `hook: UI drawing: vulkan` and that the desktop draws; `GPU_UI=gl` or
   `GPU_VULKAN=swiftshader` in dessert.cfg go back.
+- 2026-12-17 **Kernel #80: Intel 6th gen+ gaps closed (audit docs/kernel-driver-audit-2026-12-17.md), host- and QEMU-tested, NOT on a
+  laptop yet.** (#79 does not exist: the counter went up twice again.) BOOTX64.EFI 49378647…, 620 modules (#78: 591), module build
+  id 1959554a…. Kernel #78 kept in build/kernel78-backup.
+  - *New:* IPU7 camera driver (`STAGING_MEDIA`, `VIDEO_INTEL_IPU7`: Lunar/Panther Lake; aliases 8086:645d/b05d only, the 7320's
+    9a19 stays on IPU6); AVS DSP driver + machine boards (Skylake/Kaby Lake digital mics; `upstream_fixes.py` fix 3 drops the
+    intel-dspcfg entries that would also move Raptor Lake-M 8086:51ce and Fatcat Lake from SOF to AVS); `SENSORS_DELL_SMM`,
+    `ACPI_TOSHIBA`. Stale names in configure_whl.py (WMI, INT3400_THERMAL, R8152, ES8336, HDAC_HDMI, ...) fixed: `--check` now
+    reports no unresolved symbol.
+  - *Firmware* (linux-firmware 1dbd188c from gitlab.com/kernel-firmware, partial clone; kernel.org ignores `--filter` and starts
+    a 1 GB clone): `intel/vsc/` (Meteor Lake IVSC cameras), `intel/avs/` (+ WHENCE links as copies), `intel/ipu/` ipu6se/ipu7/
+    ipu7ptl/ipu8, and `intel/sof-ace-tplg/` (the shipped folder never had it; fetch_firmware.sh makes it). fetch_firmware.sh now
+    takes the run-time-named families. Not fixable by firmware: Panther Lake BE201 (`sc-a0-fm-c0`) only exists as core API c101+,
+    this iwlwifi takes c99 at most.
+  - *7320 unchanged on purpose:* dell-smm-hwmon's DMI aliases match every Latitude; `hwdetect.sh dessert_dmi_skip` keeps it off on the
+    fanless Latitude 7320 Detachable (test_dmi_coldplug covers both). AVS/IPU7/IVSC do not match Tiger Lake.
+  - *Releases for fresh checkouts:* `modules-k80` (r7, 601ece0c…) and `firmware-r5` (afc871fd…, 88 MB = r4 + the above); build.sh
+    and build_windows.py pin them and refresh a checkout that lacks `intel/vsc/ivsc_fw.bin`.
+  - *Tests:* run_isa_qemu ISA_EMU_TEST_PASS on Skylake-Client and Haswell, run_volkeys_qemu VOLKEYS_TEST_PASS (QEMU through a
+    `docker run -u 1000 dessert-qemu` shim on PATH), test_kernel_payloads, test_ipu6hal_shipped, test_camera_kernel_config,
+    test_camera_payload_guard, test_ipu6_module_load, test_camera_sensor_detect, test_boot_tuning, test_wwan, test_power,
+    test_dmi_coldplug, check_camera_payload CAMERA_PAYLOAD_OK; PSYS rebuilt and stamped #80 (also in build/ipu6hal-pack).
+    *On the 7320, look for:* `Linux version ... #80`, PSYS "built for #80" loaded, both cameras on Intel's HAL, no dell_smm_hwmon
+    in lsmod.txt, sound as before (SOF/HDA on Tiger Lake).

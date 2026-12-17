@@ -15,6 +15,7 @@ alias pci:v00008086d00009A19sv*sd*bc*sc*i* intel_ipu6
 alias dmi*:svn*DellInc.*:ct*8*: dell_laptop
 alias dmi*:svn*DellInc.*:ct*32*: dell_laptop
 alias dmi*:svn*DellInc.*: dell_pc
+alias dmi*:svnDellInc.:pnLatitude*:* dell_smm_hwmon
 alias dmi*:svn*LENOVO*:pvrThinkPad*: thinkpad_acpi
 alias dmi*:svn*SAMSUNGELECTRONICSCO.,LTD.*:pn*N150P*: samsung_laptop
 EOF
@@ -26,7 +27,15 @@ dmi() {
 
 # The Latitude 7320 Detachable's modalias from boot 47's kmsg.log.
 got=$(dmi 'dmi:bvnDellInc.:bvr1.49.0:bd07/27/2026:br1.49:svnDellInc.:pnLatitude7320Detachable:pvr:rvnDellInc.:rn0TNW0H:rvrA01:cvnDellInc.:ct32:cvr:sku0A45:')
+# dell_smm_hwmon (kernel #80) matches every Latitude, but stays off on the fanless 7320 Detachable (dessert_dmi_skip).
+printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
+got=$(dmi 'dmi:bvnDellInc.:bvr1.49.0:bd07/27/2026:br1.49:svnDellInc.:pnLatitude7320Detachable:pvr:rvnDellInc.:rn0TNW0H:rvrA01:cvnDellInc.:ct32:cvr:sku0A45:')
 [ "$got" = "dell_laptop dell_pc " ] || fail "Latitude 7320: got '$got'"
+# Another Latitude (5420, a Discord report) gets it.
+printf 'Latitude 5420\n' > "$T/sys/class/dmi/id/product_name"
+got=$(dmi 'dmi:bvnDellInc.:bvr1.59.0:bd01/01/2026:br1.59:svnDellInc.:pnLatitude5420:pvr:rvnDellInc.:rn0:rvrA01:cvnDellInc.:ct10:cvr:')
+[ "$got" = "dell_pc dell_smm_hwmon " ] || fail "Latitude 5420: got '$got'"
+rm -f "$T/sys/class/dmi/id/product_name"
 
 # A Dell desktop (chassis 3): dell_pc only. ct*8* must not match ct3.
 got=$(dmi 'dmi:bvnDellInc.:bvr1.0:bd01/01/2020:br1.0:svnDellInc.:pnOptiPlex7070:pvr:rvnDellInc.:rn0:rvrA00:cvnDellInc.:ct3:cvr:')

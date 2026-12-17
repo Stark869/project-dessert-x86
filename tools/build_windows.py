@@ -619,7 +619,7 @@ def main():
     radv_so = os.path.join(usb, 'patched', 'vulkan.radv.so')
     have_radv = os.path.isfile(radv_so) and b'DESSERT_RADV_GFX_QUEUES=2' in open(radv_so, 'rb').read()
     have_ksu = os.path.isfile(os.path.join(usb, 'ksu', 'manager.apk')) and os.path.isfile(os.path.join(usb, 'ksu', 'ksud'))
-    have_fw = os.path.isfile(os.path.join(usb, 'firmware', 'rtl_nic', 'rtl8168h-2.fw'))
+    have_fw = os.path.isfile(os.path.join(usb, 'firmware', 'intel', 'vsc', 'ivsc_fw.bin'))
 
     need = []
     if not have_parts:
@@ -629,7 +629,7 @@ def main():
     if not module_dir(usb, krel):
         need.append("%s (14 MB, from this project's GitHub release)" % pins['MODS'])
     if not have_fw:
-        need.append("%s (70 MB, from this project's GitHub release)" % pins['FW'])
+        need.append("%s (88 MB, from this project's GitHub release)" % pins['FW'])
     if not os.path.isfile(os.path.join(usb, 'firmware', 'intel', 'ipu', 'ipu6_fw.bin')):
         need.append("Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)")
     if not have_swr:

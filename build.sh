@@ -161,11 +161,12 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k78   # r6 = usb/modules of kernel #78 (6.18.21-dessert-whl)
-MODS=dessert86-modules-6.18.21-dessert-whl-r6.tar.xz;            MODS_SHA=acfdcf68af303fa1a27c12d8c2b348ddb11d43b2672aae6bb434fef215865fb3
-# Firmware and SwiftShader are the same files gbOS86 published (sha256 unchanged); they were never re-uploaded under Dessert names.
-REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35
-FW=gbos86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k80   # r7 = usb/modules of kernel #80 (6.18.21-dessert-whl)
+MODS=dessert86-modules-6.18.21-dessert-whl-r7.tar.xz;            MODS_SHA=601ece0c44304acbf6417087bd4ac7864abf17936da958afed571cf4df865bc1
+# Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
+# the earlier upstream file (sha256 unchanged).
+REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
+FW=dessert86-firmware-12dfe670-sof2026.09.2-r5.tar.xz;      FW_SHA=afc871fdcab971ef04f40d29bfb386987a773373e96d90e1a309b3a079be7329
 # Intel IPU6 camera firmware (not in the firmware tarball above): same pin as tools/fetch_firmware.sh and check_camera_payload.sh.
 CAM_FW_URL=https://raw.githubusercontent.com/intel/ipu6-camera-bins/30e87664829782811a765b0ca9eea3a878a7ff29/lib/firmware/intel/ipu/ipu6_fw.bin
 CAM_FW_SHA=70cbe88d075dc03938a94a897912409c5fdd56dc987b3db2a9a2a867bb2f5f99
@@ -243,7 +244,7 @@ NEED=""
 have_parts || NEED="$NEED\n  - Google's recovery image: $GOOGLE (7.7 GB, from dl.google.com)"
 [ -x kernel/out/busybox ] || NEED="$NEED\n  - busybox-static from Debian via docker (about 1 MB)"
 have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
-[ -f usb/firmware/rtl_nic/rtl8168h-2.fw ] || NEED="$NEED\n  - $FW (70 MB, from this project's GitHub release)"
+[ -f usb/firmware/intel/vsc/ivsc_fw.bin ] || NEED="$NEED\n  - $FW (88 MB, from this project's GitHub release)"
 [ -f usb/firmware/intel/ipu/ipu6_fw.bin ] || NEED="$NEED\n  - Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
@@ -304,7 +305,7 @@ if ! have_mods; then
   fi
   have_mods || die "the module tree in $MODS is not for this kernel (${KREL:-unknown}): usb/modules/lib/modules/ holds $(ls usb/modules/lib/modules 2>/dev/null | tr '\n' ' '). Build it with kernel/build_kernel.sh"
 else say "3/4 kernel modules: present"; fi
-if [ ! -f usb/firmware/rtl_nic/rtl8168h-2.fw ]; then
+if [ ! -f usb/firmware/intel/vsc/ivsc_fw.bin ]; then   # r5's newest file: a checkout with r4 gets r5
   fetch "$REL_FW/$FW" "build/dl/$FW" "$FW_SHA"; tar -xJf "build/dl/$FW" -C usb
 else say "    firmware: present"; fi
 if ! have_swr; then
