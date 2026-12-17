@@ -911,11 +911,25 @@ dessert_gpu_enable() {
     dessert_gpu_bind "Vulkan driver (SwiftShader, CPU)" vulkan.swiftshader.so $V/lib64/hw/vulkan.intel.so "$DESSERT_VKINTEL_SHA" && GPU_VK=swiftshader || GPU_SW=0
   fi
 }
+# vulkan or gl: what apps (HWUI) and SurfaceFlinger (RenderEngine) draw with when GPU_SW=1. Skia on Vulkan needs 2 queues in the
+# graphics family: SwiftShader and older RADV builds have 1, and every app then aborts ("queueCount < kRequestedQueueCount"), so
+# those stay on Skia-GL through ANGLE. tools/radv-android/patch_mesa.py gives RADV 2 queues and the marker string checked here
+# (idea from alesimula/project-churro and fukayatti/gbos-x86-port, both on Skia-Vulkan on Ryzen APUs). GPU_UI=gl|vulkan in
+# dessert.cfg forces one (auto = vulkan only on a marked RADV). $1 = GPU_VK, $2 = the bound Vulkan driver file.
+dessert_gpu_ui() {
+  case "${GPU_UI:-auto}" in gl|vulkan) echo "$GPU_UI"; return 0;; esac
+  if [ "$1" = radv ] && grep -q 'DESSERT_RADV_GFX_QUEUES=2' "$2" 2>/dev/null; then echo vulkan; else echo gl; fi
+}
 # --- end software rendering ---
 
 # Let the DRM driver (amdgpu probes for several seconds and loads ~20 firmware files) finish before deciding.
 dessert_gpu_decide ${GPU_WAIT:-25}
 [ "$GPU_SW" = 1 ] && dessert_gpu_enable
+GPU_UI_IS=gl
+if [ "$GPU_SW" = 1 ]; then
+  GPU_UI_IS=$(dessert_gpu_ui "${GPU_VK:-none}" "$G/patched/vulkan.$GPU_VK.so")
+  log "hook: UI drawing: Skia on $([ "$GPU_UI_IS" = vulkan ] && echo Vulkan || echo GL) (Vulkan driver ${GPU_VK:-none}, GPU_UI=${GPU_UI:-auto})"
+fi
 # CPU governor/EPP after boot (dessert_cpu_power in optimize.sh, CPURC below): "performance" only when the CPU draws every frame or
 # CPU_PERFORMANCE=1 in dessert.cfg; otherwise Google's powertool default. ro.dessert.cpu_performance=1 (vendor build.prop) tells optimize.sh.
 CPUPERF=0
@@ -2304,8 +2318,9 @@ esac
     # Apps (HWUI) otherwise draw with Vulkan directly and abort at start-up on a driver with one queue per family:
     # "Assertion failed: queueProps[i].queueFamilyProperties.queueCount < kRequestedQueueCount" (SIGABRT in RenderThread of setupwizard,
     # systemui, launcher, 300+ times; SwiftShader reports queueCount=1, RADV too). OpenGL ES through ANGLE (-> the same Vulkan driver) is
-    # what SurfaceFlinger already uses successfully here. Seen on the Ryzen 3 3350U, second logs.
-    echo "ro.hwui.use_vulkan=false"
+    # what SurfaceFlinger already uses successfully here. Seen on the Ryzen 3 3350U, second logs. A RADV with 2 graphics queues
+    # (GPU_UI_IS=vulkan, dessert_gpu_ui) runs both on Skia-Vulkan instead, as Google's stack does on Intel.
+    if [ "${GPU_UI_IS:-gl}" = vulkan ]; then echo "ro.hwui.use_vulkan=true"; else echo "ro.hwui.use_vulkan=false"; fi
     # Default composition pixel format: PixelFormat::RGBX_8888 (2). Intel Gen <= 8 (Broadwell, Haswell, Ivybridge)
     # primary display planes do NOT support DRM_FORMAT_ABGR8888 (AB24 / HAL_PIXEL_FORMAT_RGBA_8888), which causes
     # drmModeAddFB2 to fail with -EINVAL (-22), producing "drmhwc: could not create drm fb -22" and "SurfaceFlinger:
@@ -2316,10 +2331,15 @@ esac
     # Google defaults to Graphite over Vulkan on desktop (debug.renderengine.graphite_desktop_optin=true).
     # Graphite compiles Vulkan pipelines asynchronously at runtime, which saturates SwiftShader on CPU.
     # Fall back to Ganesh (SkiaGL) via ANGLE: much lighter and 3-5x faster on 2-core / 4-thread CPUs.
-    echo "debug.renderengine.backend=skiaglthreaded"
-    echo "debug.renderengine.graphite=false"
-    echo "debug.renderengine.graphite_desktop_optin=false"
-    echo "debug.renderengine.vulkan=false"
+    # With GPU_UI_IS=vulkan (a real AMD GPU, RADV with 2 queues): RenderEngine on Vulkan with Google's backend defaults, as on Intel.
+    if [ "${GPU_UI_IS:-gl}" = vulkan ]; then
+      echo "debug.renderengine.vulkan=true"
+    else
+      echo "debug.renderengine.backend=skiaglthreaded"
+      echo "debug.renderengine.graphite=false"
+      echo "debug.renderengine.graphite_desktop_optin=false"
+      echo "debug.renderengine.vulkan=false"
+    fi
     # Reduce frame queue latency: render immediately without 2-frame buffering
     echo "ro.hwui.render_ahead=0"
     echo "ro.surface_flinger.max_frame_buffer_acquired_buffers=2"
@@ -2947,6 +2967,20 @@ dessert_suspend_watchdog() {
 }
 # --- end suspend watchdog ---
 log "hook: suspend watchdog: $(dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}")"
+# --- ctrl-alt-del (tested by tools/test_firmware_lockdown.sh) ---
+# SAFETY: our kernel has a VT (fbcon, speakup), and the VT keyboard handler turns Ctrl+Alt+Del into kernel_restart() at once: no
+# Android shutdown, no sync, so /data, the logs on the FAT stick and DESSERTSYS can be left half-written. Googlebook kernels have no
+# VT, so Google's userspace never had to block it. Shown on kernel #78 in QEMU (2026-12-17: "reboot: Restarting system" 2 s after the
+# key). With kernel.ctrl-alt-del = 0 the kernel only sends SIGINT to PID 1, which Android's init ignores. Idea from
+# alesimula/project-churro (kmod/patches/6.18/vt-no-ctrl-alt-del.patch); a sysctl here instead, so no kernel rebuild.
+# CAD_REBOOT=1 in dessert.cfg keeps the instant reboot. $1 = the sysctl file, $2 = CAD_REBOOT. Prints the value afterwards, or "missing".
+dessert_cad_off() {
+  [ -e "$1" ] || { echo missing; return 0; }
+  if [ "$2" = 1 ]; then echo 1 > "$1" 2>/dev/null; else echo 0 > "$1" 2>/dev/null; fi
+  cat "$1" 2>/dev/null
+}
+# --- end ctrl-alt-del ---
+log "hook: Ctrl+Alt+Del instant reboot: $(dessert_cad_off /proc/sys/kernel/ctrl-alt-del "${CAD_REBOOT:-0}") (0 = off)"
 # --- firmware lockdown (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: Googlebooks update their own firmware from Android without asking. fwupd starts at every boot ("on boot": the fwupd-binder
 # daemon plus fwupd_blocking_update) with the public LVFS remote enabled and ApprovalRequired=false: on a PC it can match and flash

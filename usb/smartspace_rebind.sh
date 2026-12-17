@@ -66,6 +66,20 @@ say "locked (screen $st): restarting"
 pid=$(ps -A -o PID,USER,NAME 2>/dev/null | awk '$3 == "com.android.systemui" && $2 ~ /^u0_/ { print $1; exit }')
 [ -n "$pid" ] || { say "no user-0 SystemUI process: nothing to do"; exit 0; }
 $KILL "$pid" 2>/dev/null && say "restarted user-0 SystemUI (pid $pid)" || { say "kill $pid failed"; exit 0; }
+# 3c. The launcher. SystemUI's restart makes the person's launcher tear down and recreate its TouchInteractionService inside
+# the same process, and Google's AllAppsActionManager then leaves the Win key registered to the destroyed instance: the key
+# no longer opens All apps until the launcher restarts (TIS onDestroy/onCreate in the same launcher pid at the second of the
+# SystemUI restart, boots 5 and 7 of 2026-12-16; root cause: TangYani2024/Android17-GooglebookOS-WinKey-AllApps-Fix). So once
+# SystemUI is back, restart that launcher too if its TIS was destroyed; it comes back at once, behind the lock screen.
+sleep "$SETTLE"
+lp=$(ps -A -o PID,USER,NAME 2>/dev/null | awk -v u="u${U}_" '$3 == "com.google.android.apps.nexuslauncher" && index($2, u) == 1 { print $1; exit }')
+if [ -z "$lp" ]; then
+  say "launcher of user $U not running: left alone"
+elif logcat -d -v threadtime -s TouchInteractionService 2>/dev/null | awk -v p="$lp" '$3 == p && /onDestroy: user=/ { f = 1 } END { exit !f }'; then
+  $KILL "$lp" 2>/dev/null && say "restarted the launcher (pid $lp): its TouchInteractionService was recreated (Win key fix)" || say "kill launcher $lp failed"
+else
+  say "launcher (pid $lp) kept its TouchInteractionService: left alone"
+fi
 # 4. Evidence: the new process's Smartspace session and what reached the lock screen.
 sleep $((SETTLE * 6))
 say "after: SystemUI $(ps -A -o PID,USER,NAME 2>/dev/null | awk '$3 == "com.android.systemui" { printf "%s/%s ", $1, $2 }')"

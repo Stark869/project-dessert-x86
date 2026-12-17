@@ -13,6 +13,16 @@ S
 cat > "$T/bin/logcat" <<'S'
 #!/bin/sh
 # Lock-screen state: one letter per call from $KG (U unlocked, F locked + screen off, O locked + screen on); the last repeats.
+case "$*" in *TouchInteractionService*)
+  # $TIS: "destroy" = the launcher (9015) tore its TIS down and recreated it (boot 7 of 2026-12-16); "other" = only another pid did
+  case "${TIS:-none}" in
+    destroy) echo "12-16 08:45:23.466  9015  9015 D TouchInteractionService: onCreate: user=10 instance=41339422"
+             echo "12-16 08:45:42.785  9015  9015 D TouchInteractionService: onDestroy: user=10 instance=41339422"
+             echo "12-16 08:45:42.937  9015  9015 D TouchInteractionService: onCreate: user=10 instance=163233848" ;;
+    other) echo "12-16 08:30:00.000  7001  7001 D TouchInteractionService: onDestroy: user=10 instance=1" ;;
+  esac
+  exit 0 ;;
+esac
 case "$*" in *wm_set_keyguard_shown*)
   n=$(cat "$STUB/kg.n" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$STUB/kg.n"
   c=$(printf '%s' "${KG:-F}" | cut -c"$n"); [ -n "$c" ] || c=$(printf '%s' "${KG:-F}" | rev | cut -c1)
@@ -37,6 +47,7 @@ echo "  PID USER     NAME"
 echo " 7343 u10_a192 com.android.systemui"
 echo " 4696 u0_a192  com.android.systemui"
 echo " 5824 u0_a122  com.google.android.as"
+echo " 9015 u10_a188 com.google.android.apps.nexuslauncher"
 S
 cat > "$T/bin/kill" <<'S'
 #!/bin/sh
@@ -71,6 +82,14 @@ grep -q 'locked (screen on): restarting' "$T/out" || fail "screen-on log"
 run env KG=UFUUF
 [ "$(seen)" = UFUUFF ] && [ "$(cat "$T/killed")" = 4696 ] || fail "race: states $(seen), killed $(cat "$T/killed" 2>/dev/null)"
 grep -q 'unlocked just before the restart' "$T/out" || fail "race log"
+# Win key: the launcher's TIS was destroyed and recreated in the same process -> the launcher (9015) is restarted after SystemUI.
+run env TIS=destroy
+[ "$(tr '\n' ' ' < "$T/killed")" = "4696 9015 " ] || fail "TIS destroy: killed '$(tr '\n' ' ' < "$T/killed" 2>/dev/null)', want 4696 then 9015"
+grep -q 'restarted the launcher (pid 9015)' "$T/out" || fail "no launcher restart line"
+# Only another (old) pid's TIS was destroyed, or none: the launcher stays.
+run env TIS=other
+[ "$(cat "$T/killed")" = 4696 ] || fail "TIS other pid: killed '$(tr '\n' ' ' < "$T/killed")'"
+grep -q 'launcher (pid 9015) kept its TouchInteractionService' "$T/out" || fail "no 'kept' line"
 # The current user stays 0 (no person signed in yet): nothing is killed.
 run env AM_SWITCH_AT=999
 [ ! -f "$T/killed" ] || fail "killed with user 0 current"

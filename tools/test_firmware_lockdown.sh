@@ -6,6 +6,7 @@
 #   dessert_stage0_fstab_overlay + dessert_has_emmc   vold limited to USB (second NVMe always, MMC when an eMMC disk exists)
 #   dessert_pstore_release      EFI pstore records deleted once copied
 #   dessert_suspend_watchdog    the kernel's suspend/resume watchdog switched on (SUSPEND_WATCHDOG)
+#   dessert_cad_off             Ctrl+Alt+Del no longer resets the machine at once (CAD_REBOOT)
 # plus the check_tpm_clear wiring. Each function is pulled out of hook.sh, so what is tested is what boots.
 #   sh tools/test_firmware_lockdown.sh        Prints FIRMWARE_LOCKDOWN_TEST_PASS.
 set -u
@@ -123,6 +124,15 @@ W=$T/dpm_watchdog_enabled; echo N > "$W"
 [ "$(dessert_suspend_watchdog "$W" 0)" = N ] && ok "suspend watchdog: SUSPEND_WATCHDOG=0 turns it off" || bad "watchdog not off"
 [ "$(dessert_suspend_watchdog "$W" junk)" = Y ] && ok "suspend watchdog: any other value = on" || bad "watchdog junk value"
 [ "$(dessert_suspend_watchdog "$T/nope" 1)" = missing ] && ok "suspend watchdog: no parameter file -> 'missing'" || bad "watchdog missing file"
+
+# ---------------------------------------------------------------- ctrl-alt-del
+block "ctrl-alt-del" "end ctrl-alt-del"
+C=$T/ctrl-alt-del; echo 1 > "$C"
+[ "$(dessert_cad_off "$C" 0)" = 0 ] && ok "ctrl-alt-del: instant reboot off by default" || bad "ctrl-alt-del not 0: $(cat "$C")"
+[ "$(dessert_cad_off "$C" 1)" = 1 ] && ok "ctrl-alt-del: CAD_REBOOT=1 keeps it" || bad "ctrl-alt-del CAD_REBOOT=1"
+[ "$(dessert_cad_off "$C" junk)" = 0 ] && ok "ctrl-alt-del: any other value = off" || bad "ctrl-alt-del junk value"
+[ "$(dessert_cad_off "$T/nope" 0)" = missing ] && ok "ctrl-alt-del: no sysctl file -> 'missing'" || bad "ctrl-alt-del missing file"
+grep -q 'dessert_cad_off /proc/sys/kernel/ctrl-alt-del "${CAD_REBOOT:-0}"' "$HOOK" && ok "ctrl-alt-del: hook.sh calls it on the real sysctl" || bad "ctrl-alt-del call missing"
 grep -q 'dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}"' "$HOOK" \
   && ok "hook.sh calls it on pm.dpm_watchdog_enabled" || bad "hook.sh call changed"
 
