@@ -2056,3 +2056,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   sets `profile-type android.os.usertype.profile.PRIVATE enabled=0` (and `profile.CLONE enabled=0`); logcat "Private Space not
   allowed for user UserHandle{10}". Turning it on needs an overlay of that XML that beats the product overlay (priority > 200 in
   /product/overlay, or /system_ext/overlay); untested whether Google's desktop launcher handles a private profile.
+- 2026-12-17 **Private Space and app cloning turned on (host-tested, NOT on hardware yet).** `usb/display/dessert-user-types.apk`
+  (framework-overlay/user-types, tools/build_user_types_overlay.sh: SDK aapt2 + apksigner, throwaway key) is Google's desktop
+  config_user_types with `profile.PRIVATE` and `profile.CLONE` enabled="1" (secondary-user line kept). hook.sh
+  `dessert_user_types_overlay` stages it in /product/overlay (priority 201 > FrameworkDesktopOverlay's 200; product overlays win
+  over vendor ones): /product is read-only, so a tmpfs replaces /product/overlay with Google's files and folders bound back; if any
+  cannot be kept the tmpfs is dropped again. `USER_PROFILES=0` = Google's setting. Check on the laptop: logcat
+  "UserTypeFactory: Customizing user type android.os.usertype.profile.PRIVATE" and no "Private Space not allowed", Settings >
+  Security & privacy > Private space, Settings > Apps > Cloned apps; Google's desktop launcher with a private profile is untested.
