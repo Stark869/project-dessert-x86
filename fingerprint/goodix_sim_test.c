@@ -437,14 +437,19 @@ static void test_names(void)
 	assert(fp_name_format(n, true, "0123abcd", 999999, 0xffffffff) == 32);
 	assert(fp_name_format(n, true, "0123abcd", 1000000, 0xffffffff) < 0);
 	assert(fp_name_format(n, false, "0123abcd", 0, 1) > 0 && strcmp(n, "DSRT-0123abcd-u0-00000001") == 0);
-	assert(fp_name_parse(n, &p) && !p.live && p.user == 0 && p.id == 1);
+	assert(fp_name_parse(n, &p) && !p.live && !p.legacy && p.user == 0 && p.id == 1);
 	assert(fp_name_format(n, false, "0123abcd", -1, 1) < 0);
+	/* the gbOS86 lab's names (the print that blocked enrolling on the laptop, 2026-12-16) */
+	assert(fp_name_parse("GBOS-97177351-u10-3b2b9ef7", &p) && p.legacy && !p.live && p.user == 10 &&
+	       p.id == 0x3b2b9ef7 && strcmp(p.instance, "97177351") == 0);
+	assert(fp_name_parse("GBOS-L-97177351-u10-3b2b9ef7", &p) && p.legacy && p.live);
 
 	static const char *const not_ours[] = {
 		"", "DESSERT", "DSRT-", "DSRT-0123ABCD-u0-00000001", "DSRT-0123abcd-u00-00000001",
 		"DSRT-0123abcd-u0-0000001", "DSRT-0123abcd-u0-000000011", "DSRT-0123abcd-0-00000001",
 		"DSRT-L0123abcd-u0-00000001", "DSRT-X-0123abcd-u0-00000001", "dessert-0123abcd-u0-00000001",
-		"FP1-20261117-7-3F2A9B11-user", "DSRT-0123abcd-u-00000001",
+		"FP1-20261117-7-3F2A9B11-user", "DSRT-0123abcd-u-00000001", "GBOS", "GBOS-",
+		"gbos-0123abcd-u0-00000001", "GBOS-0123ABCD-u0-00000001", "GBOSX-0123abcd-u0-00000001",
 	};
 	for (size_t i = 0; i < sizeof(not_ours) / sizeof(not_ours[0]); i++)
 		assert(!fp_name_parse(not_ours[i], &p));
@@ -502,6 +507,16 @@ static void test_policy(void)
 	p.ids_trusted = false;
 	assert(fp_classify(&p, "DSRT-cccccccc-u10-00000033") == FP_KEEP_UNTRUSTED);
 	assert(fp_classify(&p, "DSRT-cccccccc-u0-00000033") == FP_DELETE_REPLACED);
+	/* the gbOS86 lab's prints: another /data's, even with this instance and an id Android lists */
+	p = install;
+	p.installed = true;
+	assert(fp_classify(&p, "GBOS-97177351-u10-3b2b9ef7") == FP_DELETE_REPLACED);	/* laptop, 2026-12-16 */
+	assert(fp_classify(&p, "GBOS-bbbbbbbb-u10-00000012") == FP_DELETE_REPLACED);
+	assert(fp_classify(&p, "GBOS-bbbbbbbb-u0-00000011") == FP_DELETE_REPLACED);
+	assert(fp_classify(&p, "GBOS-L-bbbbbbbb-u10-00000011") == FP_DELETE_OLD_LIVE);
+	assert(fp_classify(&install, "GBOS-97177351-u10-3b2b9ef7") == FP_KEEP_OTHER_SYSTEM);
+	assert(fp_classify(&live, "GBOS-97177351-u10-3b2b9ef7") == FP_DELETE_ORPHAN);
+	assert(fp_classify(&live, "GBOS-L-aaaaaaaa-u10-00000011") == FP_DELETE_OLD_LIVE);
 	/* never on tmpfs, whatever the flag says */
 	p = live;
 	p.no_install = false;
@@ -592,6 +607,19 @@ static void test_install_stale_template(void)
 	open_dev(&s);
 	assert(fp_enroll(&s, &p, "DSRT-bbbbbbbb-u10-00000042", NULL, &fail, &dup, &restarted) == GOODIX_DUPLICATE);
 	assert(sim.n == 1 && logged("kept, so not enrolled here"));
+	goodix_close(&s);
+
+	/* laptop, 2026-12-16: the removed gbOS86 lab install's print blocked the same finger on Dessert */
+	sim_reset();
+	sim.dup_status = 2;
+	store("GBOS-97177351-u10-3b2b9ef7", 1);
+	sim.finger = 1;
+	p.installed = true;
+	restarted = 0;
+	open_dev(&s);
+	assert(fp_enroll(&s, &p, "DSRT-bbbbbbbb-u10-00000043", NULL, &fail, &dup, &restarted) == GOODIX_OK);
+	assert(restarted == 1 && sim.n == 1 && find("DSRT-bbbbbbbb-u10-00000043") >= 0 &&
+	       find("GBOS-97177351-u10-3b2b9ef7") < 0);
 	goodix_close(&s);
 }
 

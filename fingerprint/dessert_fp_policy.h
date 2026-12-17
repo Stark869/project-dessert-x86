@@ -10,6 +10,9 @@
  *   DSRT-L-<instance>-u<user>-<id>   tmpfs /data (live boot): unreachable once that boot has ended
  *
  * <instance> is 8 hex digits, random per /data (DATA_DIR/instance), <id> the AIDL enrollment id in hex.
+ * The gbOS86 lab, which Project Dessert x86 was forked from, wrote the same names with "GBOS-" in place of
+ * "DSRT-". Those are read as another /data's (never this one's: the HAL looks its own up by DSRT- name), so
+ * a lab install's prints no longer block their finger once the lab is gone (laptop, 2026-12-15/16).
  * A name stays at most 32 bytes, the uid length libfprint's encode_finger_id() stores.
  *
  * Deleted: this /data's templates of the session's user that the HAL does not report to Android (the
@@ -37,6 +40,7 @@
 #define FP_NAME_MAX 32		/* libfprint stores at most TEMPLATE_ID_SIZE bytes of the uid */
 
 struct fp_name {
+	bool legacy;		/* GBOS-: written by the gbOS86 lab's HAL, never this /data's */
 	bool live;		/* DSRT-L- */
 	char instance[9];
 	int32_t user;
@@ -120,7 +124,8 @@ static inline bool fp_name_parse(const char *s, struct fp_name *out)
 	int64_t user = 0;
 	int digits = 0;
 
-	if (strncmp(s, "DSRT-", 5) != 0)	/* stops at a short name's end */
+	out->legacy = strncmp(s, "GBOS-", 5) == 0;
+	if (!out->legacy && strncmp(s, "DSRT-", 5) != 0)	/* stops at a short name's end */
 		return false;
 	s += 5;
 	out->live = s[0] == 'L' && s[1] == '-';
@@ -149,7 +154,7 @@ static inline enum fp_verdict fp_classify(const struct fp_policy *p, const char 
 
 	if (!uid[0] || !fp_name_parse(uid, &name))
 		return FP_KEEP_NOT_DESSERT;
-	if (name.live == p->live && strcmp(name.instance, p->instance) == 0) {
+	if (!name.legacy && name.live == p->live && strcmp(name.instance, p->instance) == 0) {
 		if (name.user != p->user)
 			return FP_KEEP_OTHER_USER;
 		for (int i = 0; i < p->n; i++)
