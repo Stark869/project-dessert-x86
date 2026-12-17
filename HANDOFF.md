@@ -1961,3 +1961,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   build/dessert-tree/dessert. Changelog posted in Discord #changelogs. Not checked on the laptop yet: after the update the
   Toolbox should show "Send error reports automatically?"; once accepted, a failed boot should show up as an issue in
   Stark869/dessert-reports (`tools/fetch_reports.sh` opens it).
+- 2026-12-17 **Update 202612170813 published: fingerprint enroll fix** (set 1a8cf55e…, commit 4533ffe = PR #39, full 884 MB,
+  delta 1.3 MB covering 202612161156/170746/170756). Only change: usb/dessert_fp now deletes the gbOS86 lab's `GBOS-` prints.
+  Not checked on the laptop yet: after the update, enroll the finger that failed and read fingerprint.txt
+  (`sensor template GBOS-97177351-u10-3b2b9ef7: from an earlier /data`).
