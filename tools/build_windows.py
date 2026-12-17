@@ -60,7 +60,7 @@ def build_sh_pins():
     for m in re.finditer(r'(?m)(?:^|;)\s*([A-Z_]+)=([^\s;#]+)', src):
         v.setdefault(m.group(1), m.group(2))
     need = ['REL', 'MODS', 'MODS_SHA', 'REL_FW', 'FW', 'FW_SHA', 'REL_KSU', 'KSU_APK', 'KSU_APK_SHA', 'KSUD', 'KSUD_SHA',
-            'REL_SWR', 'SWR', 'SWR_SHA', 'CAM_FW_URL', 'CAM_FW_SHA']
+            'REL_SWR', 'SWR', 'SWR_SHA', 'REL_RADV', 'RADV', 'RADV_SHA', 'CAM_FW_URL', 'CAM_FW_SHA']
     missing = [k for k in need if k not in v]
     if missing:
         die('could not read %s from build.sh' % ', '.join(missing))
@@ -616,6 +616,8 @@ def main():
                                  os.path.getsize(os.path.join(parts_dir, p + '.img')) == pin.get(p + '.img', (None, -1))[1]
                                  for p in PARTS)
     have_swr = os.path.isfile(os.path.join(usb, 'patched', 'vulkan.swiftshader.so'))
+    radv_so = os.path.join(usb, 'patched', 'vulkan.radv.so')
+    have_radv = os.path.isfile(radv_so) and b'DESSERT_RADV_GFX_QUEUES=2' in open(radv_so, 'rb').read()
     have_ksu = os.path.isfile(os.path.join(usb, 'ksu', 'manager.apk')) and os.path.isfile(os.path.join(usb, 'ksu', 'ksud'))
     have_fw = os.path.isfile(os.path.join(usb, 'firmware', 'rtl_nic', 'rtl8168h-2.fw'))
 
@@ -632,6 +634,8 @@ def main():
         need.append("Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)")
     if not have_swr:
         need.append("%s (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)" % pins['SWR'])
+    if not have_radv:
+        need.append("%s (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)" % pins['RADV'])
     if not have_ksu:
         need.append('%s + %s (19 MB, from the KernelSU release on GitHub)' % (pins['KSU_APK'], pins['KSUD']))
     if need:
@@ -715,6 +719,15 @@ def main():
             print('\nWARNING: no software GPU driver in this image; it will not render on AMD graphics (Intel laptops are unaffected).')
     else:
         print('    software GPU driver (SwiftShader): present')
+    if not have_radv:
+        try:
+            tar = os.path.join(ROOT, 'build', 'dl', pins['RADV'])
+            fetch('%s/%s' % (pins['REL_RADV'], pins['RADV']), tar, pins['RADV_SHA'])
+            safe_extract(tar, usb)
+        except SystemExit:
+            print('\nWARNING: no AMD Vulkan driver (RADV) in this image; AMD laptops will draw on the CPU (SwiftShader).')
+    else:
+        print('    AMD Vulkan driver (RADV): present')
     if not have_ksu:
         fetch('%s/%s' % (pins['REL_KSU'], pins['KSU_APK']), os.path.join(usb, 'ksu', 'manager.apk'), pins['KSU_APK_SHA'])
         fetch('%s/%s' % (pins['REL_KSU'], pins['KSUD']), os.path.join(usb, 'ksu', 'ksud'), pins['KSUD_SHA'])
