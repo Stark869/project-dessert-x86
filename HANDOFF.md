@@ -1912,3 +1912,28 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   08:45:42) and the restarted SystemUI opened on the lock screen. Now it restarts only while locked: at once with the screen
   off, after 60 s locked with it on, never unlocked (last `wm_set_keyguard_shown` [display,showing,aod,goingAway] +
   `screen_toggled` in the events log; read again right before the kill). Weather therefore appears from the first lock on.
+- 2026-12-17 **Ideas from other Googlebook OS ports on GitHub (Project Churro and 17 others read today), three changes:**
+  - *Ctrl+Alt+Del no longer resets the laptop at once.* Our kernel has a VT (fbcon, speakup), and its keyboard handler turns
+    Ctrl+Alt+Del into `kernel_restart()`: no Android shutdown, no sync. Shown on kernel #78 in QEMU/KVM (tiny PID 1, `sendkey
+    ctrl-alt-delete` from the monitor): "reboot: Restarting system" 2 s after the key; with `kernel.ctrl-alt-del=0` the same
+    test stays up (the kernel only sends SIGINT to PID 1, which ignores it). hook.sh `dessert_cad_off` writes the sysctl every
+    boot (log `hook: Ctrl+Alt+Del instant reboot: 0 (0 = off)`); `CAD_REBOOT=1` in dessert.cfg keeps the old behaviour. Idea
+    from alesimula/project-churro (`vt-no-ctrl-alt-del.patch`; a sysctl here, so no kernel rebuild). test_firmware_lockdown.
+  - *Win key opens All apps again after the lock-screen weather restart.* Boots 5 and 7 of 2026-12-16 (7320): the launcher's
+    TouchInteractionService was destroyed and recreated inside the same process (pid 7872 at 08:38:43, pid 9015 at 08:45:42),
+    in the same second smartspace_rebind.sh restarted user 0's SystemUI; a Win key press later (08:47:28) logged
+    `Can't use null intent with direct IIntentSender call`. Google's AllAppsActionManager re-registers the key from the
+    destroyed instance (root cause: TangYani2024/Android17-GooglebookOS-WinKey-AllApps-Fix). smartspace_rebind.sh now, 10 s
+    after the SystemUI restart, restarts the person's launcher too, only if that launcher pid logged a TIS `onDestroy`
+    (behind the lock screen, it comes back at once). test_smartspace_rebind (TIS destroyed / other pid). Not yet on hardware.
+  - *RADV: two graphics queues and Vulkan 1.4 on Android (AMD, never run on AMD here).* tools/radv-android/patch_mesa.py: the
+    GENERAL family reports 2 queues; the second gets its own amdgpu context and submits to GFX ring 0 (ring 1 does not exist:
+    DEVICE_LOST); the Android strict 1.1 cap is lifted to Linux's 1.4/1.3 (extension allow-list kept); a marker string
+    `DESSERT_RADV_GFX_QUEUES=2`. Ideas from project-churro (works on a Ryzen 3 3250U) and fukayatti/gbos-x86-port (Ryzen 7
+    5700U). hook.sh `dessert_gpu_ui`: with a marked RADV, apps (HWUI) and SurfaceFlinger (RenderEngine) run Skia on Vulkan
+    instead of Skia-GL; SwiftShader / older RADV stay on GL; `GPU_UI=gl|vulkan` forces. Built: build/radv/vulkan.radv.so
+    (17.6 MB, marker present). Not shipped in updates (as before: copy it to usb/patched/ for an AMD stick). Camera on AMD
+    still has the stream manipulators off: VcEffects also needs VA-API, which RADV does not give (Churro builds radeonsi VA).
+  - *Checked, not needed on the 7320:* kmsg of boot 5 (covers the whole session to shutdown) has no `isa_emu:` line, i.e.
+    fewer than 1,048,576 emulated instructions per boot on Tiger Lake: Churro's emulator run-ahead/fast paths would gain
+    nothing here. Lid/battery fakes are for desktops; BoringSSL httpengine is VAES, native on Tiger Lake.

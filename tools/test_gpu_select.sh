@@ -141,4 +141,26 @@ fi
 # pipeline off too; NIGHTLIGHT_FIX=0 keeps Google's value.
 bp "Intel i915 (Night Light fix, default)" 0 false
 NIGHTLIGHT_FIX=0; bp "Intel i915, NIGHTLIGHT_FIX=0 (stock, unchanged)" 0 true; unset NIGHTLIGHT_FIX
+# UI drawing (dessert_gpu_ui): Skia-Vulkan only on a RADV built with 2 graphics queues (marker string), else Skia-GL
+printf 'xx DESSERT_RADV_GFX_QUEUES=2 xx' > "$T/radv-new.so"; printf 'old radv' > "$T/radv-old.so"
+ui() { # name expected GPU_VK file [GPU_UI]
+  n=$((n+1)); got=$(GPU_UI=${5:-auto}; dessert_gpu_ui "$3" "$4")
+  [ "$got" = "$2" ] && echo "ok   UI: $1 -> $got" || { echo "FAIL UI $1: wanted $2, got $got"; fails=$((fails+1)); }
+}
+ui "RADV with 2 queues" vulkan radv "$T/radv-new.so"
+ui "older RADV (1 queue)" gl radv "$T/radv-old.so"
+ui "RADV file missing" gl radv "$T/nope.so"
+ui "SwiftShader" gl swiftshader "$T/radv-new.so"
+ui "hasvk" gl hasvk "$T/radv-new.so"
+ui "GPU_UI=gl on a 2-queue RADV" gl radv "$T/radv-new.so" gl
+ui "GPU_UI=vulkan forces it" vulkan radv "$T/radv-old.so" vulkan
+n=$((n+1)); printf 'ro.hwui.use_vulkan=false\ndebug.renderengine.backend=skiaglthreaded\n' > "$T/vendor.build.prop"
+( GPU_SW=1; GPU_UI_IS=vulkan; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
+if [ "$(grep -c '^ro.hwui.use_vulkan=' "$T/out.prop")" = 1 ] && grep -q '^ro.hwui.use_vulkan=true$' "$T/out.prop" \
+   && grep -q '^debug.renderengine.vulkan=true$' "$T/out.prop" && ! grep -q 'skiaglthreaded\|^debug.renderengine.graphite' "$T/out.prop"; then
+  echo "ok   build.prop: RADV with 2 queues -> HWUI and RenderEngine on Vulkan (Google's backend defaults)"
+else echo "FAIL build.prop Vulkan UI"; cat "$T/out.prop"; fails=$((fails+1)); fi
+n=$((n+1)); ( GPU_SW=1; GPU_UI_IS=gl; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
+grep -q '^debug.renderengine.backend=skiaglthreaded$' "$T/out.prop" && grep -q '^ro.hwui.use_vulkan=false$' "$T/out.prop" \
+  && echo "ok   build.prop: GL UI keeps skiaglthreaded and HWUI on GL" || { echo "FAIL build.prop GL UI"; fails=$((fails+1)); }
 [ $fails = 0 ] && echo "GPU_SELECT_TEST_PASS ($n checks)" || { echo "$fails FAILED"; exit 1; }
