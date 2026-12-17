@@ -2120,3 +2120,19 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *120 Hz:* display_refresh.sh sets peak_refresh_rate once per /data if the built-in panel has a mode >= 90 Hz (refresh.txt).
   - Modules release modules-k86 (r10, 7522899aea8015614f441a6f6d6c4046e5d174c75df19d03776abf2817bb4ca1). PSYS stamped #86; run_tests 7 failures = main's.
 - 2026-12-17 **Update 202612171923 published** (Update B; set 4486beb8…, commit 914a222 = PR #55, kernel #86; delta covers 1342/1422/1509). Feed verified live.
+- 2026-12-17 **Second Discord hardware report: HP Elite x2 1012 G2 (i5-7200U, Kaby Lake, BIOS P87 01.51), image 20261215,
+  kernel #74** (Jayhits, #hardware-reports; logs from a stick boot running menu 2, the NVMe update). Works per the reporter:
+  Wi-Fi 8265, BT, HD 620 + 2736x1824 eDP, Wacom touch/pen, attached keyboard, SSD, USB, battery, audio (HDA, kernel's generic
+  codec parser). ISH sensors present: als, accel_3d, gyro_3d, magn_3d, incli_3d, rotation. Not working: **side volume buttons**
+  (thread follow-up), cameras (IPU3: CIO2 9d32 and IMGU 1919 unbound; INT3472 TPS68470 "No board-data found for this model";
+  sensors INT3479 etc.; IMGU is not in our kernel and there is no Android HAL for it: not started), fingerprint USB 138a:0092
+  (Synaptics/Validity, no driver). Same 25 s screen-reader wait as the Latitude 5420 (fixed in PR #42), and the same 16 garbage
+  bytes on the kernel command line on both machines: AMI firmware's boot-option tag GUID 4eac0881-9f11-4d59-850e-e21a522c59b2
+  in the load options, harmless.
+  - *Volume buttons (fix NOT confirmed, no keys.txt yet):* both Intel HID (INT33D5) and Intel Virtual Buttons (INT33D6) bind,
+    and intel_hid shows no "platform supports 5 button array", the 7320's pattern where the firmware's button notifies were
+    dropped. `dessert_button_array_opts` now sets `enable_5_button_array=1` on "HP / HP Elite x2 1012 G2" by default
+    (BUTTON_ARRAY=0 turns it off; the 7320 default stays off); its power button is an ACPI PNP0C0C button, so the 7320's lost
+    long press should not apply. keys.txt now also logs every event of "* WMI hotkeys" devices (HP WMI hotkeys was skipped).
+    *Read on the next boot:* `hwdetect: intel_hid enable_5_button_array=1 (HP / HP Elite x2 1012 G2 side buttons)`, an
+    "Intel HID 5 button array" input, and KEY_VOLUMEUP/DOWN in keys.txt (which device). tools/test_buttons.sh 48 checks.
