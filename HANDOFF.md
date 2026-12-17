@@ -2110,3 +2110,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     (install_dirs now knows device/). *On the 7320, look for:* `Linux version ... #84`, both cameras on Intel's HAL as before.
 - 2026-12-17 **Update 202612171509 published** (set 5aac35e7…, commit 956822a = PR #53, kernel #84; delta covers 1240/1342/1422).
   Feed verified live. Discord changelogs for 1422 and 1509 not posted (no Chrome connected).
+- 2026-12-17 **Update B from the ports study (host/QEMU-tested, NOT on hardware), kernel #86** (#85 skipped by the counter).
+  - *Auto-rotation on every convertible:* sensor HAL + rotation overlay on any DMI chassis_type 30/31/32 with a HID sensor hub
+    (accel_3d IIO, hid-sensor-hub or ISH), 7320 axis map; SENSOR_AXES overrides it. Not the 5290 (own daemon). Adaptive
+    brightness now needs an `als` IIO device. *Look for:* `Sensors HAL candidate: chassis_type 31 ...` in the hook log.
+  - *QCA6174/QCA9377 Bluetooth (gbOS86 #128):* btusb restores the OGF Rome firmware strips from vendor CommandComplete 0xfd57
+    and drops the duplicate (BTUSB_QCA_ROME only). *Look for:* `vendor opcode 0xfd57 restored from 0x0157` in kmsg.
+    tomczak021 reported 0cf3:e500 still crashing at discovery after the opcode fix; that part is not addressed.
+  - *120 Hz:* display_refresh.sh sets peak_refresh_rate once per /data if the built-in panel has a mode >= 90 Hz (refresh.txt).
+  - Modules release modules-k86 (r10, 7522899aea8015614f441a6f6d6c4046e5d174c75df19d03776abf2817bb4ca1). PSYS stamped #86; run_tests 7 failures = main's.
