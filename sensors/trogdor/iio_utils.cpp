@@ -253,6 +253,13 @@ bool isLatitude7320System() {
     return isLatitude7320Dmi(sys_vendor, product_name, board_name);
 }
 
+bool isHidProfileSystem() {
+    if (isLatitude7320System()) return true;
+    std::string chassis_type;
+    if (sysfs_read_str("/sys/class/dmi/id/chassis_type", &chassis_type)) return false;
+    return isConvertibleChassis(chassis_type);
+}
+
 bool applyProvisionalLatitude7320Range(iio_device_data* sensor) {
     if (!sensor || !sensor->provisional_latitude7320_profile) return false;
     if (sensor->name == "accel_3d") {

@@ -1,5 +1,38 @@
 #!/bin/sh
 
+# Which laptops get the HID sensor HAL and the auto-rotation overlay (sets DESSERT_SENSOR_HAL_REASON). The Latitude 7320
+# Detachable and Surface Pro 8 by DMI; every other tablet, convertible or detachable (DMI chassis_type 30/31/32) when a
+# HID sensor hub is there (an accel_3d IIO device, a bound hid-sensor-hub, or Intel's ISH). Not the Latitude 5290 2-in-1:
+# device/dessert-autorotate rotates it. Generic machines take the 7320's HID axis map; SENSOR_AXES in dessert.cfg overrides it.
+dessert_sensor_hal_device() {
+  _shd_sys=${1:-/sys}
+  _shd_vend=$(cat "$_shd_sys/class/dmi/id/sys_vendor" 2>/dev/null)
+  _shd_prod=$(cat "$_shd_sys/class/dmi/id/product_name" 2>/dev/null)
+  _shd_board=$(cat "$_shd_sys/class/dmi/id/board_name" 2>/dev/null)
+  _shd_chassis=$(cat "$_shd_sys/class/dmi/id/chassis_type" 2>/dev/null)
+  if [ "$_shd_vend" = "Dell Inc." ] && [ "$_shd_prod" = "Latitude 7320 Detachable" ] && [ "$_shd_board" = "0TNW0H" ]; then
+    DESSERT_SENSOR_HAL_REASON="Latitude 7320 Detachable"; return 0
+  fi
+  if [ "$_shd_vend" = "Microsoft Corporation" ] && [ "$_shd_prod" = "Surface Pro 8" ]; then
+    DESSERT_SENSOR_HAL_REASON="Surface Pro 8"; return 0
+  fi
+  DESSERT_SENSOR_HAL_REASON="not a tablet/convertible (chassis_type ${_shd_chassis:-unknown})"
+  case "$_shd_chassis" in 30|31|32) ;; *) return 1 ;; esac
+  if [ "$_shd_vend" = "Dell Inc." ] && [ "$_shd_prod" = "Latitude 5290 2-in-1" ]; then
+    DESSERT_SENSOR_HAL_REASON="Latitude 5290 2-in-1 (device/dessert-autorotate)"; return 1
+  fi
+  for _shd_n in "$_shd_sys"/bus/iio/devices/*/name; do
+    [ "$(cat "$_shd_n" 2>/dev/null)" = accel_3d ] || continue
+    DESSERT_SENSOR_HAL_REASON="chassis_type $_shd_chassis with a HID accelerometer"; return 0
+  done
+  for _shd_d in "$_shd_sys"/bus/hid/drivers/hid-sensor-hub/*:* "$_shd_sys"/bus/pci/drivers/intel_ish_ipc/0000:*; do
+    [ -e "$_shd_d" ] || continue
+    DESSERT_SENSOR_HAL_REASON="chassis_type $_shd_chassis with a HID sensor hub"; return 0
+  done
+  DESSERT_SENSOR_HAL_REASON="chassis_type $_shd_chassis without a HID sensor hub"
+  return 1
+}
+
 dessert_prepare_sensor_vendor_overlay() {
   _sensor_root=${NEWROOT:-/new}
   _sensor_sysfs=${SYSFS:-/sys}
@@ -10,15 +43,7 @@ dessert_prepare_sensor_vendor_overlay() {
   # /dev is tmpfs already, and stage0 moves it into the new root before switch_root.
   _sensor_tmp=${SENSOR_HAL_TMP:-/dev/.dessert-sensor-hal}
 
-  _s_vend=$(cat "$_sensor_sysfs/class/dmi/id/sys_vendor" 2>/dev/null)
-  _s_prod=$(cat "$_sensor_sysfs/class/dmi/id/product_name" 2>/dev/null)
-  _s_board=$(cat "$_sensor_sysfs/class/dmi/id/board_name" 2>/dev/null)
-  _s_match=0
-  if [ "$_s_vend" = "Dell Inc." ] && [ "$_s_prod" = "Latitude 7320 Detachable" ] && [ "$_s_board" = "0TNW0H" ]; then
-    _s_match=1
-  elif [ "$_s_vend" = "Microsoft Corporation" ] && [ "$_s_prod" = "Surface Pro 8" ]; then
-    _s_match=1
-  fi
+  dessert_sensor_hal_device "$_sensor_sysfs" && _s_match=1 || _s_match=0
   if [ "${SENSOR_HAL:-0}" != 1 ] ||
      [ "$_s_match" != 1 ] ||
      [ ! -s "$_sensor_source" ] || [ ! -d "$_sensor_vendor/lib64" ] ||

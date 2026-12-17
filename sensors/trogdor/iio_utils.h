@@ -78,6 +78,9 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
 bool isLatitude7320Dmi(const std::string& sys_vendor, const std::string& product_name,
                        const std::string& board_name);
 bool isLatitude7320System();
+/* The HID motion-sensor profile (Latitude 7320 axis map, no XML orientation needed): the 7320 and
+ * Surface Pro 8 by DMI, and every tablet/convertible/detachable chassis (DMI chassis_type 30-32). */
+bool isHidProfileSystem();
 
 /* Ambient light sensor read by polling sysfs (HID "als": in_illuminance_raw/_scale/_offset). */
 struct light_sensor_data {

@@ -109,8 +109,9 @@ grep -q '^ADAPTIVE_BRIGHTNESS=1$' "$ROOT/usb/dessert.cfg" || fail "dessert.cfg d
 
 log() { printf '%s\n' "$*" >> "$T/log"; }
 setup() {
-  rm -rf "$T/root" "$T/dessert" "$T/log"
-  mkdir -p "$T/root/vendor/overlay" "$T/root/vendor/etc/displayconfig" "$T/dessert/display"
+  rm -rf "$T/root" "$T/dessert" "$T/log" "$T/sys"
+  mkdir -p "$T/root/vendor/overlay" "$T/root/vendor/etc/displayconfig" "$T/dessert/display" "$T/sys/bus/iio/devices/iio:device3"
+  printf 'als\n' > "$T/sys/bus/iio/devices/iio:device3/name"; SYSFS=$T/sys
   printf 'google vendor overlay\n' > "$T/root/vendor/overlay/framework-res__lapis__auto_generated_rro_vendor.apk"
   printf 'google port 1\n' > "$T/root/vendor/etc/displayconfig/display_port_1.xml"
   cp "$APK" "$DDC" "$T/dessert/display/"
@@ -135,6 +136,12 @@ setup; ADAPTIVE_BRIGHTNESS=0
 dessert_enable_latitude7320_brightness
 [ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "ADAPTIVE_BRIGHTNESS=0 staged files"
 grep -q 'disabled (ADAPTIVE_BRIGHTNESS=0)' "$T/log" || fail "no disabled log line"
+setup; rm -rf "$T/sys/bus/iio/devices/iio:device3"
+dessert_enable_latitude7320_brightness
+[ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] || fail "selected without a light sensor"
+grep -Fq 'no HID light sensor' "$T/log" || fail "no light sensor not logged"
+[ ! -e "$OVL" ] || fail "overlay staged without a light sensor"
+
 setup; DESSERT_SENSOR_HAL_SELECTED=0
 dessert_enable_latitude7320_brightness
 [ "$DESSERT_BRIGHTNESS_SELECTED" = 0 ] && [ ! -e "$OVL" ] && [ ! -e "$PORT0" ] || fail "staged without the sensor HAL"
