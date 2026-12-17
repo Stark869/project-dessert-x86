@@ -4,6 +4,34 @@
 #   optimize.sh               dessert_optimize (dessert.rc), once after boot_completed
 #   optimize.sh cpu MODE      only dessert_cpu_power MODE (dessert.rc runs "cpu balanced" at boot_completed)
 #   optimize.sh touchpad      only dessert_touchpad_defaults (dessert.rc, when user 10's storage is unlocked)
+#   optimize.sh battery-apps  only dessert_battery_apps (tests)
+
+# --- battery state of Chrome and the Google app (tested by tools/test_battery_apps.sh) ---
+# gbOS86 issue 147: Settings shows both as "Unrestricted" on a fresh install. Neither is on Google's sysconfig power-save
+# allowlists, so the cause is not known yet: dessert_battery_apps logs one "dessert-battery:" line per app to the kernel log
+# (kmsg.log): its deviceidle allowlist entries (system / system-excidle / user) and RUN_ANY_IN_BACKGROUND for user 10.
+# BATTERY_OPTIMIZE_GOOGLE=1 in dessert.cfg (ro.dessert.battery_optimize_google=1) also takes them off the deviceidle allowlist
+# ("Optimized"); off by default: Chrome's web notifications and downloads and the Google app's assistant run in the background.
+# DEVICEIDLE= (a command printing "dumpsys deviceidle whitelist") and KMSG= are only for tests.
+DESSERT_BATTERY_APPS="com.android.chrome com.google.android.googlequicksearchbox"
+dessert_battery_apps() {
+    _bl=$(${DEVICEIDLE:-dumpsys deviceidle whitelist} 2>/dev/null)
+    for _bp in $DESSERT_BATTERY_APPS; do
+        _be=$(echo "$_bl" | awk -F, -v p="$_bp" '$2 == p { printf "%s%s", s, $1; s = "+" }')
+        _br=$(cmd appops get --user 10 "$_bp" RUN_ANY_IN_BACKGROUND 2>/dev/null | head -n 1)
+        _ba=
+        if [ "$(getprop ro.dessert.battery_optimize_google)" = 1 ]; then
+            case "+$_be+" in
+                *+user+*) dumpsys deviceidle whitelist "-$_bp" >/dev/null 2>&1 && _ba="$_ba removed-user" ;;
+            esac
+            case "+$_be+" in
+                *+system+*|*+system-excidle+*) dumpsys deviceidle sys-whitelist "-$_bp" >/dev/null 2>&1 && _ba="$_ba removed-system" ;;
+            esac
+            [ -n "$_be" ] || _ba=" not-allowlisted(nothing-to-do)"
+        fi
+        echo "dessert-battery: $_bp allowlist=${_be:-none} appops=[${_br:-?}]${_ba:+ action:$_ba}" >> "${KMSG:-/dev/kmsg}" 2>/dev/null
+    done
+}
 
 # --- cpu power (tested by tools/test_power.sh) ---
 # hook.sh puts every CPU at governor/EPP "performance" while Android boots, and dessert.rc kept the first four CPUs there for the
@@ -148,6 +176,10 @@ if [ "$1" = mode ]; then
     dessert_power_mode "$2"
     exit 0
 fi
+if [ "$1" = battery-apps ]; then
+    dessert_battery_apps
+    exit 0
+fi
 if [ "$1" = cpu ]; then
     dessert_cpu_power "${2:-balanced}"
     exit 0
@@ -165,6 +197,7 @@ else
     dessert_cpu_power guard
 fi
 dessert_touchpad_defaults
+dessert_battery_apps
 
 # ==============================================================================
 # 1. LOGGING

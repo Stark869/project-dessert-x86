@@ -2028,3 +2028,19 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   PARTLABEL, X86_MSR). Open, ranked for gen 6+: brightness floor (0% = black panel), auto-rotation for every convertible
   (sensor HAL is DMI-gated to the 7320), keyboard/touchpad wake from s2idle, OpenBook's lid guard (KEY_WAKEUP on resume),
   QCA6174 BT HAL opcode patch (port to 17068098), 120 Hz default.
+- 2026-12-17 **Update A from the ports study (host- and QEMU-tested, NOT on hardware yet).** Kernel unchanged (#80).
+  (1) *Brightness floor:* Google's lights HAL writes `brightness * max_brightness / 255` (disassembled,
+  `android.hardware.lights-service.android-desktop`) and FrameworkDesktopOverlay sets `config_screenBrightnessSettingMinimum=1`,
+  so the slider's bottom is 0 (panel off) where max < 255 and 0.4% elsewhere (gbOS86 #148). `usb/display/dessert-brightness-floor.apk`
+  sets `config_screenBrightnessSettingMinimumFloat=0.02`: Android takes the float over Google's integer, so a vendor overlay wins
+  over the product one. `build_static_rro.py` now writes float dimens. `BRIGHTNESS_FLOOR=0` = off.
+  (2) *Keyboard wake:* the kernel already resumes on an i8042 key (i8042 enables it when s2idle is the default); Android gave the
+  internal keyboard no wake keys. `/data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl` = Generic.kl + WAKE (no
+  media/volume/power/brightness keys), written at post-fs-data. `KEYBOARD_WAKE=auto`: off on chassis 30-32 (7320 unaffected).
+  Touchpad left as Google set it.
+  (3) *Lid guard:* `usb/kmod/dessert-lid-guard.ko` (kernel/dessert_lid_guard, from OpenBook, GPL-2.0) drops the ACPI power
+  button's resume KEY_WAKEUP while the lid is closed. Its `_LID` re-check is off by default (`LID_RECHECK=1`). Loaded only with an
+  ACPI lid and not on chassis 30/32 (`LID_GUARD`), so not on the 7320. QEMU test `kernel/isa_emu_test/run_lid_guard_qemu.py`.
+  (4) *CPU check:* AVX2 CPUs must also report bmi1 and abm (tzcnt/lzcnt silently run as bsf/bsr otherwise).
+  (5) *Chrome/Google app battery:* not on any Google sysconfig allowlist, so the "Unrestricted" cause is unknown; optimize.sh logs
+  `dessert-battery:` lines to kmsg.log; opt-in `BATTERY_OPTIMIZE_GOOGLE=1` takes them off the deviceidle allowlist.

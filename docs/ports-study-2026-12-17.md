@@ -19,6 +19,8 @@ Ports already read on 2026-12-06/10/17 (see `HANDOFF.md`, "Ideas from other port
 
 ## Worth doing (ranked by gen 6+ reach)
 
+Done in update A (2026-12-17, see `HANDOFF.md`): 1, 3 (keyboard only), 4, 7, 8 (logging + opt-in). Left: 2, 5, 6.
+
 1. **Brightness floor.** Slider at 0 sets `intel_backlight` to 0 and the panel goes black (gbOS86 #148, HP Dragonfly).
    It affects any panel whose 0 is "off" (most Intel eDP). Fix: clamp the minimum to about 1% of `max_brightness`
    (an RRO `config_screenBrightnessSettingMinimumFloat`, or a lights-side clamp). Small.

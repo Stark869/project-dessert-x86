@@ -137,6 +137,11 @@ if [ "${REQUIRE_AVX:-1}" != 0 ]; then
       fail "this CPU lacks AVX2 instruction support (Sandy/Ivy Bridge 2nd/3rd Gen). Google's userspace executes AVX2 (vpbroadcastb) in init/linker64, requiring Intel 4th Gen Haswell / 6th Gen Skylake+ or AMD Zen. Power off, or type exit to try anyway (REQUIRE_AVX=0 in dessert.cfg skips this check)."
     fi
   fi
+  # tzcnt and lzcnt (BMI1, ABM) are encoded as rep bsf / rep bsr: a CPU without them runs the old instruction, with a wrong
+  # result and no SIGILL (NORD-LABS/gbos-tremont). Every real AVX2 CPU has both; a VM with a hand-picked CPU model may not.
+  grep -qw avx2 ${CPUINFO:-/proc/cpuinfo} && for _cpu_f in bmi1 abm; do
+    grep -qw "$_cpu_f" ${CPUINFO:-/proc/cpuinfo} || fail "this CPU (or VM CPU model) reports AVX2 but no $_cpu_f: Google's code would silently compute wrong results (tzcnt/lzcnt run as bsf/bsr). Use a full CPU model (QEMU: -cpu host or Haswell or newer), or type exit to try anyway (REQUIRE_AVX=0 in dessert.cfg skips this check)."
+  done
 fi
 
 # zram is a module here (=m in Google's config too); mmd_setup aborts without /sys/block/zram0.
@@ -154,6 +159,7 @@ if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules 
   . $G/hwdetect.sh
   dessert_hwdetect 15
   dessert_volkeys_load
+  dessert_lid_guard_load
   dessert_wwan_load
   # zram (Android's mmd_setup aborts without it, see "zram setup failed" in crash.txt) must be loadable: when it is not in the
   # initramfs the early modprobe above fails, and the module tree from the stick is mounted only now.
@@ -456,6 +462,36 @@ dessert_systemui_clocks_overlay() {
   log "hook: lock-screen clock faces allowed ($_sc_apk in /vendor/overlay)"
 }
 dessert_systemui_clocks_overlay
+
+# Brightness floor (every panel): Google's desktop overlay lets the slider go down to 1 of 255, and its lights HAL writes
+# brightness * max_brightness / 255 to the backlight, so the slider's bottom is 0 (panel off, gbOS86 issue 148) wherever
+# max_brightness is under 255, and a near-black 0.4% elsewhere. A static overlay of framework-res (usb/display/
+# dessert-brightness-floor.apk, tools/build_brightness_floor_overlay.sh) sets config_screenBrightnessSettingMinimumFloat=0.02
+# (2.4% of max): Android prefers the float to Google's integer, so it wins over the product overlay. Screen-off still writes 0.
+# BRIGHTNESS_FLOOR=0 skips it. Same /vendor/overlay staging as the steps above.
+dessert_brightness_floor_overlay() {
+  _bf_dir=${NEWROOT:-/new}/vendor/overlay
+  _bf_apk=dessert-brightness-floor.apk
+  _bf_src=$G/display/$_bf_apk
+  [ "${BRIGHTNESS_FLOOR:-1}" = 0 ] && { log "hook: brightness floor left to Google (BRIGHTNESS_FLOOR=0)"; return 0; }
+  [ -s "$_bf_src" ] || return 0
+  cmp -s "$_bf_src" "$_bf_dir/$_bf_apk" && { log "hook: brightness floor overlay in place"; return 0; }
+  if ! { cp "$_bf_src" "$_bf_dir/$_bf_apk.part" 2>/dev/null && mv -f "$_bf_dir/$_bf_apk.part" "$_bf_dir/$_bf_apk"; }; then
+    rm -f "$_bf_dir/$_bf_apk.part" 2>/dev/null
+    if ! { mkdir -p /tmp/vovl && mount --bind "$_bf_dir" /tmp/vovl && mount -t tmpfs -o mode=0755 tmpfs "$_bf_dir"; }; then
+      log "hook: brightness floor NOT set (cannot make /vendor/overlay writable)"; return 1
+    fi
+    for _bf_f in /tmp/vovl/*; do
+      [ -f "$_bf_f" ] || continue
+      touch "$_bf_dir/${_bf_f##*/}" && mount --bind "$_bf_f" "$_bf_dir/${_bf_f##*/}" \
+        || log "hook: brightness floor overlay: could not keep the overlay ${_bf_f##*/}"
+    done
+    cp "$_bf_src" "$_bf_dir/$_bf_apk" || { log "hook: brightness floor NOT set (copy failed)"; return 1; }
+  fi
+  chmod 0644 "$_bf_dir/$_bf_apk"
+  log "hook: brightness floor set: slider minimum 2.4% of max_brightness ($_bf_apk in /vendor/overlay)"
+}
+dessert_brightness_floor_overlay
 
 # Input devices Android should never open (dessert.cfg IGNORE_INPUT_DEVICES="name, name", exact names from
 # /proc/bus/input/devices). A wireless mouse's receiver often has a full keyboard interface ("2.4G Receiver" 3554:fc06
@@ -1532,6 +1568,25 @@ fi
     log "hook: Surface Laptop 1 IPTS touchscreen detected; Android touchscreen IDC queued"
   fi
   IDCRC=
+  KLRC=
+  if dessert_keyboard_wake_wanted && grep -q 'N: Name="AT Translated Set 2 keyboard"' /proc/bus/input/devices 2>/dev/null; then
+    if dessert_keyboard_wake_kl /new/system/usr/keylayout/Generic.kl $L/AT_Translated_Set_2_keyboard.kl; then
+      KLRC="    mkdir /data/system 0775 system system
+    mkdir /data/system/devices 0775 system system
+    mkdir /data/system/devices/keylayout 0775 system system
+    copy /postinstall/dessert/logs/boot-$N/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
+    chown system system /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
+    chmod 0644 /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl"
+      log "hook: keyboard wake: a key of the built-in keyboard wakes Android from sleep (KEYBOARD_WAKE=${KEYBOARD_WAKE:-auto})"
+    else
+      log "hook: keyboard wake NOT set (cannot write the key layout from Generic.kl)"
+    fi
+  elif [ "${KEYBOARD_WAKE:-auto}" != 0 ]; then
+    log "hook: keyboard wake off (KEYBOARD_WAKE=${KEYBOARD_WAKE:-auto}, chassis_type $(cat /sys/class/dmi/id/chassis_type 2>/dev/null), or no AT keyboard)"
+  fi
+  if [ "${KEYBOARD_WAKE:-auto}" = 0 ] || [ -z "$KLRC" ]; then
+    KLRC="    rm /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl"
+  fi
   if [ "${TOUCHPAD_FLICK:-1}" != 0 ]; then
     for tp in $(dessert_touchpads); do
       IDCN=Vendor_${tp%:*}_Product_${tp#*:}.idc
@@ -1835,6 +1890,7 @@ $DESSERT_GPU_IRQ_LINK
 
 on post-fs-data
 $IDCRC
+$KLRC
 $DESSERT_IPTS_IDC_START
 on boot
     setprop persist.zygote.zygote_next.start_on_boot false
@@ -2283,6 +2339,8 @@ esac
   if [ "${CPUPERF:-0}" = 1 ]; then echo "ro.dessert.cpu_performance=1"; fi
   # Read by optimize.sh (dessert_touchpad_defaults): TOUCHPAD_DEFAULTS=0 keeps Google's touchpad defaults.
   [ "${TOUCHPAD_DEFAULTS:-1}" = 0 ] && echo "ro.dessert.touchpad_defaults=0"
+  # Read by optimize.sh (dessert_battery_apps): BATTERY_OPTIMIZE_GOOGLE=1 takes Chrome and the Google app off the battery allowlist.
+  [ "${BATTERY_OPTIMIZE_GOOGLE:-0}" = 1 ] && echo "ro.dessert.battery_optimize_google=1"
   case "${POWER_MODE:-auto}" in auto|off|quiet|cool|balanced|performance) echo "ro.dessert.power_mode=${POWER_MODE:-auto}" ;; *) echo "ro.dessert.power_mode=auto" ;; esac
   if [ "$GPU_SW" = 1 ]; then
     echo "ro.surface_flinger.supports_background_blur=0"
@@ -2362,6 +2420,35 @@ esac
   esac
 } > /tmp/vendor.build.prop && mount --bind /tmp/vendor.build.prop /new/vendor/build.prop \
   && log "hook: vendor build.prop: protected_vm.supported hidden, sRGB-only display, lcd_density=${DENSITY:-stock}, software GPU props=${GPU_SW:-0}"
+# Keyboard wake (tested by tools/test_keyboard_wake.sh): the kernel already resumes from s2idle on a key of the built-in i8042
+# keyboard (i8042 enables its wakeup when s2idle is the default), but Android's InputReader gives keys of an internal keyboard
+# no wake flag (only external keyboards wake), so the laptop went straight back to sleep (gbOS86 issue 148, HP Dragonfly).
+# A key layout named after the device, AT_Translated_Set_2_keyboard.kl in /data/system/devices/keylayout (searched by name
+# before Generic.kl), is Google's Generic.kl with WAKE on every key except media, volume, power, sleep and brightness keys.
+# KEYBOARD_WAKE=auto (default): on for laptops and desktops, off for convertibles, detachables and tablets (DMI chassis_type
+# 30-32: the keyboard may be folded behind the screen); 1 always; 0 never. The touchpad is left as Google set it (it does
+# not wake, "to prevent aggressive wake").
+dessert_keyboard_wake_kl() { # GENERIC_KL OUT_KL
+  awk '
+    $1 == "key" && $2 != "usage" && NF >= 3 {
+      if ($3 ~ /^(VOLUME_|MEDIA_|MUTE$|POWER$|SLEEP$|SOFT_SLEEP$|WAKEUP$|BRIGHTNESS_|CAMERA$|CALL$|ENDCALL$|HEADSETHOOK$)/) { print; next }
+      w = 0; for (i = 4; i <= NF; i++) if ($i == "WAKE") w = 1
+      if (w) print; else print $0 " WAKE"
+      next
+    }
+    { print }' "$1" > "$2" && grep -q ' WAKE$' "$2"
+}
+dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) says no
+  case "${KEYBOARD_WAKE:-auto}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  case "$(cat "${1:-/sys}/class/dmi/id/chassis_type" 2>/dev/null)" in
+    30|31|32) return 1 ;;
+  esac
+  return 0
+}
+
 # Keyboard backlight (tested by tools/test_kbd_backlight.sh): Google's IDC for the built-in keyboard points Android's keyboard
 # backlight at the Chromebook EC's LED (/sys/devices/platform/GOOG0002:00/leds/chromeos::kbd_backlight). Elsewhere that path does
 # not exist, so Android could never set the backlight and logged "EventHub: Can not write to file" on every key press (Latitude
