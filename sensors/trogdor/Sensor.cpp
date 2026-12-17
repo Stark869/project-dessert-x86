@@ -21,6 +21,7 @@
 #include <log/log.h>
 #include <utils/SystemClock.h>
 #include <chrono>
+#include <fstream>
 #include <cmath>
 #include <thread>
 #include <limits>
@@ -596,6 +597,25 @@ HWSensorBase::HWSensorBase(int32_t sensorHandle, ISensorsEventCallback* callback
         mXNegate = mapping.xNegate;
         mYNegate = mapping.yNegate;
         mZNegate = mapping.zNegate;
+        if (data.name == "accel_3d") {
+            std::string spec;
+            ProvisionalAxisMapping override_mapping;
+            std::ifstream override_file(kAccelAxesOverridePath);
+            if (override_file) std::getline(override_file, spec);
+            if (!spec.empty() &&
+                parseAxisOverride(spec, &override_mapping)) {
+                mXMap = override_mapping.xMap;
+                mYMap = override_mapping.yMap;
+                mZMap = override_mapping.zMap;
+                mXNegate = override_mapping.xNegate;
+                mYNegate = override_mapping.yNegate;
+                mZNegate = override_mapping.zNegate;
+                ALOGI("accel_3d axes from %s: %s", kAccelAxesOverridePath, spec.c_str());
+            } else if (!spec.empty()) {
+                ALOGE("Ignoring invalid accelerometer axes in %s: %s", kAccelAxesOverridePath,
+                      spec.c_str());
+            }
+        }
     } else {
         setOrientation(config);
         status_t ret = setAdditionalInfoFrames(config);

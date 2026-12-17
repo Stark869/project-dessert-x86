@@ -122,7 +122,7 @@ SensorsSubHal::SensorsSubHal() : mCallback(nullptr), mNextHandle(1) {
     int err;
     std::vector<iio_device_data> iio_devices;
     const auto sensors_config_list = readSensorsConfigFromXml();
-    const bool latitude7320_profile = isLatitude7320System();
+    const bool latitude7320_profile = isHidProfileSystem();
     err = load_iio_devices(DEFAULT_IIO_DIR, &iio_devices, isSensorSupported,
                            latitude7320_profile);
     if (err == 0) {

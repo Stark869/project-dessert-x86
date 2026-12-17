@@ -6,10 +6,11 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
 awk '
-  /^dessert_enable_latitude7320_sensors\(\) \{/ { copy=1 }
+  /^(dessert_enable_latitude7320_sensors|dessert_sensor_axes)\(\) \{/ { copy=1 }
   copy { print }
-  copy && /^}/ { exit }
+  copy && /^}/ { copy=0 }
 ' "$ROOT/usb/hook.sh" > "$T/function.sh"
+grep -q '^dessert_sensor_axes()' "$T/function.sh" || { echo "FAIL: dessert_sensor_axes missing"; exit 1; }
 [ -s "$T/function.sh" ] || { echo "FAIL: sensor HAL function missing"; exit 1; }
 . "$T/function.sh"
 grep -Fq 'sensor_vendor_overlay.sh' "$ROOT/tools/make_dessert86_image.sh"
@@ -166,5 +167,46 @@ fi
 grep -Fq "umount $T/sensor-overlay/merged" "$T/mounts"
 grep -Fq "umount $T/sensor-overlay" "$T/mounts"
 cmp "$T/expected-hals.conf" "$T/root/vendor/etc/sensors/hals.conf"
+
+# Any tablet/convertible/detachable with a HID sensor hub (chassis_type 30-32), not only the 7320 / Surface Pro 8.
+generic() {
+  setup
+  printf '%s\n' "$1" > "$T/sys/class/dmi/id/sys_vendor"
+  printf '%s\n' "$2" > "$T/sys/class/dmi/id/product_name"
+  printf 'X\n' > "$T/sys/class/dmi/id/board_name"
+  printf '%s\n' "$3" > "$T/sys/class/dmi/id/chassis_type"
+  case "$4" in
+    iio) mkdir -p "$T/sys/bus/iio/devices/iio:device0"; printf 'accel_3d\n' > "$T/sys/bus/iio/devices/iio:device0/name" ;;
+    ish) mkdir -p "$T/sys/bus/pci/drivers/intel_ish_ipc/0000:00:12.0" ;;
+  esac
+}
+generic "LENOVO" "82N6" 31 iio
+dessert_enable_latitude7320_sensors
+[ "$DESSERT_SENSOR_HAL_SELECTED" = 1 ] || { cat "$T/log"; echo "FAIL: convertible with accel_3d not selected"; exit 1; }
+grep -Fq 'chassis_type 31 with a HID accelerometer' "$T/log"
+[ ! -e "$T/root/vendor/etc/sensors/dessert-accel-axes" ]
+generic "Dell Inc." "XPS 13 9365" 31 ish
+SENSOR_AXES=y,-x,-z
+dessert_enable_latitude7320_sensors
+[ "$DESSERT_SENSOR_HAL_SELECTED" = 1 ]
+[ "$(cat "$T/root/vendor/etc/sensors/dessert-accel-axes")" = "y,-x,-z" ]
+SENSOR_AXES='y;reboot'
+dessert_sensor_axes "$T/root/vendor"
+grep -Fq 'SENSOR_AXES=y;reboot ignored' "$T/log"
+[ "$(cat "$T/root/vendor/etc/sensors/dessert-accel-axes")" = "y,-x,-z" ]
+unset SENSOR_AXES
+generic "HP" "HP Laptop" 10 iio
+dessert_enable_latitude7320_sensors
+[ "$DESSERT_SENSOR_HAL_SELECTED" = 0 ]
+grep -Fq 'not a tablet/convertible (chassis_type 10)' "$T/log"
+! grep -Fq 'trogdor-subhal.so' "$T/root/vendor/etc/sensors/hals.conf"
+generic "LENOVO" "Yoga" 31 none
+dessert_enable_latitude7320_sensors
+[ "$DESSERT_SENSOR_HAL_SELECTED" = 0 ]
+grep -Fq 'chassis_type 31 without a HID sensor hub' "$T/log"
+generic "Dell Inc." "Latitude 5290 2-in-1" 32 iio
+dessert_enable_latitude7320_sensors
+[ "$DESSERT_SENSOR_HAL_SELECTED" = 0 ]
+grep -Fq 'dessert-autorotate' "$T/log"
 
 echo "SENSOR_HAL_ENABLE_TEST_PASS"

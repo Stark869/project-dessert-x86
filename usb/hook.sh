@@ -290,14 +290,16 @@ dessert_enable_latitude7320_sensors() {
     log "hook: experimental Latitude 7320 Sensors HAL disabled (SENSOR_HAL=0)"
     return 0
   fi
-  _s_vend=$(cat "$_sensor_sysfs/class/dmi/id/sys_vendor" 2>/dev/null)
-  _s_prod=$(cat "$_sensor_sysfs/class/dmi/id/product_name" 2>/dev/null)
-  _s_board=$(cat "$_sensor_sysfs/class/dmi/id/board_name" 2>/dev/null)
-  if ! { [ "$_s_vend" = "Dell Inc." ] && [ "$_s_prod" = "Latitude 7320 Detachable" ] && [ "$_s_board" = "0TNW0H" ]; } &&
-     ! { [ "$_s_vend" = "Microsoft Corporation" ] && [ "$_s_prod" = "Surface Pro 8" ]; }; then
-    log "hook: experimental Sensors HAL not selected (DMI is not Latitude 7320 Detachable / Surface Pro 8)"
+  if [ ! -f "$G/sensor_vendor_overlay.sh" ]; then
+    log "hook: experimental Latitude 7320 Sensors HAL unavailable (missing vendor overlay helper)"
     return 0
   fi
+  . "$G/sensor_vendor_overlay.sh"
+  if ! dessert_sensor_hal_device "$_sensor_sysfs"; then
+    log "hook: Sensors HAL not selected ($DESSERT_SENSOR_HAL_REASON)"
+    return 0
+  fi
+  log "hook: Sensors HAL candidate: $DESSERT_SENSOR_HAL_REASON"
   if [ ! -s "$_sensor_source" ]; then
     log "hook: experimental Latitude 7320 Sensors HAL unavailable (missing $_sensor_source)"
     return 0
@@ -311,14 +313,11 @@ dessert_enable_latitude7320_sensors() {
     log "hook: experimental Latitude 7320 Sensors HAL not selected (unexpected vendor HAL layout)"
     return 0
   fi
-  if [ ! -f "$G/sensor_vendor_overlay.sh" ]; then
-    log "hook: experimental Latitude 7320 Sensors HAL unavailable (missing vendor overlay helper)"
-    return 0
-  fi
   if grep -Fqx "$_sensor_hal_path" "$_sensor_hals"; then
     if [ -s "$_sensor_vendor/lib64/$_sensor_hal_name" ] && [ -s "$_sensor_policy_target" ]; then
       DESSERT_SENSOR_HAL_SELECTED=1
       DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
+      dessert_sensor_axes "$_sensor_vendor"
       log "hook: experimental Latitude 7320 Sensors HAL and rotation policy already selected"
       return 0
     fi
@@ -326,7 +325,6 @@ dessert_enable_latitude7320_sensors() {
     return 1
   fi
 
-  . "$G/sensor_vendor_overlay.sh"
   if ! dessert_prepare_sensor_vendor_overlay; then
     return 1
   fi
@@ -355,7 +353,21 @@ dessert_enable_latitude7320_sensors() {
   fi
   DESSERT_SENSOR_HAL_SELECTED=1
   DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
+  dessert_sensor_axes "$_sensor_vendor"
   log "hook: experimental Latitude 7320 Sensors HAL and auto-rotation resource overlay selected; range and axis mapping remain provisional"
+}
+
+# SENSOR_AXES in dessert.cfg (e.g. "y,-x,-z"; default "-x,-y,-z", the Latitude 7320's): Android's X, Y, Z from the HID
+# accelerometer's axes, for a convertible whose screen rotates the wrong way. Read by the sensor HAL from the vendor overlay.
+dessert_sensor_axes() {
+  _sa_file=$1/etc/sensors/dessert-accel-axes
+  if [ -z "${SENSOR_AXES:-}" ]; then rm -f "$_sa_file" 2>/dev/null; return 0; fi
+  case "$SENSOR_AXES" in *[!xyz,\ +-]*) log "hook: SENSOR_AXES=$SENSOR_AXES ignored (use e.g. y,-x,-z)"; return 0 ;; esac
+  if printf '%s\n' "$SENSOR_AXES" > "$_sa_file" && chmod 0644 "$_sa_file"; then
+    log "hook: accelerometer axes from SENSOR_AXES: $SENSOR_AXES"
+  else
+    log "hook: SENSOR_AXES NOT applied (cannot write $_sa_file)"
+  fi
 }
 dessert_enable_latitude7320_sensors
 
@@ -378,7 +390,11 @@ dessert_enable_latitude7320_brightness() {
     log "hook: Latitude 7320 adaptive brightness disabled (ADAPTIVE_BRIGHTNESS=0)"
     return 0
   fi
-  [ "${DESSERT_SENSOR_HAL_SELECTED:-0}" = 1 ] || return 0   # not a Latitude 7320, or no light sensor: nothing to do
+  [ "${DESSERT_SENSOR_HAL_SELECTED:-0}" = 1 ] || return 0   # no HID sensor HAL: nothing to do
+  # Other convertibles get the sensor HAL too: only those whose sensor hub has a light sensor ("als") get the toggle.
+  _br_als=0
+  for _br_n in ${SYSFS:-/sys}/bus/iio/devices/*/name; do [ "$(cat "$_br_n" 2>/dev/null)" = als ] && { _br_als=1; break; }; done
+  if [ $_br_als = 0 ]; then log "hook: adaptive brightness not enabled (no HID light sensor)"; return 0; fi
   if [ ! -s "$_br_apk_src" ] || [ ! -s "$_br_ddc_src" ]; then
     log "hook: Latitude 7320 adaptive brightness unavailable (missing $_br_apk_src or $_br_ddc_src)"
     return 0

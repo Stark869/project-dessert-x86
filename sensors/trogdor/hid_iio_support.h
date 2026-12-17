@@ -34,6 +34,54 @@ inline ProvisionalAxisMapping latitude7320ProvisionalAxisMapping(std::string_vie
     return {0, 1, 2, true, true, true};
 }
 
+/*
+ * Accelerometer axis override for convertibles whose sensor sits in another orientation than the
+ * Latitude 7320's. The hook writes SENSOR_AXES from dessert.cfg to kAccelAxesOverridePath. Three
+ * tokens, one per Android axis X, Y, Z, each the HID axis it takes (x, y or z) with an optional
+ * sign: the default mapping is "-x,-y,-z". Tokens may be separated by commas or spaces; each HID
+ * axis must be used once. Returns false (mapping untouched) for anything else.
+ */
+constexpr const char* kAccelAxesOverridePath = "/vendor/etc/sensors/dessert-accel-axes";
+
+inline bool parseAxisOverride(std::string_view spec, ProvisionalAxisMapping* mapping) {
+    int64_t maps[3];
+    bool negates[3];
+    int count = 0;
+    bool used[3] = {false, false, false};
+    size_t i = 0;
+    while (i < spec.size()) {
+        const char c = spec[i];
+        if (c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\r') { i++; continue; }
+        if (count == 3) return false;
+        bool negate = false;
+        if (c == '-' || c == '+') {
+            negate = c == '-';
+            if (++i >= spec.size()) return false;
+        }
+        const char axis = spec[i];
+        if (axis < 'x' || axis > 'z') return false;
+        const int index = axis - 'x';
+        if (used[index]) return false;
+        used[index] = true;
+        maps[count] = index;
+        negates[count] = negate;
+        count++;
+        i++;
+        if (i < spec.size() && spec[i] != ',' && spec[i] != ' ' && spec[i] != '\t' &&
+            spec[i] != '\n' && spec[i] != '\r') return false;
+    }
+    if (count != 3 || !mapping) return false;
+    *mapping = {maps[0], maps[1], maps[2], negates[0], negates[1], negates[2]};
+    return true;
+}
+
+/* DMI chassis types with a screen that turns: 30 tablet, 31 convertible, 32 detachable. */
+inline bool isConvertibleChassis(std::string_view chassis_type) {
+    while (!chassis_type.empty() && (chassis_type.back() == '\n' || chassis_type.back() == ' '))
+        chassis_type.remove_suffix(1);
+    return chassis_type == "30" || chassis_type == "31" || chassis_type == "32";
+}
+
 inline const char* hidSamplingFrequencyAttribute(std::string_view name) {
     return name == "gyro_3d" ? "in_anglvel_sampling_frequency" : "in_accel_sampling_frequency";
 }

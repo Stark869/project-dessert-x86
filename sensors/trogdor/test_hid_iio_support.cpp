@@ -36,7 +36,29 @@ using android::hardware::sensors::V2_1::subhal::implementation::kProvisionalGyro
 using android::hardware::sensors::V2_1::subhal::implementation::light_sensor_data;
 using android::hardware::sensors::V2_1::subhal::implementation::read_illuminance_lux;
 
+using android::hardware::sensors::V2_1::subhal::implementation::isConvertibleChassis;
+using android::hardware::sensors::V2_1::subhal::implementation::parseAxisOverride;
+using android::hardware::sensors::V2_1::subhal::implementation::ProvisionalAxisMapping;
+
 int main() {
+    assert(isConvertibleChassis("31\n") && isConvertibleChassis("30") && isConvertibleChassis("32"));
+    assert(!isConvertibleChassis("10") && !isConvertibleChassis("9") && !isConvertibleChassis(""));
+    {
+        ProvisionalAxisMapping m{9, 9, 9, false, false, false};
+        assert(parseAxisOverride("-x,-y,-z\n", &m));
+        assert(m.xMap == 0 && m.yMap == 1 && m.zMap == 2 && m.xNegate && m.yNegate && m.zNegate);
+        assert(parseAxisOverride("y -x +z", &m));
+        assert(m.xMap == 1 && m.yMap == 0 && m.zMap == 2 && !m.xNegate && m.yNegate && !m.zNegate);
+        const ProvisionalAxisMapping before = m;
+        assert(!parseAxisOverride("x,x,z", &m));
+        assert(!parseAxisOverride("x,y", &m));
+        assert(!parseAxisOverride("x,y,z,x", &m));
+        assert(!parseAxisOverride("xy,z", &m));
+        assert(!parseAxisOverride("-", &m));
+        assert(!parseAxisOverride("a,b,c", &m));
+        assert(m.xMap == before.xMap && m.yNegate == before.yNegate);
+    }
+
     assert(isHidMotionSensor("accel_3d"));
     assert(isHidMotionSensor("gyro_3d"));
     assert(!isHidMotionSensor("cros-ec-accel"));
