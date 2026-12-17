@@ -2136,3 +2136,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     long press should not apply. keys.txt now also logs every event of "* WMI hotkeys" devices (HP WMI hotkeys was skipped).
     *Read on the next boot:* `hwdetect: intel_hid enable_5_button_array=1 (HP / HP Elite x2 1012 G2 side buttons)`, an
     "Intel HID 5 button array" input, and KEY_VOLUMEUP/DOWN in keys.txt (which device). tools/test_buttons.sh 48 checks.
+- 2026-12-17 **Update 202612172040 published** (set 41df9424…, commit 19eac0f = PR #57, kernel #86; delta covers
+  1422/1509/1923). Only change against 1923: hwdetect.sh (HP Elite x2 1012 G2 button array, WMI hotkeys in keys.txt) and
+  dessert.cfg.default. Feed verified live. Waiting on Jayhits' keys.txt after updating.
