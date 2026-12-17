@@ -394,7 +394,17 @@ dessert_dmi_modules() {
         if (c == "*") p = p ".*"; else if (c ~ /[A-Za-z0-9:_ -]/) p = p c; else p = p "[" c "]"
       }
       if (s ~ ("^" p "$")) print $3
-    }' ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} 2>/dev/null | sort -u
+    }' ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} 2>/dev/null | sort -u | dessert_dmi_skip
+}
+
+# Kernel #80 added dell-smm-hwmon (fan speeds and temperatures through Dell's SMM BIOS calls), whose DMI aliases match every
+# Latitude. The Latitude 7320 Detachable has no fan and ran fine without it: keep it off there, so #80 changes nothing on it.
+dessert_dmi_skip() {
+  if [ "$(cat ${DESSERT_SYSFS_ROOT:-/sys}/class/dmi/id/product_name 2>/dev/null)" = "Latitude 7320 Detachable" ]; then
+    grep -v -x -e dell_smm_hwmon -e dell-smm-hwmon
+  else
+    cat
+  fi
 }
 
 # --- long modaliases (tested by tools/test_power.sh) ---

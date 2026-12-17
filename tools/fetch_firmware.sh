@@ -87,6 +87,12 @@ g() { grep "$@" $W/all.txt || true; }
   g -E '^ath10k/(QCA6174|QCA9377|QCA9984|QCA9887|QCA988X)/'
   g -E '^(rtw88|rtl_bt|rtl_nic|qca|brcm|cypress|cirrus|xe)/'
   g -E '^intel/ish/'
+  # Camera and audio firmware asked for at run time (no MODULE_FIRMWARE, kernel #80 audit): Meteor Lake's camera privacy chip
+  # (mei-vsc: intel/vsc/ivsc_fw.bin + ivsc_pkg_/ivsc_skucfg_<sensor>), the IPU7/IPU8 of Lunar/Panther Lake and Jasper Lake's
+  # ipu6se, and the AVS DSP of Skylake/Kaby Lake (base firmware + topologies; the hda-*-tplg links come from WHENCE below).
+  g -E '^intel/vsc/'
+  g -E '^intel/avs/'
+  g -E '^intel/ipu/ipu(6se|7|7ptl|8)_fw\.bin$'
   # Realtek RT1320 SoundWire amplifier (Surface Laptop 7): MCU patch code requested at probe, no MODULE_FIRMWARE entry
   g -E '^realtek/rt1320/'
   g -E '^rtw89/'

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Two small upstream fixes our 6.18.21 tree lacks. Run in dessert-kbuild:
+"""Small fixes our 6.18.21 tree lacks. Run in dessert-kbuild:
     python3 kernel/isa_emu_patch/upstream_fixes.py [KERNEL_SRC]        (default /build/src)
-Only btrtl.ko and intel-hid.ko change (no kernel image change). Idempotent; an anchor that is not found exactly once aborts
+Only btrtl.ko, intel-hid.ko and snd-intel-dspcfg.ko change (no kernel image change). Idempotent; an anchor that is not found exactly once aborts
 without touching that file.
 
 1. btrtl: a failed read of the RTL_SEC_PROJ register jumps to err_free with ret still 0, so btrtl_initialize() returns
@@ -12,7 +12,10 @@ without touching that file.
    v7.2): ACPI notify handlers may run on several CPUs at once, so two tablet-mode events can both register the lazily
    created "Intel HID switches" input device (duplicate sysfs entry, then a NULL dereference). A mutex serialises
    notify_handler(). The Latitude 7320 creates the switches at probe (enable_sw_tablet_mode=2), so this protects the other
-   convertibles that rely on the lazy path."""
+   convertibles that rely on the lazy path.
+3. intel-dspcfg: with the AVS driver on (kernel #80, for the digital mics of Skylake/Kaby Lake laptops) the DSP table also
+   hands Raptor Lake-M (8086:51ce) and Fatcat Lake HDA to AVS unconditionally, taking those laptops off SOF, which works on
+   them. Dessert enables AVS only for Skylake/Kaby Lake (and Apollo Lake Chromebooks): those two entries are removed."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -52,3 +55,10 @@ edit(HID, '\tstruct key_entry *ke;\n\tint err;\n\n\t/*\n\t * Some convertible ha
 edit(HID, '\tdev_set_drvdata(&device->dev, priv);\n\n',
      '\tdev_set_drvdata(&device->dev, priv);\n\n\terr = devm_mutex_init(&device->dev, &priv->mutex);\n\tif (err)\n\t\treturn err;\n\n',
      'intel-hid: devm_mutex_init in probe')
+
+DSP = 'sound/hda/core/intel-dsp-config.c'
+edit(DSP,
+     '\t{\n\t\t.flags = FLAG_SST,\n\t\t.device = PCI_DEVICE_ID_INTEL_HDA_RPL_M,\n\t},\n'
+     '\t{\n\t\t.flags = FLAG_SST,\n\t\t.device = PCI_DEVICE_ID_INTEL_HDA_FCL,\n\t},\n#else',
+     '\t/* dessert: no AVS for Raptor Lake-M / Fatcat Lake: they stay on SOF */\n#else',
+     'intel-dspcfg: AVS only for Skylake/Kaby Lake/Apollo Lake')
