@@ -1945,3 +1945,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Rotate). The first token failed with 401 "Bad credentials"; the relay now logs GitHub's reason (`npx wrangler tail`).
   Smoke test: 400 for a bad title, 200 + issue #1 for a valid upload (closed, dummy file deleted). `updater-app/build.sh` now
   builds the address in from `tools/report-relay/url`. Not yet on the laptop: needs an app built with the release key + an update.
+- 2026-12-17 **Update 202612170746 published** (owner's request; set 306b4491…, commit 624f4f0 = PR #36, full 884 MB, delta 2.5 MB
+  covering 202612151644/151726/161156; RADV not in the set). Changelog posted in the Project Dessert Discord, #changelogs.
+  Not on the laptop yet: check the next boot's logs for `hook: Ctrl+Alt+Del instant reboot: 0` and, in smartspace.txt,
+  `restarted the launcher (pid N)` after the SystemUI restart; then press the Win key.
