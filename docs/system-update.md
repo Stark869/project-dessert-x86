@@ -185,7 +185,7 @@ Design: `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.
 * **How often:** 5 minutes after every start and every 6 hours, one report per run. A signature already sent from this laptop in
   the last 7 days is not sent again. A report that cannot be sent (no network, relay busy) is kept and retried for 7 days.
   A report over 8 MiB is collected again with one boot only.
-* **Where it goes:** `REPORT_URL` built into the app (`tools/release.conf`, `updater-app/build.sh`). `REPORT_URL=` in
+* **Where it goes:** the relay address built into the app: `tools/report-relay/url`, read by `updater-app/build.sh`; `REPORT_URL=` in the environment or a `tools/release.conf` wins, and `REPORT_URL=none` builds an app with no relay. `REPORT_URL=` in
   `dessert.cfg` overrides it (`off` turns it off). It is a Cloudflare Worker (`tools/report-relay/`) that files the report as a
   release asset and an issue in the private `Stark869/dessert-reports` repository, one issue per signature.
 * **Reading them:** run `sh tools/fetch_reports.sh` (needs the report key). GitHub notifies the maintainer of each new issue.

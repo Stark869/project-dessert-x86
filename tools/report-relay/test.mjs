@@ -167,3 +167,13 @@ test('limiter: no binding, no reports (fails closed)', async () => {
   assert.equal((await handle(req(), { REPO: 'x/y', RELAY: kv() }, gh, NOW)).status, 503);
   assert.equal(s.calls.length, 0);
 });
+test('GitHub refusal: the reason goes to the log (wrangler tail)', async () => {
+  const seen = [];
+  const orig = console.error;
+  console.error = (m) => seen.push(String(m));
+  try {
+    const gh = async () => ({ status: 401, json: { message: 'Bad credentials' } });
+    assert.equal((await handle(req(), env(), gh, NOW)).status, 502);
+  } finally { console.error = orig; }
+  assert.ok(seen.some((m) => m.includes('401') && m.includes('Bad credentials')), seen.join('|'));
+});

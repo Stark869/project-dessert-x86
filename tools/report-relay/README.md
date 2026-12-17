@@ -36,7 +36,9 @@ A Cloudflare Worker that receives the automatic error reports sent by Dessert To
    ```bash
    npx wrangler deploy
    ```
-7. Put that address in `tools/release.conf` as `REPORT_URL=` and rebuild the app (`updater-app/build.sh`).
+7. Put that address in `tools/report-relay/url` and rebuild the app (`updater-app/build.sh` builds it in).
+
+The project's relay runs at `https://dessert-report-relay.dessert86.workers.dev/`. It was set up on 2026-12-17; the GitHub token expires on 2027-12-16.
 
 ## Changing it
 

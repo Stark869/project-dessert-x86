@@ -26,8 +26,10 @@ REPO=${REPO:-$(sed -n 's/^REPO=//p' "$ROOT/tools/release.conf" 2>/dev/null | tai
 REPO=${REPO:-$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -n 's#^\(https://github\.com/\|git@github\.com:\|ssh://git@github\.com/\)\([^/]*/[^/]*\)$#\2#p' | sed 's/\.git$//')}
 echo "$REPO" | grep -qE '^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$' || { echo "bad REPO=$REPO" >&2; exit 1; }
 # The relay the automatic error reports go to (tools/report-relay; REPORT_URL= in dessert.cfg overrides it, "off" turns it off).
-# Empty: this build sends no reports unless dessert.cfg names a relay.
 REPORT_URL=${REPORT_URL:-$(sed -n 's/^REPORT_URL=//p' "$ROOT/tools/release.conf" 2>/dev/null | tail -n 1)}
+# else the project's relay (tools/report-relay/url; a fork puts its own there). REPORT_URL=none builds an app with no relay.
+REPORT_URL=${REPORT_URL:-$(head -n 1 "$ROOT/tools/report-relay/url" 2>/dev/null)}
+[ "$REPORT_URL" = none ] && REPORT_URL=
 echo "$REPORT_URL" | grep -qE '^(https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?)?$' || { echo "bad REPORT_URL=$REPORT_URL" >&2; exit 1; }
 # Build stamp (tools/apk_stamp.py reads it back; tools/release.sh refuses an APK whose repo or sources are not the release's):
 # the git tree of updater-app/ at HEAD, "-dirty" when updater-app/ has uncommitted changes, and the HEAD commit.

@@ -1937,3 +1937,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Checked, not needed on the 7320:* kmsg of boot 5 (covers the whole session to shutdown) has no `isa_emu:` line, i.e.
     fewer than 1,048,576 emulated instructions per boot on Tiger Lake: Churro's emulator run-ahead/fast paths would gain
     nothing here. Lid/battery fakes are for desktops; BoringSSL httpengine is VAES, native on Tiger Lake.
+- 2026-12-17 **Automatic error reports are live (PR #32 + this one).** Relay `https://dessert-report-relay.dessert86.workers.dev/`
+  (Cloudflare Worker `dessert-report-relay`, free plan; workers.dev subdomain renamed from the account's default to `dessert86`;
+  KV `RELAY` 451886ad…, Durable Object `RelayLimiter`). Reports go to the private `Stark869/dessert-reports` (release
+  `reports-YYYY-MM` + one issue per signature). GitHub token: fine-grained `dessert-report-relay-2`, that repo only, Contents +
+  Issues read/write, **expires 2027-12-16** (renew: new token, Cloudflare dashboard → dessert-report-relay → Settings → GITHUB_TOKEN →
+  Rotate). The first token failed with 401 "Bad credentials"; the relay now logs GitHub's reason (`npx wrangler tail`).
+  Smoke test: 400 for a bad title, 200 + issue #1 for a valid upload (closed, dummy file deleted). `updater-app/build.sh` now
+  builds the address in from `tools/report-relay/url`. Not yet on the laptop: needs an app built with the release key + an update.

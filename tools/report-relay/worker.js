@@ -81,7 +81,7 @@ export async function handle(request, env, gh, now = Date.now()) {
   const api = `https://api.github.com/repos/${env.REPO}`;
   const call = async (method, url, body, headers) => {
     const r = await gh(method, url, body, headers);
-    if (r.status >= 300) throw new GitHubError(`${method} ${url}: ${r.status}`);
+    if (r.status >= 300) throw new GitHubError(`${method} ${url}: ${r.status} ${JSON.stringify(r.json).slice(0, 300)}`);
     return r.json;
   };
   try {
@@ -92,7 +92,7 @@ export async function handle(request, env, gh, now = Date.now()) {
       if (rel.status === 404) {
         rel = { json: await call('POST', `${api}/releases`, { tag_name: `reports-${month}`, name: `Error reports ${month}`, prerelease: true,
           body: 'Encrypted automatic error reports. Open them with tools/fetch_reports.sh (needs the report key).' }) };
-      } else if (rel.status >= 300) throw new GitHubError(`release: ${rel.status}`);
+      } else if (rel.status >= 300) throw new GitHubError(`release: ${rel.status} ${JSON.stringify(rel.json).slice(0, 300)}`);
       const stamp = `${day}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
       const asset = await call('POST', `https://uploads.github.com/repos/${env.REPO}/releases/${rel.json.id}/assets?name=${f.report}-${stamp}.enc`,
         buf, { 'Content-Type': 'application/octet-stream' });
@@ -117,6 +117,7 @@ export async function handle(request, env, gh, now = Date.now()) {
     await env.RELAY.put(sigKey, JSON.stringify(st));
     return answer(200, { issue: st.issue, stored: keep });
   } catch (e) {
+    if (e instanceof GitHubError) console.error(`relay: ${e.message}`);
     if (e instanceof GitHubError) return answer(502, { error: 'GitHub refused the report, try later' });
     throw e;
   }
