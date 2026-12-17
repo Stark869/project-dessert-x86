@@ -493,6 +493,48 @@ dessert_brightness_floor_overlay() {
 }
 dessert_brightness_floor_overlay
 
+# Private Space and app cloning (tested by tools/test_user_types_overlay.sh): Google's desktop overlay
+# (/product/overlay/FrameworkDesktopOverlay.apk, priority 200) sets config_user_types with the private and clone profile types
+# enabled="0" ("Private Space not allowed for user UserHandle{10}"). usb/display/dessert-user-types.apk (framework-overlay/
+# user-types, tools/build_user_types_overlay.sh) is the same file with both enabled. It must sit in /product/overlay with a
+# higher priority (201): product overlays win over vendor ones. /product is read-only, so a tmpfs takes /product/overlay's
+# place with Google's files and folders bound back in. Zygote reads static framework overlays at start, after this.
+# USER_PROFILES=0 in dessert.cfg = Google's setting (both off).
+dessert_user_types_overlay() {
+  _ut_dir=${NEWROOT:-/new}/product/overlay
+  _ut_apk=dessert-user-types.apk
+  _ut_src=$G/display/$_ut_apk
+  _ut_keep=${DESSERT_UT_KEEP:-/tmp/povl}
+  [ "${USER_PROFILES:-1}" = 0 ] && { log "hook: Private Space and app cloning left off (USER_PROFILES=0)"; return 0; }
+  [ -s "$_ut_src" ] && [ -d "$_ut_dir" ] || return 0
+  cmp -s "$_ut_src" "$_ut_dir/$_ut_apk" && { log "hook: Private Space and app cloning overlay in place"; return 0; }
+  if ! { cp "$_ut_src" "$_ut_dir/$_ut_apk.part" 2>/dev/null && mv -f "$_ut_dir/$_ut_apk.part" "$_ut_dir/$_ut_apk"; }; then
+    rm -f "$_ut_dir/$_ut_apk.part" 2>/dev/null
+    if ! { mkdir -p "$_ut_keep" && mount --bind "$_ut_dir" "$_ut_keep" && mount -t tmpfs -o mode=0755 tmpfs "$_ut_dir"; }; then
+      log "hook: Private Space and app cloning NOT enabled (cannot make /product/overlay writable)"; return 1
+    fi
+    _ut_lost=0
+    for _ut_f in "$_ut_keep"/*; do
+      [ -e "$_ut_f" ] || continue
+      if [ -d "$_ut_f" ]; then
+        mkdir "$_ut_dir/${_ut_f##*/}" && mount --bind "$_ut_f" "$_ut_dir/${_ut_f##*/}" || _ut_lost=$((_ut_lost + 1))
+      else
+        touch "$_ut_dir/${_ut_f##*/}" && mount --bind "$_ut_f" "$_ut_dir/${_ut_f##*/}" || _ut_lost=$((_ut_lost + 1))
+      fi
+    done
+    if [ "$_ut_lost" != 0 ]; then
+      # Google's own overlays must all be there (FrameworkDesktopOverlay holds the whole desktop configuration): undo.
+      umount -l "$_ut_dir" 2>/dev/null
+      log "hook: Private Space and app cloning NOT enabled ($_ut_lost of Google's product overlays could not be kept; /product/overlay restored)"
+      return 1
+    fi
+    cp "$_ut_src" "$_ut_dir/$_ut_apk" || { umount -l "$_ut_dir" 2>/dev/null; log "hook: Private Space and app cloning NOT enabled (copy failed)"; return 1; }
+  fi
+  chmod 0644 "$_ut_dir/$_ut_apk"
+  log "hook: Private Space and app cloning enabled ($_ut_apk in /product/overlay, priority 201 over Google's 200)"
+}
+dessert_user_types_overlay
+
 # Input devices Android should never open (dessert.cfg IGNORE_INPUT_DEVICES="name, name", exact names from
 # /proc/bus/input/devices). A wireless mouse's receiver often has a full keyboard interface ("2.4G Receiver" 3554:fc06
 # on the Latitude 7320 owner's mouse): Gboard then stays in its physical-keyboard mode and shows no on-screen keyboard,
