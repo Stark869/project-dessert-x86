@@ -1,7 +1,7 @@
 #!/bin/sh
 # Shell unit test of the Latitude 7320 side-button pieces (HANDOFF.md 2026-12-02), against fake sysfs trees and a fake getevent
 # (no root, nothing touches the machine):
-#   dessert_button_array_opts (usb/hwdetect.sh)   intel_hid enable_5_button_array=1 only with BUTTON_ARRAY=1, on the Latitude 7320 Detachable only
+#   dessert_button_array_opts (usb/hwdetect.sh)   intel_hid enable_5_button_array=1: 7320 only with BUTTON_ARRAY=1, HP Elite x2 1012 G2 by default
 #   dessert_volkeys_load      (usb/hwdetect.sh)   insmod dessert/kmod/dessert-volkeys.ko on the 7320 only (VOLUME_KEYS=0 = off)
 #   dessert_keylog            (usb/hwdetect.sh)   keys.txt: button devices' events + power/volume/mute keys, never other keys
 #   dessert_power_button_cmd  (usb/hook.sh)       POWER_BUTTON -> Settings.Global power_button_short_press
@@ -34,6 +34,14 @@ echo 'Latitude 7320' > "$T/sys/class/dmi/id/product_name"
 [ -z "$(dessert_button_array_opts 2>/dev/null)" ] && ok "other laptop: no option" || bad "option written on another laptop"
 unset BUTTON_ARRAY
 echo 'Latitude 7320 Detachable' > "$T/sys/class/dmi/id/product_name"
+echo 'HP' > "$T/sys/class/dmi/id/sys_vendor"; echo 'HP Elite x2 1012 G2' > "$T/sys/class/dmi/id/product_name"
+[ "$(dessert_button_array_opts 2>/dev/null)" = 'options intel_hid enable_5_button_array=1' ] && ok "HP Elite x2 1012 G2 default: button array on" || bad "HP Elite x2 1012 G2: no button array by default"
+BUTTON_ARRAY=0
+[ -z "$(dessert_button_array_opts 2>/dev/null)" ] && ok "HP Elite x2 1012 G2, BUTTON_ARRAY=0: off" || bad "HP Elite x2 1012 G2: BUTTON_ARRAY=0 ignored"
+unset BUTTON_ARRAY
+echo 'HP Elite x2 1012 G1' > "$T/sys/class/dmi/id/product_name"
+[ -z "$(dessert_button_array_opts 2>/dev/null)" ] && ok "other HP model: no option" || bad "option written on another HP model"
+echo 'Dell Inc.' > "$T/sys/class/dmi/id/sys_vendor"; echo 'Latitude 7320 Detachable' > "$T/sys/class/dmi/id/product_name"
 sed -n '/^dessert_modopts() {/,/^}/p' "$U/hwdetect.sh" | grep -q 'dessert_button_array_opts >> /etc/modprobe.d/dessert.conf' &&
   ok "dessert_modopts writes it" || bad "dessert_modopts does not write the button array option"
 
@@ -67,6 +75,7 @@ echo 'AT Translated Set 2 keyboard' > "$T/sys/class/input/event3/device/name"
 echo 'Power Button' > "$T/sys/class/input/event4/device/name"
 echo 'Intel HID 5 button array' > "$T/sys/class/input/event14/device/name"
 echo 'HP USB Keyboard' > "$T/sys/class/input/event21/device/name"
+mkdir -p "$T/sys/class/input/event22/device"; echo 'HP WMI hotkeys' > "$T/sys/class/input/event22/device/name"
 cat > "$T/events" <<'EOF'
 [   60.100000] /dev/input/event3: EV_MSC       MSC_SCAN             0000001e
 [   60.100001] /dev/input/event3: EV_KEY       KEY_A                DOWN
@@ -88,6 +97,7 @@ hasnt() { grep -q -- "$1" "$T/keys.txt" && bad "keys.txt: $2 ('$1' logged)" || o
 has '/dev/input/event14 Intel HID 5 button array' "lists the devices"
 grep '^button devices' "$T/keys.txt" | grep -q ' /dev/input/event4:' && grep '^button devices' "$T/keys.txt" | grep -q ' /dev/input/event14:' &&
   grep '^button devices' "$T/keys.txt" | grep -q ' /dev/input/event23:' &&
+  grep '^button devices' "$T/keys.txt" | grep -q ' /dev/input/event22:' &&
   ! grep '^button devices' "$T/keys.txt" | grep -q 'event3:\|event21:' && ok "keys.txt: button devices picked by name" || bad "keys.txt: button devices"
 has 'event14: EV_MSC       MSC_SCAN             000000c6' "button device scan code kept"
 has 'event14: EV_KEY       KEY_VOLUMEDOWN' "volume down from the button array"
