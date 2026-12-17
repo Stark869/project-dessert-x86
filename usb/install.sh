@@ -143,6 +143,7 @@ mkdir -p /tmp && cp "$KERNEL" /tmp/BOOTX64.EFI && KERNEL=/tmp/BOOTX64.EFI
 umount /mnt/stickefi 2>/dev/null || true
 FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh"
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
+[ -f "$G/dessert_fp_syna" ] && FILES="$FILES dessert_fp_syna"
 # The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
 [ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
 # The Dessert Toolbox app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.

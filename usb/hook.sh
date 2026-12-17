@@ -290,10 +290,12 @@ dessert_enable_latitude7320_sensors() {
     log "hook: experimental Latitude 7320 Sensors HAL disabled (SENSOR_HAL=0)"
     return 0
   fi
-  if [ "$(cat "$_sensor_sysfs/class/dmi/id/sys_vendor" 2>/dev/null)" != "Dell Inc." ] ||
-     [ "$(cat "$_sensor_sysfs/class/dmi/id/product_name" 2>/dev/null)" != "Latitude 7320 Detachable" ] ||
-     [ "$(cat "$_sensor_sysfs/class/dmi/id/board_name" 2>/dev/null)" != "0TNW0H" ]; then
-    log "hook: experimental Sensors HAL not selected (DMI is not Latitude 7320 Detachable / 0TNW0H)"
+  _s_vend=$(cat "$_sensor_sysfs/class/dmi/id/sys_vendor" 2>/dev/null)
+  _s_prod=$(cat "$_sensor_sysfs/class/dmi/id/product_name" 2>/dev/null)
+  _s_board=$(cat "$_sensor_sysfs/class/dmi/id/board_name" 2>/dev/null)
+  if ! { [ "$_s_vend" = "Dell Inc." ] && [ "$_s_prod" = "Latitude 7320 Detachable" ] && [ "$_s_board" = "0TNW0H" ]; } &&
+     ! { [ "$_s_vend" = "Microsoft Corporation" ] && [ "$_s_prod" = "Surface Pro 8" ]; }; then
+    log "hook: experimental Sensors HAL not selected (DMI is not Latitude 7320 Detachable / Surface Pro 8)"
     return 0
   fi
   if [ ! -s "$_sensor_source" ]; then
@@ -1221,6 +1223,10 @@ dessert_tablet_capable() { # $1 = sysfs root; prints why, returns 1 on a plain l
      [ "$(cat "$1/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ]; then
     echo "Latitude 7320 Detachable"; return 0
   fi
+  if [ "$(cat "$1/class/dmi/id/sys_vendor" 2>/dev/null)" = "Microsoft Corporation" ] &&
+     [ "$(cat "$1/class/dmi/id/product_name" 2>/dev/null)" = "Surface Pro 8" ]; then
+    echo "Surface Pro 8"; return 0
+  fi
   _tc=$(cat "$1/class/dmi/id/chassis_type" 2>/dev/null)
   case "$_tc" in 30|31|32) echo "chassis type $_tc"; return 0 ;; esac
   # capabilities/sw is a hex bitmap (words separated by spaces); SW_TABLET_MODE is bit 1 of the last word.
@@ -1469,13 +1475,16 @@ dessert_touchpads() {
   }' ${INPUTS:-/proc/bus/input/devices} 2>/dev/null | sort -u
 }
 
-# The Goodix MOC backend supports this exact USB product only. USBDEVS is for regression tests.
+# USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
+# FocalTech 2808:a99a (focaltech.h); Validity/Synaptics 9x 138a:0090/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era);
+# Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h).
+# USBDEVS is for regression tests.
 dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
-    [ "$(cat "$d/idVendor" 2>/dev/null)" = 27c6 ] || continue
-    [ "$(cat "$d/idProduct" 2>/dev/null)" = 6384 ] || continue
-    echo 27c6:6384
-    return
+    _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
+    case "$_gfp" in
+      27c6:6384|27c6:6f94|2808:a99a|06cb:00c4|138a:0090|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+    esac
   done
 }
 
@@ -1732,8 +1741,10 @@ fi
   dessert_apps_rc
   FPRC=
   if [ "${FINGERPRINT:-1}" != 0 ]; then
-    if [ -x "$G/dessert_fp" ]; then
-      FPDEV=$(dessert_goodix_fp)
+    FPDEV=$(dessert_goodix_fp)
+    # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
+    FPBIN=dessert_fp; [ "$FPDEV" = 06cb:00c4 ] && FPBIN=dessert_fp_syna
+    if [ -x "$G/$FPBIN" ]; then
       if [ -n "$FPDEV" ]; then
         # --no-dessert-install lets a live boot delete old-style (DSRT-<id>-...) sensor templates of earlier
         # live boots. Only when neither stage0 ($SYS) nor findfs now sees a DESSERTSYS install: an install
@@ -1746,9 +1757,24 @@ fi
         elif [ -z "${SYS:-}" ] && [ -z "$(findfs LABEL=DESSERTSYS 2>/dev/null)" ]; then
           FPARGS=" --no-dessert-install"
         fi
+        [ "${FINGERPRINT_REPLACE_FOREIGN:-0}" = 1 ] && FPARGS="$FPARGS --replace-foreign"
         FPLOG=$(dessert_system_log fingerprint.txt)
-        FPRC="# Experimental Goodix MOC HAL for the exact USB sensor $FPDEV.
-service dessert_fp /postinstall/dessert/dessert_fp$FPARGS --log $FPLOG
+        case "$FPDEV" in
+          138a:*|06cb:009a)
+            # Validity 9x derives its pre-TLS key from DMI product_name + product_serial; product_serial is root-only,
+            # so hand both to dessert_fp (uid system) in a file only it can read (validity.h VALIDITY_DMI_FILE).
+            _fp_dmi=${DESSERT_DMI:-/sys/class/dmi/id}
+            _fp_prod=$(cat "$_fp_dmi/product_name" 2>/dev/null || true)
+            _fp_ser=$(cat "$_fp_dmi/product_serial" 2>/dev/null || true)
+            if [ -n "$_fp_prod" ] && [ -n "$_fp_ser" ]; then
+              ( umask 077; printf '%s\n%s\n' "$_fp_prod" "$_fp_ser" > "${DESSERT_DEV:-/dev}/dessert-fp-dmi" ) 2>/dev/null &&
+                chown 1000:1000 "${DESSERT_DEV:-/dev}/dessert-fp-dmi" 2>/dev/null &&
+                chmod 0400 "${DESSERT_DEV:-/dev}/dessert-fp-dmi" 2>/dev/null || true
+            fi
+            ;;
+        esac
+        FPRC="# Experimental match-on-chip fingerprint HAL for the exact USB sensor $FPDEV.
+service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG
     class hal
     user system
     group system usb
@@ -1773,12 +1799,12 @@ service dessert_ror_clear /system/bin/sh /postinstall/dessert/ror_clear.sh /post
 on property:sys.boot_completed=1
     start dessert_ror_clear"
         fi
-        log "hook: fingerprint: starting Goodix HAL for $FPDEV${FPARGS:+ ($FPARGS)}"
+        log "hook: fingerprint: starting $FPBIN for $FPDEV${FPARGS:+ ($FPARGS)}"
       else
-        log "hook: fingerprint: Goodix 27c6:6384 not present; CrosFP left as-is"
+        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a, Synaptics 06cb:00c4, Validity 9x); CrosFP left as-is"
       fi
     else
-      log "hook: fingerprint: dessert_fp binary missing; CrosFP left as-is"
+      log "hook: fingerprint: $FPBIN binary missing; CrosFP left as-is"
     fi
   fi
   # Debug backchannel, off by default: with RUN_SH_BACKCHANNEL=1 in dessert.cfg, a dessert/run.sh put on the volume (from another computer) is

@@ -116,11 +116,80 @@ sync_app_desired_files() {
   done
 }
 
-echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
+sync_app_desired_refresh() {
+  target_rr="$1"
+  [ -n "$target_rr" ] || return 0
+  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
+    [ -d "$pkg_dir" ] || continue
+    app_dir="$pkg_dir/files"
+    mkdir -p "$app_dir" 2>/dev/null
+    owner=$(stat -c "%u:%g" "$pkg_dir" 2>/dev/null)
+    rr_file="$app_dir/desired_refresh.txt"
+    echo "$target_rr" > "$rr_file" 2>/dev/null
+    [ -n "$owner" ] && chown "$owner" "$app_dir" "$rr_file" 2>/dev/null
+    chcon --reference="$pkg_dir" "$app_dir" "$rr_file" 2>/dev/null
+    chmod 0777 "$app_dir" 2>/dev/null
+    chmod 0666 "$rr_file" 2>/dev/null
+  done
+}
+
+clear_app_desired_refresh() {
+  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
+    rm -f "$pkg_dir/files/desired_refresh.txt" 2>/dev/null
+  done
+}
+
+current_android_user() {
+  _u=$(am get-current-user 2>/dev/null | tr -d ' \r\n')
+  case "$_u" in
+    ''|*[!0-9]*) echo "10" ;;
+    *) echo "$_u" ;;
+  esac
+}
+
+apply_peak_refresh_rate() {
+  _mode="$1"
+  _au=$(current_android_user)
+  _users="$_au"
+  [ "$_au" = "0" ] || _users="$_au 0"
+  for _u in $_users; do
+    if [ "$_mode" = "unset" ]; then
+      settings --user "$_u" delete system peak_refresh_rate 2>/dev/null
+    else
+      settings --user "$_u" put system peak_refresh_rate "${_mode}.0" 2>/dev/null
+    fi
+  done
+}
+
+# Safeguard: if SAM timed out (-ETIMEDOUT) on warm reboot, rebind unbound MSHW0084 serdev to surface_serial_hub
+if [ -w /sys/bus/serial/drivers/surface_serial_hub/bind ]; then
+  for _sdev in /sys/bus/serial/devices/*; do
+    [ -e "$_sdev" ] || continue
+    [ -e "$_sdev/driver" ] && continue
+    case "$(cat "$_sdev/modalias" 2>/dev/null)" in
+      acpi:MSHW0084:*)
+        _sname=${_sdev##*/}
+        for _sam_try in 1 2 3; do
+          echo "$_sname" > /sys/bus/serial/drivers/surface_serial_hub/bind 2>/dev/null && break
+          sleep 2
+        done
+        ;;
+    esac
+  done
+fi
+
+# Surface Pro 8 (Tiger Lake) supports real s2idle suspend cleanly once ithc is hidraw-only;
+# only hold dessert_nos2idle on other Surface models (e.g. Surface Laptop 7 Lunar Lake).
+ALLOW_S2IDLE=0
+if grep -qx 'Surface Pro 8' /sys/class/dmi/id/product_name 2>/dev/null; then
+  ALLOW_S2IDLE=1
+fi
+[ "$ALLOW_S2IDLE" = "0" ] && echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
 settings put global lid_behavior 1 2>/dev/null
 
-# Check if User 10 already requested a profile before daemon restart
-if [ -f /data/user/10/com.dessert.surfacepower/files/desired_profile.txt ]; then
+# Check if User 10 already requested a profile before daemon restart (skip while Battery Saver is active)
+_init_bs=$(settings get global low_power 2>/dev/null | tr -d ' \r\n')
+if [ "$_init_bs" != "1" ] && [ -f /data/user/10/com.dessert.surfacepower/files/desired_profile.txt ]; then
   u10_prof=$(cat /data/user/10/com.dessert.surfacepower/files/desired_profile.txt 2>/dev/null | tr -d ' \r\n')
   case "$u10_prof" in
     power|balance_power|balance_performance|performance)
@@ -137,9 +206,69 @@ last_applied_profile="$active_profile"
 
 last_lid="open"
 saved_brt=26786
+last_applied_rr=""
+bs_active=0
+bs_saved_profile=""
+bs_saved_rr=""
 
 while true; do
-  echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
+  [ "$ALLOW_S2IDLE" = "0" ] && echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
+  # Link Android Battery Saver (low_power=1) to hardware low-power + 60 Hz.
+  # Only transition on explicit "1" / "0" so transient settings failures never flap state.
+  bs_now=$(settings get global low_power 2>/dev/null | tr -d ' \r\n')
+  if [ "$bs_now" = "1" ] && [ "$bs_active" != "1" ]; then
+    bs_saved_profile="$active_profile"
+    bs_saved_rr="$last_applied_rr"
+    if [ -z "$bs_saved_rr" ]; then
+      _au=$(current_android_user)
+      _cur_peak=$(settings --user "$_au" get system peak_refresh_rate 2>/dev/null | tr -d ' \r\n')
+      case "$_cur_peak" in
+        60|60.*) bs_saved_rr="60" ;;
+        120|120.*) bs_saved_rr="120" ;;
+        *) bs_saved_rr="unset" ;;
+      esac
+    fi
+    bs_active=1
+    active_profile="power"
+    apply_cpu_profile "$active_profile"
+    last_applied_profile="$active_profile"
+    sync_app_desired_files "$active_profile"
+    if [ "$last_applied_rr" != "60" ]; then
+      apply_peak_refresh_rate "60"
+      last_applied_rr="60"
+    fi
+    sync_app_desired_refresh "60"
+  elif [ "$bs_now" = "0" ] && [ "$bs_active" = "1" ]; then
+    bs_active=0
+    active_profile="${bs_saved_profile:-balance_performance}"
+    if [ "$last_lid" != "closed" ]; then
+      apply_cpu_profile "$active_profile"
+      last_applied_profile="$active_profile"
+    fi
+    sync_app_desired_files "$active_profile"
+    if [ "$bs_saved_rr" = "unset" ] || [ -z "$bs_saved_rr" ]; then
+      apply_peak_refresh_rate "unset"
+      last_applied_rr=""
+      clear_app_desired_refresh
+    else
+      apply_peak_refresh_rate "$bs_saved_rr"
+      last_applied_rr="$bs_saved_rr"
+      sync_app_desired_refresh "$bs_saved_rr"
+    fi
+  fi
+
+  # After s2idle resume, ithc tears down and recreates /dev/hidraw*; kill any iptsd still
+  # blocked on a deleted hidraw fd immediately so iptsd-run.sh restarts it in <1s.
+  for _p in $(pidof iptsd 2>/dev/null); do
+    for _fd in "/proc/$_p/fd"/*; do
+      case "$(readlink "$_fd" 2>/dev/null)" in
+        /dev/hidraw*"(deleted)")
+          kill -9 "$_p" 2>/dev/null
+          break
+          ;;
+      esac
+    done
+  done
 
   # Check if companion app requested a profile change
   for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
@@ -152,6 +281,20 @@ while true; do
       chcon --reference="$pkg_dir" "$app_dir" 2>/dev/null
       chmod 0777 "$app_dir" 2>/dev/null
     fi
+    rr_file="$app_dir/desired_refresh.txt"
+    if [ -f "$rr_file" ]; then
+      rr=$(tr -d ' \r\n' < "$rr_file" 2>/dev/null)
+      case "$rr" in
+        60|120)
+          if [ "$rr" != "$last_applied_rr" ]; then
+            apply_peak_refresh_rate "$rr"
+            last_applied_rr="$rr"
+            [ "$bs_active" = "1" ] && bs_saved_rr="$rr"
+            sync_app_desired_refresh "$rr"
+          fi
+          ;;
+      esac
+    fi
     req_file="$app_dir/desired_profile.txt"
     if [ -f "$req_file" ]; then
       req=$(cat "$req_file" 2>/dev/null | tr -d ' \r\n')
@@ -159,6 +302,7 @@ while true; do
         power|balance_power|balance_performance|performance)
           if [ "$req" != "$active_profile" ]; then
             active_profile="$req"
+            [ "$bs_active" = "1" ] && bs_saved_profile="$req"
             echo "$active_profile" > "$PROFILE_FILE" 2>/dev/null
             sync_app_desired_files "$active_profile"
             break
@@ -174,7 +318,7 @@ while true; do
   if grep -q "closed" /proc/acpi/button/lid/*/state 2>/dev/null; then
     lid_state="closed"
   fi
-  dpms_state=$(cat /sys/class/drm/card0-eDP-1/dpms 2>/dev/null)
+  dpms_state=$(cat /sys/class/drm/card*-eDP-*/dpms 2>/dev/null | head -n 1)
   cur_brt=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null)
   if [ -n "$cur_brt" ] && [ "$cur_brt" -gt 100 ] 2>/dev/null; then
     saved_brt=$cur_brt

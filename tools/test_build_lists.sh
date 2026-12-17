@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # install.sh's lists, as it builds them (FILES, dessert_fp, DIRS and the optional folders), on a fake stick with everything.
 G=$T/dessert; mkdir -p "$G"
 for d in sensors camera thermal display ipu6hal apps modem linux; do mkdir -p "$G/$d"; done
-: > "$G/dessert_fp"; : > "$G/dessert_thermal_hal"
+: > "$G/dessert_fp"; : > "$G/dessert_fp_syna"; : > "$G/dessert_thermal_hal"
 sed -n '/^FILES="/,/^for d in \$DIRS; do \[ -d/p' "$ROOT/usb/install.sh" | grep -v -e '^for d in \$DIRS' -e '^for f in \$FILES' > "$T/lists.sh"
 FILES=; DIRS=; . "$T/lists.sh"
 [ -n "$FILES" ] && [ -n "$DIRS" ] || { echo "FAIL: could not read FILES/DIRS from usb/install.sh"; exit 1; }

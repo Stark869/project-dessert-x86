@@ -130,6 +130,9 @@ GENERIC['SERIAL_8250_RUNTIME_UARTS'] = '4'
 # SURFACE_GPE: lid wake (Pro 5 is in surface_gpe.c's DMI table); SOC_BUTTON_ARRAY + SURFACE_PRO3_BUTTON: power/volume buttons;
 # HID_IPTS: touchscreen + pen (drivers/hid/ipts, added by kernel/surface/apply.sh; iptsd in usb/surface reads it).
 _m('SURFACE_ACPI_NOTIFY', 'SURFACE_GPE', 'INPUT_SOC_BUTTON_ARRAY', 'SURFACE_PRO3_BUTTON', 'HID_IPTS')
+# Surface Pro 8 / 9: touchscreen + pen on the Intel Touch Host Controller (drivers/hid/ithc, added by kernel/surface/apply.sh; iptsd
+# reads its hidraw node like IPTS's). Confirmed on a Surface Pro 9 (issue 103).
+_m('HID_ITHC')
 # Surface Laptop 1/2: integrated keyboard (ACPI MSHW0096) uses surface_kbd.
 # This is distinct from SURFACE_HID, which serves newer Surface generations.
 _m('SURFACE_KBD')
@@ -224,6 +227,8 @@ _m('CROS_EC', 'CROS_EC_LPC', 'CHROMEOS_LAPTOP', 'CROS_KBD_LED_BACKLIGHT', 'CHROM
 _m('VIDEO_OV01A10', 'VIDEO_OV02C10', 'VIDEO_OV02E10', 'VIDEO_OV2740', 'VIDEO_OV13B10', 'VIDEO_OV08X40', 'VIDEO_OV5670',
    'VIDEO_OV9734', 'VIDEO_OV7251', 'VIDEO_HI556', 'VIDEO_HI846', 'VIDEO_HI847', 'VIDEO_IMX208', 'VIDEO_IMX258',
    'VIDEO_IMX319', 'VIDEO_IMX355', 'VIDEO_GC08A3', 'VIDEO_DW9719', 'VIDEO_DW9768', 'VIDEO_IPU3_CIO2')
+# Surface Pro 4-9 / Go / Book (OV5693 front, OV13858 rear), Latitude 5290 2-in-1 and other 2-in-1s (OV8858): gbOS86 PRs #45/#113/#158
+_m('VIDEO_OV5693', 'VIDEO_OV13858', 'VIDEO_OV8858')
 # 2. Meteor Lake / Arrow Lake cameras: the sensor sits behind Intel's visual sensing controller (MEI over SPI) and the
 #    La Jolla Cove USB bridge (GPIO/I2C/SPI).
 _m('USB_LJCA', 'GPIO_LJCA', 'I2C_LJCA', 'SPI_LJCA', 'INTEL_MEI_VSC_HW', 'INTEL_MEI_VSC', 'INTEL_VSC')
@@ -266,7 +271,7 @@ REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BIND
             'MOUSE_PS2_ELANTECH', 'MOUSE_PS2_ELANTECH_SMBUS', 'MOUSE_ELAN_I2C_SMBUS',
             'SND_HDA_SCODEC_MAX98390_I2C', 'SURFACE_KBD',
             'INTEL_VSEC', 'INTEL_PMT_TELEMETRY', 'INTEL_PMC_CORE',
-            'UCSI_ACPI', 'INTEL_MEI_HDCP', 'X86_MSR',
+            'UCSI_ACPI', 'INTEL_MEI_HDCP', 'X86_MSR', 'HID_ITHC',
             'BRCMFMAC_PCIE', 'BRCMFMAC_USB', 'CHROME_PLATFORMS', 'CROS_EC_LPC', 'VIDEO_OV02C10', 'VIDEO_HI556',
             'USB_LJCA', 'INTEL_VSC', 'INTEL_MEI_GSC_PROXY', 'INTEL_HFI_THERMAL', 'SENSORS_CORETEMP', 'FUJITSU_TABLET',
             'SAMSUNG_GALAXYBOOK', 'SND_HDA_SCODEC_TAS2781_SPI', 'MTK_T7XX', 'MMC_REALTEK_USB',
