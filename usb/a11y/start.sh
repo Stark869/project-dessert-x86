@@ -35,11 +35,13 @@ a11y_start() {
     # Newer Intel laptops (Raptor Lake, ...): the HDA controller (class 0403) cannot bind until the GPU driver is loaded, because the
     # display codecs share it ("couldn't bind with audio component"). Stage0 loads the GPU driver only after the boot menu, so load it
     # now, exactly as hwdetect does later (by the GPU's modalias, so xe or i915 as the hardware needs). The firmware comes from the stick.
-    _def=; _gpu=
+    # The stick's full module tree is bound over /lib/modules while this runs: the initramfs holds only some modules (up to kernel
+    # #78 not i915's hwmon.ko), and the HDA codec drivers the controller asks for once it binds live on the stick too.
+    _def=; _gpu=; _gpud=
     for _d in /sys/bus/pci/devices/*; do
       case "$(cat $_d/class 2>/dev/null)" in
         0x0403*) [ -e $_d/driver ] || _def=1;;
-        0x03*) _gpu="$_gpu $(cat $_d/modalias 2>/dev/null)";;
+        0x03*) _gpu="$_gpu $(cat $_d/modalias 2>/dev/null)"; _gpud="$_gpud $_d";;
       esac
     done
     if [ -n "$_def" ] && [ -n "$_gpu" ] && [ -n "$STICK" ] && mount -t vfat -o ro $STICK /dessert 2>/dev/null; then
@@ -47,10 +49,23 @@ a11y_start() {
         log "a11y: LOAD_I915=0, not loading the GPU driver for the sound card"
       else
         log "a11y: sound controller waits for the GPU driver, loading it now ($_gpu)"
+        _kv=$(uname -r); _mt=
+        if [ -f /dessert/dessert/modules/lib/modules/$_kv/modules.dep ] && mkdir -p /lib/modules/$_kv &&
+           mount --bind /dessert/dessert/modules/lib/modules/$_kv /lib/modules/$_kv 2>/dev/null; then
+          _mt=1
+        fi
         echo -n /dessert/dessert/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
-        modprobe -a $_gpu > /dev/null 2>&1
-        a11y_find_card 25
+        _err=$(modprobe -a $_gpu 2>&1)
+        # Wait for the sound card only when a GPU driver actually bound (a failed load used to cost the full 25 s).
+        _bound=
+        for _d in $_gpud; do [ -e $_d/driver ] && _bound=1; done
+        if [ -n "$_bound" ]; then
+          a11y_find_card 25
+        else
+          log "a11y: the GPU driver did not load (module tree from the stick: ${_mt:-no}): $(echo "$_err" | head -n 3 | tr '\n' ' ')"
+        fi
         echo -n > /sys/module/firmware_class/parameters/path 2>/dev/null
+        [ -n "$_mt" ] && { umount /lib/modules/$_kv 2>/dev/null || umount -l /lib/modules/$_kv 2>/dev/null; }
       fi
       umount /dessert 2>/dev/null || umount -l /dessert 2>/dev/null
     fi

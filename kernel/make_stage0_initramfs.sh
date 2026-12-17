@@ -37,6 +37,17 @@ while read -r m; do
 done < "$LIST"
 [ $missing = 0 ] || { echo "$missing module(s) not in $MODROOT"; exit 1; }
 
+# Every dependency of a listed module must be listed too: modprobe refuses a module whose dependency is missing, and stage0 sends
+# modprobe's errors to /dev/null. (i915 needed hwmon.ko and btusb btmtk.ko up to kernel #78: the early GPU load for the stick's
+# screen reader failed on every Intel laptop whose HDA sound waits for the GPU, costing 25 s per stick boot.)
+undeps=$(while read -r m; do
+  [ -n "$m" ] || continue
+  sed -n "s#^$m:##p" "$MODROOT/lib/modules/$VER/modules.dep" | tr ' ' '\n' | while read -r d; do
+    [ -z "$d" ] || [ -f "$DEST/$d" ] || echo "  $m needs $d"
+  done
+done < "$LIST")
+[ -z "$undeps" ] || { printf 'dependencies missing from %s:\n%s\n' "$LIST" "$undeps" >&2; exit 1; }
+
 # the module metadata (depmod'ed) and the built-in list, so modprobe works in stage0
 for f in "$MODROOT/lib/modules/$VER"/modules.*; do
   [ -f "$f" ] && cp "$f" "$DEST/"

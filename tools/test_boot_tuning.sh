@@ -202,6 +202,10 @@ for st in "N 4" "Y 8"; do
   [ ! -f "$TMP/printk.saved" ]
 done
 grep -q 'a11y_console_quiet \$A/printk.saved' "$ROOT/usb/a11y/start.sh"
+# The early GPU load binds the stick's module tree (the initramfs lacks some of i915's dependencies) and waits 25 s for the
+# sound card only when a GPU driver bound (Latitude 5420 report, kernel #74: 25 s lost per stick boot).
+grep -q 'mount --bind /dessert/dessert/modules/lib/modules/\$_kv /lib/modules/\$_kv' "$ROOT/usb/a11y/start.sh"
+grep -B2 '^ *a11y_find_card 25$' "$ROOT/usb/a11y/start.sh" | grep -q 'if \[ -n "\$_bound" \]; then'
 grep -q 'a11y_console_restore /a11y/printk.saved' "$ROOT/usb/a11y/stop.sh"
 ! grep -q '^echo 1 > /sys/module/printk/parameters/ignore_loglevel' "$ROOT/usb/a11y/stop.sh"
 

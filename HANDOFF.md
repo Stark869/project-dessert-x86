@@ -1965,3 +1965,22 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   delta 1.3 MB covering 202612161156/170746/170756). Only change: usb/dessert_fp now deletes the gbOS86 lab's `GBOS-` prints.
   Not checked on the laptop yet: after the update, enroll the finger that failed and read fingerprint.txt
   (`sensor template GBOS-97177351-u10-3b2b9ef7: from an earlier /data`).
+- 2026-12-17 **First Discord hardware report: Dell Latitude 5420 (i5-1145G7, Tiger Lake, BIOS 1.59.0), stick boot of image
+  20261215, kernel #74** (SGAMING, #hardware-reports). Works per the reporter: Wi-Fi AX201, BT, Ethernet, Iris Xe, eDP, HDA
+  ALC3204 (speakers, jack, mics, HDMI audio), NVMe, SD (rtsx_pci), touchpad 06cb:ce65, pointing stick, Dell hotkeys and keyboard
+  backlight, webcam (uvc 1bcf:28c9), ALS + gyro over ISH (IIO only, our sensor HAL is 7320-only; whether Android uses them is not in
+  the logs). Not working: WWAN Fibocom L850-GL (Intel XMM7360, PCI 8086:7360: no driver on #74; #78's `iosm` claims it via
+  `dessert_wwan_pci`, unconfirmed, and Dessert only uses modems for GPS) and the Broadcom 58200 ControlVault (USB 0a5c:5843, no
+  open driver). Logs read in the browser, not saved (personal data).
+  - *Found and fixed (host-tested, NOT on hardware):* every stick boot of an Intel laptop whose HDA sound waits for the GPU
+    (11th gen and newer) lost 25 s: `a11y: sound controller waits for the GPU driver` at 7.3 s, `no sound card, no speech` at
+    32.3 s. The early `modprobe` of the GPU's modalias ran on the initramfs modules only, and the initramfs's i915.ko needs
+    hwmon.ko, which was not in it (the old "i915 load FAILED (unresolved hwmon_device_register_with_info)" is the same gap);
+    start.sh then waited the full 25 s for a card. `usb/a11y/start.sh` now binds the stick's module tree over /lib/modules for
+    the load (unbound after, hwdetect binds it again later), waits for the card only when a GPU driver bound, and logs
+    modprobe's error otherwise. `kernel/stage0_modules.txt` gains hwmon.ko and btmtk.ko (btusb's other missing dependency);
+    `make_stage0_initramfs.sh` now refuses a list whose modules' dependencies are not all in it. Stick-only (a11y/ is not in
+    update sets): reaches users with the next image; the initramfs part with the next kernel build. Tested: start.sh in a
+    privileged busybox 1.37 container on a tmpfs /sys (failed load 3 s instead of 28, success waits, stick tree used and
+    released, nothing left mounted), test_boot_tuning (new checks fail on the old start.sh), the builder rejects the old list
+    and builds the new one (121 modules). *On hardware, look for:* `a11y: espeakup running ... on sound card 0 (PCH)` in kmsg.
