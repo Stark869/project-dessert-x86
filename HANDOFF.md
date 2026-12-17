@@ -1984,3 +1984,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     privileged busybox 1.37 container on a tmpfs /sys (failed load 3 s instead of 28, success waits, stick tree used and
     released, nothing left mounted), test_boot_tuning (new checks fail on the old start.sh), the builder rejects the old list
     and builds the new one (121 modules). *On hardware, look for:* `a11y: espeakup running ... on sound card 0 (PCH)` in kmsg.
+- 2026-12-17 **RADV now ships (PR #43), update 202612170836 published** (commit 6082388, delta 18 MB covering 202612170746/0756/0813).
+  The AMD Vulkan driver built from patch_mesa.py at 624f4f0 is release `radv-r1` (`dessert86-radv-r1.tar.xz`, 3 MB, sha256 12cc47d4…,
+  with `patched/vulkan.radv.NOTICE.txt`: Mesa/libdrm MIT); `build.sh` and `build_windows.py` fetch it like SwiftShader, so images and
+  update sets carry `patched/vulkan.radv.so`. A new RADV build means a new `radv-rN` release and new pins. Untested on AMD with the
+  2-queue/Vulkan 1.4 patches: on an AMD laptop check `hook: UI drawing: vulkan` and that the desktop draws; `GPU_UI=gl` or
+  `GPU_VULKAN=swiftshader` in dessert.cfg go back.
