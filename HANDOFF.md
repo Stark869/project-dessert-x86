@@ -2064,3 +2064,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   cannot be kept the tmpfs is dropped again. `USER_PROFILES=0` = Google's setting. Check on the laptop: logcat
   "UserTypeFactory: Customizing user type android.os.usertype.profile.PRIVATE" and no "Private Space not allowed", Settings >
   Security & privacy > Private space, Settings > Apps > Cloned apps; Google's desktop launcher with a private profile is untested.
+- 2026-12-17 **gbOS86 open PRs reviewed for Dessert** (`docs/gbos-prs-2026-12-17.md`): 5 already in (lab 91). Worth porting:
+  #164 Goodix 6f94, #160 Surface battery props, #141/#157 ithc touch (SP8/SP9), #123 FocalTech and #154 Synaptics 00c4
+  fingerprint backends, #90 Validity (large), and VIDEO_OV5693/OV13858/OV8858 in the kernel. #158/#45 camera patches overlap
+  the 7320 camera work (care); #76 is Haswell (out of scope).
