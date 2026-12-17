@@ -90,7 +90,7 @@ echo "== assembling files ($BUILD_TYPE mode)"
 cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
 cp "$U/out/BOOTX64.EFI" "$STAGE/dessert/EFI/BOOT/BOOTX64.EFI"
 G="$STAGE/dessert/dessert"
-for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat dessert_thermal_hal; do
+for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat dessert_thermal_hal; do
   [ -f "$U/$f" ] && cp "$U/$f" "$G/$f"
 done
 # the tagged dessert.cfg as shipped, for the Updater app's boot options (copied before the image-only edits of dessert.cfg below)
