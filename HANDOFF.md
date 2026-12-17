@@ -2139,3 +2139,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-17 **Update 202612172040 published** (set 41df9424…, commit 19eac0f = PR #57, kernel #86; delta covers
   1422/1509/1923). Only change against 1923: hwdetect.sh (HP Elite x2 1012 G2 button array, WMI hotkeys in keys.txt) and
   dessert.cfg.default. Feed verified live. Waiting on Jayhits' keys.txt after updating.
+- 2026-12-17 **HP Elite x2 1012 G2 volume buttons confirmed working** (Jayhits, Toolbox report dessert86-60821991, boot 28,
+  set 202612172040, kernel #86). `hwdetect: intel_hid enable_5_button_array=1 (HP / HP Elite x2 1012 G2 side buttons)`;
+  keys.txt shows KEY_VOLUMEUP (scan 0xc4) and KEY_VOLUMEDOWN (0xc6) on **"Intel HID 5 button array"** (event9), nothing on
+  "HP WMI hotkeys" or "Intel Virtual Buttons". Each press logs DOWN and UP in the same event (sparse-keymap autorelease),
+  so holding a button gives one step, not repeats. Harmless noise: `hp_wmi: query 0x4 returned error 0x5`, and ueventd
+  "Unable to find a module for platform:hp-wmi" (hp_wmi is already loaded from stage0).
