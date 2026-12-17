@@ -161,10 +161,14 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/v40   # r5 = the module tree of kernel #42 (release v40: tag to be created, upload build/dl/$MODS)
-MODS=dessert86-modules-6.18.21-dessert-whl-r5.tar.xz;            MODS_SHA=67b1b97f64efc2017df685357adc1299e96b047963e3a22a3c20bd87f002db46
-REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/v35
-FW=dessert86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k78   # r6 = usb/modules of kernel #78 (6.18.21-dessert-whl)
+MODS=dessert86-modules-6.18.21-dessert-whl-r6.tar.xz;            MODS_SHA=acfdcf68af303fa1a27c12d8c2b348ddb11d43b2672aae6bb434fef215865fb3
+# Firmware and SwiftShader are the same files gbOS86 published (sha256 unchanged); they were never re-uploaded under Dessert names.
+REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35
+FW=gbos86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
+# Intel IPU6 camera firmware (not in the firmware tarball above): same pin as tools/fetch_firmware.sh and check_camera_payload.sh.
+CAM_FW_URL=https://raw.githubusercontent.com/intel/ipu6-camera-bins/30e87664829782811a765b0ca9eea3a878a7ff29/lib/firmware/intel/ipu/ipu6_fw.bin
+CAM_FW_SHA=70cbe88d075dc03938a94a897912409c5fdd56dc987b3db2a9a2a867bb2f5f99
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.
 # The kernel only accepts a manager APK with the official signing certificate, so the release APK is used, not a Play Store copy.
 REL_KSU=https://github.com/tiann/KernelSU/releases/download/v3.3.2
@@ -172,8 +176,8 @@ KSU_APK=KernelSU_v3.3.2_32767-release.apk;                  KSU_APK_SHA=6ec8cf9b
 KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0bd2db4b49dcc376bfed343f1a0116d047a8ec621ee782f5a5651c1
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
-REL_SWR=https://github.com/Stark869/project-dessert-x86/releases/download/v38
-SWR=dessert86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
+REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
+SWR=gbos86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
 # The Google build comes from lapis/BUILD (one place to change when moving to a new build: see porting.md)
 . lapis/BUILD; GOOGLE=$URL
 PARTS="system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a"
@@ -235,6 +239,7 @@ have_parts || NEED="$NEED\n  - Google's recovery image: $GOOGLE (7.7 GB, from dl
 [ -x kernel/out/busybox ] || NEED="$NEED\n  - busybox-static from Debian via docker (about 1 MB)"
 have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 [ -f usb/firmware/rtl_nic/rtl8168h-2.fw ] || NEED="$NEED\n  - $FW (70 MB, from this project's GitHub release)"
+[ -f usb/firmware/intel/ipu/ipu6_fw.bin ] || NEED="$NEED\n  - Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
@@ -261,13 +266,6 @@ else echo "Latitude 7320 cameras: off (DESSERT_IPU6_CAMERA_BRIDGE=0)."; fi
 
 FREE_KB=$(df -k . | awk 'NR==2{print $4}'); [ "$FREE_KB" -gt 36000000 ] || printf '\nWARNING: only %d GB free here; about 35 GB are needed.\n' $((FREE_KB / 1000000))
 [ $DRY = 1 ] && { echo "(dry run: nothing changed)"; exit 0; }
-(
-  CAMERA_CONFIG=$(mktemp)
-  trap 'rm -f "$CAMERA_CONFIG"' EXIT HUP INT TERM
-  python3 tools/extract_ikconfig.py usb/out/BOOTX64.EFI > "$CAMERA_CONFIG" ||
-    die "could not extract the current kernel config; rebuild it with kernel/build_kernel.sh"
-  sh tools/check_camera_payload.sh "$CAMERA_CONFIG" "$KREL" usb
-)
 if [ -n "$NEED" ] && [ $YES = 0 ]; then printf '\nContinue? [y/N] '; read -r a; case $a in y|Y|yes) ;; *) exit 1;; esac; fi
 
 if ! have_parts; then
@@ -315,6 +313,17 @@ if ! have_ksu; then
   fetch "$REL_KSU/$KSUD" "usb/ksu/ksud" "$KSUD_SHA"
   chmod 755 usb/ksu/ksud
 else say "    KernelSU manager + ksud: present"; fi
+if [ ! -f usb/firmware/intel/ipu/ipu6_fw.bin ]; then
+  fetch "$CAM_FW_URL" usb/firmware/intel/ipu/ipu6_fw.bin "$CAM_FW_SHA"
+else say "    IPU6 camera firmware: present"; fi
+# After the downloads: on a fresh checkout usb/modules and the IPU6 firmware only exist from here on.
+(
+  CAMERA_CONFIG=$(mktemp)
+  trap 'rm -f "$CAMERA_CONFIG"' EXIT HUP INT TERM
+  python3 tools/extract_ikconfig.py usb/out/BOOTX64.EFI > "$CAMERA_CONFIG" ||
+    die "could not extract the current kernel config; rebuild it with kernel/build_kernel.sh"
+  sh tools/check_camera_payload.sh "$CAMERA_CONFIG" "$KREL" usb
+)
 
 SENSOR_PAYLOAD=
 if [ -n "${DESSERT_SENSOR_BUILD_INPUTS:-}" ]; then
