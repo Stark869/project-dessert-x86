@@ -918,7 +918,7 @@ dessert_gpu_enable() {
 # dessert.cfg forces one (auto = vulkan only on a marked RADV). $1 = GPU_VK, $2 = the bound Vulkan driver file.
 dessert_gpu_ui() {
   case "${GPU_UI:-auto}" in gl|vulkan) echo "$GPU_UI"; return 0;; esac
-  if [ "$1" = radv ] && grep -q 'DESSERT_RADV_GFX_QUEUES=2' "$2" 2>/dev/null; then echo vulkan; else echo gl; fi
+  if [ "$1" = radv ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' "$2" 2>/dev/null; then echo vulkan; else echo gl; fi
 }
 # --- end software rendering ---
 

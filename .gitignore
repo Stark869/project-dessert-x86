@@ -71,6 +71,7 @@ __pycache__/
 /usb/patched/vulkan.swiftshader.so
 # RADV Android HAL (13 MB): built by tools/radv-android/build.sh, copied to usb/patched/ by hand
 /usb/patched/vulkan.radv.so
+/usb/patched/vulkan.radv.NOTICE.txt
 # hasvk Android HAL (22 MB, Intel Gen 7.5/8): VK=intel_hasvk tools/radv-android/build.sh, copied to usb/patched/ by hand
 /usb/patched/vulkan.hasvk.so
 

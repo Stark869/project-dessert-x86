@@ -178,6 +178,10 @@ KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0b
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
 SWR=gbos86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
+# RADV (Mesa's AMD Vulkan driver) as an Android Vulkan HAL (tools/radv-android/build.sh, patch_mesa.py at 624f4f0): on AMD laptops hook.sh
+# binds it instead of SwiftShader, so the GPU draws (GPU_VULKAN=swiftshader goes back). patched/vulkan.radv.NOTICE.txt: source and licence.
+REL_RADV=https://github.com/Stark869/project-dessert-x86/releases/download/radv-r1
+RADV=dessert86-radv-r1.tar.xz;                             RADV_SHA=12cc47d4dfa539e02383e51dc2715753b6bf1c7caf3b8a5fffa5eab6cb302393
 # The Google build comes from lapis/BUILD (one place to change when moving to a new build: see porting.md)
 . lapis/BUILD; GOOGLE=$URL
 PARTS="system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a"
@@ -196,6 +200,7 @@ have_mods() {
   }
 }
 have_swr() { [ -f usb/patched/vulkan.swiftshader.so ]; }
+have_radv() { [ -f usb/patched/vulkan.radv.so ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' usb/patched/vulkan.radv.so; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
 have_parts() {
   [ -f build/super.img ] && [ -f build/super.layout ] && return 0
@@ -241,6 +246,7 @@ have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 [ -f usb/firmware/rtl_nic/rtl8168h-2.fw ] || NEED="$NEED\n  - $FW (70 MB, from this project's GitHub release)"
 [ -f usb/firmware/intel/ipu/ipu6_fw.bin ] || NEED="$NEED\n  - Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
+have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
   printf 'This will download:%b\n' "$NEED"
@@ -306,6 +312,11 @@ if ! have_swr; then
   if ( fetch "$REL_SWR/$SWR" "build/dl/$SWR" "$SWR_SHA" ) && tar -xJf "build/dl/$SWR" -C usb; then :
   else printf '\nWARNING: no software GPU driver in this image; it will not render on AMD graphics (Intel laptops are unaffected).\n'; fi
 else say "    software GPU driver (SwiftShader): present"; fi
+if ! have_radv; then
+  # Only AMD laptops need it: a failed download is a warning (they fall back to SwiftShader, the CPU draws).
+  if ( fetch "$REL_RADV/$RADV" "build/dl/$RADV" "$RADV_SHA" ) && tar -xJf "build/dl/$RADV" -C usb; then :
+  else printf '\nWARNING: no AMD Vulkan driver (RADV) in this image; AMD laptops will draw on the CPU (SwiftShader).\n'; fi
+else say "    AMD Vulkan driver (RADV): present"; fi
 if ! have_ksu; then
   # KernelSU's userspace: the manager app (the kernel only accepts the official signature) and the daemon.
   mkdir -p usb/ksu
