@@ -2023,3 +2023,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   architecture, and that port already covers it. Ideas worth borrowing for x86 later (MIT tooling, GPL/Apache per file):
   a userspace IR face-unlock HAL (probe/face, AIDL IFace, Class 2) for the 7320's OV5678 RGB-IR front camera, and an early-boot
   rescue mode with SSH/USB-gadget ADB (probe/rescue) for laptops without a shell.
+- 2026-12-17 **Ports study (GitHub ports, gbOS86 issues, OpenBook, T2 Macs, Android x86).** Report in
+  `docs/ports-study-2026-12-17.md`. Most gbOS86 hardware bugs are already fixed here (virtual lid, keyboard backlight IDC,
+  PARTLABEL, X86_MSR). Open, ranked for gen 6+: brightness floor (0% = black panel), auto-rotation for every convertible
+  (sensor HAL is DMI-gated to the 7320), keyboard/touchpad wake from s2idle, OpenBook's lid guard (KEY_WAKEUP on resume),
+  QCA6174 BT HAL opcode patch (port to 17068098), 120 Hz default.
