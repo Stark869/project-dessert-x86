@@ -7,6 +7,7 @@ kernel/drivers/block/virtio_blk.ko
 kernel/drivers/block/zram/zram.ko
 kernel/drivers/bluetooth/btbcm.ko
 kernel/drivers/bluetooth/btintel.ko
+kernel/drivers/bluetooth/btmtk.ko
 kernel/drivers/bluetooth/btqca.ko
 kernel/drivers/bluetooth/btrtl.ko
 kernel/drivers/bluetooth/btsdio.ko
@@ -20,6 +21,7 @@ kernel/drivers/gpu/drm/drm_buddy.ko
 kernel/drivers/gpu/drm/display/drm_display_helper.ko
 kernel/drivers/gpu/drm/i915/i915.ko
 kernel/drivers/hid/hid-uclogic-test.ko
+kernel/drivers/hwmon/hwmon.ko
 kernel/drivers/i2c/algos/i2c-algo-bit.ko
 kernel/drivers/iio/test/iio-test-format.ko
 kernel/drivers/input/tests/input_test.ko
