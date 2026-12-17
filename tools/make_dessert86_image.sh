@@ -121,7 +121,7 @@ else
 fi
 # install.sh copies $G/refind to \EFI\dessert86\refind on a dual boot, next to Setup-Boot-Menu.bat.
 [ -d "$STAGE/dessert/refind" ] && cp -r "$STAGE/dessert/refind" "$G/"
-for d in firmware patched audio installer kmod modules surface ksu thermal display modem linux; do cp -R "$U/$d" "$G/$d"; done
+for d in firmware patched audio installer kmod modules surface ksu thermal display modem linux device; do cp -R "$U/$d" "$G/$d"; done
 # Stage0 screen reader (Speakup + espeakup, usb/a11y/, filled by tools/fetch_a11y_tools.sh): only used when booting the stick.
 [ -d "$U/a11y/bin" ] && cp -R "$U/a11y" "$G/a11y"
 # Bundled third-party APKs (usb/apps/*.apk, installed by hook.sh at boot_completed): optional.

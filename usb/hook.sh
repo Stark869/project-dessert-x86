@@ -1612,6 +1612,25 @@ fi
   else
     SURFACESTART="# dessert: no DMI-approved camera bridge or Surface sleep guard"
   fi
+  # IPU3 cameras (Skylake/Kaby Lake CIO2 8086:9d32; gbOS86 PR #45, Latitude 5290 2-in-1): the sensors give raw Bayer, so
+  # device/ipu3-webcam debayers and feeds v4l2loopback for Android's USB camera HAL. It replaces the Surface camera bridge there.
+  # The autorotate daemon (device/dessert-autorotate) only on the Latitude 5290 2-in-1, where it was tested.
+  CAMSTART="# dessert: no IPU3 camera receiver"; AUTOROTATESTART="# dessert: no autorotate daemon"; TABLETDIAGSTART=
+  for d in ${DESSERT_PCI:-/sys/bus/pci/devices}/*; do
+    [ "$(cat $d/vendor 2>/dev/null):$(cat $d/device 2>/dev/null)" = 0x8086:0x9d32 ] || continue
+    if [ "${CAMERA:-1}" != 0 ] && [ -x "$G/device/ipu3-webcam" ]; then
+      CAMSTART="start dessert_ipu3cam"
+      SURFACESTART=$(printf '%s\n' "$SURFACESTART" | sed '/^ *start dessert_camera$/d')
+      log "hook: IPU3 CIO2 found (${d##*/}): camera bridge dessert_ipu3cam queued"
+    fi
+    break
+  done
+  if [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/sys_vendor 2>/dev/null)" = "Dell Inc." ] &&
+     [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/product_name 2>/dev/null)" = "Latitude 5290 2-in-1" ] &&
+     [ "${AUTOROTATE:-tablet}" != 0 ] && [ -x "$G/device/dessert-autorotate" ]; then
+    AUTOROTATESTART="start dessert_autorotate"
+  fi
+  case "$CAMSTART$AUTOROTATESTART" in *start*) TABLETDIAGSTART="start dessert_tabletdiag" ;; esac
   # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
   # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
   DESSERT_IPTS_IDC_START=
@@ -1998,6 +2017,9 @@ $DESSERT_CAMERA_CAPTURE_START
     start dessert_talkback
     start dessert_iptsd
     $SURFACESTART
+    $CAMSTART
+    $AUTOROTATESTART
+    $TABLETDIAGSTART
     start dessert_wmsize
 $DESSERT_DEBUG_DIAGNOSTIC_START
     start dessert_ksu
@@ -2150,6 +2172,28 @@ service dessert_surface_laptop1_touch_idc /system/bin/sh -c "mkdir -p /data/syst
 service dessert_camera /system/bin/sh /postinstall/dessert/surface/surface-camera.sh $N
     user root
     group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# IPU3 camera bridge (Latitude 5290 2-in-1 and other Skylake/Kaby Lake IPU3 laptops), autorotate (5290 only), their diagnostics
+service dessert_ipu3cam /system/bin/sh /postinstall/dessert/device/ipu3-camera.sh $N
+    user root
+    group root camera
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+service dessert_autorotate /system/bin/sh /postinstall/dessert/device/autorotate.sh $N
+    user root
+    group root input
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+service dessert_tabletdiag /system/bin/sh -c "sleep 75; sh /postinstall/dessert/device/diag.sh $N"
+    user root
+    group root input camera
     seclabel u:r:shell:s0
     oneshot
     disabled

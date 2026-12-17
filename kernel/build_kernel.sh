@@ -76,6 +76,8 @@ python3 \$P/sdw_sl7.py /build/src > /dev/null
 python3 \$P/sdw_link_skip.py /build/src > /dev/null
 python3 \$P/upstream_fixes.py /build/src > /dev/null
 python3 /host/kernel/isa_emu_patch/camera_7320.py /build/src
+# Latitude 5290 2-in-1 cameras (gbOS86 PR #45): DMI-gated TPS68470/LPSS fixes, ov5670/ov8858/dw9714 sleep. After camera_7320.py.
+P=/host/kernel/dell5290_camera SRC=/build/src sh /host/kernel/dell5290_camera/apply.sh
 P=/host/kernel/kernelsu sh /host/kernel/kernelsu/apply.sh | tail -2
 P=/host/kernel/surface sh /host/kernel/surface/apply.sh
 P=/host/kernel/max98390 sh /host/kernel/max98390/apply.sh

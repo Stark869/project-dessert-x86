@@ -63,6 +63,7 @@ apply_once $P/sp8-ov13858-int3472.patch
 apply_once $P/sp8-ov5693-fix.patch
 
 python3 $P/sp8_int3472_discrete.py drivers/platform/x86/intel/int3472/discrete.c
+python3 $P/sp8_ipu_bridge.py drivers/media/pci/intel/ipu-bridge.c
 
 python3 - drivers/iommu/intel/iommu.c <<'EOF'
 import sys

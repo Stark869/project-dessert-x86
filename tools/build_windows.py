@@ -425,7 +425,7 @@ def stage_tree(usb, args, super_img, super_layout):
     cfg_default = G['dessert.cfg']
     G['dessert.cfg.default'] = cfg_default  # the tagged dessert.cfg as shipped, for the Updater app's boot options
     for d in ['firmware', 'patched', 'audio', 'installer', 'kmod', 'modules', 'surface', 'ksu', 'thermal', 'display', 'modem',
-              'linux']:
+              'linux', 'device']:
         p = os.path.join(usb, d)
         if not os.path.isdir(p):
             die('missing %s (tools/make_dessert86_image.sh needs it too)' % p)

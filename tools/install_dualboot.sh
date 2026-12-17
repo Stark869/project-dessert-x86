@@ -261,7 +261,7 @@ for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch
   [ -f "$U/$f" ] && cp "$U/$f" "$MNT_SYS/dessert/$f"
 done
 
-for d in firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem linux; do
+for d in firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem linux device; do
   [ -d "$U/$d" ] && { mkdir -p "$MNT_SYS/dessert/$d"; cp -R "$U/$d/." "$MNT_SYS/dessert/$d/"; }
 done
 # Latitude 7320 sensor sub-HAL built by build.sh (DESSERT_SENSOR_PAYLOAD), as tools/make_dessert86_image.sh stages it.
