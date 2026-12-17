@@ -1955,3 +1955,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Fix: `fp_name_parse` also reads `GBOS-` names, flagged legacy, never as this /data's, so the install deletes them
   (FP_DELETE_REPLACED) and the enroll restarts. usb/dessert_fp rebuilt. On the laptop, look in fingerprint.txt for
   `sensor template GBOS-97177351-u10-3b2b9ef7: from an earlier /data` and a finished enroll.
+- 2026-12-17 **Update 202612170756 published: automatic error reports switched on** (set 465fcc0d…, commit a1c71fa, full 884 MB,
+  delta 1.4 MB covering 202612151726/161156/170746). Only change: Dessert Toolbox rebuilt with the Dessert key (cert 7649b843…)
+  from a1c71fa, with the relay address built in (PR #37); the APK is not in git, the publisher takes it from
+  build/dessert-tree/dessert. Changelog posted in Discord #changelogs. Not checked on the laptop yet: after the update the
+  Toolbox should show "Send error reports automatically?"; once accepted, a failed boot should show up as an issue in
+  Stark869/dessert-reports (`tools/fetch_reports.sh` opens it).
