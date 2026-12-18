@@ -2440,3 +2440,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Single-module rebuild for kernel #90: `ipu-bridge.ko`, `ipu3-cio2.ko`, `intel_skl_int3472_tps68470.ko`, in `build/dessert-tree`.
   - *Open:* the laptop's card byte; whether the standard pins apply (+0x4a4 above); picture quality; whether the PMIC keeps its settings
     over sleep (the 5290 needs them replayed, this model has no replay yet).
+- 2026-12-18 **Update 202612182024 published: HP Elite x2 1012 G2 back camera (PR #92), not on the laptop yet.** Set 3751fd25…, commit f2bd863.
+  Against 202612181942 only these differ: `ipu-bridge.ko`, `ipu3-cio2.ko`, `intel_skl_int3472_tps68470.ko`, `dessert-build-id`,
+  `device/ipu3-webcam`, `hwdetect.sh`, `dessert.cfg.default`. In the next report from the HP look in kmsg for `CLDB`, `Rear camera INT3477:00`
+  and `Detected OV8858`. If the front camera stopped working: `CAMERA_REAR=0`.
+  - *Trap:* write the output of `module_build_id.sh` outside the module directory. A temporary file inside it is hashed too, and the release
+    guard then refuses the set ("was not built with this kernel image").
