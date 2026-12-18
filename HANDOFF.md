@@ -2309,3 +2309,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   and `ov5670` is bound without a chip-id error (its probe reads the id when the device is in D0). It has no video node only because
   ipu3-cio2 waits for all 3 sensors, and INT3477/INT347E never appear without the PMIC. Next: a DMI-gated skip of those two in
   ipu-bridge (no voltages involved), kernel build, test the front camera. Streaming is not proven yet.
+- 2026-12-18 **HP Elite x2 1012 G2 front camera: ipu-bridge leaves out INT3477 and INT347E on that model** (`kernel/ipu_bridge_skip.py`, exact
+  DMI match, run by build_kernel.sh), so ipu3-cio2 stops waiting for the two sensors without PMIC board data. Only `ipu-bridge.ko` changes: it
+  was rebuilt alone for kernel #90 (same signing key, same export CRCs; strip + sign reproduced the shipped module byte for byte first) and
+  waits, with its dessert-build-id, in `build/hp-cam-ko/` for the next update's tree. Test: `kernel/ipu_bridge_test/run_bridge_qemu.py`
+  (fake ACPI sensors under kernel #90: 1 of 3 connected on the G2, 3 of 3 on a G1 and a 5290; the old module fails the G2 case).
+  Not tested on the laptop: whether the OV5670 streams. Trap: a single-module `make .../x.ko` overwrites `Module.symvers` with a partial one and
+  deletes `modules.order` in the build volume: save and restore both (modroot_all's modules.order converts back).
