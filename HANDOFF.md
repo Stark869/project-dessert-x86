@@ -2293,3 +2293,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Update 202612181538 published: IPU3 ACPI table capture** (set 87ffe750…, commit 03412c3 = PR #73 on top of
   202612180936). Only device/ipu3-camera.sh and dessert.cfg.default differ from 0936; full 815 MB, delta 61 MB (covers
   0838/0922/0936). Feed checked live. Next: Jayhits (HP Elite x2 1012 G2) updates and sends a Toolbox report with acpi-*.txt.
+- 2026-12-18 **Google Apps Lab "isn't available for this account or device" on the 7320 (boot 14, first boot of 202612181538): a
+  temporary timeout, not a Dessert block.** Read from Google's APK (com.google.android.desktop.lion 104678375, dl.google.com): the
+  app asks Play services whether the account has `service_usm` (supervised) or `service_HOSTED` (managed), with a 5 s limit; a
+  timeout is stored as ACCOUNT_CHECK_FAILED, which shows that text and logs `LH_ENABLEMENT state=hub_only`. The next good check
+  logs `state=enabled`. Boot 14: opened 16:33:16, IAuthManagerService calls took 13.4-14.2 s, hub_only 16:33:29, enabled 16:33:32.
+  The Phenotype line `enabled=false` is the same on boots where the app works (the APK turns itself on by default). Disk load fits: "Long
+  db operation" lines 250/170/205 on the update boots 9/11/14 (first try, /data through the checkpoint) against 5 on boot 12;
+  which part of an update boot causes it was not measured. Nothing to fix: wait a minute after an update, or reopen the app.
