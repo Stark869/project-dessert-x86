@@ -2226,3 +2226,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Sensor`; logcat has no "Unexpected number of channels"/"Cannot set sampling frequency" for magn_3d; kmsg
     `sensor features declared (... compass)`; a compass app points north (after a figure-eight).
 - 2026-12-18 Changelog for update 202612180838 posted in Discord #changelogs.
+- 2026-12-18 **The other gaps from 7320 boot 11 checked: nothing to fix.** *Thunderbolt:* the NHI 00:0d.2 is bound (absent from
+  hwdetect.txt's "pci devices without a driver"); hw.txt's PCI driver column is taken in stage0 before modules load, so it is
+  empty for most devices. Unbound for good reason: 00:00.0 host bridge, 08.0 GNA (no upstream driver), 14.2 shared SRAM, 1f.0 LPC,
+  1f.5 SPI flash. *IVideoChatManager / ISnapshot "Waited one second":* both are published by system_server
+  (DesktopVideoChatManager, SnapshotSystemService); early clients wait 2-5 s at boot and then connect. *PowerHintSessions not
+  supported:* Google's powerhint.json (and the fatcat variants) carry no ADPF config, so no hint sessions on their desktop builds
+  either; adding one would be CPU tuning on Google's power HAL, not done. *intel_tcc_cooling:* loads, then "TCC Offset locked" (BIOS
+  lock), nothing to do. *Health Connect "not supported on this device":* the healthfitness apex and controller are present; the
+  cause was not confirmed (probably the service's device-type check on a PC); little use on a laptop, left alone.
