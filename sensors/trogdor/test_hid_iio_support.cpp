@@ -30,6 +30,9 @@ using android::hardware::sensors::V2_1::subhal::implementation::validHidAxisMapp
 using android::hardware::sensors::V2_1::subhal::implementation::valid_hid_scan_layout;
 using android::hardware::sensors::V2_1::subhal::implementation::find_light_sensor;
 using android::hardware::sensors::V2_1::subhal::implementation::hidSamplingFrequencyAttribute;
+using android::hardware::sensors::V2_1::subhal::implementation::hidOnlySamplingFrequencyAttribute;
+using android::hardware::sensors::V2_1::subhal::implementation::hidScanChannelWanted;
+using android::hardware::sensors::V2_1::subhal::implementation::kProvisionalMagnFullScaleMicroTesla;
 using android::hardware::sensors::V2_1::subhal::implementation::illuminanceChanged;
 using android::hardware::sensors::V2_1::subhal::implementation::illuminanceLux;
 using android::hardware::sensors::V2_1::subhal::implementation::kProvisionalGyroFullScaleRadPerSec;
@@ -61,6 +64,7 @@ int main() {
 
     assert(isHidMotionSensor("accel_3d"));
     assert(isHidMotionSensor("gyro_3d"));
+    assert(isHidMotionSensor("magn_3d"));
     assert(!isHidMotionSensor("cros-ec-accel"));
     assert(!isHidMotionSensor("accel_3d_extra"));
     assert(isLatitude7320Dmi("Dell Inc.", "Latitude 7320 Detachable", "0TNW0H"));
@@ -76,6 +80,19 @@ int main() {
     assert(gyroMapping.xMap == 0 && gyroMapping.yMap == 1 && gyroMapping.zMap == 2);
     assert(!gyroMapping.xNegate && !gyroMapping.yNegate && !gyroMapping.zNegate);
     assert(latitude7320ProvisionalAxisMapping("accel_3d").xNegate);
+    // Magnetometer: same axes, no sign convention (like the gyroscope).
+    const auto magnMapping = latitude7320ProvisionalAxisMapping("magn_3d");
+    assert(magnMapping.xMap == 0 && magnMapping.yMap == 1 && magnMapping.zMap == 2);
+    assert(!magnMapping.xNegate && !magnMapping.yNegate && !magnMapping.zNegate);
+    assert(std::string(hidSamplingFrequencyAttribute("magn_3d")) == "in_magn_sampling_frequency");
+    assert(std::string(hidOnlySamplingFrequencyAttribute("magn_3d")) == "in_magn_sampling_frequency");
+    assert(hidOnlySamplingFrequencyAttribute("accel_3d") == nullptr);
+    assert(hidScanChannelWanted("magn_3d", "in_magn_x") && hidScanChannelWanted("magn_3d", "in_magn_z"));
+    assert(hidScanChannelWanted("magn_3d", "in_timestamp"));
+    assert(!hidScanChannelWanted("magn_3d", "in_rot_from_north_magnetic_tilt_comp"));
+    assert(!hidScanChannelWanted("magn_3d", "in_magn_w") && !hidScanChannelWanted("magn_3d", "in_magn_xx"));
+    assert(hidScanChannelWanted("accel_3d", "in_accel_y") && !hidScanChannelWanted("accel_3d", "in_anglvel_y"));
+    assert(hidScanChannelWanted("cros-ec-accel", "anything"));
     assert(std::string(hidSamplingFrequencyAttribute("gyro_3d")) == "in_anglvel_sampling_frequency");
     assert(std::string(hidSamplingFrequencyAttribute("accel_3d")) == "in_accel_sampling_frequency");
     // Light: lux = (raw + offset) * scale, clamped at 0; reports past both 1 lux and 2%.
@@ -256,6 +273,62 @@ int main() {
     const double gyroFullScale = gyros[0].max_range * static_cast<double>(gyros[0].scale);
     assert(gyroFullScale > kProvisionalGyroFullScaleRadPerSec * 0.999 &&
            gyroFullScale < kProvisionalGyroFullScaleRadPerSec * 1.001);
+
+    // Latitude 7320 magn_3d (boot 2026-12-18): gauss scale 0.000001 -> microtesla, not in_rot_scale;
+    // only x, y, z and the timestamp enabled (the heading channel at index 3 is root-owned);
+    // only in_magn_sampling_frequency written.
+    const auto magnRoot = root / "latitude7320magn";
+    fs::create_directory(magnRoot);
+    auto magn = magnRoot / "iio:device4";
+    fs::create_directory(magn);
+    std::ofstream(magn / "name") << "magn_3d\n";
+    std::ofstream(magn / "in_rot_scale") << "1.000000000\n";
+    std::ofstream(magn / "in_magn_scale") << "0.000001000\n";
+    std::ofstream(magn / "in_magn_offset") << "0\n";
+    std::ofstream(magn / "in_magn_sampling_frequency") << "10.000000\n";
+    fs::create_symlink("/dev/full", magn / "in_rot_sampling_frequency");
+    std::vector<iio_device_data> magns;
+    assert(load_iio_devices(magnRoot.string(), &magns,
+                            [](iio_device_data* sensor) { return isHidMotionSensor(sensor->name); },
+                            true) == 0);
+    assert(magns.size() == 1 && magns[0].name == "magn_3d");
+    assert(magns[0].provisional_latitude7320_profile);
+    assert(magns[0].scale > 0.0000999f && magns[0].scale < 0.0001001f);
+    assert(magns[0].sampling_freq_avl.size() == 1 && magns[0].sampling_freq_avl[0] == 10.0);
+    const double uT = scale_iio_value(magns[0], 590888);
+    assert(uT > 59.08 && uT < 59.10);
+    const double magnFullScale = magns[0].max_range * static_cast<double>(magns[0].scale);
+    assert(magnFullScale > kProvisionalMagnFullScaleMicroTesla * 0.999 &&
+           magnFullScale < kProvisionalMagnFullScaleMicroTesla * 1.001);
+    const auto magnScan = magn / "scan_elements";
+    fs::create_directory(magnScan);
+    const char* magnChannels[] = {"in_magn_x", "in_magn_y", "in_magn_z",
+                                  "in_rot_from_north_magnetic_tilt_comp", "in_timestamp"};
+    for (int i = 0; i < 5; ++i) {
+        const std::string name = magnChannels[i];
+        if (i == 3) fs::create_symlink("/dev/full", magnScan / (name + "_en"));
+        else std::ofstream(magnScan / (name + "_en")) << "0\n";
+        std::ofstream(magnScan / (name + "_index")) << i << '\n';
+        std::ofstream(magnScan / (name + "_type")) << (i == 4 ? "le:s64/64>>0" : "le:s32/32>>0") << '\n';
+    }
+    assert(scan_elements(magn.string(), &magns[0]) == 0);
+    assert(magns[0].channelInfo.size() == 4);
+    assert(magns[0].channelInfo[3].name == "in_timestamp" && magns[0].channelInfo[3].index == 4);
+    assert(valid_hid_scan_layout(magns[0]));
+    {
+        std::ifstream en(magnScan / "in_magn_y_en");
+        int v = 0;
+        en >> v;
+        assert(v == 1);
+    }
+    iio_device_data badMagn = magns[0];
+    badMagn.channelInfo[3].index = 2;
+    assert(!valid_hid_scan_layout(badMagn));
+    badMagn = magns[0];
+    badMagn.name = "accel_3d";
+    assert(!valid_hid_scan_layout(badMagn));
+    assert(set_sampling_frequency(magn.string(), 10, "in_magn_sampling_frequency") == 0);
+    assert(set_sampling_frequency(magn.string(), 10) < 0);
 
     // Light sensor discovery: first "als" (numeric order) with a raw value and a positive scale.
     const auto lightRoot = root / "light";

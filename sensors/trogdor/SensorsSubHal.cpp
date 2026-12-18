@@ -92,6 +92,7 @@ static bool isSensorSupported(iio_device_data* sensor) {
             SENSOR_SUPPORTED("cros-ec-gyro", SensorType::GYROSCOPE),
             SENSOR_SUPPORTED("accel_3d", SensorType::ACCELEROMETER),
             SENSOR_SUPPORTED("gyro_3d", SensorType::GYROSCOPE),
+            SENSOR_SUPPORTED("magn_3d", SensorType::MAGNETIC_FIELD),
     };
 #undef SENSOR_SUPPORTED
 

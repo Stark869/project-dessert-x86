@@ -63,6 +63,9 @@ SensorBase::SensorBase(int32_t sensorHandle, ISensorsEventCallback* callback, Se
         case SensorType::GYROSCOPE:
             mSensorInfo.typeAsString = SENSOR_STRING_TYPE_GYROSCOPE;
             break;
+        case SensorType::MAGNETIC_FIELD:
+            mSensorInfo.typeAsString = SENSOR_STRING_TYPE_MAGNETIC_FIELD;
+            break;
         case SensorType::LIGHT:
             mSensorInfo.typeAsString = SENSOR_STRING_TYPE_LIGHT;
             break;
@@ -118,7 +121,8 @@ Result HWSensorBase::batch(int64_t samplingPeriodNs) {
                     sampling_frequency = 200.0;
                 }
             }
-            if (set_sampling_frequency(mIioData.sysfspath, sampling_frequency) != 0) {
+            if (set_sampling_frequency(mIioData.sysfspath, sampling_frequency,
+                                       hidOnlySamplingFrequencyAttribute(mIioData.name)) != 0) {
                 ALOGE("Cannot set sampling frequency for %s", mIioData.name.c_str());
                 return Result::INVALID_OPERATION;
             }
@@ -171,7 +175,8 @@ Result HWSensorBase::activate(bool enable) {
                     sampling_frequency = 200.0;
                 }
             }
-            if (set_sampling_frequency(mIioData.sysfspath, sampling_frequency) != 0) {
+            if (set_sampling_frequency(mIioData.sysfspath, sampling_frequency,
+                                       hidOnlySamplingFrequencyAttribute(mIioData.name)) != 0) {
                 ALOGE("Cannot set sampling frequency for %s", mIioData.name.c_str());
                 if (enable_sensor(mIioData.sysfspath, false) != 0)
                     ALOGE("Cannot disable IIO buffer after activation failure for %s",
@@ -261,7 +266,8 @@ bool HWSensorBase::processScanData(const uint8_t* data, Event* evt) {
         }
         unsigned int chanIdx = mIioData.channelInfo[i].index;
 
-        if (chanIdx == mIioData.channelInfo.size() - 1) {
+        if (mIioData.channelInfo[i].name == "in_timestamp" ||
+            chanIdx == mIioData.channelInfo.size() - 1) {
             int64_t ts = 0;
             memcpy(&ts, data + offset, sizeof(ts));
             if (!iioTimestampToBoottime(ts, &evt->timestamp)) {
@@ -282,7 +288,11 @@ bool HWSensorBase::processScanData(const uint8_t* data, Event* evt) {
     evt->u.vec3.x = getChannelData(channelData, mXMap, mXNegate);
     evt->u.vec3.y = getChannelData(channelData, mYMap, mYNegate);
     evt->u.vec3.z = getChannelData(channelData, mZMap, mZNegate);
-    evt->u.vec3.status = SensorStatus::ACCURACY_HIGH;
+    /* The sensor hub calibrates the magnetometer itself but says nothing about how well:
+     * MEDIUM, so compass apps neither trust it blindly nor nag for calibration at once. */
+    evt->u.vec3.status = mSensorInfo.type == SensorType::MAGNETIC_FIELD
+                                 ? SensorStatus::ACCURACY_MEDIUM
+                                 : SensorStatus::ACCURACY_HIGH;
     return true;
 }
 
@@ -460,6 +470,7 @@ static status_t checkIIOData(const struct iio_device_data& iio_data) {
     if (isHidMotionSensor(iio_data.name) && !valid_hid_scan_layout(iio_data)) return BAD_VALUE;
     status_t ret = OK;
     for (auto i = 0u; i < iio_data.channelInfo.size(); i++) {
+        if (iio_data.channelInfo[i].name == "in_timestamp") continue;
         if (iio_data.channelInfo[i].index > NUM_OF_DATA_CHANNELS) return BAD_VALUE;
     }
     return ret;
