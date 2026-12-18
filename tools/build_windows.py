@@ -496,6 +496,17 @@ def stage_tree(usb, args, super_img, super_layout):
     if fixed:
         print('   line endings: %d text files converted back to LF (git checked them out with CRLF), e.g. %s'
               % (len(fixed), fixed[0]))
+    # Secure Boot (docs/secure-boot.md): Fedora's Microsoft-signed shim starts the kernel (grubx64.efi), as make_dessert86_image.sh does.
+    sbd = os.path.join(usb, 'secureboot')
+    if not os.path.isfile(os.path.join(sbd, 'shimx64.efi')):
+        sbd = os.path.join(ROOT, 'usb', 'secureboot')
+    sbf = [os.path.join(sbd, f) for f in ('shimx64.efi', 'mmx64.efi', 'DESSERT_MOK.cer')]
+    if os.environ.get('SECURE_BOOT_STICK', '1') == '1' and all(os.path.isfile(f) for f in sbf):
+        G['secureboot'] = {os.path.basename(f): imgfs.FileSource(f) for f in sbf}
+        boot = {'BOOTX64.EFI': imgfs.FileSource(sbf[0]), 'grubx64.efi': imgfs.FileSource(efi),
+                'mmx64.efi': imgfs.FileSource(sbf[1]), 'DESSERT_MOK.cer': imgfs.FileSource(sbf[2])}
+        print('   Secure Boot: shim 16.1 -> grubx64.efi (kernel) on the EFI partition')
+        return {'EFI': {'BOOT': boot}, 'DESSERT_MOK.cer': imgfs.FileSource(sbf[2])}, top
     return {'EFI': {'BOOT': {'BOOTX64.EFI': imgfs.FileSource(efi)}}}, top
 
 

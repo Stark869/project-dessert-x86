@@ -87,9 +87,26 @@ fi
 
 # 2. Everything else stage0/hook/install expect on the stick
 echo "== assembling files ($BUILD_TYPE mode)"
-cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
-cp "$U/out/BOOTX64.EFI" "$STAGE/dessert/EFI/BOOT/BOOTX64.EFI"
+# Secure Boot (docs/secure-boot.md): the stick's EFI partition boots Fedora's Microsoft-signed shim as EFI/BOOT/BOOTX64.EFI, and shim
+# starts the kernel (grubx64.efi, signed with the Dessert MOK) after checking it; with Secure Boot off shim just starts it. mmx64.efi
+# is MokManager, where the owner enrols DESSERT_MOK.cer once. The DESSERT copy of the kernel stays BOOTX64.EFI. SECURE_BOOT_STICK=0:
+# the kernel alone, as before.
+SBD=$U/secureboot; [ -f "$SBD/shimx64.efi" ] || SBD=$ROOT/usb/secureboot
 G="$STAGE/dessert/dessert"
+if [ "${SECURE_BOOT_STICK:-1}" = 1 ] && [ -f "$SBD/shimx64.efi" ] && [ -f "$SBD/mmx64.efi" ] && [ -f "$SBD/DESSERT_MOK.cer" ]; then
+  sh "$ROOT/tools/secureboot/sign_kernel.sh" --check "$U/out/BOOTX64.EFI" \
+    || echo "WARNING: the kernel is not signed with the Dessert MOK: this stick starts only with Secure Boot off" >&2
+  cp "$SBD/shimx64.efi" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
+  cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/grubx64.efi"
+  cp "$SBD/mmx64.efi" "$SBD/DESSERT_MOK.cer" "$STAGE/efi/EFI/BOOT/"
+  cp "$SBD/DESSERT_MOK.cer" "$STAGE/efi/"
+  # install.sh lays the same chain on the internal EFI partition when Secure Boot is on
+  mkdir -p "$G/secureboot"; cp "$SBD/shimx64.efi" "$SBD/mmx64.efi" "$SBD/DESSERT_MOK.cer" "$G/secureboot/"
+  echo "   Secure Boot: shim 16.1 -> grubx64.efi (kernel) on the EFI partition"
+else
+  cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
+fi
+cp "$U/out/BOOTX64.EFI" "$STAGE/dessert/EFI/BOOT/BOOTX64.EFI"
 for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat dessert_thermal_hal; do
   [ -f "$U/$f" ] && cp "$U/$f" "$G/$f"
 done

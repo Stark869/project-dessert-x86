@@ -90,6 +90,10 @@ cp /build/out/.config.new /build/out/.config
 /build/src/scripts/config --file /build/out/.config \\
   --set-str CMDLINE "\$(cat /host/kernel/isa_emu_patch/generic_cmdline.txt)" \\
   --set-str INITRAMFS_SOURCE ""
+# Secure Boot (docs/secure-boot.md): the EFI stub carries a .sbat section, without which shim 16 refuses the kernel before it looks at
+# the signature. The file is copied into the build volume so later incremental builds (isa_emu_patch/build.sh) still find it.
+cp /host/kernel/sbat.csv /build/out/dessert-sbat.csv
+/build/src/scripts/config --file /build/out/.config --set-str EFI_SBAT_FILE /build/out/dessert-sbat.csv
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null 2> /tmp/olddefconfig.err || { cat /tmp/olddefconfig.err >&2; exit 1; }
 cat /tmp/olddefconfig.err >&2
 # A request the kernel refuses ("symbol value 'm' invalid for X": an on/off option asked for as a module) silently leaves X off:
@@ -124,8 +128,6 @@ rm -f /host/usb/modules/lib/modules/*/build
 # usb/hwdetect.sh binds dessert/modules/lib/modules/\$(uname -r): the directory name has to be the running kernel's release.
 rel=\$(cat /build/out/include/config/kernel.release)
 [ -f /host/usb/modules/lib/modules/\$rel/modules.dep ] || { echo "module tree is not usb/modules/lib/modules/\$rel" >&2; exit 1; }
-# Include the kernel and actual module tree so added or changed modules trigger deployment.
-sh /host/kernel/module_build_id.sh /host/usb/out/BOOTX64.EFI /host/usb/modules/lib/modules/\$rel > /host/usb/modules/lib/modules/\$rel/dessert-build-id
 # the files were written by root in the container: give them back to the user
 chown -R $(id -u):$(id -g) /host/usb/modules /host/usb/kmod /host/usb/out/BOOTX64.EFI
 for m in btusb btintel btrtl; do
@@ -133,6 +135,13 @@ for m in btusb btintel btrtl; do
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
 EOF
+# 5b. Sign the kernel with the project's Secure Boot key (MOK) when this machine has it; the signed file is the one that ships (images,
+# updates), so the module build ID below is taken from it. Without the key the kernel stays unsigned and boots with Secure Boot off.
+_sr=0; sh "$ROOT/tools/secureboot/sign_kernel.sh" "$ROOT/usb/out/BOOTX64.EFI" || _sr=$?
+case $_sr in 0|3) ;; *) echo "ERROR: signing the kernel failed (tools/secureboot/sign_kernel.sh)" >&2; exit 1;; esac
+# Include the kernel and actual module tree so added or changed modules trigger deployment.
+_rel=$(basename "$(dirname "$(ls "$ROOT"/usb/modules/lib/modules/*/modules.dep | head -n 1)")")
+sh "$ROOT/kernel/module_build_id.sh" "$ROOT/usb/out/BOOTX64.EFI" "$ROOT/usb/modules/lib/modules/$_rel" > "$ROOT/usb/modules/lib/modules/$_rel/dessert-build-id"
 # 6. Every out-of-tree module in usb/kmod is tied to this exact build (vermagic, symbol CRCs, the PSYS .kernel stamp the camera
 # script reads): rebuild them all, check their CRCs against Module.symvers and record that in usb/kmod/kmod.kernel. Kernel #76
 # shipped with a stale PSYS stamp (Intel camera HAL off) and #78 first came out with #76's v4l2loopback/volume-key/modem modules.

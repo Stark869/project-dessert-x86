@@ -121,7 +121,41 @@ function Set-BootEntry($label, $path, $esp, $sector) {
     return $n
 }
 
+# The EFI system partition Windows started from (the system one, else one on the Windows disk, else any).
+function Get-Esp {
+    $espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+    $esps = @(Get-Partition | Where-Object { $_.GptType -eq $espType })
+    $sysDisk = (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
+    @($esps | Where-Object { $_.IsSystem }) + @($esps | Where-Object { $_.DiskNumber -eq $sysDisk }) + $esps | Select-Object -First 1
+}
+
 if ($env:DESSERT_BOOTMENU_TEST) { return }
+
+# Secure Boot on (docs/secure-boot.md): the firmware refuses rEFInd (it is not signed), so it is not put first. Project Dessert x86
+# boots through its own entry instead: \EFI\dessert86\BOOTX64.EFI is the Microsoft-signed shim there, which starts the kernel. Pick it
+# in the firmware's boot menu (F12 on Dell) or with Restart-to-Dessert86.bat; Windows stays the default.
+$secureBoot = $false
+try { $secureBoot = [bool](Confirm-SecureBootUEFI) } catch { }
+if ($secureBoot) {
+    Write-Host ''
+    Write-Host 'Secure Boot is on: rEFInd cannot start (it is not signed), so the startup menu is not changed.'
+    if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
+    $esp = Get-Esp
+    if (-not $esp) { Write-Host 'FAILED: no EFI system partition found.'; exit 1 }
+    $gbNum = Set-BootEntry $gbLabel $kernel $esp ((Get-Disk -Number $esp.DiskNumber).LogicalSectorSize)
+    $orderBytes = [GbUefi]::Get('BootOrder')
+    $order = New-Object Collections.Generic.List[uint16]
+    if ($orderBytes) { for ($i = 0; $i + 1 -lt $orderBytes.Length; $i += 2) { $order.Add([BitConverter]::ToUInt16($orderBytes, $i)) } }
+    if (-not $order.Contains([uint16]$gbNum)) {
+        $order.Add([uint16]$gbNum)
+        $b = New-Object byte[] ($order.Count * 2)
+        for ($i = 0; $i -lt $order.Count; $i++) { [BitConverter]::GetBytes($order[$i]).CopyTo($b, $i * 2) }
+        [GbUefi]::Set('BootOrder', $b)
+    }
+    Write-Host ('Done. Start Project Dessert x86 from the firmware boot menu ("{0}", Boot{1:X4}) or with Restart-to-Dessert86.bat.' -f $gbLabel, $gbNum)
+    Write-Host 'Windows stays the default. The first start asks you to enrol the Project Dessert x86 key once (docs/secure-boot.md).'
+    exit 0
+}
 
 Write-Host ''
 Write-Host 'Setting up the rEFInd startup menu (Windows + Project Dessert x86)...'
@@ -153,10 +187,7 @@ try {
 
 # 2. UEFI boot entries: rEFInd first, Project Dessert x86 present (F12).
 if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
-$espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-$esps = @(Get-Partition | Where-Object { $_.GptType -eq $espType })
-$sysDisk = (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
-$esp = @($esps | Where-Object { $_.IsSystem }) + @($esps | Where-Object { $_.DiskNumber -eq $sysDisk }) + $esps | Select-Object -First 1
+$esp = Get-Esp
 if (-not $esp) { Write-Host 'FAILED: no EFI system partition found.'; exit 1 }
 $sector = (Get-Disk -Number $esp.DiskNumber).LogicalSectorSize
 $gbNum = Set-BootEntry $gbLabel $kernel $esp $sector

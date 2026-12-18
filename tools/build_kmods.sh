@@ -33,7 +33,10 @@ fi
 # The kernel this volume built, and its exports.
 docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/out/Module.symvers > "$T/symvers" || die "no Module.symvers in the volume"
 docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/out/arch/x86/boot/bzImage > "$T/bz" || die "no bzImage in the volume"
-cmp -s "$T/bz" "$ROOT/usb/out/BOOTX64.EFI" || die "usb/out/BOOTX64.EFI is not the volume's kernel: copy the build first (kernel/build_kernel.sh)"
+# usb/out/BOOTX64.EFI may be signed for Secure Boot (tools/secureboot/sign_kernel.sh): compare it without the signature.
+cmp -s "$T/bz" "$ROOT/usb/out/BOOTX64.EFI" \
+  || [ "$(python3 -I "$ROOT/tools/secureboot/pe_unsigned.py" "$T/bz" | cut -d' ' -f1)" = "$(python3 -I "$ROOT/tools/secureboot/pe_unsigned.py" "$ROOT/usb/out/BOOTX64.EFI" | cut -d' ' -f1)" ] \
+  || die "usb/out/BOOTX64.EFI is not the volume's kernel: copy the build first (kernel/build_kernel.sh)"
 _o=$(od -An -tu2 -j 526 -N 2 "$T/bz" | tr -d ' ')
 VER=$(dd if="$T/bz" bs=1 skip=$((_o + 512)) count=200 2>/dev/null | tr '\0' '\n' | head -n 1)
 WANT="${VER%% *} $(echo "$VER" | sed -n 's/.*\(#[0-9][0-9]*\).*/\1/p')"

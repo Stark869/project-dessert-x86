@@ -24,7 +24,10 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
   `dessert/logs/boot-N/nvme-logs/` on the stick. Then plug the stick into the Mac.
 - Deploy = `tools/deploy_stick.sh` (copies only changed files, verifies after a remount, ejects the right disk: seconds), then the user boots the stick and picks **1**.
   The updater skips the unchanged big items (system image, firmware, modules; `UPDATE_FULL=1` in dessert.cfg forces everything), so an Update is about a minute, and it saves the previous boots' logs first: one stick boot both reads the last test and applies the next change (no separate "save logs" boot). Kernel changes go to
-  **both** `/Volumes/EFI/EFI/BOOT/BOOTX64.EFI` (what the firmware boots) and `DESSERT/EFI/BOOT/`.
+  **both** the stick's EFI partition and `DESSERT/EFI/BOOT/BOOTX64.EFI`. On the EFI partition the kernel is `EFI/BOOT/grubx64.efi` when
+  `EFI/BOOT/BOOTX64.EFI` is shim (sticks since kernel #88, docs/secure-boot.md): never copy the kernel over shim there.
+- **Kernels are signed for Secure Boot** by `kernel/build_kernel.sh` with the project MOK in `~/.config/dessert86/secureboot/` (never in
+  the repo; back it up: a lost key means every Secure Boot laptop enrols a new one). `tools/secureboot/sign_kernel.sh --check` tells.
 - On a stick that holds a published update set (`dessert/system.manifest`, e.g. the persistent lab stick) `deploy_stick.sh` refuses and lists
   what differs: ship the change as an update (`tools/publish_system_update.sh`, bundle into `dessert/update.inbox`) or pass `--over-set`.
 - The stick mounts on macOS as `/Volumes/EFI` and `/Volumes/DESSERT`; the disk number changes. Eject with

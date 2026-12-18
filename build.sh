@@ -161,8 +161,8 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k86   # r10 = usb/modules of kernel #86 (6.18.21-dessert-whl)
-MODS=dessert86-modules-6.18.21-dessert-whl-r10.tar.xz;            MODS_SHA=7522899aea8015614f441a6f6d6c4046e5d174c75df19d03776abf2817bb4ca1
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k88   # r11 = usb/modules of kernel #88 (6.18.21-dessert-whl)
+MODS=dessert86-modules-6.18.21-dessert-whl-r11.tar.xz;            MODS_SHA=d6e81f19e310fd60668f608ca678495b6d1191c8b1ae3d8a5dc6e74146c066e4
 # Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
 # the earlier upstream file (sha256 unchanged).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
