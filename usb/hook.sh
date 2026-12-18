@@ -2640,6 +2640,21 @@ dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) say
   return 0
 }
 
+# powertool's SoC slider (tested by tools/test_power.sh): its rc runs powertool at every slider move, and powertool writes
+# platform-profile-0, which without Intel's slider is the laptop's own firmware profile (see dessert_soc_slider in optimize.sh).
+dessert_powertool_rc() { # SRC_RC OUT_RC: the rc with that one action sent through optimize.sh
+  sed 's#^\( *exec_background\) .*/vendor/bin/powertool set-soc-slider \(\${vendor\.powerhal\.socslider}\) *$#\1 u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/optimize.sh slider \2#' "$1" > "$2" 2>/dev/null
+  grep -q 'optimize\.sh slider' "$2" && ! grep -q 'powertool set-soc-slider' "$2"
+}
+_ptrc=/new/vendor/etc/init/powertool.rc
+if [ -f "$_ptrc" ]; then
+  if dessert_powertool_rc "$_ptrc" /tmp/powertool.rc && mount --bind /tmp/powertool.rc "$_ptrc"; then
+    log "hook: powertool: SoC slider moves go through optimize.sh (only Intel's slider is driven)"
+  else
+    log "hook: powertool: rc kept (its SoC slider action was not found, or the bind failed)"
+  fi
+fi
+
 # Keyboard backlight (tested by tools/test_kbd_backlight.sh): Google's IDC for the built-in keyboard points Android's keyboard
 # backlight at the Chromebook EC's LED (/sys/devices/platform/GOOG0002:00/leds/chromeos::kbd_backlight). Elsewhere that path does
 # not exist, so Android could never set the backlight and logged "EventHub: Can not write to file" on every key press (Latitude
@@ -2677,8 +2692,26 @@ dessert_kbd_backlight_owner() { # LED_DIR [SYSFS_ROOT]
   [ -f "$_kf" ] || return 1
   chown 1000:1000 "$_kf" && chmod 0664 "$_kf"
 }
+# Dell and ThinkPad firmware switches the light itself (Fn+F10, Fn+Space) and dims it when idle. Android is not told: it writes its own
+# level again at every key press or touch, so the light went off at once (Latitude 7400, 2026-12-18), and each write is a firmware
+# call. There the laptop keeps its light, as under Windows. The 7320 Detachable stays with Android, where it was tested.
+dessert_kbd_light_owner() { # [SYSFS_ROOT]: laptop or android. KBD_LIGHT in dessert.cfg: auto (default) | laptop | android
+  case ${KBD_LIGHT:-auto} in laptop|android) echo "$KBD_LIGHT"; return 0;; esac
+  [ "$(cat "${1:-}/sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] && { echo android; return 0; }
+  for _kl in "${1:-}/sys/class/leds/dell::kbd_backlight" "${1:-}/sys/class/leds/tpacpi::kbd_backlight"; do
+    [ -e "$_kl" ] && { echo laptop; return 0; }
+  done
+  echo android
+}
+dessert_kbd_light_off_idc() { # SRC_IDC OUT_IDC: the keyboard without a backlight for Android
+  sed -e '/^device\.additionalSysfsLedsNode *=/d' -e '/^keyboard\.backlight\.brightnessLevels *=/d' "$1" > "$2"
+}
 _kbi=/new/vendor/usr/idc/AT_Translated_Set_2_keyboard.idc
-if [ -f "$_kbi" ]; then
+if [ -f "$_kbi" ] && [ "$(dessert_kbd_light_owner)" = laptop ]; then
+  dessert_kbd_light_off_idc "$_kbi" /tmp/AT_Translated_Set_2_keyboard.idc && mount --bind /tmp/AT_Translated_Set_2_keyboard.idc "$_kbi" \
+    && log "hook: keyboard backlight: the laptop's own (KBD_LIGHT=${KBD_LIGHT:-auto}); Android does not touch it" \
+    || log "hook: keyboard backlight: bind of the keyboard IDC FAILED"
+elif [ -f "$_kbi" ]; then
   if _kbl=$(dessert_kbd_backlight_idc "$_kbi" /tmp/AT_Translated_Set_2_keyboard.idc); then
     mount --bind /tmp/AT_Translated_Set_2_keyboard.idc "$_kbi" \
       && log "hook: keyboard backlight: Android now drives ${_kbl% *} (max_brightness ${_kbl##* }) instead of the Chromebook EC's LED" \
