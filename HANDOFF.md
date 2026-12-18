@@ -2330,3 +2330,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   #90). Only `ipu-bridge.ko` and `dessert-build-id` differ from 202612181538; full 815 MB, delta 61 MB (covers 0922/0936/1538). Feed checked
   live. The local update tree (`build/dessert-tree`) now holds the new module; the old pair is in `build/hp-cam-ko/before/`.
   Next: Jayhits updates, tries the front camera and sends a Toolbox report (look for "Skipping sensor" and ipu3-camera.txt).
+- 2026-12-18 **HP Elite x2 1012 G2 front camera: starts and streams, picture nearly black** (boot 84, update 202612181705). The skip works
+  ("Skipping sensor INT3477/INT347E", "Connected 1 cameras") and Android opens the camera. 2560x1440 at 10.0 fps, which matches the set
+  frame length, so clock and timing are right. At exposure 5685 lines (92 ms), analog 16x, digital 4x, the raw mean is 1 above black
+  (camera-front.txt); the screenshot shows vertical column noise only. Not settled: covered lens, or the sensor's analog rail is not really up
+  (chip id and MIPI work from the digital rails alone; `avdd` does resolve to the INT3472:02 GPIO regulator, dvdd/dovdd are dummies).
+  Ask for a torch on the bare lens, whether the camera LED lights, and whether it works in Windows. If still black: log the INT3472:02 GPIO
+  types/pins (its messages are dev_dbg, DYNAMIC_DEBUG is off) and the regulator/GPIO state while streaming; try the sensor's test pattern.
+  Auto-rotate toggle (PR #60) confirmed by the reporter. Also reported, not looked at: fans at full speed at random times.
