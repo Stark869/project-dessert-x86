@@ -2271,3 +2271,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   it any more. Sources stay in linux/ (docs/linux-apps-port.md marked). New test: tools/test_apps_install_retired.sh.
   *Read on the next boot after the update:* apps-install.txt `pm uninstall org.dessert86.linux (no longer shipped): Success`;
   no dessert_linuxd in kmsg.
+- 2026-12-18 **Update 202612180936 published: kernel #90 + Dessert Linux removed** (set 67a84334…, commit 267f6aa = PR #70 on top of
+  PR #68; kernel a8f5673b…, tree modules = modules-k90 r12, dessert-build-id file f448f36f…; full 835 MB, delta 63 MB covering
+  0759/0838/0922). Feed verified live; the set lists no linux/ or apps/dessert-* files. Coordinated with the "Logs verification"
+  session, which had dry runs of #90 ready and stood down (nothing uploaded). Changelog posted in Discord #changelogs.
+  run_tests on #70: kernel_payloads fails only because the local usb/modules is still #88 (the tree has #90); updater_core's
+  open_report tamper check is flaky (passed on a re-run). Not yet tested on the 7320.
