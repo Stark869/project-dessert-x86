@@ -165,6 +165,10 @@ public final class CfgOptions {
     /** Whether the option belongs on this laptop (#@device is the exact DMI product name). */
     public static boolean shown(Option o, String dmi) { return o.device == null || o.device.equals(dmi); }
 
+    /** The group shown in a tab of its own (Settings > System flags) instead of under Boot options. */
+    public static final String FLAGS = "System flags";
+    public static boolean isFlag(Option o) { return FLAGS.equals(o.group); }
+
     /** The value dessert.cfg sets, else the option's #@default (what the boot scripts do when the key is absent). */
     public static String value(Parsed p, Option o) {
         String c = p.current.get(o.key);

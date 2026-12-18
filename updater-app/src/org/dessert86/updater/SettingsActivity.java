@@ -15,11 +15,12 @@ import org.dessert86.updater.ui.M3;
 import org.dessert86.updater.ui.M3Theme;
 
 /**
- * Settings (Material 3): a top app bar with Back, General and Experimental tabs, and cards of switch list items.
+ * Settings (Material 3): a top app bar with Back, General, System flags and Experimental tabs, and cards of switch list items.
  */
 public class SettingsActivity extends Activity {
     private LinearLayout contentCol;
-    private boolean onExperimental;
+    private static final int GENERAL = 0, FLAGS = 1, EXPERIMENTAL = 2;
+    private int tab;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -34,8 +35,8 @@ public class SettingsActivity extends Activity {
         View appBar = M3.topAppBar(this, "Settings", R.drawable.ic_arrow_back, "Back", v -> finish());
 
         // ---------------------------------------------------------------- Primary tabs
-        boolean exp = saved != null && saved.getBoolean("exp");
-        LinearLayout tabs = M3.tabs(this, new String[] {"General", "Experimental"}, exp ? 1 : 0, index -> show(index == 1));
+        int first = saved != null ? saved.getInt("tab", GENERAL) : GENERAL;
+        LinearLayout tabs = M3.tabs(this, new String[] {"General", "System flags", "Experimental"}, first, this::show);
         root.addView(tabs);
         addMarginBottom(tabs, 16);
 
@@ -44,14 +45,14 @@ public class SettingsActivity extends Activity {
         contentCol.setOrientation(LinearLayout.VERTICAL);
         root.addView(contentCol);
 
-        // ---------------------------------------------------------------- Credit, under both tabs
+        // ---------------------------------------------------------------- Credit, under every tab
         TextView credit = M3.bodySmall(this, "Created by Stark619");
         credit.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         credit.setPadding(0, M3.dp(this, 24), 0, 0);
         root.addView(credit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(M3.screen(this, appBar, root, 720));
-        show(exp);
+        show(first);
     }
 
     private void addMarginBottom(View v, int dp) {
@@ -64,13 +65,14 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("exp", onExperimental);
+        out.putInt("tab", tab);
     }
 
-    private void show(boolean exp) {
-        onExperimental = exp;
+    private void show(int index) {
+        tab = index;
         contentCol.removeAllViews();
-        if (exp) experimental();
+        if (index == EXPERIMENTAL) experimental();
+        else if (index == FLAGS) contentCol.addView(BootOptions.flagsCard(this));
         else general();
     }
 

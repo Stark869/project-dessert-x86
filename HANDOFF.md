@@ -2364,3 +2364,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (64x sensor, 8x software). Open: whether the room was simply dark or the picture is too dark in normal light. Ask for one picture in a
   well-lit room plus a Toolbox report (camera-front.txt has exposure, gain and mean). camera-power.txt (202612181804) is only a side check now.
   Lesson: a torch that "changes nothing" was a first answer; ask for the picture itself before building on it.
+- 2026-12-18 **Toolbox: "System flags" tab (Settings, between General and Experimental); host-tested only, NOT on a laptop yet.** Six hidden
+  Android switches as ordinary `#@option` entries of the group "System flags" in `usb/dessert.cfg`: UI_BLUR, WINDOW_CORNERS, WINDOW_SHADOWS,
+  WINDOW_LIMIT, DESK_LIMIT, CLIPBOARD_CLEAR. Same editor, checks and cfg-write as Boot options (`BootOptions.flagsCard`); an older app shows them
+  under Boot options. `usb/system_flags.sh` applies them: `dessert_flags_early` (on boot, properties, before SystemUI) and `dessert_flags_late`
+  (boot_completed, `device_config override clipboard ...`, which Google's server sync does not replace). Log: `logs/boot-N/system-flags.txt`.
+  An option not set or at its default takes away only a value the script set itself (marker `persist.dessert.flag.*`), so deleting the line
+  or the stick's menu 1 undoes a flag, and a value set by hand in a root shell stays.
+  What the image's code says (CL3B.260622.301.R2): all ~3,400 aconfig flags are read-only, so only properties and DeviceConfig can be changed.
+  `persist.wm.debug.wallpaper_dim_amount` does nothing (SystemUI reads it and drops the result), `show_home_behind_desktop` is already on
+  (FrameworkDesktopOverlay), and Settings' own "Feature flags" page fills in only on debuggable builds. Defaults: no window limit, 4 desks,
+  clipboard cleared after 1 hour. To check on hardware: each of the six does what its label says, and goes away again at the default.

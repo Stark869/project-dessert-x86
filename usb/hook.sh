@@ -1788,6 +1788,18 @@ fi
     DESSERT_POWERBTN_START="    start dessert_powerbtn"
     log "hook: power button: $DESSERT_POWERBTN_CMD (POWER_BUTTON=${POWER_BUTTON:-auto})"
   fi
+  # usb/system_flags.sh, log logs/boot-N/system-flags.txt: the "System flags" options (hidden Android switches). It also takes a value away
+  # again when its option is no longer set, so it runs at every start. Only letters and digits reach dessert.rc.
+  DESSERT_FLAGS_ARGS= DESSERT_FLAGS_EARLY= DESSERT_FLAGS_LATE=
+  if [ -f "$G/system_flags.sh" ]; then
+    for _sf in "UI_BLUR=${UI_BLUR:-}" "WINDOW_CORNERS=${WINDOW_CORNERS:-}" "WINDOW_SHADOWS=${WINDOW_SHADOWS:-}" "WINDOW_LIMIT=${WINDOW_LIMIT:-}" \
+        "DESK_LIMIT=${DESK_LIMIT:-}" "CLIPBOARD_CLEAR=${CLIPBOARD_CLEAR:-}"; do
+      DESSERT_FLAGS_ARGS="$DESSERT_FLAGS_ARGS ${_sf%%=*}=$(printf %s "${_sf#*=}" | tr -cd 'A-Za-z0-9')"
+    done
+    DESSERT_FLAGS_EARLY="    start dessert_flags_early"
+    DESSERT_FLAGS_LATE="    start dessert_flags_late"
+    log "hook: system flags:$DESSERT_FLAGS_ARGS"
+  fi
   # usb/phonehub_fix.sh + phonehub-tool.jar, log logs/boot-N/phonehub-fix.txt: Phone Hub flags/settings in /data. PHONEHUB_FIX=0 = off.
   DESSERT_PHONEHUB_START=
   if [ "${PHONEHUB_FIX:-1}" != 0 ] && [ -f "$G/phonehub_fix.sh" ] && [ -f "$G/phonehub-tool.jar" ]; then
@@ -2027,6 +2039,7 @@ on boot
     setprop persist.zygote.zygote_next.start_on_boot false
     start dessert_nativezygote
 $DESSERT_VIRTUAL_LID_START
+$DESSERT_FLAGS_EARLY
 on property:sys.boot_completed=1
     # marker for the automatic error reports (sysupdate.sh errors): a boot without it never finished
     write /postinstall/dessert/logs/boot-$N/boot-completed 1
@@ -2047,6 +2060,7 @@ $DESSERT_SMARTSPACE_REBIND_START
 $DESSERT_KEYLOG_START
 $DESSERT_PENLOG_START
 $DESSERT_POWERBTN_START
+$DESSERT_FLAGS_LATE
 $DESSERT_TABLET_MODE_START
 $DESSERT_SYSUPDATE_START
 $DESSERT_APPS_START
@@ -2285,6 +2299,20 @@ service dessert_penlog /system/bin/sh -c ". /postinstall/dessert/hwdetect.sh; de
 
 # Power button short press (POWER_BUTTON in dessert.cfg, dessert_power_button_cmd): Settings.Global power_button_short_press.
 service dessert_powerbtn /system/bin/sh -c "sleep 5; $DESSERT_POWERBTN_CMD"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Toolbox > Settings > System flags (usb/system_flags.sh): properties before SystemUI starts, the clipboard once the system is up.
+service dessert_flags_early /system/bin/sh /postinstall/dessert/system_flags.sh early /postinstall/dessert/logs/boot-$N/system-flags.txt$DESSERT_FLAGS_ARGS
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+service dessert_flags_late /system/bin/sh /postinstall/dessert/system_flags.sh late /postinstall/dessert/logs/boot-$N/system-flags.txt$DESSERT_FLAGS_ARGS
     user root
     group root
     seclabel u:r:shell:s0
