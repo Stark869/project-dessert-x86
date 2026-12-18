@@ -218,7 +218,7 @@ emulation, the boot scripts, the installer and most of the hardware support come
 
 Also used, with thanks:
 
-- [CapivaOS](https://github.com/mateusseiboth/android_device_pc_x86_64) (Apache-2.0): the base of the Dessert Linux app
+- [CapivaOS](https://github.com/mateusseiboth/android_device_pc_x86_64) (Apache-2.0): the base of the former Dessert Linux app (source kept in `linux/`, no longer shipped)
 - [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid) (MIT): the Phone Hub fix
 - [VigneshVijayK/gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix) (MIT): the Night Light fix
 - [SGNight/libnb](https://github.com/SGNight/libnb): the loader that keeps ARM-only apps from freezing
