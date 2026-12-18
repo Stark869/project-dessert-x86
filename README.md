@@ -127,7 +127,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 2. Boot the stick, choose **2**, then **1) Dual-Boot**. Windows and its partitions are left alone. Project Dessert gets a 12 GB
    system partition (hidden from Windows) and a data partition in the free space.
 3. Back in Windows, open the stick's `dessert` folder and run **`Setup-Boot-Menu.bat`** as administrator. From then on a
-   startup menu (rEFInd: Windows by default after 5 s, works with touch) lets you pick either system.
+   startup menu (rEFInd: Windows by default after 5 s, works with touch) lets you pick either system. This works with Secure Boot on too.
    **`Restart-to-Dessert86.bat`** restarts straight into Project Dessert once.
 
 > [!WARNING]

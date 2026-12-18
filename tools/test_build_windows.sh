@@ -110,7 +110,7 @@ if build looper 2; then
   fi
   e2fsck -fn "$T/p3" >/dev/null 2>&1 && ok "looper: DESSERT_META e2fsck clean" || { bad "DESSERT_META e2fsck"; e2fsck -fn "$T/p3"; }
   e2fsck -fn "$T/p4" >/dev/null 2>&1 && ok "looper: DESSERT_DATA e2fsck clean" || { bad "DESSERT_DATA e2fsck"; e2fsck -fn "$T/p4"; }
-  [ "$(dd if="$T/p4" bs=1 skip=1144 count=9 status=none)" = DESSERT_DATA ] && ok "looper: ext4 label DESSERT_DATA (stage0 ext4_label)" \
+  [ "$(dd if="$T/p4" bs=1 skip=1144 count=12 status=none)" = DESSERT_DATA ] && ok "looper: ext4 label DESSERT_DATA (stage0 ext4_label)" \
     || bad "DESSERT_DATA label"
   dumpe2fs -h "$T/p4" 2>/dev/null | grep -q 'features:.*has_journal.*extent.*verity' && ok "looper: journal, extents, verity" \
     || bad "DESSERT_DATA features"

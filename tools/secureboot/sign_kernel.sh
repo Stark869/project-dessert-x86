@@ -1,7 +1,8 @@
 #!/bin/sh
 # Signs a Project Dessert x86 kernel (BOOTX64.EFI, built with its .sbat section: kernel/sbat.csv, CONFIG_EFI_SBAT_FILE) with the
 # project's Machine Owner Key, so shim starts it with Secure Boot on once the MOK (usb/secureboot/DESSERT_MOK.cer) is enrolled.
-# A signed kernel boots exactly as before with Secure Boot off. docs/secure-boot.md
+# A signed kernel boots exactly as before with Secure Boot off. Also signs rEFInd (usb/refind/refind_x64.efi, tools/fetch_refind.sh),
+# which has its own .sbat section. docs/secure-boot.md
 #
 #   sh tools/secureboot/sign_kernel.sh KERNEL            sign in place (an existing signature is replaced)
 #   sh tools/secureboot/sign_kernel.sh --check KERNEL    exit 0 if KERNEL has .sbat and a valid Dessert MOK signature
