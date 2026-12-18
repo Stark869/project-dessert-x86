@@ -2145,3 +2145,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   "HP WMI hotkeys" or "Intel Virtual Buttons". Each press logs DOWN and UP in the same event (sparse-keymap autorelease),
   so holding a button gives one step, not repeats. Harmless noise: `hp_wmi: query 0x4 returned error 0x5`, and ueventd
   "Unable to find a module for platform:hp-wmi" (hp_wmi is already loaded from stage0).
+- 2026-12-18 **Auto-rotate toggle missing on convertibles: sensor features declared** (Jayhits, HP Elite x2 1012 G2, report
+  dessert86-60821991). Rotation works, `accelerometer_rotation=0`, but Settings has no Auto-rotate toggle: Google's image
+  declares no `android.hardware.sensor.*` feature (Digital Wellbeing: "Device does not support android.hardware.sensor.accelerometer"),
+  and RotationPolicy needs it besides config_supportAutoRotation. `dessert_sensor_features` (hook.sh) writes
+  `/vendor/etc/permissions/dessert-sensors.xml` in the sensor-HAL vendor overlay: accelerometer always (the HAL is only
+  selected for a convertible with a HID sensor hub), gyroscope/light when `gyro_3d`/`als` exist. SENSOR_FEATURES=0 = off.
+  tools/test_sensor_hal_enable.sh covers it (fails on the old hook.sh). *Not verified on hardware.* Risk to watch: with
+  the toggle visible, Android may start honouring `accelerometer_rotation=0` and stop rotating until it is turned on.
+  *Read on the next boot:* `hook: sensor features declared (...)` in kmsg; `pm list features | grep sensor`.
+  Also from that report: Adaptive battery needs Device Health Services (`com.google.android.apps.turbo`), which Google's
+  Googlebook image does not include ("Failed to find provider com.google.android.apps.turbo..."); not shipped by us.

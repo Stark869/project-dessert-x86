@@ -318,6 +318,7 @@ dessert_enable_latitude7320_sensors() {
       DESSERT_SENSOR_HAL_SELECTED=1
       DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
       dessert_sensor_axes "$_sensor_vendor"
+      dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
       log "hook: experimental Latitude 7320 Sensors HAL and rotation policy already selected"
       return 0
     fi
@@ -354,6 +355,7 @@ dessert_enable_latitude7320_sensors() {
   DESSERT_SENSOR_HAL_SELECTED=1
   DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
   dessert_sensor_axes "$_sensor_vendor"
+  dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
   log "hook: experimental Latitude 7320 Sensors HAL and auto-rotation resource overlay selected; range and axis mapping remain provisional"
 }
 
@@ -367,6 +369,35 @@ dessert_sensor_axes() {
     log "hook: accelerometer axes from SENSOR_AXES: $SENSOR_AXES"
   else
     log "hook: SENSOR_AXES NOT applied (cannot write $_sa_file)"
+  fi
+}
+# Google's image declares no sensor features, so PackageManager reports no accelerometer: Settings hides the Auto-rotate
+# toggle (RotationPolicy needs android.hardware.sensor.accelerometer and config_supportAutoRotation), Digital Wellbeing
+# logs "Device does not support android.hardware.sensor.accelerometer", and Play filters apps that need one. Where the
+# sensor HAL is selected, declares the accelerometer (the HAL is only picked for a convertible with a HID sensor hub)
+# and the gyroscope and light sensor when their IIO device (gyro_3d, als) is there, in the vendor overlay's
+# etc/permissions/dessert-sensors.xml. SENSOR_FEATURES=0 in dessert.cfg leaves them undeclared.
+# $1 = vendor (writable overlay), $2 = sysfs.
+dessert_sensor_features() {
+  _sf_file=$1/etc/permissions/dessert-sensors.xml
+  if [ "${SENSOR_FEATURES:-1}" = 0 ]; then
+    rm -f "$_sf_file" 2>/dev/null; log "hook: sensor features not declared (SENSOR_FEATURES=0)"; return 0
+  fi
+  _sf_list=android.hardware.sensor.accelerometer
+  for _sf_n in "${2:-/sys}"/bus/iio/devices/*/name; do
+    case "$(cat "$_sf_n" 2>/dev/null)" in
+      gyro_3d) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;
+      als) case " $_sf_list " in *" android.hardware.sensor.light "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.light" ;; esac ;;
+    esac
+  done
+  if { mkdir -p "$1/etc/permissions" &&
+       { echo '<?xml version="1.0" encoding="utf-8"?>'; echo '<permissions>'
+         for _sf_f in $_sf_list; do echo "    <feature name=\"$_sf_f\" />"; done
+         echo '</permissions>'; } > "$_sf_file.part" &&
+       chmod 0644 "$_sf_file.part" && mv -f "$_sf_file.part" "$_sf_file"; }; then
+    log "hook: sensor features declared ($_sf_list)"
+  else
+    rm -f "$_sf_file.part"; log "hook: sensor features NOT declared (cannot write $_sf_file)"
   fi
 }
 dessert_enable_latitude7320_sensors
