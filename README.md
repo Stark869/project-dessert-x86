@@ -11,9 +11,10 @@
 <a href="https://discord.gg/GzF5mC4rzY">Discord</a>
 </p>
 
-**Project Dessert x86** runs Google's **Googlebook OS** (the `lapis` Android 17 desktop build) on ordinary Intel laptops. Run it
-live from a USB stick, install it on the internal disk, or put it next to Windows with a touch-friendly startup menu. Play Store
-apps work, and the **Dessert Toolbox** app keeps the system updated.
+**Project Dessert x86** runs Google's **Googlebook OS** (the `lapis` Android 17 desktop build) on ordinary **Intel and AMD**
+laptops, 2-in-1s and converted Chromebooks. Run it live from a USB stick, install it on the internal disk, or put it next to
+Windows with a touch-friendly startup menu. Play Store apps work, Secure Boot can stay on, and the **Dessert Toolbox** app keeps
+the system updated.
 
 > [!NOTE]
 > Independent project, not affiliated with or endorsed by Google. The repository holds no Google OS images: the build script
@@ -28,10 +29,10 @@ apps work, and the **Dessert Toolbox** app keeps the system updated.
 
 | | |
 |---|---|
-| **Laptop** | 64-bit Intel, 6th gen (2015) or newer. The CPU needs AVX. AMD boots with software graphics only ([details](docs/technical.md#amd-graphics-experimental-software-rendering)) |
+| **Laptop** | 64-bit **Intel 6th gen (2015) or newer**, or **AMD Ryzen** (experimental, [details](docs/technical.md#amd-graphics-experimental-radv-or-software-rendering)). The CPU needs AVX2. Chromebooks need [MrChromebox](https://mrchromebox.tech) UEFI firmware |
 | **USB stick** | 16 GB or larger (32 GB for the persistent image) |
 | **PC to build on** | Windows, WSL, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
-| **Firmware settings** | Secure Boot **off**, or on with the one-time key enrolment in [docs/secure-boot.md](docs/secure-boot.md) (for a locked BIOS). Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
+| **Firmware settings** | Secure Boot **on or off**. With it on, enrol the Project Dessert key once at the first start ([docs/secure-boot.md](docs/secure-boot.md)); this also works on a locked BIOS. Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
 
 The build takes 30 to 60 minutes, mostly the download. You build the image yourself because it contains Google's OS, which
 can't be shared.
@@ -149,24 +150,35 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 
 ## 🍩 What works
 
+✅ works on hardware · 🟡 built in, not yet confirmed on that hardware · 🧪 partly there
+
 | | Feature | Notes |
 |---|---|---|
 | ✅ | Boot, Google's setup, sign-in, Play Store | From USB, NVMe, eMMC or SATA |
-| ✅ | Wi-Fi and Bluetooth | Intel cards; Realtek with the bundled firmware |
-| ✅ | Sound | Intel HDA laptops (most from before 2020): speakers, headset, mic, HDMI |
-| ✅ | Touchpad gestures, keyboard, touchscreen, pen | |
-| ✅ | Battery, brightness, correct display colours | |
+| ✅ | Intel graphics | 6th gen (HD 520) to Core Ultra, through Google's own Intel driver |
+| 🟡 | AMD Radeon graphics | Ryzen Vega, RDNA 2 and RDNA 3 through Mesa's RADV Vulkan driver (shipped since update 202612170836); the desktop runs on a Ryzen 5 7530U. Software rendering as the fallback |
+| ✅ | Wi-Fi and Bluetooth | Intel cards, Realtek (RTL8852BE and others) and MediaTek MT7922 confirmed. Drivers and firmware for MT7925, Qualcomm/Killer, Broadcom and Marvell are in too |
+| ✅ | Sound | Intel HDA laptops, the Latitude 7320 (Tiger Lake), Lunar Lake (Yoga Slim 7) and Ryzen laptops with Realtek codecs. SOF/SoundWire for more 10th-14th gen laptops, Cirrus and MAX98390 speaker amps: built in, not yet confirmed |
+| ✅ | Touchpad gestures, keyboard, touchscreen, pen | Intel I2C touchpads, Elantech and Synaptics PS/2. AMD I2C touchpads: driver added in kernel #90, not yet confirmed |
+| ✅ | Battery, brightness, keyboard backlight, correct display colours | Plus drivers for Dell fan sensors and Toshiba/Dynabook hotkeys (not yet confirmed) |
+| ✅ | Auto-rotation on 2-in-1s | Confirmed on the Latitude 7320 Detachable and the HP Elite x2 1012 G2. Built in for every convertible with an Intel or AMD sensor hub, Surface Pro 8, and Chromebook convertibles (🟡). Light sensor and compass where present. Tablet mode (on-screen keyboard when the keyboard comes off): built in, not yet confirmed |
+| ✅ | Side volume buttons on tablets | HP Elite x2 1012 G2, Latitude 7320 Detachable |
 | ✅ | Dual boot with Windows | rEFInd startup menu with the Project Dessert theme and touch |
-| ✅ | Updates from the laptop | Dessert Toolbox (System update) |
+| 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Tested in a virtual machine, not yet on a laptop |
+| ✅ | Updates from the laptop | Dessert Toolbox (System update), signed, rolled back automatically if a new version does not start |
 | ✅ | Screen-lock password and fingerprint | Fingerprint: the Goodix reader of the Latitude 7320 Detachable |
-| ✅ | Front and rear cameras | Latitude 7320 Detachable, through Intel's camera HAL |
-| ✅ | Auto-rotation | Latitude 7320 Detachable |
+| 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a, Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) |
+| ✅ | Front and rear cameras | Latitude 7320 Detachable, through Intel's camera HAL. USB webcams everywhere |
+| 🟡 | Microsoft Surface | Touchscreen and pen on Pro 8/9, battery health on Pro 7+ and Laptop 3+, Pro 4 Wi-Fi. Surface Laptop 7 partly works |
+| 🟡 | Chromebooks (MrChromebox) | Keyboard backlight, tablet-mode switch, auto-rotation on convertibles (kernel #90) |
 | ✅ | Root for apps (KernelSU) | Granted per app in the KernelSU manager |
-| ✅ | Spoken boot menu and installer | Screen reader in the installer; TalkBack in Android |
-| 🟡 | Night Light, ARM-only games, tablet mode | Built in, not yet confirmed on hardware |
+| 🟡 | Screen reader from the first screen | TalkBack works in Android; the spoken boot menu and installer are built in, not yet confirmed on hardware |
+| 🟡 | Private Space and app cloning | Android's second-profile features, switched on |
+| 🟡 | Night Light, ARM-only games | Built in, not yet confirmed on hardware |
 | 🟡 | Linux Terminal (Android's Linux VM) | Its startup hang is fixed; a full VM boot is not confirmed |
 | 🟡 | GPS from a built-in LTE modem | Dell DW5821e (USB) and PCIe M.2 modems (Intel 7560, MediaTek T700, Quectel/Foxconn): detected and started, not yet confirmed. No calls, SMS or mobile data |
-| 🧪 | MIPI cameras on other Intel laptops | Each boot's `camera.txt` names the sensors and whether Intel's tuning covers them. The [public Intel camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) is ready; the cameras still need wiring per laptop, so please send that log |
+| 🧪 | MIPI cameras on other Intel laptops | Drivers for the common 11th-14th gen sensors and the Lunar/Panther Lake camera unit are in the kernel; each boot's `camera.txt` names the sensors. The [public Intel camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) is ready; the cameras still need wiring per laptop, so please send that log |
+| ✅ | Error reports | Optional and encrypted: crashes of Project Dessert itself reach the maintainer automatically |
 
 The full table, with drivers and details: [technical reference → Status](docs/technical.md#status).
 
@@ -177,15 +189,17 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | | Problem | What to do |
 |---|---|---|
 | 🐢 | **Slower than on newer hardware.** Google built the OS for newer CPUs; the instructions older ones lack are emulated by the kernel | The hottest code is already patched. Newer CPUs are faster |
-| 🔊 | **No sound on many 10th/11th-gen laptops** (SOF audio: Inspiron 7391, ThinkPad T14 Gen 2, Realme Book Slim) | No fix yet. A `hwdetect.txt` from your laptop helps |
+| 🔊 | **No sound on some 10th/11th-gen laptops** (SOF audio: Inspiron 7391, ThinkPad T14 Gen 2, Realme Book Slim) | SOF and SoundWire drivers were added in kernel #80; not yet confirmed on those laptops. A `hwdetect.txt` from your laptop helps |
+| 🔴 | **AMD is experimental.** Graphics run on Mesa's RADV; video is decoded by the CPU (some HEVC clips don't open) and the mouse pointer can show as a red square | Software rendering: `GPU_VULKAN=swiftshader` in `dessert.cfg`. Reports from AMD laptops help most right now |
 | 📶 | **Core Ultra laptops:** missing GPU firmware, or Wi-Fi 7 cards without a driver | Partly fixed in newer firmware; please report |
 | 📷 | **Built-in cameras only work on the Latitude 7320 Detachable** (other laptops' MIPI cameras are detected but not wired up) | USB webcams work. Send `dessert/logs/boot-N/camera.txt` to help add yours |
-| 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480, where Wi-Fi needs a toggle after sleep) | Shut down instead |
+| 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480 and Surface Laptop 7, where Wi-Fi needs a toggle after sleep) | Toggle Wi-Fi, or shut down instead |
+| 🛡️ | **Secure Boot on "Secured-core" laptops** that don't trust Microsoft's third-party certificate refuse the startup shim | Allow the "Microsoft UEFI CA" (3rd-party) in the firmware, or turn Secure Boot off |
 | 🔐 | **Features that need Google's security chip:** keys tied to the screen lock, Google's on-device AI (Magic Pointer, AICore) | Not fixable on non-Google laptops |
 | 🛡️ | **Not a secure device.** SELinux is permissive and the security services are software stand-ins | Don't keep sensitive data on it |
 | 💾 | **Holding the power button can corrupt the system partition** (FAT has no journal) | Shut down from Android's power menu |
 | 🪟 | **Windows' blue startup menu can't start Project Dessert** (error 0xc000007b) | Use the rEFInd menu from `Setup-Boot-Menu.bat` |
-| ⛔ | **CPUs without AVX** (Celeron N3350, older Atoms) can't run Google's OS | Not fixable; the stick stops with a message |
+| ⛔ | **CPUs without AVX2** (most Celeron, Pentium and Atom chips such as the N3350; 2nd/3rd gen Core) can't run Google's OS | Not fixable; the stick stops with a message |
 
 Found something else? Open an issue with your laptop model and the `dessert/logs/boot-N/` folder from the stick (`hwdetect.txt`
 first, `camera.txt` for cameras).
@@ -194,9 +208,16 @@ first, `camera.txt` for cameras).
 
 ## 🍰 Tested laptops
 
-**8** of 21 machines reported by users work fully and 10 partly: Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad
-T470 and T480, HP Envy 13, Acer Aspire Lite AL15-52 and Intel NUC8 work. The Dell Latitude 7320 Detachable is the
-maintainer's test machine. The full list, with what works on each: [technical reference → Tested laptops](docs/technical.md#tested-laptops).
+- **Project Dessert reports:** Dell Latitude 7320 Detachable (the maintainer's daily machine: everything including both cameras,
+  fingerprint and auto-rotation), Dell Latitude 5420 (Tiger Lake: Wi-Fi, Bluetooth, sound, touchpad, webcam, Dell keys) and
+  HP Elite x2 1012 G2 (Kaby Lake: pen, touch, sound, auto-rotation, side volume buttons).
+- **From the gbOS86 base it builds on:** Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad T470 and T480, HP Envy 13,
+  Acer Aspire Lite AL15-52, Intel NUC8 and Dell Inspiron 14 5440 work; Lenovo Yoga Slim 7 14ILL10 (Lunar Lake)
+  has sound. On AMD, an MSI Modern 15 B7M (Ryzen 5 7530U: desktop and sound), HP OmniBook 5 (Ryzen 7 8840U) and Acer Aspire
+  A515-46 (Ryzen 3 3350U) reached the desktop.
+
+The full list, with what works on each: [technical reference → Tested laptops](docs/technical.md#tested-laptops). Tried another
+laptop? Post in #hardware-reports on [Discord](https://discord.gg/GzF5mC4rzY) or open an issue.
 
 ---
 

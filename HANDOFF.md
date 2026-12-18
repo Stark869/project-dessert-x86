@@ -2277,3 +2277,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   session, which had dry runs of #90 ready and stood down (nothing uploaded). Changelog posted in Discord #changelogs.
   run_tests on #70: kernel_payloads fails only because the local usb/modules is still #88 (the tree has #90); updater_core's
   open_report tamper check is flaky (passed on a re-run). Not yet tested on the 7320.
+- 2026-12-18 **README brought up to date** (Intel and AMD, Secure Boot on, auto-rotation for every convertible with an Intel/AMD
+  sensor hub and Chromebook convertibles, fingerprint readers, Surface, Private Space, error reports, Dessert's own hardware
+  reports: 7320, Latitude 5420, HP Elite x2 1012 G2). Every ✅ row is backed by a hardware report in this file; built-in but
+  unconfirmed items are 🟡. Repo description and topics updated to match (amd, secure-boot, chromebook, 2-in-1).
