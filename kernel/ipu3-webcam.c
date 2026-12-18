@@ -161,10 +161,14 @@ struct pipeline {
 
 static void build_lut(struct pipeline *p, int black, const double wb[3], double gain) {
 	double range = RAW_MAX - black;
+	/* One white point for all three colours, the one that clips first (green). With one per colour, white balance changed the shape of
+	   each curve and everything bright and neutral came out green. */
+	double white = gain * 1.18 * fmin(wb[0], fmin(wb[1], wb[2])), lw = white < 1.0 ? 1.0 : white;
 	for (int c = 0; c < 3; c++) {
 		for (int v = 0; v <= RAW_MAX; v++) {
-			double k = gain * wb[c] * 1.18, lw = k < 1.0 ? 1.0 : k;
+			double k = gain * wb[c] * 1.18;
 			double lin = (v > black ? v - black : 0) / range * k;
+			if (lin > white) lin = white;
 			lin = lin * (1.0 + lin / (lw * lw)) / (1.0 + lin);
 			if (lin > 1.0) lin = 1.0;
 			double s = lin <= 0.0031308 ? 12.92 * lin : 1.055 * pow(lin, 1 / 2.4) - 0.055;
@@ -1365,12 +1369,14 @@ static int run(void) {
 		frames++; session_frames++; log_frames++;
 		proc_sum += now_s() - tp;
 
-		if (opt.debug_dir && !snap_done && session_frames == 90) {
+		/* one frame early and one after about 30 s, with the values it was made with, to judge colour from a report */
+		if (opt.debug_dir && snap_done < 2 && session_frames == (snap_done ? 900 : 90)) {
 			char path[256];
-			snprintf(path, sizeof(path), "%s/%s-%dx%d.ppm", opt.debug_dir, opt.name, map_w, map_h);
+			snprintf(path, sizeof(path), "%s/%s-%dx%d%s.ppm", opt.debug_dir, opt.name, map_w, map_h, snap_done ? "-late" : "");
 			write_ppm(path, frame, map_w, map_h);
-			snap_done = 1;
-			LOG("snapshot %s", path);
+			snap_done++;
+			LOG("snapshot %s: mean R/G/B %.0f/%.0f/%.0f sw %.2f wb %.3f/%.3f", path, st.mean[0], st.mean[1], st.mean[2],
+			    a.sw_gain, a.wb[0], a.wb[2]);
 		}
 		double t = now_s();
 		if (t - t_last_log > 10.0) {
@@ -1449,6 +1455,31 @@ static int selftest(void) {
 		}
 		if (!(V > 128 && U < 128)) { printf("FAIL flat colour %s: expected red-orange, YUV %d/%d/%d\n", names[ci], Y, U, V); fails++; }
 		free(o); free(p.raw); free(p.map_x); free(p.map_y); free(p.yplane); free(p.prev);
+	}
+
+	/* a grey object must stay grey at every brightness once white balance is applied, and a clipped one must be white */
+	{
+		double wbs[3][3] = { { 1.41, 1, 1.85 }, { 1.21, 1, 2.08 }, { 1, 1, 1 } }, gains[3] = { 0.6, 1.0, 4.0 };
+		struct pipeline *p = calloc(1, sizeof(*p));
+		for (int wi = 0; wi < 3; wi++) for (int gi = 0; gi < 3; gi++) {
+			build_lut(p, 64, wbs[wi], gains[gi]);
+			for (int g = 0; g <= RAW_MAX - 64; g += 20) {
+				int o[3];
+				for (int c = 0; c < 3; c++) {
+					int v = 64 + (int)(g / wbs[wi][c] + 0.5);
+					o[c] = p->lut[c][v];
+				}
+				if (g >= 40 && (abs(o[0] - o[1]) > 2 || abs(o[2] - o[1]) > 2)) {
+					printf("FAIL grey %d, wb %.2f/%.2f gain %.1f: RGB %d/%d/%d\n", g, wbs[wi][0], wbs[wi][2], gains[gi], o[0], o[1], o[2]);
+					fails++; break;
+				}
+			}
+			int *l = (int[]) { p->lut[0][RAW_MAX], p->lut[1][RAW_MAX], p->lut[2][RAW_MAX] };
+			if (l[0] != l[1] || l[2] != l[1] || (gains[gi] >= 1.0 && l[1] != 255)) {
+				printf("FAIL clipped white, wb %.2f/%.2f gain %.1f: RGB %d/%d/%d\n", wbs[wi][0], wbs[wi][2], gains[gi], l[0], l[1], l[2]); fails++;
+			}
+		}
+		free(p);
 	}
 
 	{

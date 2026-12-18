@@ -2388,3 +2388,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Delta 1.4 MB (covers 1538/1705/1804), full 815 MB. Live feed, asset hashes and the delta's signature checked without a login. Not installed
   on a laptop yet. Next: install on the 7320 from the Toolbox, try each of the six flags and the way back to its default, then read
   `logs/boot-N/system-flags.txt`.
+- 2026-12-18 **IPU3 cameras: green cast on bright neutral things, half of it fixed (host-tested, NOT on a laptop yet).** Report of 19:27 (HP Elite
+  x2 1012 G2, boot 86, update 202612181804+): the ov5670 runs at about 30 fps with normal exposure (25 ms, gain 1.3 to 3.8), so the
+  hardware is fine; white paper measured 140/166/141 in the screenshot. Cause: `build_lut` in `ipu3-webcam.c` gave each colour its own
+  tone-curve white point (scaled by its white balance gain), so a correctly balanced grey came out green, more so the brighter it was
+  (grey at 0.6: 183/201/175). Now one white point for all three, and clipped areas are pure white. The self-test only ever used gains of
+  1/1/1; it now checks greys and clipped white at real gains (8 failures on the old code). All IPU3 laptops get this, the Latitude 5290 too.
+  Estimated for that paper: R/G 0.84 -> 0.90, B/G 0.85 -> 0.93, so some green will remain. Likely rest: grey-world white balance pulled by
+  warm things in view (at the screenshot the red gain was about 1.24, the paper needed about 1.5); not proven. `front-WxH-late.ppm`
+  (900th frame) and the mean/wb values logged with each snapshot are there to settle it. The dark corners are lens shading, not corrected.
+  camera-power.txt was not written, correctly: the picture was not black. INT3472:02 GPIOs of this model, from the new log line: clk-enable 122,
+  avdd 144, reset 130 (active low), privacy-led 90. The committed binary comes from this PC's gcc 15.2 (CAMERA_BUILD=host); the docker
+  path of build_camera_tools.sh uses gcc 14.2 and gives another file from the same source.
