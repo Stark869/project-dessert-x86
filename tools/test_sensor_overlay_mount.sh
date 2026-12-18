@@ -17,7 +17,7 @@ printf '/vendor/lib64/android.hardware.sensors@2.1-Desktop-IIO-Subhal.so\n' > "$
 printf 'test library\n' > "$T/dessert/sensors/android.hardware.sensors@2.1-trogdor-subhal.so"
 printf 'test display policy overlay\n' > "$T/dessert/display/dessert-latitude7320-rotation-policy.apk"
 cp "$ROOT/usb/sensor_vendor_overlay.sh" "$T/dessert/sensor_vendor_overlay.sh"
-awk '/^dessert_enable_latitude7320_sensors\(\) \{/ { copy=1 } copy { print } copy && /^}/ { exit }' \
+awk '/^(dessert_enable_latitude7320_sensors|dessert_sensor_axes|dessert_sensor_features)\(\) \{/ { copy=1 } copy { print } copy && /^}/ { copy=0 }' \
   "$ROOT/usb/hook.sh" > "$T/function.sh"
 mount --bind "$T/new" "$T/new"
 mount --bind "$T/new/vendor" "$T/new/vendor"
