@@ -103,7 +103,7 @@ static struct {
 	int init_w, init_h;
 } opt = {
 	.sensor = NULL, .out = "/dev/video42", .name = "camera", .debug_dir = NULL, .lock = "/data/local/tmp/ipu3-webcam.lock",
-	.rotate = -1, .mirror = 0, .flicker_hz = 50, .min_fps = 20.0, .dark_fps = 10.0, .black = 64, .saturation = 1.25, .sharpness = 1.0, .denoise = 1.0,
+	.rotate = -1, .mirror = 0, .flicker_hz = 50, .min_fps = 20.0, .dark_fps = 10.0, .black = -1, .saturation = 1.25, .sharpness = 1.0, .denoise = 1.0,
 	.threads = 0, .init_w = 1280, .init_h = 720,
 };
 
@@ -450,11 +450,14 @@ struct stats {
 	double sat_frac;
 	double sharp;
 	double raw_sd;
+	double raw_mean;
+	int raw_min;
 };
 
 static void compute_stats(const struct pipeline *p, int black, struct stats *st) {
 	double rsum = 0, rsq = 0;
 	long rn = 0;
+	int rmin = RAW_MAX;
 	double sum[3] = { 0 }, wsum = 0, sharp = 0, gsum = 0;
 	long satn = 0, n = 0;
 	int x0 = p->crop_x + p->crop_w / 8, x1 = p->crop_x + p->crop_w * 7 / 8;
@@ -471,6 +474,7 @@ static void compute_stats(const struct pipeline *p, int black, struct stats *st)
 				int c = p->cfa[(yy & 1) * 2 + (xx & 1)];
 				if (raw >= RAW_MAX - 24) hi = 1;
 				rsum += raw; rsq += (double)raw * raw; rn++;
+				if (raw < rmin) rmin = raw;
 				v[c] += raw > black ? raw - black : 0;
 				cnt[c]++;
 			}
@@ -492,6 +496,8 @@ static void compute_stats(const struct pipeline *p, int black, struct stats *st)
 	st->sat_frac = n ? (double)satn / n : 0;
 	st->sharp = gsum > 0 ? sharp / gsum : 0;
 	double rm = rn ? rsum / rn : 0;
+	st->raw_mean = rm;
+	st->raw_min = rn ? rmin : 0;
 	st->raw_sd = rn ? sqrt(fmax(0.0, rsq / rn - rm * rm)) : 0;
 }
 
@@ -1192,12 +1198,19 @@ static void lock_drop(void) {
 	g_lock_held = 0;
 }
 
+/* 10-bit value the sensor gives for black: its black level target register (OV8858 0x4005 = 0x10 in the Linux and the Windows driver;
+ * OV5670 0x4003 = 0x40). Too high a value cuts the dark end off: a covered OV8858 looked dead, without any noise. */
+static int black_for(const char *sensor) {
+	return strncasecmp(sensor, "ov8858", 6) ? 64 : 16;
+}
+
 static int run(void) {
 	struct camera cam;
 	if (find_camera(&cam, opt.sensor, 0, 1) < 0) {
 		LOG("no IPU3 sensor matching '%s' with a complete media graph", opt.sensor ? opt.sensor : "(any)");
 		return 2;
 	}
+	if (opt.black < 0) opt.black = black_for(cam.sensor_name);
 	int rot = opt.rotate >= 0 ? opt.rotate : cam.rotation;
 	if (rot != 0 && rot != 90 && rot != 180 && rot != 270) rot = 0;
 	LOG("%s (%s): %s -> %s -> %s, orientation %d, rotation %d (using %d)%s%s", opt.name, cam.sensor_name, cam.sensor_dev, cam.csi2_dev,
@@ -1407,9 +1420,9 @@ static int run(void) {
 			dropped = 0;
 			log_frames = 0; proc_sum = 0;
 			t_last_log = t;
-			LOG("frames %ld: mean R/G/B %.0f/%.0f/%.0f clip %.1f%% | exp %d again %d dgain %d vblank %d sw %.2f | wb %.2f/%.2f%s",
+			LOG("frames %ld: mean R/G/B %.0f/%.0f/%.0f clip %.1f%% | exp %d again %d dgain %d vblank %d sw %.2f | wb %.2f/%.2f%s | raw %.1f sd %.1f min %d (black %d)",
 			    frames, st.mean[0], st.mean[1], st.mean[2], st.sat_frac * 100, a.exp.cur, a.again.cur, a.dgain.cur, a.vblank.cur,
-			    a.sw_gain, a.wb[0], a.wb[2], f.focus.ok ? "" : " (no lens)");
+			    a.sw_gain, a.wb[0], a.wb[2], f.focus.ok ? "" : " (no lens)", st.raw_mean, st.raw_sd, st.raw_min, opt.black);
 		}
 	}
 	stream_off(&cam);
@@ -1671,6 +1684,8 @@ static int selftest(void) {
 		if (!(dn * 2 < dr) || moved > 1) { printf("FAIL denoise: residual %ld vs %ld, motion error %d\n", dn, dr, moved); fails++; }
 		free(o); free(ref); free(p.raw); free(p.map_x); free(p.map_y); free(p.yplane); free(p.prev);
 	}
+	if (black_for("ov8858 1-0010") != 16 || black_for("ov5670 1-0036") != 64) { printf("FAIL black level\n"); fails++; }
+
 	if (lens_owner("i2c-INT3477:00", "i2c-INT3477:00-VCM") != 1 || lens_owner("i2c-INT3479:00", "i2c-INT3477:00-VCM") != 0 ||
 	    lens_owner("i2c-INT3477:00", "1-000c") != -1 || lens_owner("", "i2c-INT3477:00-VCM") != -1) { printf("FAIL lens owner\n"); fails++; }
 
@@ -1681,7 +1696,7 @@ static int selftest(void) {
 static void usage(void) {
 	fprintf(stderr,
 		"usage: ipu3-webcam --sensor NAME [--out /dev/video42] [--name front] [--rotate auto|0|90|180|270] [--mirror]\n"
-		"                   [--flicker 50|60|0] [--min-fps 15] [--black 64] [--saturation 1.25] [--threads N]\n"
+		"                   [--flicker 50|60|0] [--min-fps 15] [--black N] [--saturation 1.25] [--threads N]\n"
 		"                   [--size 1280x720] [--debug-dir DIR]\n"
 		"       ipu3-webcam --probe | --selftest\n");
 }
@@ -1713,7 +1728,7 @@ int main(int argc, char **argv) {
 		i++;
 	}
 	if (!opt.sensor) { usage(); return 64; }
-	if (opt.black < 0 || opt.black > 200) opt.black = 64;
+	if (opt.black > 200) opt.black = -1;
 	long cpus = sysconf(_SC_NPROCESSORS_ONLN);
 	g_nthreads = opt.threads > 0 ? opt.threads : (cpus > 4 ? 4 : cpus < 1 ? 1 : (int)cpus);
 	if (g_nthreads > MAX_THREADS) g_nthreads = MAX_THREADS;
