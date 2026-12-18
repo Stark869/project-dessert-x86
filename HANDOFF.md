@@ -2375,3 +2375,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `persist.wm.debug.wallpaper_dim_amount` does nothing (SystemUI reads it and drops the result), `show_home_behind_desktop` is already on
   (FrameworkDesktopOverlay), and Settings' own "Feature flags" page fills in only on debuggable builds. Defaults: no window limit, 4 desks,
   clipboard cleared after 1 hour. To check on hardware: each of the six does what its label says, and goes away again at the default.
+- 2026-12-18 **HP Elite x2 1012 G2 front camera confirmed working by the reporter; green tint and a bit dark.** A later screenshot shows a sharp,
+  well-exposed-enough scene with a green cast on white surfaces. The reporter says it started working after clearing the camera app's cache;
+  why is not known. This settles the dark-room question above: in normal light there is a usable picture. Left for the front camera: colour and
+  brightness. `ipu3-webcam.c` has no per-sensor colour data: white balance is grey-world (gains 1.0 to 3.5), no colour matrix, AE target 0.17.
+  The boot 84 log has no values for a good picture (wb still at its 1.80/1.60 start), so get a report with the camera open in normal light and
+  read mean R/G/B, wb, exp and gains in camera-front.txt before changing anything.
+  The back camera does not appear at all, as expected: OV8858 is skipped on this model (no TPS68470 power data). The black pictures were not
+  the back camera: boot 84 has one camera, and camera-front.txt logs ov5670 itself at mean 1/1/1.
