@@ -21,6 +21,29 @@ set -- "$APPS"/*.apk
 
 echo "apps_install: $(date 2>/dev/null) boot $N" >> "$LOG" 2>/dev/null
 
+# Apps no longer shipped (package:stamp name). Dessert Linux and Dessert Linux apps went on 2026-12-18 (Google's own Linux
+# development environment covers them, and their daemon is gone). Uninstalled only where this script installed them (its
+# stamp is there), once: the stamp goes with them. The containers' files in /data/linux are the user's and stay.
+RETIRED=${DESSERT_RETIRED_APPS-"org.dessert86.linux:dessert-linux org.dessert86.wayland:dessert-wayland"}
+retired=
+for r in $RETIRED; do
+  pkg=${r%%:*}; name=${r#*:}
+  stamp=$TMP/.dessert-app-$name.sha256
+  [ -f "$stamp" ] || continue
+  [ -f "$APPS/$name.apk" ] && continue
+  o=$(pm uninstall "$pkg" 2>&1)
+  echo "pm uninstall $pkg (no longer shipped): $o" >> "$LOG" 2>/dev/null
+  # Gone (now or before: then pm says it failed): forget it. Still installed: try again next boot.
+  [ -z "$(pm path "$pkg" 2>/dev/null)" ] && rm -f "$stamp" && retired=1
+done
+if [ -n "$retired" ] && [ -d /data/linux ]; then
+  if [ -z "$(ls -A /data/linux 2>/dev/null)" ]; then
+    rmdir /data/linux 2>/dev/null
+  else
+    echo "/data/linux (Linux containers of the removed Dessert Linux app) kept: $(du -sh /data/linux 2>/dev/null | cut -f1)" >> "$LOG" 2>/dev/null
+  fi
+fi
+
 for apk in "$APPS"/*.apk; do
   [ -f "$apk" ] || continue
   name=${apk##*/}; name=${name%.apk}

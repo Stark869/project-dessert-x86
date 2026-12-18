@@ -864,47 +864,8 @@ dessert_gps_mounts() {
   log "hook: gps: IGnss/default version 6 declared (vendor vintf dessert-gnss.xml), $_gfm"
 }
 # --- end gps service ---
-# --- dessert linux: Linux containers (linux/: CapivaOS's pc-containerd as dessert-linuxd, docs/linux-apps-port.md) ---
-#   dessert_linux_select   sets DESSERT_LINUX_RC, the dessert.rc block: dessert-linuxd, the root daemon behind the "Dessert Linux" app
-#                       (apps/dessert-linux.apk, installed by apps_install.sh). Google's platform key is not ours, so the daemon
-#                       trusts the apps of the packages it is started with (their uid from packages.list). A package name
-#                       alone proves nothing, so the daemon stays disabled until linux/linux_check.sh (boot_completed) has
-#                       found the stick's own APK installed as org.dessert86.linux (Android refuses an update signed with
-#                       another key, so that holds until the app is uninstalled); the check logs logs/boot-N/linux.txt.
-#                       LINUX_APPS=0 = off.
-dessert_linux_select() {
-  DESSERT_LINUX_RC=
-  [ "${LINUX_APPS:-1}" = 0 ] && { log "hook: linux: off (LINUX_APPS=0)"; return 0; }
-  for _lx in linux/dessert-linuxd linux/linux_check.sh apps/dessert-linux.apk; do
-    [ -s "$G/$_lx" ] || { log "hook: linux: dessert/$_lx is missing: no Linux containers"; return 0; }
-  done
-  # The compositor ("Dessert Linux apps", apps/dessert-wayland.apk) is a client too when the stick carries it.
-  _lx_clients="--client-package org.dessert86.linux"
-  [ -s "$G/apps/dessert-wayland.apk" ] && _lx_clients="$_lx_clients --client-package org.dessert86.wayland"
-  DESSERT_LINUX_RC="# Dessert Linux: Linux containers for the Dessert Linux app and the Dessert Linux apps compositor.
-on post-fs-data
-    mkdir /data/linux 0711 root root
-    mkdir /data/misc/dessert-wayland 0711 root root
-service dessert_linuxd /postinstall/dessert/linux/dessert-linuxd $_lx_clients --compositor-package org.dessert86.wayland
-    user root
-    group root system
-    socket dessert-linuxd stream 0666 root system
-    seclabel u:r:shell:s0
-    stdio_to_kmsg
-    disabled
-service dessert_linux_check /postinstall/busybox sh /postinstall/dessert/linux/linux_check.sh /postinstall/dessert $N
-    user root
-    group root
-    seclabel u:r:shell:s0
-    oneshot
-    disabled
-on property:sys.dessert86.linux=start
-    start dessert_linuxd
-on property:sys.boot_completed=1
-    start dessert_linux_check"
-  log "hook: linux: dessert-linuxd queued, started by linux_check.sh once the app is ours (logs/boot-$N/linux.txt)"
-}
-# --- end dessert linux ---
+# Dessert Linux (Linux containers, dessert-linuxd) and Dessert Linux apps were removed on 2026-12-18: Google's own Linux
+# development environment (Settings > Labs) covers them. apps_install.sh uninstalls the two apps where it installed them.
 
 dessert_configure_kvm_trace() {
   DESSERT_KVM_TRACE_SETUP=
@@ -1838,7 +1799,6 @@ fi
   dessert_sysupdate_rc
   dessert_thermal_hal_select
   dessert_gps_select
-  dessert_linux_select
   dessert_ath11k_wifi_tuning
   dessert_apps_rc
   FPRC=
@@ -2351,8 +2311,6 @@ service dessert_soft_gk /postinstall/dessert/soft_gk
 $DESSERT_THERMAL_HAL_RC
 
 $DESSERT_GPS_RC
-
-$DESSERT_LINUX_RC
 
 $FPRC
 

@@ -101,5 +101,3 @@ ov5678_lsc.txt
 /usb/ipu6hal/
 /thermal/out/
 /modem/out/
-# Dessert Linux X11 bundle: built and packed (linux/pack_x11_bundle.sh), too big for git
-usb/linux/x11-bundle.tar.gz

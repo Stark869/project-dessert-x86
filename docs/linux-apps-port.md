@@ -1,5 +1,10 @@
 # Linux apps on Project Dessert x86: port of CapivaOS's containers (plan, 2026-12-12)
 
+> **No longer shipped (2026-12-18).** The owner removed Dessert Linux and Dessert Linux apps from the builds: Google's own Linux
+> development environment (Settings > Labs) covers them. `usb/apps/dessert-*.apk`, `usb/linux/` (dessert-linuxd, linux_check.sh,
+> the X11 bundle) and the hook's `dessert_linux_select` are gone; `usb/apps_install.sh` uninstalls the two apps on installs where
+> it had installed them and leaves `/data/linux` (the user's containers). The sources stay in `linux/` for reference.
+
 Goal: Linux distributions in containers with a terminal (phase 1), then Linux GUI apps as Android windows
 (phase 2), from CapivaOS (mateusseiboth, Apache-2.0), rebranded "Dessert Linux". Google's own Linux Terminal (AVF VM)
 stays in the image; this runs beside it.

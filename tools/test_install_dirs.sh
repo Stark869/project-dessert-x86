@@ -11,7 +11,7 @@ G=$T/dessert
 STICK_ONLY="a11y logs refind secureboot"
 # update: the system updater's state on the installed system (usb/sysupdate.sh), made at boot, never copied.
 RUNTIME="update"
-NEED="firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem linux device"
+NEED="firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem device"
 for d in $NEED $STICK_ONLY; do mkdir -p "$G/$d"; done
 # The DIRS assignments, as install.sh runs them.
 sed -n '/^DIRS="/,/^for d in \$DIRS; do \[ -d/p' "$ROOT/usb/install.sh" | grep -v -e "^for d in \$DIRS" -e "\$FILES" > "$T/dirs.sh"

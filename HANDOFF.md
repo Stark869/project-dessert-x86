@@ -2261,3 +2261,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Update 202612180922 published** (set e5d8ce21…, commit 0ef7847 = PR #65 compass + Smooth display fix and HANDOFF
   #66/#67; kernel #88, NOT #90 from PR #68 which merged during the build; full 922 MB, delta 35 MB covering 2040/0759/0838).
   Feed verified live; changelog posted in Discord #changelogs. Not yet tested on the 7320.
+- 2026-12-18 **Dessert Linux and Dessert Linux apps removed from the builds** (owner: Google's Labs Linux covers them). Gone:
+  usb/apps/dessert-linux.apk, dessert-wayland.apk, usb/linux/ (dessert-linuxd, linux_check.sh, the 84 MB X11 bundle), hook.sh's
+  dessert_linux_select and its dessert.rc block, LINUX_APPS in dessert.cfg, `linux` in the image/stick/dual-boot/Windows file
+  lists, tools/test_linux_check.sh and test_linux_rc.sh; also deleted from build/dessert-tree/dessert so the publisher no longer
+  takes them. Existing installs: apps_install.sh (boot_completed) uninstalls org.dessert86.linux and org.dessert86.wayland where
+  its own stamp says it installed them, once, and keeps /data/linux (the user's containers; logs its size in apps-install.txt).
+  An update leaves the old top-level `linux/` folder on DESSERTSYS (sets never remove a folder they don't mention); nothing uses
+  it any more. Sources stay in linux/ (docs/linux-apps-port.md marked). New test: tools/test_apps_install_retired.sh.
+  *Read on the next boot after the update:* apps-install.txt `pm uninstall org.dessert86.linux (no longer shipped): Success`;
+  no dessert_linuxd in kmsg.
