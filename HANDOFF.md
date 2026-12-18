@@ -2326,3 +2326,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Parameter" from a disk without a partition table. The 7320 has Secure Boot on (checked from Windows) and BitLocker not active.
   Reaches a laptop only from a stick (refind/ is not in system updates). *Check on the 7320:* rEFInd shows at power-on, both
   entries start, no second Security Violation after the key is enrolled.
+- 2026-12-18 **Update 202612181705 published: HP Elite x2 1012 G2 front camera module** (set d57b29f9…, commit b1299c8 = PR #77, kernel still
+  #90). Only `ipu-bridge.ko` and `dessert-build-id` differ from 202612181538; full 815 MB, delta 61 MB (covers 0922/0936/1538). Feed checked
+  live. The local update tree (`build/dessert-tree`) now holds the new module; the old pair is in `build/hp-cam-ko/before/`.
+  Next: Jayhits updates, tries the front camera and sends a Toolbox report (look for "Skipping sensor" and ipu3-camera.txt).
