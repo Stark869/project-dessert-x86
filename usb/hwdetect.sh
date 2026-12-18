@@ -67,8 +67,11 @@ dessert_load_ipu6_isys() {
 dessert_load_tps68470_children() {
   [ "${DESSERT_TPS_REQ:-0}" = 1 ] && return 0
   sys=${DESSERT_SYSFS_ROOT:-/sys}
-  [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] || return 0
-  [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] || return 0
+  # HP Elite x2 1012 G2 (rear OV8858): a sensor probed before the regulators exist gets dummy supplies and is never powered.
+  case "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)/$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" in
+    "Dell Inc./Latitude 7320 Detachable"|"HP/HP Elite x2 1012 G2") ;;
+    *) return 0 ;;
+  esac
   for m in clk-tps68470 tps68470-regulator gpio-tps68470; do
     if modprobe -q "$m"; then
       log "hwdetect: requested $m (INT3472 PMIC child)"
@@ -375,6 +378,18 @@ dessert_synaptics_intertouch() {
   fi
 }
 
+# HP Elite x2 1012 G2: CAMERA_REAR=0 (dessert.cfg) keeps the rear OV8858 unpowered and out of the camera graph, as before its support
+# (kernel/hp1012_rear_camera.py). Prints the modprobe.d lines (if any).
+dessert_hp1012_rear_opts() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  [ "${CAMERA_REAR:-1}" = 0 ] || return 0
+  [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "HP" ] || return 0
+  [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "HP Elite x2 1012 G2" ] || return 0
+  echo "options ipu_bridge rear=0"
+  echo "options intel_skl_int3472_tps68470 rear=0"
+  log "hwdetect: rear camera switched off (CAMERA_REAR=0)" >&2
+}
+
 # MODOPTS="module.param=value ..." (dessert.cfg): configure module parameters generically via /etc/modprobe.d/
 # and /etc/modprobe.conf so that when modalias coldplug loads a driver for a detected device, the parameters
 # are applied naturally without hardcoding drivers or loading modules for hardware not present.
@@ -385,6 +400,7 @@ dessert_modopts() {
   dessert_tablet_switch_opts >> /etc/modprobe.d/dessert.conf
   dessert_button_array_opts >> /etc/modprobe.d/dessert.conf
   dessert_sdw_link_opts >> /etc/modprobe.d/dessert.conf
+  dessert_hp1012_rear_opts >> /etc/modprobe.d/dessert.conf
 
   # Backward compatibility: map legacy XE_PARAMS to options xe ...
   if [ -n "$XE_PARAMS" ]; then

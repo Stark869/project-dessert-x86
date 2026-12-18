@@ -2424,3 +2424,19 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Next, with the owner's OK:* log the 32 CLDB bytes, and add board data for this model that is used only when CLDB says type 2 and 0x30/0x50.
     Mind the front camera: cio2 waits for every connected sensor, so an OV8858 that does not probe would take the working OV5670 down;
     keep INT3477 skipped unless the board data is in use, and keep an off switch. The IR OV7251 stays skipped.
+- 2026-12-18 **HP Elite x2 1012 G2 back camera: support built, QEMU-tested with fake chips, NOT published and NOT on the laptop yet.**
+  - `kernel/hp1012_rear_camera.py` (runs after `ipu_bridge_skip.py`): TPS68470 board data for this model (CORE 1.2 V, ANA/VCM 2.8152 V, VIO/VSIO
+    1.8006 V, GPIO 9 reset, 7 powerdown), used only when CLDB says card 0x30 or 0x50. `ipu-bridge` connects INT3477 under the same test, and only
+    with a CSI-2 port of its own and 2 or 4 lanes. Both log what they found: `CLDB ..` (now on every laptop with a TPS68470) and
+    `Rear camera INT3477:00: board design ..`.
+  - *The front camera is protected:* on this model `ipu3-cio2` creates the links and nodes as each sensor binds, not when all have. A rear
+    sensor that never answers no longer blocks the front. `CAMERA_REAR=0` in dessert.cfg (module parameter `rear=0`) is the off switch.
+  - `hwdetect.sh` loads the clock, regulator and GPIO drivers of the PMIC first on this model: on ACPI machines a sensor probed before the
+    regulators exist gets dummy supplies and is never powered.
+  - `ipu3-webcam` gave a rear lens to every sensor on the same I2C bus, so the front would have moved it. It now goes by the lens device's name
+    (`<sensor>-VCM`), the bus only when there is no such name. This also applies to the Latitude 5290, untested there.
+  - *Tests:* `kernel/ipu_bridge_test/run_hp1012_rear_qemu.py` (real drivers, fake PMIC and sensors in `camtest.c`, 9 cases; the fake OV8858
+    answers only with every rail, clock and pin right; the old modules and the old ipu3-webcam fail it), `tools/test_hp1012_rear.sh`.
+    Single-module rebuild for kernel #90: `ipu-bridge.ko`, `ipu3-cio2.ko`, `intel_skl_int3472_tps68470.ko`, in `build/dessert-tree`.
+  - *Open:* the laptop's card byte; whether the standard pins apply (+0x4a4 above); picture quality; whether the PMIC keeps its settings
+    over sleep (the 5290 needs them replayed, this model has no replay yet).
