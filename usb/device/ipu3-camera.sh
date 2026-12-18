@@ -166,6 +166,36 @@ while read -r s rest; do
 done <<EOF
 $ORDERED
 EOF
+# A sensor that streams but stays black at full exposure and gain (the bridge logs "mean R/G/B 0-2 ... sw 8.00") has a covered lens or
+# no analog power. Save the camera's GPIO, pad, regulator and clock state once, while it still streams. CAMERA_POWER_LOG=0 = off.
+ipu3_power_log() {
+  [ -e $L/camera-power.txt ] && return 0
+  # saved inside the loop, at once: the next log line can be 10 s away, after the camera app has closed
+  tail -n +1 -f "$1" 2>/dev/null | while read -r _l; do
+    case "$_l" in
+      *"frames "[0-9][0-9]*": mean R/G/B "[0-2]/[0-2]/[0-2]" "*" sw 8.00 "*) ipu3_power_state $2 > $L/camera-power.txt 2>&1
+        echo "$2: black picture at full gain, power state saved as camera-power.txt"; break;;
+    esac
+  done
+}
+ipu3_power_state() {
+  _d=${IPU3_DBG:-/data/local/tmp/ipu3dbg}
+  [ -n "$IPU3_DBG" ] || { mkdir -p $_d && mount -t debugfs none $_d; }
+  echo "=== $1 streams black at full gain: camera power state"
+  for _f in ${IPU3_SYS:-/sys}/bus/i2c/devices/i2c-INT34*/power/runtime_status ${IPU3_SYS:-/sys}/class/leds/*privacy*/brightness; do
+    [ -r "$_f" ] && echo "$_f: $(cat "$_f")"
+  done
+  echo "== gpio"; grep -E '^gpiochip|INT34|avdd|dvdd|reset|powerdown|clk-enable|privacy' $_d/gpio
+  echo "== regulators"; cat $_d/regulator/regulator_summary
+  echo "== clocks"; grep -iE 'enable|INT34' $_d/clk/clk_summary
+  for _f in $_d/pinctrl/*/pins; do [ -r "$_f" ] && { echo "== pads ${_f#$_d/pinctrl/}"; cat "$_f"; }; done
+  [ -n "$IPU3_DBG" ] || { umount $_d && rmdir $_d; }
+}
+if [ "${CAMERA_POWER_LOG:-1}" != 0 ]; then
+  for _c in $(echo "$ORDERED" | while read -r l; do [ -n "$l" ] && facing "$l"; done | sort -u); do
+    touch $L/camera-$_c.txt; ipu3_power_log $L/camera-$_c.txt $_c &
+  done
+fi
 sleep 2
 
 for p in $(ps -A -o NAME 2>/dev/null | grep -E '^android\.hardware\.camera\.provider' | sort -u); do

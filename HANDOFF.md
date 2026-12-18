@@ -2346,3 +2346,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   deb.debian.org` 0/20 with edns0, 20/20 without it, 20/20 with edns0 through 8.8.8.8 or 1.1.1.1. Other names break too
   (dl.google.com, github.com), not all. Workaround: give the Wi-Fi network DNS 8.8.8.8 / 8.8.4.4 (Labs copies it), or install over
   another network. Wi-Fi also dropped 5 times that boot (iwlwifi missed beacons), none during an install attempt; cause not looked at.
+- 2026-12-18 **HP Elite x2 1012 G2 front camera: a torch on the lens changes nothing in the picture** (reporter). That points at missing analog
+  power, unless the light was on the IR lens next to it. To see how the laptop powers it: `int3472-discrete` now prints every camera power
+  GPIO at probe (role, pin, polarity, raw _DSM; `kernel/int3472_gpio_log.py`, was dev_dbg), and `ipu3-camera.sh` saves
+  `camera-power.txt` (GPIOs, regulators, clocks, pad registers from debugfs, LED and runtime PM state) once, when a sensor streams black at full
+  gain; CAMERA_POWER_LOG=0 = off. Test: tools/test_ipu3_power_log.sh. Only `intel_skl_int3472_discrete.ko` was rebuilt for kernel #90; it
+  waits with its dessert-build-id in `build/cam-power-ko/`. It loads under #90 in QEMU; the new log line itself is not exercised there.
+  The capture needs the camera app open for about 15 s. Single-module builds must name the sibling `intel_skl_int3472_common.ko` too.
