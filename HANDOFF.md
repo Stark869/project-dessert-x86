@@ -2411,3 +2411,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   model found (Fedora and Launchpad reports only show it failing). Best lead: HP's own Windows driver for this model, "Intel IPU3 Camera Driver"
   SP95479 (ftp.hp.com/pub/softpaq/sp95001-95500/sp95479.exe, not downloaded), whose control-logic driver has to program the same chip. Not
   known whether the values can be read from it. Needs the owner's OK to download; the 5290's values stay off limits as a guess.
+- 2026-12-18 **HP Elite x2 1012 G2 back camera: voltages and pins found in HP's Windows driver (static reading only, nothing powered yet).**
+  SP95479 (md5 8074b902…, owner's OK; unpacked, never run; in ignored `build/hp-ipu3-driver/`, never commit it), files of `Drivers_RS3`:
+  - *Voltages:* `ov8858.sys` sets one fixed record for every board (code at 0x14000602e): VD 1200, VA 2800, VIO 1800, VCM 2800, VSIO 1800 mV.
+    The same rails as the Latitude 5290 data (CORE 1.2, ANA/VCM 2.8152, VIO/VSIO 1.8006), so those are confirmed for this sensor, not a guess.
+  - *Pins:* `iactrllogic64.sys` picks a board design from CLDB byte 3 (`sensor_card_sku`): 0x30 = CRD-G, 0x50 = CRD-G2. In both, the rear
+    ("WF") sensor gets SGPO bit 2 then, 1 ms later, bit 0 (register 0x22) = TPS68470 GPIO 9 (reset) and 7 (powerdown), again as on the 5290.
+    Exceptions: a 2-bit field at context +0x4a4 (1 on CRD-G, 2 = "Quanta" on CRD-G2) moves the pins to GPIO 5 or 3. It is not part of
+    CLDB; what fills it was not found, 0 = the standard pins.
+  - *This laptop:* CLDB of CLP0 is filled from GNVS at boot (C0VE, C0TP, C0CV, C0W0-5), so the dump does not show byte 3. The kernel
+    reads CLDB in `skl_int3472_tps68470_calc_type()` but does not log it. CLP0 says `_DDN` "PMIC-CRDG".
+  - *Next, with the owner's OK:* log the 32 CLDB bytes, and add board data for this model that is used only when CLDB says type 2 and 0x30/0x50.
+    Mind the front camera: cio2 waits for every connected sensor, so an OV8858 that does not probe would take the working OV5670 down;
+    keep INT3477 skipped unless the board data is in use, and keep an off switch. The IR OV7251 stays skipped.
