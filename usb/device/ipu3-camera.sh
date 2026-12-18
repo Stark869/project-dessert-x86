@@ -52,6 +52,24 @@ for d in /sys/bus/i2c/devices/i2c-INT347*:* /sys/bus/i2c/devices/i2c-INT33BE:*; 
   [ -e "$d" ] && echo "  ${d##*/} driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##')"
 done
 echo "sensors:"; echo "${CAMS:-  (none)}"
+# A TPS68470 camera PMIC with no driver means the kernel has no board data for this laptop ("No board-data found for
+# this model"): nothing can power the sensors. Save the ACPI tables that describe the camera wiring (DSDT and SSDTs, as
+# hex text: the report skips binary files and subfolders) so board data can be written (kernel/dell5290_camera). Once
+# per boot folder; never other tables (MSDM holds the Windows product key). CAMERA_ACPI_DUMP=0 in dessert.cfg = off.
+ipu3_acpi_dump() {
+  [ "${CAMERA_ACPI_DUMP:-1}" = 0 ] && return 0
+  _pmic=
+  for _d in ${IPU3_SYS:-/sys}/bus/i2c/devices/i2c-INT3472:*; do [ -e "$_d" ] && [ ! -e "$_d/driver" ] && _pmic=${_d##*/}; done
+  [ -n "$_pmic" ] || return 0
+  ls $L/acpi-DSDT.txt >/dev/null 2>&1 && return 0
+  _n=0
+  for _t in ${IPU3_SYS:-/sys}/firmware/acpi/tables/DSDT ${IPU3_SYS:-/sys}/firmware/acpi/tables/SSDT*; do
+    [ -r "$_t" ] || continue
+    od -An -v -tx1 "$_t" > "$L/acpi-${_t##*/}.txt" 2>/dev/null && _n=$((_n + 1))
+  done
+  echo "$_pmic (TPS68470) has no driver: $_n ACPI table(s) saved as acpi-DSDT.txt, acpi-SSDT*.txt for its board data"
+}
+ipu3_acpi_dump
 [ -n "$CAMS" ] || { echo "no IPU3 sensor with a complete media graph: see hwdetect.txt '== mipi cameras'"; exit 0; }
 NCAM=$(echo "$CAMS" | wc -l)
 
