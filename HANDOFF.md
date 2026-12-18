@@ -2477,3 +2477,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     the light to the laptop on `dell::` and `tpacpi::` LEDs (the IDC loses its backlight lines), except the 7320 Detachable. ThinkPad: from the driver source, no report.
   - *Next report, look for:* `hook: powertool: SoC slider moves go through optimize.sh`, one `no Intel SoC slider here` line, one
     `dessert-power:` line with POWER_MODE=quiet, `hook: keyboard backlight: the laptop's own`, and no `took 1x.x seconds`.
+- 2026-12-18 **Update 202612182154 published: Dell power profile changes and `KBD_LIGHT` (PR #96), not on a laptop yet.** Set f5c8d278…, commit 4722528.
+  Against 202612182112 only `hook.sh`, `optimize.sh` and `dessert.cfg.default` differ. Made with `--bases 5`: a tester two or three updates back (the
+  Latitude 7400 was on 202612181847) would otherwise need the full 835 MB; the delta grew from 2.3 to 2.7 MB.
