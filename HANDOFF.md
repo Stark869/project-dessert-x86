@@ -2353,3 +2353,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   gain; CAMERA_POWER_LOG=0 = off. Test: tools/test_ipu3_power_log.sh. Only `intel_skl_int3472_discrete.ko` was rebuilt for kernel #90; it
   waits with its dessert-build-id in `build/cam-power-ko/`. It loads under #90 in QEMU; the new log line itself is not exercised there.
   The capture needs the camera app open for about 15 s. Single-module builds must name the sibling `intel_skl_int3472_common.ko` too.
+- 2026-12-18 **Update 202612181804 published: IPU3 camera power logging** (set e178f136…, commit 937d594 = PR #82, kernel still #90). Four files
+  differ from 202612181705: `device/ipu3-camera.sh`, `dessert.cfg.default`, `intel_skl_int3472_discrete.ko`, `dessert-build-id`. Delta 820 KB
+  (covers 0936/1538/1705), full 815 MB. Feed checked live. The local update tree holds the new module; the old pair is in
+  `build/cam-power-ko/before/`. Next: the HP reporter updates, keeps the Camera app open for 30 s and sends a Toolbox report: look for
+  "GPIO for i2c-INT3479:00" in kmsg.log and for camera-power.txt.
