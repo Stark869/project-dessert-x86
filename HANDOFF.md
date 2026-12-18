@@ -2459,3 +2459,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     noise means a dark or covered lens, a spread near 0 means no image data. Next test: rear camera pointed at something bright for 15 s or more.
   - *Open:* "no frame for 1.5 s: restarting the stream" on two of three rear starts; the restart worked both times.
   - *Front camera:* works at about 28 fps with the right lens choice; the snapshot's colours look neutral to slightly purple in dim light.
+- 2026-12-18 **Update 202612182112 published: OV8858 black level 16 and raw levels in the camera log (PR #94), not on the laptop yet.** Set 7e0255eb…,
+  commit 6b14437. Against 202612182024 only `device/ipu3-webcam` and `device/README.md` differ. In the next HP report read the end of the
+  `frames …` lines in `camera-rear.txt` (`raw … sd … min …`).
