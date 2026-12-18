@@ -134,8 +134,12 @@ EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'toupper($0) ~ /TYPE=
 mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null \
   || die "cannot mount the stick's EFI partition ($EFIPART)"
 KERNEL=""
-for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/BOOTX64.EFI /mnt/stickefi/EFI/BOOT/BOOTX64.EFI /dessert/EFI/BOOT/BOOTX64.EFI $G/../EFI/BOOT/BOOTX64.EFI; do
-  [ -f "$k" ] && KERNEL="$k" && break
+# A stick made with the Secure Boot chain (docs/secure-boot.md) boots shim as EFI/BOOT/BOOTX64.EFI and the kernel is grubx64.efi next to it.
+for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/grubx64.efi /mnt/stickefi/EFI/dessert86/BOOTX64.EFI \
+         /mnt/stickefi/EFI/BOOT/grubx64.efi /mnt/stickefi/EFI/BOOT/BOOTX64.EFI /dessert/EFI/BOOT/BOOTX64.EFI $G/../EFI/BOOT/BOOTX64.EFI; do
+  [ -f "$k" ] || continue
+  [ -f "$G/secureboot/shimx64.efi" ] && cmp -s "$k" "$G/secureboot/shimx64.efi" && continue   # shim, not the kernel
+  KERNEL="$k" && break
 done
 [ -f "$KERNEL" ] || die "missing EFI/BOOT/BOOTX64.EFI on the stick's EFI partition"
 # Cache the kernel in RAM and unmount the EFI partition so it does not keep the target disk busy
@@ -167,6 +171,53 @@ for d in sensors camera thermal display apps ipu6hal modem linux device; do [ ! 
 for f in $FILES; do [ -f $G/$f ] || die "missing dessert/$f on the stick"; done
 for d in $DIRS; do [ -d $G/$d ] || die "missing dessert/$d/ on the stick"; done
 tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in dessert/installer/ don't run"
+
+# Secure Boot (docs/secure-boot.md). dessert/secureboot/ on the stick holds Fedora's Microsoft-signed shim (shimx64.efi), its MokManager
+# (mmx64.efi) and the project's certificate (DESSERT_MOK.cer). When the firmware has Secure Boot on, the kernel's EFI folder gets the shim
+# chain: BOOTX64.EFI = shim, grubx64.efi = this kernel (signed with the Dessert MOK; shim starts it), mmx64.efi, DESSERT_MOK.cer. The boot
+# entries keep pointing at BOOTX64.EFI. With Secure Boot off the kernel stays BOOTX64.EFI as before. SECURE_BOOT=1 in dessert.cfg always
+# installs the chain, SECURE_BOOT=0 never. The enrolled key lives in the firmware (MokList), so an install never has to enrol it again.
+SBDIR=$G/secureboot
+sb_firmware_on() {
+  [ -d /sys/firmware/efi ] || return 1
+  grep -q efivarfs /proc/mounts 2>/dev/null || { mkdir -p /sys/firmware/efi/efivars; modprobe -q efivarfs 2>/dev/null; mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null; }
+  _sbv=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+  if [ -f $_sbv ]; then [ "$(od -An -tu1 -j4 -N1 $_sbv 2>/dev/null | tr -d ' ')" = 1 ]; return; fi
+  dmesg 2>/dev/null | grep -q "Secure boot enabled"
+}
+SB_CHAIN=0
+case "${SECURE_BOOT:-auto}" in 1) SB_CHAIN=1;; 0) ;; *) sb_firmware_on && SB_CHAIN=1;; esac
+if [ $SB_CHAIN = 1 ]; then
+  [ -f $SBDIR/shimx64.efi ] && [ -f $SBDIR/mmx64.efi ] && [ -f $SBDIR/DESSERT_MOK.cer ] \
+    || die "Secure Boot is on, but dessert/secureboot/ on the stick has no shim (shimx64.efi, mmx64.efi, DESSERT_MOK.cer)"
+  echo "secure boot: on (SECURE_BOOT=${SECURE_BOOT:-auto}): the shim chain is installed" >> $L/install.log
+fi
+# efi_chain DIR: does the installed EFI folder /mnt/nefi/DIR already hold the shim chain? (the same test as sysupdate.sh su_kfile)
+efi_chain() { [ -f /mnt/nefi/$1/grubx64.efi ] || [ -f /mnt/nefi/$1/mmx64.efi ]; }
+# efi_put_boot DIR CHAIN: this kernel (and with CHAIN=1 the shim chain) into /mnt/nefi/DIR; only changed files are written.
+efi_put_boot() {
+  _ed=/mnt/nefi/$1; mkdir -p $_ed
+  if [ "$2" = 1 ]; then
+    if ! cmp -s $KERNEL $_ed/grubx64.efi; then
+      # a plain install's kernel is BOOTX64.EFI: removed first, Windows' 100 MB EFI partition has no room for two kernels
+      cmp -s $SBDIR/shimx64.efi $_ed/BOOTX64.EFI || rm -f $_ed/BOOTX64.EFI
+      rm -f $_ed/grubx64.efi $_ed/grubx64.NEW $_ed/BOOTX64.NEW
+      say "  kernel ($1/grubx64.efi, started by shim)"; cp $KERNEL $_ed/grubx64.efi || die "copy kernel failed"
+    fi
+    for _sf in shimx64.efi:BOOTX64.EFI mmx64.efi:mmx64.efi DESSERT_MOK.cer:DESSERT_MOK.cer; do
+      cmp -s $SBDIR/${_sf%%:*} $_ed/${_sf#*:} || { say "  ${_sf#*:} (Secure Boot)"; cp $SBDIR/${_sf%%:*} $_ed/${_sf#*:} || die "copy ${_sf#*:} failed"; }
+    done
+  else
+    # no shim files may stay next to a plain kernel: sysupdate.sh would take grubx64.efi for the kernel
+    rm -f $_ed/grubx64.efi $_ed/grubx64.NEW $_ed/mmx64.efi
+    cmp -s $KERNEL $_ed/BOOTX64.EFI || { say "  kernel ($1/BOOTX64.EFI)"; cp $KERNEL $_ed/BOOTX64.EFI || die "copy kernel failed"; }
+  fi
+}
+efi_check_boot() { # DIR CHAIN
+  if [ "$2" = 1 ]; then
+    check $KERNEL /mnt/nefi/$1/grubx64.efi; check $SBDIR/shimx64.efi /mnt/nefi/$1/BOOTX64.EFI; check $SBDIR/mmx64.efi /mnt/nefi/$1/mmx64.efi
+  else check $KERNEL /mnt/nefi/$1/BOOTX64.EFI; fi
+}
 
 # ACTION=update in dessert.cfg: don't erase anything. Save the installed system's last 3 boots of logs
 # to this boot's log dir on the stick, then bring its dessert/ files and kernel up to the stick's.
@@ -371,23 +422,27 @@ if [ "${ACTION:-install}" = update ]; then
     case " $STAMPED " in *" $d "*) if stamp_same $d; then SKIP="$SKIP $d"; say "  $d/ unchanged, skipped"; continue; fi;; esac
     say "  $d/"; rm -rf /mnt/nsys/dessert/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/dessert && tar -xf -) || cp -r "$G/$d" /mnt/nsys/dessert/ || die "copy $d/ failed"
   done
+  KDIR=EFI/BOOT; [ $SHARED_EFI = 1 ] && KDIR=EFI/dessert86
+  # An install that has the shim chain keeps it (it also boots with Secure Boot off), unless SECURE_BOOT=0.
+  UPD_CHAIN=$SB_CHAIN; [ "${SECURE_BOOT:-auto}" != 0 ] && efi_chain $KDIR && UPD_CHAIN=1
+  if [ $UPD_CHAIN = 1 ] && [ $SB_CHAIN = 0 ]; then
+    [ -f $SBDIR/shimx64.efi ] && [ -f $SBDIR/mmx64.efi ] && [ -f $SBDIR/DESSERT_MOK.cer ] || die "the installed system boots through shim (Secure Boot), but this stick has no dessert/secureboot/"
+  fi
+  rm -f /mnt/nefi/$KDIR/BOOTX64.NEW /mnt/nefi/$KDIR/grubx64.NEW
+  efi_put_boot $KDIR $UPD_CHAIN
   if [ $SHARED_EFI = 1 ]; then
-    rm -f /mnt/nefi/EFI/dessert86/BOOTX64.NEW
-    cmp -s $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || { say "  kernel (EFI/dessert86)"; cp $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || die "copy kernel failed"; }
     # Windows-side boot menu helpers (Setup-Boot-Menu.bat installs rEFInd from the refind folder next to it).
     for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do
       [ -f "$G/$_w" ] && ! cmp -s "$G/$_w" /mnt/nefi/EFI/dessert86/$_w && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
     done
     rm -f /mnt/nefi/EFI/dessert86/Add-Dessert-to-Windows-BootMenu.bat /mnt/nefi/EFI/dessert86/dessert86ldr.efi
     [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
-  else
-    cmp -s $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || { say "  kernel"; cp $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || die "copy kernel failed"; }
   fi
   # Settings such as DENSITY follow the stick; the installed copy always boots normally.
   write_installed_cfg
   sync; echo 3 > /proc/sys/vm/drop_caches
   say "Verifying ..."
-  if [ $SHARED_EFI = 1 ]; then check $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
+  efi_check_boot $KDIR $UPD_CHAIN
   for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/dessert/$f; done
   for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/dessert/$f; done || exit 1; done || die "verify failed"
   m1_finish
@@ -759,14 +814,15 @@ copy_large_file() {
 say "Copying the kernel ..."
 if [ "$INSTALL_MODE" = dualboot ]; then
   mkdir -p /mnt/nefi/EFI/dessert86
-  rm -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI   # an earlier install's kernel: its space was counted as free above
-  cp $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
+  # an earlier install's kernel (and shim chain): its space was counted as free above
+  rm -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI /mnt/nefi/EFI/dessert86/grubx64.efi /mnt/nefi/EFI/dessert86/mmx64.efi
+  efi_put_boot EFI/dessert86 $SB_CHAIN
   for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$G/$_w" ] && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true; done
   [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
 fi
 # The fallback path EFI/BOOT/BOOTX64.EFI belongs to the machine's other OS on a shared EFI partition: only a clean install owns it.
 if [ "$INSTALL_MODE" = clean ]; then
-  cp $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI || die "copy BOOTX64.EFI failed"
+  efi_put_boot EFI/BOOT $SB_CHAIN
 fi
 
 say "Copying system image (super.img) ..."
@@ -825,7 +881,7 @@ write_installed_cfg
 sync; echo 3 > /proc/sys/vm/drop_caches
 
 say "Verifying installation integrity ..."
-if [ "$INSTALL_MODE" = dualboot ]; then check $KERNEL /mnt/nefi/EFI/dessert86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
+if [ "$INSTALL_MODE" = dualboot ]; then efi_check_boot EFI/dessert86 $SB_CHAIN; else efi_check_boot EFI/BOOT $SB_CHAIN; fi
 for f in $FILES; do
   if [ "$f" = "super.img" ]; then
     _sz_src=$(stat -c %s "$G/super.img" 2>/dev/null || echo 0)
@@ -880,13 +936,15 @@ if [ "$INSTALL_MODE" = dualboot ]; then
     case "/dev/$_p" in "$TARGET_SYS"|"$TARGET_DATA"|"$TARGET_EFI") continue;; esac
     _mroot=$(mktemp -d)
     if mount /dev/$_p "$_mroot" 2>/dev/null || mount -t ext4 /dev/$_p "$_mroot" 2>/dev/null; then
+      # With the shim chain BOOTX64.EFI is shim: GRUB starts the kernel (grubx64.efi) itself, checked through shim like its own kernels.
+      _gk=BOOTX64.EFI; [ $SB_CHAIN = 1 ] && _gk=grubx64.efi
       _grub_entry="
 # Googlebook OS (Project Dessert x86) Persistent
 menuentry \"Googlebook OS (Project Dessert x86)\" --class android --class os {
     insmod part_gpt
     insmod fat
     search --no-floppy --fs-uuid --set=root $_esp_uuid
-    linux /EFI/dessert86/BOOTX64.EFI ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
+    linux /EFI/dessert86/$_gk ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
 }"
       _added=0
       _custom_sourced=0

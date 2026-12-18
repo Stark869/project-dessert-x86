@@ -52,8 +52,12 @@ if build standard 0; then
     && ok "standard: partitions as make_dessert86_image.sh lays them out" || { bad "standard: partition table"; sfdisk -d "$IMG"; }
   part "$IMG" 1 "$T/p1.fat"; part "$IMG" 2 "$T/p2.fat"
   check_fat "$T/p1.fat" EFI "standard p1"; check_fat "$T/p2.fat" DESSERT "standard p2"
-  mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/BOOTX64.EFI "$T/efi" && cmp -s "$T/efi" "$ROOT/usb/out/BOOTX64.EFI" \
-    && ok "standard: kernel on the EFI partition" || bad "standard: BOOTX64.EFI differs"
+  # Secure Boot chain (docs/secure-boot.md): shim as BOOTX64.EFI starts the kernel, grubx64.efi
+  mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/grubx64.efi "$T/efi" && cmp -s "$T/efi" "$ROOT/usb/out/BOOTX64.EFI" \
+    && ok "standard: kernel on the EFI partition (grubx64.efi)" || bad "standard: grubx64.efi differs"
+  mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/BOOTX64.EFI "$T/efi" && cmp -s "$T/efi" "$ROOT/usb/secureboot/shimx64.efi" \
+    && mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/mmx64.efi "$T/mm" && cmp -s "$T/mm" "$ROOT/usb/secureboot/mmx64.efi" \
+    && ok "standard: shim and MokManager on the EFI partition" || bad "standard: shim chain missing"
   rm -rf "$T/out"; mkdir "$T/out"; mcopy -s -n -i "$T/p2.fat" ::/ "$T/out/" 2>"$T/mcopy.err" || { bad "mcopy -s"; cat "$T/mcopy.err"; }
   cmp -s "$T/out/dessert/super.img" "$T/super.img" && ok "standard: super.img intact (300 MB, mostly holes)" || bad "super.img differs"
   cmp -s "$T/out/EFI/BOOT/BOOTX64.EFI" "$ROOT/usb/out/BOOTX64.EFI" && ok "standard: DESSERT/EFI/BOOT copy" || bad "DESSERT/EFI/BOOT copy"

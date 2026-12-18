@@ -274,6 +274,23 @@ done
 check "small dual-boot ESP: power cut at each step is undone in EFI/dessert86, EFI/BOOT untouched ($k steps tried; $_pc)" "[ '$_pc' = ok ] && [ $k -ge 6 ] && cmp -s '$T/sk/usb/out/BOOTX64.EFI' '$EFI/EFI/dessert86/BOOTX64.EFI' && [ \"\$(cat '$EFI/EFI/BOOT/BOOTX64.EFI')\" = other-os ]"
 install_set "$B1"; _s=$(snap); inbox "$Bk"
 check "refused: no room for the new kernel even in place of the old one" "[ \$(SYSUPDATE_TEST_EFI_SIZE_KB=\$(esp_room 500) boot) = 0 ] && [ \"\$(snap)\" = \"\$_s\" ] && grep -q 'in the installed kernel' '$G/update/status.txt'"
+# --- the Secure Boot chain (docs/secure-boot.md): BOOTX64.EFI is shim, the kernel is grubx64.efi next to it with mmx64.efi; an update
+# writes grubx64.efi only, so shim (what the firmware starts) is never overwritten by the kernel
+chain() { mv "$EFI/$1/BOOTX64.EFI" "$EFI/$1/grubx64.efi"; echo shim > "$EFI/$1/BOOTX64.EFI"; echo mokmanager > "$EFI/$1/mmx64.efi"; }
+install_set "$B1"; chain EFI/BOOT; S1c=$(snap); inbox "$Bk"
+check "shim chain: the kernel update goes to grubx64.efi, shim untouched (exit 10)" "[ \$(boot) = 10 ] && cmp -s '$T/sk/usb/out/BOOTX64.EFI' '$EFI/EFI/BOOT/grubx64.efi' && [ \"\$(cat '$EFI/EFI/BOOT/BOOTX64.EFI')\" = shim ] && cmp -s '$B1/files/EFI/BOOTX64.EFI' '$G/update/kernel.prev' && [ ! -e '$EFI/EFI/BOOT/grubx64.NEW' ] && [ ! -e '$EFI/EFI/BOOT/BOOTX64.NEW' ]"
+boot >/dev/null; boot >/dev/null; boot >/dev/null
+check "shim chain: rollback restores grubx64.efi" "[ \$(boot) = 10 ] && [ \"\$(snap)\" = \"\$S1c\" ]"
+_pc=ok
+for k in $(seq 1 30); do
+  install_set "$B1"; mkdir -p "$EFI/EFI/dessert86"; mv "$EFI/EFI/BOOT/BOOTX64.EFI" "$EFI/EFI/dessert86/"; chain EFI/dessert86; echo other-os > "$EFI/EFI/BOOT/BOOTX64.EFI"; _s=$(snap)
+  inbox "$Bk"; mkdir -p "$G/logs/boot-$BOOTN"; _sz=$(esp_room 1024)
+  (export SYSUPDATE_TEST_CRASH_AFTER=$k SYSUPDATE_TEST_EFI_SIZE_KB=$_sz; EB boot "$G" "$G/logs/boot-$BOOTN" "$BOOTN" --efi-dir "$EFI" --efi-label SYSTEM) > "$T/b" 2>&1; _r=$?; BOOTN=$((BOOTN + 1))
+  [ $_r = 99 ] || break
+  mkdir -p "$G/logs/boot-$BOOTN"; SYSUPDATE_TEST_EFI_SIZE_KB=$_sz EB boot "$G" "$G/logs/boot-$BOOTN" "$BOOTN" --efi-dir "$EFI" --efi-label SYSTEM > "$T/boot.log" 2>&1; BOOTN=$((BOOTN + 1))
+  if [ "$(snap)" != "$_s" ] || [ -f "$G/update/state" ]; then _pc="step $k: not restored"; cat "$T/b" "$T/boot.log" >&2; break; fi
+done
+check "shim chain, small dual-boot ESP: power cut at each step is undone, then grubx64.efi is the new kernel and shim untouched ($k steps tried; $_pc)" "[ '$_pc' = ok ] && [ $k -ge 6 ] && cmp -s '$T/sk/usb/out/BOOTX64.EFI' '$EFI/EFI/dessert86/grubx64.efi' && [ \"\$(cat '$EFI/EFI/dessert86/BOOTX64.EFI')\" = shim ] && [ \"\$(cat '$EFI/EFI/BOOT/BOOTX64.EFI')\" = other-os ]"
 
 # --- a new Google build that Android already ran: no automatic rollback, only on request
 mk_src "$T/sg" 16000002 vg; mk_tree "$T/tg" 16000002 vg; echo "kernel v1" > "$T/sg/usb/out/BOOTX64.EFI"

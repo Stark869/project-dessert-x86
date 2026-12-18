@@ -367,7 +367,7 @@ su_reject() { # DIR REASON: keep the manifest and the reason, delete the files (
 
 # ---------------------------------------------------------------------------------------------------------------- EFI partition
 # The internal disk's EFI system partition (same disk as DESSERTSYS, GPT type, as install.sh finds it) and the kernel's path in it:
-# EFI/dessert86/BOOTX64.EFI on a shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own DESSERT_EFI.
+# EFI/dessert86/BOOTX64.EFI on a shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own DESSERT_EFI (grubx64.efi with shim, su_kfile).
 su_efi_mount() {
   KREL=; _ours=0
   if [ -n "${SU_EFI_DIR:-}" ]; then EFIMNT=$SU_EFI_DIR; [ "${SU_EFI_LABEL:-DESSERT_EFI}" = DESSERT_EFI ] && _ours=1
@@ -390,7 +390,15 @@ su_efi_mount() {
   elif [ -f "${U:-/nonexistent}/kernel.prev" ] && _k=$(su_st efi) && { [ "$_k" = EFI/dessert86 ] || { [ "$_k" = EFI/BOOT ] && [ $_ours = 1 ]; }; } \
     && [ -d "$EFIMNT/$_k" ]; then KREL=$_k
   else SU_ERR="no Project Dessert x86 kernel on the EFI partition (EFI/dessert86/BOOTX64.EFI, or EFI/BOOT on a DESSERT_EFI partition)"; return 1; fi
+  su_kfile "$EFIMNT/$KREL"
   return 0
+}
+# su_kfile DIR: the kernel's file name in DIR. An install made with Secure Boot on (docs/secure-boot.md) has the shim chain there:
+# BOOTX64.EFI is the Microsoft-signed shim, mmx64.efi its MokManager, and the kernel is grubx64.efi, the file shim starts. Writing the
+# kernel over BOOTX64.EFI there would leave a laptop that the firmware refuses to start. mmx64.efi stays when grubx64.efi is replaced in
+# place and the update was cut short.
+su_kfile() {
+  if [ -f "$1/grubx64.efi" ] || [ -f "$1/mmx64.efi" ]; then KFILE=grubx64.efi; KNEW=grubx64.NEW; else KFILE=BOOTX64.EFI; KNEW=BOOTX64.NEW; fi
 }
 su_efi_umount() { [ "${SU_EFI_MOUNTED:-0}" = 1 ] && { sync; umount "$EFIMNT" 2>/dev/null; SU_EFI_MOUNTED=0; }; return 0; }
 
@@ -439,41 +447,41 @@ su_op_undo() { # op path
 # was checked to be a copy of it (then a power cut leaves no Project Dessert x86 kernel: the firmware starts the next boot entry, the stick repairs it).
 su_kernel_put() {
   _kd=$EFIMNT/$KREL; _ph=$2
-  [ "$(su_sha "$_kd/BOOTX64.NEW" 2>/dev/null)" = "$_ph" ] || {
-    rm -f "$_kd/BOOTX64.NEW"
+  [ "$(su_sha "$_kd/$KNEW" 2>/dev/null)" = "$_ph" ] || {
+    rm -f "$_kd/$KNEW"
     _pn=$(su_kb "$(su_size "$1")")
-    if [ "$(su_efi_free_kb)" -lt $(( _pn + 1024 )) ] && [ -f "$_kd/BOOTX64.EFI" ]; then
+    if [ "$(su_efi_free_kb)" -lt $(( _pn + 1024 )) ] && [ -f "$_kd/$KFILE" ]; then
       # forward: kernel.prev must be a copy of the kernel deleted here; undo: kernel.prev is the source (its hash is $2)
-      [ "$1" = "$U/kernel.prev" ] || [ "$(su_sha "$U/kernel.prev")" = "$(su_sha "$_kd/BOOTX64.EFI")" ] || { SU_ERR="no checked copy of the installed kernel in update/kernel.prev"; return 1; }
-      su_log "the EFI partition has no room for two kernels: replacing $KREL/BOOTX64.EFI in place (copy in update/kernel.prev)"
-      rm -f "$_kd/BOOTX64.EFI"; sync; su_crashpoint
+      [ "$1" = "$U/kernel.prev" ] || [ "$(su_sha "$U/kernel.prev")" = "$(su_sha "$_kd/$KFILE")" ] || { SU_ERR="no checked copy of the installed kernel in update/kernel.prev"; return 1; }
+      su_log "the EFI partition has no room for two kernels: replacing $KREL/$KFILE in place (copy in update/kernel.prev)"
+      rm -f "$_kd/$KFILE"; sync; su_crashpoint
     fi
-    cp "$1" "$_kd/BOOTX64.NEW" && su_dropcache && [ "$(su_sha "$_kd/BOOTX64.NEW")" = "$_ph" ] || { rm -f "$_kd/BOOTX64.NEW"; return 1; }
+    cp "$1" "$_kd/$KNEW" && su_dropcache && [ "$(su_sha "$_kd/$KNEW")" = "$_ph" ] || { rm -f "$_kd/$KNEW"; return 1; }
   }
   su_crashpoint
-  mv -f "$_kd/BOOTX64.NEW" "$_kd/BOOTX64.EFI" || return 1
+  mv -f "$_kd/$KNEW" "$_kd/$KFILE" || return 1
   sync
 }
 su_kernel_forward() {
   _kd=$EFIMNT/$KREL
-  [ -f "$U/kernel.prev" ] || { cp "$_kd/BOOTX64.EFI" "$U/kernel.prev.part" && sync && mv -f "$U/kernel.prev.part" "$U/kernel.prev"; } || return 1
+  [ -f "$U/kernel.prev" ] || { cp "$_kd/$KFILE" "$U/kernel.prev.part" && sync && mv -f "$U/kernel.prev.part" "$U/kernel.prev"; } || return 1
   _kh=$(cut -d' ' -f1 "$U/p/k")
-  [ "$(su_sha "$_kd/BOOTX64.EFI")" = "$_kh" ] && { rm -f "$_kd/BOOTX64.NEW"; return 0; }
+  [ "$(su_sha "$_kd/$KFILE")" = "$_kh" ] && { rm -f "$_kd/$KNEW"; return 0; }
   # BOOTX64.NEW was written and checked by su_prepare_kernel, or (no room for it) the kernel is copied now from the staged bundle
-  if [ "$(su_sha "$_kd/BOOTX64.NEW" 2>/dev/null)" != "$_kh" ] && [ -z "${SU_KINPLACE:-}" ]; then return 1; fi
+  if [ "$(su_sha "$_kd/$KNEW" 2>/dev/null)" != "$_kh" ] && [ -z "${SU_KINPLACE:-}" ]; then return 1; fi
   su_kernel_put "$ST/files/EFI/BOOTX64.EFI" "$_kh" || return 1
-  SU_REBOOT=1; su_log "kernel replaced ($KREL/BOOTX64.EFI)"
+  SU_REBOOT=1; su_log "kernel replaced ($KREL/$KFILE)"
 }
 su_kernel_undo() {
   _kd=$EFIMNT/$KREL
-  [ -f "$U/kernel.prev" ] || { rm -f "$_kd/BOOTX64.NEW"; return 0; }   # the switch never got to the kernel: drop the prepared copy
+  [ -f "$U/kernel.prev" ] || { rm -f "$_kd/$KNEW"; return 0; }   # the switch never got to the kernel: drop the prepared copy
   _kh=$(su_sha "$U/kernel.prev")
-  [ "$(su_sha "$_kd/BOOTX64.EFI")" = "$_kh" ] && { rm -f "$_kd/BOOTX64.NEW"; return 0; }
+  [ "$(su_sha "$_kd/$KFILE")" = "$_kh" ] && { rm -f "$_kd/$KNEW"; return 0; }
   su_kernel_put "$U/kernel.prev" "$_kh" || { SU_ERR="could not restore the previous kernel"; return 1; }
-  SU_REBOOT=1; su_log "previous kernel restored ($KREL/BOOTX64.EFI)"
+  SU_REBOOT=1; su_log "previous kernel restored ($KREL/$KFILE)"
 }
 su_fail_cleanup() { # before the switch started: drop the written kernel copy and the plan
-  [ -n "${KREL:-}" ] && [ -n "${EFIMNT:-}" ] && rm -f "$EFIMNT/$KREL/BOOTX64.NEW"
+  [ -n "${KREL:-}" ] && [ -n "${EFIMNT:-}" ] && rm -f "$EFIMNT/$KREL/$KNEW"
   rm -f "$U/plan.part"; su_efi_umount
 }
 su_needs_efi() { grep -q '^K$' "$U/plan" 2>/dev/null; }
@@ -521,19 +529,19 @@ su_prepare_kernel() { # writes BOOTX64.NEW (checked) when the set's kernel diffe
   SU_KCHANGE=; SU_KINPLACE=
   su_efi_mount || return 1
   _kh=$(cut -d' ' -f1 "$U/p/k"); _ks=$(cut -d' ' -f2 "$U/p/k")
-  if [ "$(su_sha "$EFIMNT/$KREL/BOOTX64.EFI")" = "$_kh" ]; then rm -f "$EFIMNT/$KREL/BOOTX64.NEW"; return 0; fi
+  if [ "$(su_sha "$EFIMNT/$KREL/$KFILE")" = "$_kh" ]; then rm -f "$EFIMNT/$KREL/$KNEW"; return 0; fi
   [ -f "$U/p/kdelivered" ] || { SU_ERR="the set has another kernel than the installed one, but the bundle does not include it"; return 1; }
-  rm -f "$EFIMNT/$KREL/BOOTX64.NEW"
+  rm -f "$EFIMNT/$KREL/$KNEW"
   _ef=$(su_efi_free_kb)
   if [ "$_ef" -lt $(( $(su_kb "$_ks") + 1024 )) ]; then
     # no room for the new kernel beside the old one: it replaces it in place during the switch (su_kernel_put)
-    _eo=$(su_kb "$(su_size "$EFIMNT/$KREL/BOOTX64.EFI")")
+    _eo=$(su_kb "$(su_size "$EFIMNT/$KREL/$KFILE")")
     [ $(( _ef + _eo )) -ge $(( $(su_kb "$_ks") + 1024 )) ] || { SU_ERR="the EFI partition has only $_ef KB free (and $_eo KB in the installed kernel); the new kernel needs $(su_kb "$_ks") KB"; return 1; }
     su_log "the EFI partition has $_ef KB free, too little for the new kernel ($(su_kb "$_ks") KB) beside the old one: it will be replaced in place"
     SU_KCHANGE=1; SU_KINPLACE=1; return 0
   fi
-  cp "$ST/files/EFI/BOOTX64.EFI" "$EFIMNT/$KREL/BOOTX64.NEW" && su_dropcache \
-    && [ "$(su_sha "$EFIMNT/$KREL/BOOTX64.NEW")" = "$_kh" ] || { rm -f "$EFIMNT/$KREL/BOOTX64.NEW"; SU_ERR="writing the new kernel to the EFI partition failed"; return 1; }
+  cp "$ST/files/EFI/BOOTX64.EFI" "$EFIMNT/$KREL/$KNEW" && su_dropcache \
+    && [ "$(su_sha "$EFIMNT/$KREL/$KNEW")" = "$_kh" ] || { rm -f "$EFIMNT/$KREL/$KNEW"; SU_ERR="writing the new kernel to the EFI partition failed"; return 1; }
   SU_KCHANGE=1
 }
 
@@ -569,7 +577,7 @@ su_activate() { # the bundle is in $ST
   su_make_plan || { su_fail_cleanup; return 1; }
   # space for the small files' backup copies, the kernel backup and the new system.manifest
   _need=$(awk '$1 == "R" { print $2 }' "$U/plan.part" | while read -r _p; do _s=$(su_size "$G/$_p"); [ "${_s:-0}" -le $SU_SMALL ] && echo "${_s:-0}"; done | awk '{ s += $1 } END { print int(s / 1024) + 1 }')
-  [ -n "$SU_KCHANGE" ] && _need=$(( _need + $(su_kb "$(su_size "$EFIMNT/$KREL/BOOTX64.EFI")") ))
+  [ -n "$SU_KCHANGE" ] && _need=$(( _need + $(su_kb "$(su_size "$EFIMNT/$KREL/$KFILE")") ))
   _need=$(( _need + 1024 ))
   _free=$(su_free_kb "$G")
   [ "${_free:-0}" -ge "$_need" ] || { SU_ERR="DESSERTSYS needs $_need KB free to switch, it has ${_free:-0} KB"; su_fail_cleanup; return 1; }

@@ -2159,3 +2159,40 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Update 202612180759 published** (set feebcf9a…, commit c525d88 = PR #60, kernel #86; delta 35 MB covers
   1509/1923/2040). Only change against 2040: hook.sh (sensor features for convertibles, Auto-rotate toggle) and
   dessert.cfg.default (SENSOR_FEATURES). Feed verified live. Published without a 7320 test (maintainer's call).
+- 2026-12-18 **Dessert 7320 NVMe on update 202612172040 (kernel #86), read from Windows:** boot 10 installed the set (ESP had 18.5 MB
+  free, kernel replaced in place, restart), boot 11 ran #86, `PATCH-STATUS 5 applied`, set committed (boot-ok, Toolbox BOOT_CHECK),
+  no Oops/BUG/WARNING, crash.txt empty, fsck clean, normal shutdown.
+- 2026-12-18 **Secure Boot: shim + MOK (QEMU-tested, NOT on hardware), kernel #88** (#87 skipped by the counter). From gbOS86 issue
+  linuxkid473/gbos-x86#107 (NoahBLW: shim 16 refuses a kernel without `.sbat`; tested on an HP ProBook 650 G8 with a locked BIOS);
+  gbOS86 PR #169 (Chromebook EC keyboard backlight) needed nothing here: CHROME_PLATFORMS=y and the CrOS modules were already in.
+  - *Kernel #88* = #86 + `CONFIG_EFI_SBAT_FILE` (kernel/sbat.csv, copied to /build/out/dessert-sbat.csv in the volume): the kernel's own
+    `.sbat` section, no objcopy. Signed by kernel/build_kernel.sh (tools/secureboot/sign_kernel.sh) with the new **project MOK**
+    `~/.config/dessert86/secureboot/MOK.key` (RSA-2048, CN "Project Dessert x86 Secure Boot (MOK)", sha256 fingerprint 3B:44:EC:A5…,
+    to 2046; **back it up**), before the module build ID is taken. Public half: usb/secureboot/DESSERT_MOK.cer. Module tree
+    byte-identical to #86's except dessert-build-id: release `modules-k88` (r11, d6e81f19…). Out-of-tree modules: only the PSYS
+    stamp changed. tools/build_kmods.sh compares the kernel without its signature (tools/secureboot/pe_unsigned.py).
+  - *shim:* Fedora shim-x64-16.1-7 (Fedora 45), Microsoft UEFI CA 2011, committed in usb/secureboot/ with MokManager (README.txt:
+    source, hashes, BSD licence); tools/secureboot/fetch_shim.sh re-fetches by pinned hash. Tools image `dessert-secureboot`
+    (tools/secureboot/Dockerfile: sbsigntool, bsdtar, OVMF, QEMU, virt-firmware).
+  - *Stick:* EFI/BOOT/BOOTX64.EFI = shim, grubx64.efi = kernel, mmx64.efi, DESSERT_MOK.cer (also at the root); dessert/secureboot/ for
+    install.sh (make_dessert86_image.sh, build_windows.py; SECURE_BOOT_STICK=0 = old layout). With Secure Boot off shim just starts
+    the kernel. **Deploying a kernel by hand: on the stick's EFI partition it is now grubx64.efi, never over shim.**
+  - *install.sh:* firmware SecureBoot variable on (or SECURE_BOOT=1) -> the kernel folder gets the chain (BOOTX64.EFI = shim, boot
+    entries unchanged); off -> kernel alone as before; Update keeps an existing chain; never two kernels on a 100 MB ESP; GRUB
+    entry for Linux dual boots loads grubx64.efi. The stick's kernel lookup takes grubx64.efi and never shim.
+  - *sysupdate.sh:* `su_kfile`: grubx64.efi or mmx64.efi in the kernel folder -> the kernel file is grubx64.efi (grubx64.NEW while
+    written); journal, power-cut undo, in-place replacement and rollback unchanged otherwise.
+  - *Windows:* Setup-Boot-Menu.bat with Secure Boot on (Confirm-SecureBootUEFI) does not put rEFInd first (unsigned); it only makes
+    sure the "Googlebook OS (Project Dessert x86)" entry exists. rEFInd 0.14.2 has `.sbat`: a MOK-signed rEFInd behind shim is the
+    follow-up. Restart-to-Dessert86.bat already targets the BOOTX64.EFI entry (= shim).
+  - *Tests:* tools/secureboot/test_secureboot_qemu.sh SECUREBOOT_QEMU_TEST_PASS (OVMF + Microsoft keys: key in MokList -> shim
+    "Verification succeeded" on `dessert86,1` SBAT and the kernel runs (RIP in kernel space); no key -> refused, MokManager
+    "Shim UEFI key management" starts; unsigned -> refused; Secure Boot off -> runs). test_secureboot_install PASS (sh, dash),
+    test_system_update SYSTEM_UPDATE_TEST_PASS (3 new shim-chain cases), ISA_EMU_TEST_PASS, KSU_QEMU_TEST_PASS, VOLKEYS_TEST_PASS,
+    LID_GUARD_TEST_PASS on #88, kernel payloads ok, Setup-Boot-Menu PowerShell parses. run_tests.sh: the same 7 failures as
+    untouched main (build_windows, camera_capture_integration, device_model, grow_data, m3_copy, stick_fat, upstream_fixes);
+    system_update failed once ("a recorded file whose last MB changed is hashed") while the Secure Boot QEMU test ran beside it,
+    passed alone three times. docs/secure-boot.md.
+  - *Not done:* no hardware test with Secure Boot on (the 7320 has Secure Boot off); "Secured-core" laptops without the Microsoft
+    3rd-party CA refuse shim itself. *Read on the next boot (#88, Secure Boot off as now):* `Linux version ... #88`, the laptop
+    starts as before (its dual-boot install keeps the plain kernel layout).

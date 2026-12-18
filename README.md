@@ -31,7 +31,7 @@ apps work, and the **Dessert Toolbox** app keeps the system updated.
 | **Laptop** | 64-bit Intel, 6th gen (2015) or newer. The CPU needs AVX. AMD boots with software graphics only ([details](docs/technical.md#amd-graphics-experimental-software-rendering)) |
 | **USB stick** | 16 GB or larger (32 GB for the persistent image) |
 | **PC to build on** | Windows, WSL, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
-| **Firmware settings** | Secure Boot **off**. Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
+| **Firmware settings** | Secure Boot **off**, or on with the one-time key enrolment in [docs/secure-boot.md](docs/secure-boot.md) (for a locked BIOS). Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
 
 The build takes 30 to 60 minutes, mostly the download. You build the image yourself because it contains Google's OS, which
 can't be shared.

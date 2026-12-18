@@ -6,8 +6,9 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 G=$T/dessert
-# a11y: stage0 screen reader, only used when booting the stick. logs: written per boot.
-STICK_ONLY="a11y logs refind"
+# a11y: stage0 screen reader, only used when booting the stick. logs: written per boot. secureboot: shim and MokManager that
+# install.sh lays on the EFI partition (docs/secure-boot.md), not read from DESSERTSYS.
+STICK_ONLY="a11y logs refind secureboot"
 # update: the system updater's state on the installed system (usb/sysupdate.sh), made at boot, never copied.
 RUNTIME="update"
 NEED="firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal apps modem linux device"
