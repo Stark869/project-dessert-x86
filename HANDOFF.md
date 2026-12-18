@@ -2281,3 +2281,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   sensor hub and Chromebook convertibles, fingerprint readers, Surface, Private Space, error reports, Dessert's own hardware
   reports: 7320, Latitude 5420, HP Elite x2 1012 G2). Every ✅ row is backed by a hardware report in this file; built-in but
   unconfirmed items are 🟡. Repo description and topics updated to match (amd, secure-boot, chromebook, 2-in-1).
+- 2026-12-18 **HP Elite x2 1012 G2 cameras: step 1, ACPI tables.** From Jayhits' report: IPU3 CIO2 9d32 "Connected 3 cameras"
+  (INT3479 OV5670 front, INT3477 OV8858 rear, INT347E OV7251 IR), TPS68470 `i2c-INT3472:05` REVID 0x21 "No board-data found
+  for this model", ov5670 bound on dummy regulators, INT3477/INT347E never appear (behind the PMIC), no v4l-subdev. Same
+  chips as the Latitude 5290 2-in-1 (kernel/dell5290_camera), but HP's rails/GPIOs are unknown and wrong voltages could harm
+  the sensors, so nothing is guessed. `ipu3_acpi_dump` (usb/device/ipu3-camera.sh) saves DSDT + SSDT* as hex text
+  (`logs/boot-N/acpi-*.txt`, in Toolbox reports) when a TPS68470 has no driver; CAMERA_ACPI_DUMP=0 = off. Test:
+  tools/test_ipu3_acpi_dump.sh. Next: decode the camera nodes (CLDB, SSDB, _DEP, GPIOs) with iasl, compare with the 5290
+  board data, then a DMI-gated HP board-data patch + kernel build. The OV7251 IR camera may need dropping from ipu-bridge
+  on this model, since the CIO2 graph waits for every sensor. Nobody has these cameras working on Linux (Launchpad 1913809).
