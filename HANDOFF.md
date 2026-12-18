@@ -2258,3 +2258,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     kernel's config with tools/extract_ikconfig.py, not from a volume.
   - *On hardware, look for:* `Linux version ... #90`; on an AMD laptop `i2c_designware AMDI0010` bound and the touchpad in
     getevent, `amd_sfh` in lsmod on a Ryzen 2-in-1; on a Chromebook convertible `hook: ChromeOS EC auto-rotation enabled`.
+- 2026-12-18 **Update 202612180922 published** (set e5d8ce21…, commit 0ef7847 = PR #65 compass + Smooth display fix and HANDOFF
+  #66/#67; kernel #88, NOT #90 from PR #68 which merged during the build; full 922 MB, delta 35 MB covering 2040/0759/0838).
+  Feed verified live; changelog posted in Discord #changelogs. Not yet tested on the 7320.
