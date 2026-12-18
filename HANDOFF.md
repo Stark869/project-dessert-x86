@@ -2383,3 +2383,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   read mean R/G/B, wb, exp and gains in camera-front.txt before changing anything.
   The back camera does not appear at all, as expected: OV8858 is skipped on this model (no TPS68470 power data). The black pictures were not
   the back camera: boot 84 has one camera, and camera-front.txt logs ov5670 itself at mean 1/1/1.
+- 2026-12-18 **Update 202612181847 published: Toolbox System flags tab** (set c3c47884…, commit 0e7480a = PR #85, kernel still #90). Against
+  202612181804 four files differ: `hook.sh`, `system_flags.sh` (new), `dessert.cfg.default`, the rebuilt Toolbox APK (Dessert key, cert 7649b843…).
+  Delta 1.4 MB (covers 1538/1705/1804), full 815 MB. Live feed, asset hashes and the delta's signature checked without a login. Not installed
+  on a laptop yet. Next: install on the 7320 from the Toolbox, try each of the six flags and the way back to its default, then read
+  `logs/boot-N/system-flags.txt`.
