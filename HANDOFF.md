@@ -2196,3 +2196,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Not done:* no hardware test with Secure Boot on (the 7320 has Secure Boot off); "Secured-core" laptops without the Microsoft
     3rd-party CA refuse shim itself. *Read on the next boot (#88, Secure Boot off as now):* `Linux version ... #88`, the laptop
     starts as before (its dual-boot install keeps the plain kernel layout).
+- 2026-12-18 **Update 202612180838 published: kernel #88 (Secure Boot ready, signed with the Dessert MOK)** (set ef522870…, commit
+  c3dc3f7 = PR #62, full 922 MB, delta 34 MB covering 202612171923/2040/0759). Feed verified live. The update tree
+  build/dessert-tree/dessert got #88's modules (rsync from usb/, build id 70688b66…); kmod was already #88. The delta carries
+  the kernel, `sysupdate.sh` (writes grubx64.efi on shim installs) and the module build id. Discord changelog not posted yet.
+- 2026-12-18 **Ports study follow-up** (`docs/ports-study-2026-12-18.md`): gbOS86 forks, issues #162-#170, GitHub search, gbos86.com.
+  New and worth doing: ChromeOS EC sensor modules for Chromebook auto-rotation (gbOS86 #168) and a Wi-Fi reconnect after
+  resume for Intel Wi-Fi (n0white 7ee1211; #163, T480). Nothing else new for Intel gen 6+.
