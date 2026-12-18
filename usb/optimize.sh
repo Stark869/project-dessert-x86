@@ -91,6 +91,8 @@ $(cat "$_p/scaling_driver" 2>/dev/null) $(cat "$_p/scaling_governor" 2>/dev/null
 #   off             never touch it.
 # Each mode falls back along a list when the laptop lacks it. EPP follows (balance_power, balance_performance, performance),
 # except with CPU_PERFORMANCE=1. Logs one "dessert-power:" line to the kernel log. PPSYS=, CPUFREQ=, KMSG=, SLIDER= are for tests.
+# The profile is read and written only when something has to change: on Dell every access is a firmware call (SMM), and 2 of about 100
+# stopped a Latitude 7400 completely for 18 s (2026-12-18). sys.dessert.pp_done says what this boot has already applied.
 dessert_pp_dir() { # the platform profile to drive: a dell-pc one, else the first that is not the SoC slider (Google's), else the legacy file
     _pd=
     for _c in "${PPSYS:-/sys}"/class/platform-profile/platform-profile-*; do
@@ -104,24 +106,35 @@ dessert_pp_dir() { # the platform profile to drive: a dell-pc one, else the firs
 dessert_pp_get() { if [ "$1" = legacy ]; then cat "${PPSYS:-/sys}/firmware/acpi/platform_profile" 2>/dev/null; else cat "$1/profile" 2>/dev/null; fi; }
 dessert_pp_choices() { if [ "$1" = legacy ]; then cat "${PPSYS:-/sys}/firmware/acpi/platform_profile_choices" 2>/dev/null; else cat "$1/choices" 2>/dev/null; fi; }
 dessert_pp_set() { if [ "$1" = legacy ]; then echo "$2" > "${PPSYS:-/sys}/firmware/acpi/platform_profile"; else echo "$2" > "$1/profile"; fi; } 2>/dev/null
+dessert_pp_mark() { # $1 = what this boot has applied. Not before powertool's boot-time default (vendor.powertool.init=1 starts this again): it can still overwrite it
+    [ "$(getprop vendor.powertool.init)" = 1 ] && setprop sys.dessert.pp_done "$1"
+} 2>/dev/null
 dessert_power_mode() { # $1 = POWER_MODE (default: ro.dessert.power_mode, else auto)
     _pm=${1:-$(getprop ro.dessert.power_mode 2>/dev/null)}; _pm=${_pm:-auto}
     [ "$_pm" = off ] && return 0
+    _sl=; _done=$(getprop sys.dessert.pp_done 2>/dev/null)
+    if [ "$_pm" = auto ]; then   # nothing to do for a boost, outside Battery Saver, or when Battery Saver is already applied
+        _sl=${SLIDER-$(getprop vendor.powerhal.socslider 2>/dev/null)}
+        case "$_sl" in
+            low-power|"balanced 4"*|"balanced 5"*) [ "$_done" = low ] && return 0 ;;
+            performance) return 0 ;;
+            *) [ "$(getprop persist.sys.dessert.pp_low 2>/dev/null)" = 1 ] || return 0 ;;
+        esac
+    elif [ "$_done" = "$_pm" ]; then return 0   # a fixed mode: once per boot
+    fi
     _pp=$(dessert_pp_dir)
-    [ -n "$_pp" ] || { echo "dessert-power: $_pm: no platform profile on this laptop" > "${KMSG:-/dev/kmsg}" 2>/dev/null; return 0; }
-    _now=$(dessert_pp_get "$_pp"); _ch=" $(dessert_pp_choices "$_pp") "; _sl=
+    [ -n "$_pp" ] || { echo "dessert-power: $_pm: no platform profile on this laptop" > "${KMSG:-/dev/kmsg}" 2>/dev/null; dessert_pp_mark "$_pm"; return 0; }
+    _now=$(dessert_pp_get "$_pp"); _ch=" $(dessert_pp_choices "$_pp") "
     _want=$_pm
     if [ "$_pm" = auto ]; then
         # The firmware keeps its profile across restarts: persist.sys.dessert.pp_low=1 says the current one is ours (Battery
         # Saver), and persist.sys.dessert.pp_normal is the one to go back to, even after a shutdown during Battery Saver.
-        _sl=${SLIDER-$(getprop vendor.powerhal.socslider 2>/dev/null)}
         _low=$(getprop persist.sys.dessert.pp_low 2>/dev/null); _norm=$(getprop persist.sys.dessert.pp_normal 2>/dev/null)
         case "$_sl" in
             low-power|"balanced 4"*|"balanced 5"*)
-                [ "$_low" = 1 ] && [ "$_now" = "$(getprop persist.sys.dessert.pp_set 2>/dev/null)" ] && return 0   # already done
+                [ "$_low" = 1 ] && [ "$_now" = "$(getprop persist.sys.dessert.pp_set 2>/dev/null)" ] && { dessert_pp_mark low; return 0; }   # already done
                 [ "$_low" = 1 ] || { setprop persist.sys.dessert.pp_normal "$_now"; setprop persist.sys.dessert.pp_low 1; } 2>/dev/null
                 _want=quiet ;;
-            performance) return 0 ;;   # boosts come and go with every app launch: nothing to do, nothing logged
             *)  if [ "$_low" = 1 ] && [ -n "$_norm" ]; then _want=$_norm; setprop persist.sys.dessert.pp_low 0 2>/dev/null
                 else return 0; fi ;;   # not in Battery Saver and nothing to undo: the laptop's own profile stays, EPP stays Google's
         esac
@@ -136,10 +149,15 @@ dessert_power_mode() { # $1 = POWER_MODE (default: ro.dessert.power_mode, else a
     _to=
     for _t in $_try; do case "$_ch" in *" $_t "*) _to=$_t; break ;; esac; done
     if [ -z "$_to" ]; then
-        echo "dessert-power: $_pm: none of '$_try' in '$(echo $_ch)', $_now kept" > "${KMSG:-/dev/kmsg}" 2>/dev/null; return 0
+        echo "dessert-power: $_pm: none of '$_try' in '$(echo $_ch)', $_now kept" > "${KMSG:-/dev/kmsg}" 2>/dev/null; dessert_pp_mark "$_pm"; return 0
     fi
     [ "$_to" = "$_now" ] || dessert_pp_set "$_pp" "$_to"
-    [ "$_pm" = auto ] && setprop persist.sys.dessert.pp_set "$_to" 2>/dev/null
+    if [ "$_pm" = auto ]; then
+        setprop persist.sys.dessert.pp_set "$_to" 2>/dev/null
+        case "$_sl" in low-power|"balanced 4"*|"balanced 5"*) dessert_pp_mark low ;; *) dessert_pp_mark normal ;; esac
+    else
+        dessert_pp_mark "$_pm"
+    fi
     _epp=
     if [ "$(getprop ro.dessert.cpu_performance 2>/dev/null)" != 1 ]; then
         case "$_to" in quiet|low-power|cool) _epp=balance_power ;; performance|balanced-performance) _epp=performance ;; *) _epp=balance_performance ;; esac
@@ -149,6 +167,17 @@ dessert_power_mode() { # $1 = POWER_MODE (default: ro.dessert.power_mode, else a
     fi
     _nm=legacy; [ "$_pp" = legacy ] || _nm=$(cat "$_pp/name" 2>/dev/null)
     echo "dessert-power: $_pm${_sl:+ (slider '$_sl')}: $_nm $_now -> $(dessert_pp_get "$_pp")${_epp:+, EPP $_epp} (choices: $(echo $_ch))" > "${KMSG:-/dev/kmsg}" 2>/dev/null
+}
+# Google's powertool writes its "SoC slider" to platform-profile-0, whatever that is: on laptops without Intel's slider it is the
+# laptop's own profile (dell-pc, hp-wmi...), so every app launch switched it to performance and back. hook.sh sends the slider here
+# instead; powertool runs only when platform-profile-0 really is the slider. POWERTOOL= is for tests.
+dessert_soc_slider() { # the slider value, as in vendor.powerhal.socslider
+    case "$(cat "${PPSYS:-/sys}/class/platform-profile/platform-profile-0/name" 2>/dev/null)" in
+        *[Ss]lider*) "${POWERTOOL:-/vendor/bin/powertool}" set-soc-slider "$@" ;;
+        *)  [ "$(getprop sys.dessert.no_slider 2>/dev/null)" = 1 ] && return 0
+            setprop sys.dessert.no_slider 1 2>/dev/null
+            echo "dessert-power: no Intel SoC slider here: powertool kept off the laptop's own profile" > "${KMSG:-/dev/kmsg}" 2>/dev/null ;;
+    esac
 }
 # --- end power mode ---
 # --- touchpad defaults (tested by tools/test_touchpad_defaults.sh) ---
@@ -170,6 +199,11 @@ dessert_touchpad_defaults() {
 # --- end touchpad defaults ---
 if [ "$1" = touchpad ]; then
     dessert_touchpad_defaults
+    exit 0
+fi
+if [ "$1" = slider ]; then
+    shift
+    dessert_soc_slider "$@"
     exit 0
 fi
 if [ "$1" = mode ]; then

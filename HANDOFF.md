@@ -2462,3 +2462,18 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Update 202612182112 published: OV8858 black level 16 and raw levels in the camera log (PR #94), not on the laptop yet.** Set 7e0255eb…,
   commit 6b14437. Against 202612182024 only `device/ipu3-webcam` and `device/README.md` differ. In the next HP report read the end of the
   `frames …` lines in `camera-rear.txt` (`raw … sd … min …`).
+- 2026-12-18 **Latitude 7400 (report boot-14, update 202612181847): 18 s freezes during power profile changes, and the keyboard light going off (fixed, host-tested, NOT published and NOT on the laptop yet).**
+  - *Freezes, seen:* two total silences of 18.4 s (logcat and kernel log both empty) in 21 minutes, each inside a `dell-pc` profile access
+    (`dessert_powermode` took 18.837 s and 18.805 s, `powertool set-soc-slider` 18.534 s; all other runs 0.1-0.5 s). The System UI ANR ("Waited
+    18459ms") follows the first. That Dell's firmware (SMM) holds the CPUs is inferred from this, not proven. Their first report (boot-10) has 26
+    changes and no freeze, so the "5 s" freezes they described may be something else.
+  - *Why so many accesses:* `powertool` writes its "SoC slider" to `platform-profile-0`, whatever that is. Without Intel's slider it is the laptop's
+    own profile, so every launch boost switched it (the 2026-12-10 note that powertool misses `dell-pc` was wrong). `POWER_MODE=quiet` then set it back.
+  - *Fix:* hook.sh binds a powertool.rc whose slider action runs `optimize.sh slider` (powertool only if profile-0 is named "... Slider");
+    `dessert_power_mode` touches the profile only when something has to change (`sys.dessert.pp_done`). Their 54 slider moves replayed: quiet 109
+    writes -> 1, auto 54 -> 0. Left: one write by `powertool set-default-power-preference` at boot.
+  - *Keyboard light:* Fn+F10 is handled by the firmware and `CONFIG_LEDS_BRIGHTNESS_HW_CHANGED` is off, so Android is not told; its
+    KeyboardBacklightController writes its own level at every user activity (124 times here) and 0 when idle. `KBD_LIGHT=auto|laptop|android`: auto leaves
+    the light to the laptop on `dell::` and `tpacpi::` LEDs (the IDC loses its backlight lines), except the 7320 Detachable. ThinkPad: from the driver source, no report.
+  - *Next report, look for:* `hook: powertool: SoC slider moves go through optimize.sh`, one `no Intel SoC slider here` line, one
+    `dessert-power:` line with POWER_MODE=quiet, `hook: keyboard backlight: the laptop's own`, and no `took 1x.x seconds`.

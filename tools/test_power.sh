@@ -153,7 +153,52 @@ echo cool > "$DP/profile"; SLIDER="balanced 4 2" dessert_power_mode auto; SLIDER
 rm -rf "$T/pp/class"; echo "quiet balanced performance" > "$T/pp/firmware/acpi/platform_profile_choices"; echo balanced > "$T/pp/firmware/acpi/platform_profile"
 dessert_power_mode quiet; [ "$(cat "$T/pp/firmware/acpi/platform_profile")" = quiet ] && ok "legacy /sys/firmware/acpi/platform_profile" || bad "legacy platform_profile"
 rm -rf "$T/pp/firmware"; : > "$KMSG"; dessert_power_mode quiet; grep -q 'no platform profile on this laptop' "$KMSG" && ok "no platform profile: logged, nothing else" || bad "no platform profile"
-unset -f getprop setprop; unset PPSYS CPUFREQ KMSG
+# The profile is a firmware call on Dell (18 s freezes, Latitude 7400): count every access over a series of Android's slider moves.
+sed -n 's/^dessert_pp_\([gs]et\)() {/real_dessert_pp_\1() {/p' "$U/optimize.sh" > "$T/real.sh"; . "$T/real.sh"
+dessert_pp_get() { echo get >> "$T/acc"; real_dessert_pp_get "$@"; }
+dessert_pp_set() { echo set >> "$T/acc"; real_dessert_pp_set "$@"; }
+moves() { # POWER_MODE: 50 app launches (boost, back to normal), as init starts optimize.sh mode
+  echo "ro.dessert.power_mode=$1" >> "$PROPS"; i=0
+  while [ $i -lt 50 ]; do for v in performance "balanced 1 4"; do echo "vendor.powerhal.socslider=$v" >> "$PROPS"; dessert_power_mode; done; i=$((i+1)); done
+}
+unset SLIDER
+for m in quiet cool balanced performance auto off; do
+  pp_tree; : > "$T/acc"; echo vendor.powertool.init=1 >> "$PROPS"; moves $m
+  case $m in quiet|cool|performance) w=1;; *) w=0;; esac
+  n_s=$(grep -c set "$T/acc"); n_g=$(grep -c get "$T/acc")
+  [ "$n_s" = $w ] && [ "$n_g" -le 2 ] && [ "$(wc -l < "$KMSG")" -le 1 ] && ok "POWER_MODE=$m, 100 slider moves: profile written $n_s times, read $n_g" || bad "POWER_MODE=$m: $n_s writes, $n_g reads, $(wc -l < "$KMSG") log lines"
+done
+pp_tree; : > "$T/acc"; echo ro.dessert.power_mode=quiet >> "$PROPS"; dessert_power_mode; echo balanced > "$DP/profile"; echo vendor.powertool.init=1 >> "$PROPS"; dessert_power_mode
+[ "$(prof)" = quiet ] && ok "set before powertool's boot default overwrote it: applied again after it" || bad "boot order ($(prof))"
+pp_tree "balanced cool quiet performance" performance; : > "$T/acc"; printf '%s\n' vendor.powertool.init=1 "vendor.powerhal.socslider=balanced 4 2" >> "$PROPS"; i=0
+while [ $i -lt 20 ]; do dessert_power_mode; i=$((i+1)); done
+[ "$(prof)" = quiet ] && [ "$(grep -c set "$T/acc")" = 1 ] && [ "$(grep -c get "$T/acc")" = 2 ] && ok "auto, Battery Saver: applied once, then left alone" || bad "auto saver accesses: $(tr '\n' ' ' < "$T/acc")"
+echo "vendor.powerhal.socslider=balanced 1 4" >> "$PROPS"; dessert_power_mode; [ "$(prof)" = performance ] || bad "auto saver off ($(prof))"
+echo "vendor.powerhal.socslider=balanced 4 2" >> "$PROPS"; dessert_power_mode; [ "$(prof)" = quiet ] && ok "auto, Battery Saver off and on again: follows" || bad "auto saver again ($(prof))"
+# powertool only for Intel's slider
+POWERTOOL=$T/powertool; printf '#!/bin/sh\nprintf "%%s|" "$@" >> "%s"\n' "$T/pt" > "$POWERTOOL"; chmod +x "$POWERTOOL"; export POWERTOOL
+pp_tree; : > "$T/pt"; dessert_soc_slider "balanced 1 4"; [ "$(cat "$T/pt")" = "set-soc-slider|balanced 1 4|" ] && ok "Intel's slider first: powertool runs with the same argument" || bad "slider present: '$(cat "$T/pt")'"
+echo dell-pc > "$T/pp/class/platform-profile/platform-profile-0/name"; : > "$T/pt"; dessert_soc_slider performance; dessert_soc_slider "balanced 1 4"
+[ ! -s "$T/pt" ] && [ "$(grep -c "powertool kept off" "$KMSG")" = 1 ] && ok "the laptop's own profile first: powertool not run, logged once" || bad "dell-pc first: '$(cat "$T/pt")' / $(cat "$KMSG")"
+rm -rf "$T/pp/class"; : > "$T/pt"; dessert_soc_slider performance; [ ! -s "$T/pt" ] && ok "no platform profile: powertool not run" || bad "no profile: powertool ran"
+unset -f getprop setprop; unset PPSYS CPUFREQ KMSG POWERTOOL
+# Google's powertool.rc, the lines as in the image (Google build 17068098)
+sed -n '/^dessert_powertool_rc() {/,/^}/p' "$U/hook.sh" > "$T/block.sh"; . "$T/block.sh"
+cat > "$T/pt.rc" <<'EOF'
+on property:sys.boot_completed=1
+    exec - root system -- /vendor/bin/powertool set-default-power-preference
+    setprop vendor.powertool.init 1
+
+on property:vendor.powerhal.epp=*
+    exec_background - root system -- /vendor/bin/powertool set-epp ${vendor.powerhal.epp}
+
+on property:vendor.powerhal.socslider=*
+    exec_background - root system -- /vendor/bin/powertool set-soc-slider ${vendor.powerhal.socslider}
+EOF
+dessert_powertool_rc "$T/pt.rc" "$T/pt.out" && [ "$(grep -vxF -f "$T/pt.rc" "$T/pt.out" | wc -l)" = 1 ] && [ "$(wc -l < "$T/pt.rc")" = "$(wc -l < "$T/pt.out")" ] \
+  && grep -qxF '    exec_background u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/optimize.sh slider ${vendor.powerhal.socslider}' "$T/pt.out" \
+  && ok "powertool.rc: only the slider action goes through optimize.sh" || bad "powertool.rc: $(diff "$T/pt.rc" "$T/pt.out")"
+echo 'on boot' > "$T/pt2.rc"; ! dessert_powertool_rc "$T/pt2.rc" "$T/pt.out" && ok "another powertool.rc without that action: kept" || bad "unknown powertool.rc accepted"
 grep -q '^service dessert_powermode /system/bin/sh /postinstall/dessert/optimize.sh mode$' "$U/hook.sh" && grep -q '^on property:vendor.powerhal.socslider=\*$' "$U/hook.sh" \
   && grep -q '^on property:vendor.powertool.init=1$' "$U/hook.sh" && grep -q 'echo "ro.dessert.power_mode=' "$U/hook.sh" && ok "dessert.rc: dessert_powermode after powertool and on each slider move" || bad "power mode wiring"
 
