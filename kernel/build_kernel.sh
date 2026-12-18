@@ -81,6 +81,8 @@ python3 /host/kernel/isa_emu_patch/camera_7320.py /build/src
 P=/host/kernel/dell5290_camera SRC=/build/src sh /host/kernel/dell5290_camera/apply.sh
 P=/host/kernel/kernelsu sh /host/kernel/kernelsu/apply.sh | tail -2
 P=/host/kernel/surface sh /host/kernel/surface/apply.sh
+# Cameras that cannot start yet must not block the working ones (HP Elite x2 1012 G2). After every other ipu-bridge change.
+python3 /host/kernel/ipu_bridge_skip.py /build/src
 P=/host/kernel/max98390 sh /host/kernel/max98390/apply.sh
 
 # 2. the config
