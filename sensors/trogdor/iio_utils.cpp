@@ -272,6 +272,11 @@ bool applyProvisionalLatitude7320Range(iio_device_data* sensor) {
         sensor->max_range = static_cast<int64_t>(kProvisionalGyroFullScaleRadPerSec / sensor->scale);
         return sensor->max_range > 0;
     }
+    if (sensor->name == "magn_3d" && std::isfinite(sensor->scale) && sensor->scale > 0) {
+        sensor->resolution = 1.0f;
+        sensor->max_range = static_cast<int64_t>(kProvisionalMagnFullScaleMicroTesla / sensor->scale);
+        return sensor->max_range > 0;
+    }
     return false;
 }
 
@@ -319,7 +324,8 @@ int find_light_sensor(const std::string& iio_dir, light_sensor_data* light) {
     return -ENOENT;
 }
 
-int set_sampling_frequency(const std::string& device_dir, const double frequency) {
+int set_sampling_frequency(const std::string& device_dir, const double frequency,
+                           const char* only_attribute) {
     DirPtr dp(nullptr, closedir);
     const struct dirent* ent;
 
@@ -327,8 +333,9 @@ int set_sampling_frequency(const std::string& device_dir, const double frequency
     if (ret) return ret;
     bool found = false;
     while (ent = readdir(dp.get()), ent != nullptr) {
-        if (str_has_suffix(ent->d_name, IIO_SAMPLING_FREQUENCY) ||
-            strcmp(ent->d_name, "sampling_frequency") == 0) {
+        if (only_attribute ? strcmp(ent->d_name, only_attribute) == 0
+                           : (str_has_suffix(ent->d_name, IIO_SAMPLING_FREQUENCY) ||
+                              strcmp(ent->d_name, "sampling_frequency") == 0)) {
             std::string filename = device_dir;
             filename += "/";
             filename += ent->d_name;
@@ -424,7 +431,13 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
             iio_dev_data.sampling_freq_avl.assign(1, current_frequency);
         }
         std::sort(iio_dev_data.sampling_freq_avl.begin(), iio_dev_data.sampling_freq_avl.end());
-        err = get_sensor_scale(iio_dev_data.sysfspath, &iio_dev_data.scale);
+        if (iio_dev_data.name == "magn_3d") {
+            /* Its own scale, not in_rot_scale (heading), then gauss to microtesla. */
+            err = sysfs_read_float(iio_dev_data.sysfspath + "/in_magn_scale", &iio_dev_data.scale);
+            if (!err) iio_dev_data.scale *= static_cast<float>(kMicroTeslaPerGauss);
+        } else {
+            err = get_sensor_scale(iio_dev_data.sysfspath, &iio_dev_data.scale);
+        }
         if (err || !std::isfinite(iio_dev_data.scale) || iio_dev_data.scale <= 0.0f) {
             if (isHidMotionSensor(iio_dev_data.name)) {
                 ALOGE("No valid IIO scale for HID sensor %s", path_device.c_str());
@@ -436,8 +449,8 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
             iio_dev_data.scale = 0.0011971f;
         }
         if (isHidMotionSensor(iio_dev_data.name)) {
-            const std::string offset_path = iio_dev_data.sysfspath +
-                    (iio_dev_data.name == "accel_3d" ? "/in_accel_offset" : "/in_anglvel_offset");
+            const std::string offset_path = iio_dev_data.sysfspath + "/" +
+                    hidChannelPrefix(iio_dev_data.name) + "offset";
             err = sysfs_read_float(offset_path, &iio_dev_data.offset);
             if (err || !std::isfinite(iio_dev_data.offset)) {
                 ALOGE("No valid IIO offset for HID sensor %s", path_device.c_str());
@@ -452,7 +465,9 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
             if (err == -ENOENT && applyProvisionalLatitude7320Range(&iio_dev_data)) {
                 ALOGW("Using provisional Latitude 7320 %s range (%s); configured full-scale "
                       "is unverified", iio_dev_data.name.c_str(),
-                      iio_dev_data.name == "gyro_3d" ? "2000 deg/s" : "2 g");
+                      iio_dev_data.name == "gyro_3d"   ? "2000 deg/s"
+                      : iio_dev_data.name == "magn_3d" ? "1300 uT"
+                                                        : "2 g");
                 err = 0;
             } else if (isHidMotionSensor(iio_dev_data.name)) {
                 ALOGE("No valid IIO range for HID sensor %s", path_device.c_str());
@@ -518,11 +533,13 @@ int decode_scan_value(const iio_info_channel& channel, const uint8_t* data,
 
 bool valid_hid_scan_layout(const iio_device_data& data) {
     if (!isHidMotionSensor(data.name) || data.channelInfo.size() != 4) return false;
-    const std::string prefix = data.name == "accel_3d" ? "in_accel_" : "in_anglvel_";
+    const std::string prefix = hidChannelPrefix(data.name);
     const std::string names[] = {prefix + "x", prefix + "y", prefix + "z", "in_timestamp"};
     for (size_t i = 0; i < 4; ++i) {
         const auto& channel = data.channelInfo[i];
-        if (channel.index != i || channel.name != names[i] || !channel.sign ||
+        /* The timestamp comes after x, y, z; magn_3d's heading channel (not enabled) sits between. */
+        const bool index_ok = i < 3 ? channel.index == i : channel.index >= 3;
+        if (!index_ok || channel.name != names[i] || !channel.sign ||
             channel.big_endian || channel.shift != 0) return false;
         if (i < 3) {
             if (channel.storage_bytes != 4 || channel.bits_used == 0 || channel.bits_used > 32)
@@ -586,6 +603,9 @@ int scan_elements(const std::string& device_dir, struct iio_device_data* iio_dat
     if (ret) return ret;
     while (ent = readdir(dp.get()), ent != nullptr) {
         if (str_has_suffix(ent->d_name, IIO_SCAN_ELEMENTS_EN)) {
+            const std::string channel_name(ent->d_name,
+                                           strlen(ent->d_name) - strlen(IIO_SCAN_ELEMENTS_EN));
+            if (!hidScanChannelWanted(iio_data->name, channel_name)) continue;
             filename = scan_dir;
             filename += "/";
             filename += ent->d_name;

@@ -2201,13 +2201,41 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   build/dessert-tree/dessert got #88's modules (rsync from usb/, build id 70688b66…); kmod was already #88. The delta carries
   the kernel, `sysupdate.sh` (writes grubx64.efi on shim installs) and the module build id. Discord changelog not posted yet.
 - 2026-12-18 **Ports study follow-up** (`docs/ports-study-2026-12-18.md`): gbOS86 forks, issues #162-#170, GitHub search, gbos86.com.
+  New and worth doing: ChromeOS EC sensor modules for Chromebook auto-rotation (gbOS86 #168) and a Wi-Fi reconnect after
+  resume for Intel Wi-Fi (n0white 7ee1211; #163, T480). Nothing else new for Intel gen 6+.
   Redrafted the same day for AMD (Dessert supports AMD now). Worth doing: AMD kernel drivers missing from #88
   (`X86_AMD_PLATFORM_DEVICE`, the likely cause of the MSI Modern 15's missing touchpad; `AMD_SFH_HID` sensors; `K10TEMP`;
   `I2C_PIIX4`; `AMD_WBRF`; AMD SoundWire later), ChromeOS EC sensor modules (gbOS86 #168), Yoga tent mode (#163: `LENOVO_YMC` is
   already in #88, needs logs; the first draft misread gbOS86's stale `gbos-ksrc` volume),
   a Wi-Fi reconnect after resume (n0white 7ee1211; #163, T480), radeonsi VA-API for AMD video decode, a real minigbm amdgpu
   backend, and the installer's EFI label fallback (gbosamd).
+- 2026-12-18 **7320 NVMe boot 11 (kernel #86) read for missing features; two fixed (PR sensors-refresh), neither verified on hardware.**
+  Logs in build/boot-logs/nvme5. Other gaps seen, not done: PowerHintSessions unsupported (95x, power HAL has no ADPF
+  sessions); Thunderbolt NHI 00:0d.2 shows no thunderbolt probe line (module loaded, used by 0); `IVideoChatManager` and
+  `ISnapshot` HALs waited on 5x each; Health Connect "not supported on this device"; intel_tcc_cooling not loaded.
+  - *display_refresh.sh never worked on Android 16:* it picked the built-in screen by `FLAG_DEFAULT_DISPLAY`, which this
+    dumpsys no longer prints (it says `FLAG_ALLOWED_TO_BE_DEFAULT_DISPLAY` and `type INTERNAL`), so refresh.txt said
+    "highest mode unknown Hz; no mode list" every boot and 120 Hz laptops never got Smooth display. Now `type INTERNAL`
+    (old flag kept as fallback). The 7320 panel is 60 Hz (59.96/47.97), so on it the script now just writes its marker.
+    test_display_refresh covers both formats (fails on the old script).
+  - *Compass:* the 7320's ISH has magn_3d (plus incli_3d, dev_rotation, relative orientation, ALS 200041, 2000c1) but
+    Android listed only accel, gyro, light. The sensor sub-HAL now exposes magn_3d as MAGNETIC_FIELD (details in
+    sensors/trogdor/README.md); Android derives rotation vector / orientation from it. hook.sh: ueventd rule for
+    in_magn_sampling_frequency, feature android.hardware.sensor.compass when magn_3d exists. Sub-HAL rebuilt
+    (8770651a…, was a609d8c9…) into build/sensor-experimental and build/dessert-tree/dessert/sensors.
+    *Read on the next boot:* sensors.txt lists `magn_3d ... android.sensor.magnetic_field(2)` and a `Rotation Vector
+    Sensor`; logcat has no "Unexpected number of channels"/"Cannot set sampling frequency" for magn_3d; kmsg
+    `sensor features declared (... compass)`; a compass app points north (after a figure-eight).
 - 2026-12-18 Changelog for update 202612180838 posted in Discord #changelogs.
+- 2026-12-18 **The other gaps from 7320 boot 11 checked: nothing to fix.** *Thunderbolt:* the NHI 00:0d.2 is bound (absent from
+  hwdetect.txt's "pci devices without a driver"); hw.txt's PCI driver column is taken in stage0 before modules load, so it is
+  empty for most devices. Unbound for good reason: 00:00.0 host bridge, 08.0 GNA (no upstream driver), 14.2 shared SRAM, 1f.0 LPC,
+  1f.5 SPI flash. *IVideoChatManager / ISnapshot "Waited one second":* both are published by system_server
+  (DesktopVideoChatManager, SnapshotSystemService); early clients wait 2-5 s at boot and then connect. *PowerHintSessions not
+  supported:* Google's powerhint.json (and the fatcat variants) carry no ADPF config, so no hint sessions on their desktop builds
+  either; adding one would be CPU tuning on Google's power HAL, not done. *intel_tcc_cooling:* loads, then "TCC Offset locked" (BIOS
+  lock), nothing to do. *Health Connect "not supported on this device":* the healthfitness apex and controller are present; the
+  cause was not confirmed (probably the service's device-type check on a PC); little use on a laptop, left alone.
 - 2026-12-18 **Kernel #90: AMD laptop drivers and ChromeOS EC sensors (QEMU-tested, NOT on hardware; not in an update yet)**
   (#89 skipped by the counter). From docs/ports-study-2026-12-18.md items 1-2. `kernel/configure_whl.py` (all in REQUIRED):
   `X86_AMD_PLATFORM_DEVICE=y` (clocks of AMD's I2C controllers AMDI0010: likely the MSI Modern 15 B7M's missing touchpad),

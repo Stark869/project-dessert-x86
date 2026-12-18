@@ -254,6 +254,7 @@ dessert_sensor_ueventd() {
   if ! printf '%s\n' \
     '/sys/bus/iio/devices/iio:device* in_accel_sampling_frequency 0660 system system' \
     '/sys/bus/iio/devices/iio:device* in_anglvel_sampling_frequency 0660 system system' \
+    '/sys/bus/iio/devices/iio:device* in_magn_sampling_frequency 0660 system system' \
     > "$_sensor_ueventd_tmp/ueventd.dessert-sensors.rc"; then
     log "hook: IIO permissions NOT fixed (cannot stage sampling-frequency rules)"
     return 1
@@ -375,7 +376,7 @@ dessert_sensor_axes() {
 # toggle (RotationPolicy needs android.hardware.sensor.accelerometer and config_supportAutoRotation), Digital Wellbeing
 # logs "Device does not support android.hardware.sensor.accelerometer", and Play filters apps that need one. Where the
 # sensor HAL is selected, declares the accelerometer (the HAL is only picked for a convertible with a HID sensor hub)
-# and the gyroscope and light sensor when their IIO device (gyro_3d, als) is there, in the vendor overlay's
+# and the gyroscope, light sensor and compass when their IIO device (gyro_3d, als, magn_3d) is there, in the vendor overlay's
 # etc/permissions/dessert-sensors.xml. SENSOR_FEATURES=0 in dessert.cfg leaves them undeclared.
 # $1 = vendor (writable overlay), $2 = sysfs.
 dessert_sensor_features() {
@@ -388,6 +389,7 @@ dessert_sensor_features() {
     case "$(cat "$_sf_n" 2>/dev/null)" in
       gyro_3d|cros-ec-gyro) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;
       als) case " $_sf_list " in *" android.hardware.sensor.light "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.light" ;; esac ;;
+      magn_3d) case " $_sf_list " in *" android.hardware.sensor.compass "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.compass" ;; esac ;;
     esac
   done
   if { mkdir -p "$1/etc/permissions" &&

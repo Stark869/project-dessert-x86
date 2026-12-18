@@ -10,9 +10,11 @@ exec >> "$LOG" 2>&1
 echo "$(date) display_refresh"
 [ -e "$MARK" ] && { echo "already set once ($(cat "$MARK" 2>/dev/null)); Settings decide"; exit 0; }
 
-# Highest fps of the default (built-in) display's supported modes, from its DisplayDeviceInfo line.
+# Highest fps of the built-in display's supported modes, from its DisplayDeviceInfo line. Android 16 marks it
+# `type INTERNAL` and no longer prints FLAG_DEFAULT_DISPLAY (FLAG_ALLOWED_TO_BE_DEFAULT_DISPLAY instead, which an
+# external screen in desktop mode can carry too); older builds: FLAG_DEFAULT_DISPLAY.
 dr_max_fps() {
-  dumpsys display 2>/dev/null | grep 'DisplayDeviceInfo' | grep 'FLAG_DEFAULT_DISPLAY' | head -1 |
+  dumpsys display 2>/dev/null | grep 'DisplayDeviceInfo' | grep -E 'type INTERNAL|FLAG_DEFAULT_DISPLAY' | head -1 |
     grep -o 'fps=[0-9.]*' | sed 's/fps=//; s/\..*//' | sort -n | tail -1
 }
 i=0; MAX=

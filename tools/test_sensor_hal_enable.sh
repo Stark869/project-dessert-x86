@@ -101,7 +101,7 @@ dessert_enable_latitude7320_sensors
 # names, so only the accelerometer; the re-run ("already selected") rewrites the same file.
 F=$T/root/vendor/etc/permissions/dessert-sensors.xml
 grep -Fq '<feature name="android.hardware.sensor.accelerometer" />' "$F" || { cat "$T/log"; echo "FAIL: accelerometer feature not declared"; exit 1; }
-! grep -Fq 'gyroscope' "$F" && ! grep -Fq 'sensor.light' "$F"
+! grep -Fq 'gyroscope' "$F" && ! grep -Fq 'sensor.light' "$F" && ! grep -Fq 'compass' "$F"
 [ "$(grep -c '<feature ' "$F")" = 1 ] && grep -Fqx '</permissions>' "$F" && [ ! -e "$F.part" ]
 grep -Fq 'hook: sensor features declared (android.hardware.sensor.accelerometer)' "$T/log"
 
@@ -185,7 +185,7 @@ generic() {
   printf '%s\n' "$3" > "$T/sys/class/dmi/id/chassis_type"
   case "$4" in
     iio) mkdir -p "$T/sys/bus/iio/devices/iio:device0"; printf 'accel_3d\n' > "$T/sys/bus/iio/devices/iio:device0/name" ;;
-    iio3) for _i in 0:accel_3d 1:gyro_3d 2:als 3:gyro_3d; do mkdir -p "$T/sys/bus/iio/devices/iio:device${_i%%:*}"
+    iio3) for _i in 0:accel_3d 1:gyro_3d 2:als 3:gyro_3d 4:magn_3d; do mkdir -p "$T/sys/bus/iio/devices/iio:device${_i%%:*}"
             printf '%s\n' "${_i#*:}" > "$T/sys/bus/iio/devices/iio:device${_i%%:*}/name"; done ;;
     ish) mkdir -p "$T/sys/bus/pci/drivers/intel_ish_ipc/0000:00:12.0" ;;
   esac
@@ -198,7 +198,8 @@ F=$T/root/vendor/etc/permissions/dessert-sensors.xml
 grep -Fq '<feature name="android.hardware.sensor.accelerometer" />' "$F"
 grep -Fq '<feature name="android.hardware.sensor.gyroscope" />' "$F"
 grep -Fq '<feature name="android.hardware.sensor.light" />' "$F"
-[ "$(grep -c '<feature ' "$F")" = 3 ]
+grep -Fq '<feature name="android.hardware.sensor.compass" />' "$F" || { cat "$F"; echo "FAIL: compass feature not declared for magn_3d"; exit 1; }
+[ "$(grep -c '<feature ' "$F")" = 4 ]
 SENSOR_FEATURES=0
 dessert_sensor_features "$T/root/vendor" "$T/sys"
 [ ! -e "$F" ] && grep -Fq 'sensor features not declared (SENSOR_FEATURES=0)' "$T/log"
