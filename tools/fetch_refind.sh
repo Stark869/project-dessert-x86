@@ -11,4 +11,7 @@ python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.a
 S="$T/x/refind-bin-$VER"
 mkdir -p "$D"; rm -rf "$D/icons"
 cp "$S/refind/refind_x64.efi" "$D/"; cp -r "$S/refind/icons" "$D/"; cp "$S/LICENSE.txt" "$S/COPYING.txt" "$D/"
+# Signed with the Dessert MOK instead of its author's key, so shim starts it with Secure Boot on (docs/secure-boot.md). Without the key
+# (exit 3: someone else's build) it stays as released and works with Secure Boot off only.
+sh "$(dirname "$0")/secureboot/sign_kernel.sh" "$D/refind_x64.efi" || [ $? = 3 ]
 echo "rEFInd $VER in $D"

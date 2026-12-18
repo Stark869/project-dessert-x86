@@ -2316,3 +2316,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (fake ACPI sensors under kernel #90: 1 of 3 connected on the G2, 3 of 3 on a G1 and a 5290; the old module fails the G2 case).
   Not tested on the laptop: whether the OV5670 streams. Trap: a single-module `make .../x.ko` overwrites `Module.symvers` with a partial one and
   deletes `modules.order` in the build volume: save and restore both (modroot_all's modules.order converts back).
+- 2026-12-18 **rEFInd signed: the Windows startup menu works with Secure Boot on (QEMU only, NOT on a laptop yet).** usb/refind/refind_x64.efi
+  0.14.2 now has the Dessert MOK's signature instead of its author's (code unchanged, pe_unsigned 2dc34f2a…). With Secure Boot on
+  Setup-Boot-Menu.bat installs `\EFI\refind\shimx64.efi` -> `grubx64.efi` (= rEFInd) and puts it first; before, it left the menu alone.
+  rEFInd starting `\EFI\dessert86\BOOTX64.EFI` (a second shim) works, so refind.conf is the same for both cases. BitLocker on: Windows gets
+  `firmware_bootnum` (restart into its own entry), because shim + rEFInd change what BitLocker measures. Tests:
+  tools/secureboot/test_refind_qemu.sh (REFIND_QEMU_TEST_PASS, kernel #90) and tools/test_boot_menu.sh. QEMU traps: a blank
+  OVMF_VARS_4M.fd drops added boot entries (use the .ms.fd store with SecureBootEnable off), and bootmgfw.efi returns "Invalid
+  Parameter" from a disk without a partition table. The 7320 has Secure Boot on (checked from Windows) and BitLocker not active.
+  Reaches a laptop only from a stick (refind/ is not in system updates). *Check on the 7320:* rEFInd shows at power-on, both
+  entries start, no second Security Violation after the key is enrolled.

@@ -28,6 +28,7 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
   `EFI/BOOT/BOOTX64.EFI` is shim (sticks since kernel #88, docs/secure-boot.md): never copy the kernel over shim there.
 - **Kernels are signed for Secure Boot** by `kernel/build_kernel.sh` with the project MOK in `~/.config/dessert86/secureboot/` (never in
   the repo; back it up: a lost key means every Secure Boot laptop enrols a new one). `tools/secureboot/sign_kernel.sh --check` tells.
+  rEFInd (`usb/refind/refind_x64.efi`) is signed with the same key, by `tools/fetch_refind.sh`.
 - On a stick that holds a published update set (`dessert/system.manifest`, e.g. the persistent lab stick) `deploy_stick.sh` refuses and lists
   what differs: ship the change as an update (`tools/publish_system_update.sh`, bundle into `dessert/update.inbox`) or pass `--over-set`.
 - The stick mounts on macOS as `/Volumes/EFI` and `/Volumes/DESSERT`; the disk number changes. Eject with

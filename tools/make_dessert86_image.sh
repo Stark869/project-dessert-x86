@@ -116,7 +116,11 @@ if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then
   sh "$ROOT/sensors/trogdor/image_payload.sh" stage "$DESSERT_SENSOR_PAYLOAD" "$G"
 fi
 for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$U/$_w" ] && cp "$U/$_w" "$STAGE/dessert/$_w"; done
-[ -d "$U/refind" ] && cp -r "$U/refind" "$STAGE/dessert/"
+if [ -d "$U/refind" ]; then
+  cp -r "$U/refind" "$STAGE/dessert/"
+  sh "$ROOT/tools/secureboot/sign_kernel.sh" --check "$U/refind/refind_x64.efi" \
+    || echo "WARNING: rEFInd is not signed with the Dessert MOK: the Windows startup menu works only with Secure Boot off" >&2
+fi
 # rEFInd theme (usb/refind-theme/<name>/theme.conf; dessert-m3 is ours and tracked, others gitignored; REFIND_THEME=<name> picks one): goes into refind/themes/, and the image's refind.conf
 # gets the include line and the theme's Windows and Dessert icons (what Install-rEFInd-Theme.bat does on a laptop).
 RT=$U/refind-theme; [ -d "$RT" ] || RT=$ROOT/usb/refind-theme

@@ -47,10 +47,26 @@ kernel, `mmx64.efi`, `DESSERT_MOK.cer`. The boot entries keep pointing at `BOOTX
 installed alone as `BOOTX64.EFI`, as before. `SECURE_BOOT=1` in `dessert.cfg` always installs the chain (to turn Secure Boot on
 later), `SECURE_BOOT=0` never does. An Update (menu 1) keeps an install's chain and refreshes it.
 
-**Dual boot with Windows:** rEFInd is not signed, so with Secure Boot on `Setup-Boot-Menu.bat` leaves the startup menu alone and only
-makes sure the "Googlebook OS (Project Dessert x86)" firmware entry exists. Start Project Dessert x86 from the firmware's boot menu
-or with `Restart-to-Dessert86.bat`; Windows stays the default. (rEFInd 0.14.2 has a `.sbat` section, so a MOK-signed rEFInd behind
-shim is possible later.) A dual boot with Linux gets a GRUB entry that loads `grubx64.efi`; a distribution's shim-signed GRUB checks
+**Dual boot with Windows:** the rEFInd startup menu works with Secure Boot on. `usb/refind/refind_x64.efi` is signed with the project's
+MOK, and `Setup-Boot-Menu.bat` starts it through shim when Secure Boot is on:
+
+| File (internal EFI partition) | What it is |
+|---|---|
+| `EFI/refind/shimx64.efi` | shim, copied from `EFI/dessert86/BOOTX64.EFI`; the "rEFInd" boot entry points here |
+| `EFI/refind/grubx64.efi` | rEFInd (a copy of `refind_x64.efi`, under the name shim starts) |
+| `EFI/refind/mmx64.efi`, `DESSERT_MOK.cer` | MokManager and the certificate, for a laptop that has not enrolled the key yet |
+
+rEFInd checks what it starts: Windows with the firmware's keys, Project Dessert x86 with the MOK; a kernel without a valid signature is
+refused. The script changes nothing if the install has no shim chain or if the `refind` folder next to it has an rEFInd without the
+project's signature (an older stick): boot a newer stick with Secure Boot on, choose Update, and run it again. System updates do not carry
+rEFInd, only sticks do.
+
+**BitLocker:** Windows measures how it was started, and through shim and rEFInd BitLocker could ask for the recovery key. When BitLocker
+(or device encryption) protects C:, the script therefore writes `firmware_bootnum NNNN # BitLocker` instead of `loader ...` in the Windows
+entry of `refind.conf`: picking Windows restarts the laptop once into Windows' own boot entry, so Windows starts as if rEFInd were not
+there. Run the script again after turning BitLocker on or off, or if Windows' boot entry gets another number.
+
+A dual boot with Linux gets a GRUB entry that loads `grubx64.efi`; a distribution's shim-signed GRUB checks
 it through shim.
 
 ## Updates
@@ -69,6 +85,8 @@ and rollback as for `BOOTX64.EFI`.
   half; `sign_kernel.sh` refuses a key that does not match it. Without the key (someone else's build) the kernel stays unsigned:
   sign it with your own MOK (`sbsign`) and enrol that instead.
 - `sh tools/secureboot/sign_kernel.sh --check usb/out/BOOTX64.EFI` checks `.sbat` and the signature.
+- rEFInd: `tools/fetch_refind.sh` signs it after the download (its own `.sbat` section stays, its author's signature is replaced). A new
+  signature differs every time (it holds the date), so commit the signed file; `pe_unsigned.py` shows that only the signature changed.
 - Tools run in the `dessert-secureboot` image: `docker build -t dessert-secureboot tools/secureboot`.
 - shim: `tools/secureboot/fetch_shim.sh` (pinned rpm and file hashes; see `usb/secureboot/README.txt`). A shim revoked by a future
   SBAT update needs a newer Fedora shim here and on installed laptops.
@@ -80,5 +98,9 @@ and rollback as for `BOOTX64.EFI`.
 - `tools/secureboot/test_secureboot_qemu.sh` (QEMU + OVMF with Microsoft's keys): Secure Boot on with the key in MokList, shim checks
   `.sbat` and the signature and the kernel runs; without the key, and with an unsigned kernel, shim refuses; Secure Boot off, shim
   starts the kernel. "The kernel runs" = QEMU's instruction pointer is a kernel address. `SECUREBOOT_QEMU_TEST_PASS`.
+- `tools/secureboot/test_refind_qemu.sh`: the dual-boot menu in QEMU: shim -> rEFInd -> Project Dessert x86 (the kernel runs) and ->
+  Windows' boot manager (this PC's, under WSL; same screen as when started directly), the BitLocker restart, unsigned kernel refused, key not
+  enrolled, Secure Boot off with and without shim. `REFIND_QEMU_TEST_PASS`. Not covered: a real Windows start and BitLocker itself.
+- `tools/test_boot_menu.sh`: `Setup-Boot-Menu.bat`'s helpers in Windows PowerShell (WSL) with a fake UEFI variable store.
 - `tools/test_secureboot_install.sh`: install.sh's chain on/off, plain → chain → plain, the stick's kernel lookup.
 - `tools/test_system_update.sh`: kernel updates, rollback and power cuts on a chain install.

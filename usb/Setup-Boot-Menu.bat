@@ -7,6 +7,8 @@
 ::     is kept, so your own changes survive),
 ::  2. UEFI boot entries: "rEFInd" first in the startup order, and "Googlebook OS (Project Dessert x86)" -> \EFI\dessert86\BOOTX64.EFI
 ::     for F12 (created if missing),
+::     With Secure Boot on, rEFInd (signed with the Project Dessert x86 key) is started through the Microsoft-signed shim of the
+::     installed system: \EFI\refind\shimx64.efi -> grubx64.efi (a copy of rEFInd). See docs/secure-boot.md.
 ::  3. removes the Project Dessert x86 items earlier versions put in the Windows blue menu (they never worked), so Windows
 ::     starts straight away when picked in rEFInd.
 :: Running it again is harmless (e.g. after a Windows update put Windows Boot Manager first again).
@@ -35,6 +37,8 @@ $gbLabel = 'Googlebook OS (Project Dessert x86)'
 $kernel  = '\EFI\dessert86\BOOTX64.EFI'
 $rfLabel = 'rEFInd'
 $refind  = '\EFI\refind\refind_x64.efi'
+$rfShim  = '\EFI\refind\shimx64.efi'
+$winLdr  = '\EFI\Microsoft\Boot\bootmgfw.efi'
 $bootmgr = '{9dea862c-5cdd-4e70-acc1-f32b344d4795}'
 $fwmgr   = '{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}'
 
@@ -129,33 +133,50 @@ function Get-Esp {
     @($esps | Where-Object { $_.IsSystem }) + @($esps | Where-Object { $_.DiskNumber -eq $sysDisk }) + $esps | Select-Object -First 1
 }
 
+# Is this EFI file signed with this certificate (DER)? shim starts rEFInd only then.
+function Test-SignedBy($efi, $cer) {
+    if (-not (Test-Path -LiteralPath $efi) -or -not (Test-Path -LiteralPath $cer)) { return $false }
+    $signer = (Get-AuthenticodeSignature -LiteralPath $efi).SignerCertificate
+    $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (,[IO.File]::ReadAllBytes($cer))
+    [bool]($signer -and $signer.Thumbprint -eq $cert.Thumbprint)
+}
+
+# BootOrder as a list of entry numbers.
+function Get-BootOrder {
+    $l = New-Object Collections.Generic.List[uint16]; $b = [GbUefi]::Get('BootOrder')
+    if ($b) { for ($i = 0; $i + 1 -lt $b.Length; $i += 2) { $l.Add([BitConverter]::ToUInt16($b, $i)) } }
+    , $l
+}
+
+# Number of Windows' own Boot#### entry (the first one in the startup order), or $null.
+function Get-WindowsBootNum {
+    foreach ($n in (Get-BootOrder)) { if (Test-OptionPath ([GbUefi]::Get(('Boot{0:X4}' -f $n))) $winLdr) { return $n } }
+    return $null
+}
+
+# Is C: protected by BitLocker / device encryption? Unknown counts as yes (the restart below works either way).
+function Test-BitLocker {
+    try {
+        $v = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop |
+            Where-Object { $_.DriveLetter -eq $env:SystemDrive }
+        return [bool]($v -and $v.ProtectionStatus -ne 0)
+    } catch { return $true }
+}
+
+# How refind.conf starts Windows: its boot manager directly ($num = $null), or a restart into Windows' own boot entry. Only the line
+# of rEFInd's Windows entry that this file wrote (or shipped) is changed; everything else in refind.conf stays.
+function Set-WindowsStart([string]$conf, $num) {
+    $line = if ($null -eq $num) { "loader $winLdr" } else { 'firmware_bootnum {0:X4} # BitLocker' -f [int]$num }
+    $old = '(?im)^([ \t]*)(?:loader[ \t]+' + [regex]::Escape($winLdr) + '|firmware_bootnum[ \t]+[0-9a-f]+[ \t]+# BitLocker)[ \t]*(?=\r?$)'
+    [regex]::Replace($conf, $old, [Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + $line })
+}
+
 if ($env:DESSERT_BOOTMENU_TEST) { return }
 
-# Secure Boot on (docs/secure-boot.md): the firmware refuses rEFInd (it is not signed), so it is not put first. Project Dessert x86
-# boots through its own entry instead: \EFI\dessert86\BOOTX64.EFI is the Microsoft-signed shim there, which starts the kernel. Pick it
-# in the firmware's boot menu (F12 on Dell) or with Restart-to-Dessert86.bat; Windows stays the default.
+# Secure Boot on (docs/secure-boot.md): the firmware refuses rEFInd itself, so it is started through shim, like the kernel.
 $secureBoot = $false
 try { $secureBoot = [bool](Confirm-SecureBootUEFI) } catch { }
-if ($secureBoot) {
-    Write-Host ''
-    Write-Host 'Secure Boot is on: rEFInd cannot start (it is not signed), so the startup menu is not changed.'
-    if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
-    $esp = Get-Esp
-    if (-not $esp) { Write-Host 'FAILED: no EFI system partition found.'; exit 1 }
-    $gbNum = Set-BootEntry $gbLabel $kernel $esp ((Get-Disk -Number $esp.DiskNumber).LogicalSectorSize)
-    $orderBytes = [GbUefi]::Get('BootOrder')
-    $order = New-Object Collections.Generic.List[uint16]
-    if ($orderBytes) { for ($i = 0; $i + 1 -lt $orderBytes.Length; $i += 2) { $order.Add([BitConverter]::ToUInt16($orderBytes, $i)) } }
-    if (-not $order.Contains([uint16]$gbNum)) {
-        $order.Add([uint16]$gbNum)
-        $b = New-Object byte[] ($order.Count * 2)
-        for ($i = 0; $i -lt $order.Count; $i++) { [BitConverter]::GetBytes($order[$i]).CopyTo($b, $i * 2) }
-        [GbUefi]::Set('BootOrder', $b)
-    }
-    Write-Host ('Done. Start Project Dessert x86 from the firmware boot menu ("{0}", Boot{1:X4}) or with Restart-to-Dessert86.bat.' -f $gbLabel, $gbNum)
-    Write-Host 'Windows stays the default. The first start asks you to enrol the Project Dessert x86 key once (docs/secure-boot.md).'
-    exit 0
-}
+if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
 
 Write-Host ''
 Write-Host 'Setting up the rEFInd startup menu (Windows + Project Dessert x86)...'
@@ -170,8 +191,22 @@ if (-not $letter) { Write-Host 'FAILED: no free drive letter to open the EFI par
 & mountvol.exe "${letter}:" /S
 if ($LASTEXITCODE -ne 0) { Write-Host 'FAILED: could not open the EFI partition (mountvol /S).'; exit 1 }
 try {
-    foreach ($f in $kernel, '\EFI\Microsoft\Boot\bootmgfw.efi') {
+    foreach ($f in $kernel, $winLdr) {
         if (-not (Test-Path -LiteralPath "${letter}:$f")) { Write-Host "FAILED: $f is not on the EFI partition Windows started from."; exit 1 }
+    }
+    $gbDir = "${letter}:\EFI\dessert86"
+    if ($secureBoot) {
+        # install.sh puts shim there when Secure Boot is on: BOOTX64.EFI = shim, grubx64.efi = the kernel.
+        foreach ($f in 'grubx64.efi', 'mmx64.efi', 'DESSERT_MOK.cer') {
+            if (-not (Test-Path -LiteralPath "$gbDir\$f")) {
+                Write-Host "FAILED: Secure Boot is on, but Project Dessert x86 was installed without Secure Boot support (\EFI\dessert86\$f is missing)."
+                Write-Host 'Boot the Project Dessert x86 stick with Secure Boot on, choose Update, then run this file again. Nothing was changed.'; exit 1
+            }
+        }
+        if (-not (Test-SignedBy (Join-Path $src 'refind_x64.efi') "$gbDir\DESSERT_MOK.cer")) {
+            Write-Host 'FAILED: Secure Boot is on, but the rEFInd next to this file is not signed with the Project Dessert x86 key.'
+            Write-Host 'Update from a newer Project Dessert x86 stick, then run this file again. Nothing was changed.'; exit 1
+        }
     }
     $dst = "${letter}:\EFI\refind"
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
@@ -179,6 +214,22 @@ try {
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dst -Recurse -Force }
     if (Test-Path -LiteralPath "$dst\refind.conf") { Write-Host 'Kept the existing \EFI\refind\refind.conf' }
     else { Copy-Item -LiteralPath (Join-Path $src 'refind.conf') -Destination $dst; Write-Host 'Copied rEFInd to \EFI\refind\' }
+    if ($secureBoot) {
+        Copy-Item -LiteralPath "$dst\refind_x64.efi" -Destination "$dst\grubx64.efi" -Force      # the name shim starts
+        Copy-Item -LiteralPath "$gbDir\BOOTX64.EFI" -Destination "$dst\shimx64.efi" -Force
+        foreach ($f in 'mmx64.efi', 'DESSERT_MOK.cer') { Copy-Item -LiteralPath "$gbDir\$f" -Destination $dst -Force }
+        Write-Host 'Secure Boot is on: rEFInd starts through shim (\EFI\refind\shimx64.efi)'
+    }
+    # BitLocker checks how Windows was started. Through shim and rEFInd it would ask for the recovery key, so rEFInd then restarts
+    # the laptop into Windows' own boot entry instead.
+    $winNum = $null
+    if ($secureBoot -and (Test-BitLocker)) {
+        $winNum = Get-WindowsBootNum
+        if ($null -eq $winNum) { Write-Host 'FAILED: BitLocker is on and Windows has no boot entry of its own; the startup order was not changed.'; exit 1 }
+        Write-Host ('BitLocker is on: rEFInd starts Windows with a quick restart into its own entry (Boot{0:X4})' -f $winNum)
+    }
+    $old = [IO.File]::ReadAllText("$dst\refind.conf"); $new = Set-WindowsStart $old $winNum
+    if ($new -cne $old) { [IO.File]::WriteAllText("$dst\refind.conf", $new, (New-Object Text.UTF8Encoding($false))) }
     # Left over from an earlier attempt at the blue menu.
     Remove-Item -LiteralPath "${letter}:\EFI\dessert86\dessert86ldr.efi" -Force -ErrorAction SilentlyContinue
 } finally {
@@ -186,20 +237,14 @@ try {
 }
 
 # 2. UEFI boot entries: rEFInd first, Project Dessert x86 present (F12).
-if (-not [GbUefi]::Enable()) { Write-Host 'FAILED: could not get the privilege to change UEFI boot entries.'; exit 1 }
 $esp = Get-Esp
 if (-not $esp) { Write-Host 'FAILED: no EFI system partition found.'; exit 1 }
 $sector = (Get-Disk -Number $esp.DiskNumber).LogicalSectorSize
 $gbNum = Set-BootEntry $gbLabel $kernel $esp $sector
-$rfNum = Set-BootEntry $rfLabel $refind $esp $sector
-$orderBytes = [GbUefi]::Get('BootOrder')
+$rfNum = Set-BootEntry $rfLabel $(if ($secureBoot) { $rfShim } else { $refind }) $esp $sector
 $order = New-Object Collections.Generic.List[uint16]
 $order.Add([uint16]$rfNum)
-if ($orderBytes) {
-    for ($i = 0; $i + 1 -lt $orderBytes.Length; $i += 2) {
-        $v = [BitConverter]::ToUInt16($orderBytes, $i); if (-not $order.Contains($v)) { $order.Add($v) }
-    }
-}
+foreach ($v in (Get-BootOrder)) { if (-not $order.Contains($v)) { $order.Add($v) } }
 if (-not $order.Contains([uint16]$gbNum)) { $order.Add([uint16]$gbNum) }
 $b = New-Object byte[] ($order.Count * 2)
 for ($i = 0; $i -lt $order.Count; $i++) { [BitConverter]::GetBytes($order[$i]).CopyTo($b, $i * 2) }
@@ -233,6 +278,11 @@ foreach ($g in $shown) {
 
 Write-Host ''
 Write-Host 'Done. At power-on rEFInd now shows Windows and Googlebook OS (Project Dessert x86); Windows starts after 5 seconds.'
+if ($secureBoot) {
+    Write-Host 'If the Project Dessert x86 key is not enrolled yet, the next start shows "Security Violation" once: press Enter, then a key,'
+    Write-Host 'Enroll key from disk, EFI\refind\DESSERT_MOK.cer, Continue, Yes, Reboot (docs/secure-boot.md).'
+    Write-Host 'Run this file again after turning BitLocker on or off.'
+}
 Write-Host 'Change the menu in \EFI\refind\refind.conf on the EFI partition (kept when this file runs again).'
 Write-Host 'Undo (Windows first again): bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst'
 exit 0
