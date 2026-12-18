@@ -2301,3 +2301,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   The Phenotype line `enabled=false` is the same on boots where the app works (the APK turns itself on by default). Disk load fits: "Long
   db operation" lines 250/170/205 on the update boots 9/11/14 (first try, /data through the checkpoint) against 5 on boot 12;
   which part of an update boot causes it was not measured. Nothing to fix: wait a minute after an update, or reopen the app.
+- 2026-12-18 **HP Elite x2 1012 G2 cameras: the ACPI tables arrived (boot 83, update 202612181538), no voltages in them.** All 18 tables
+  are intact (length + checksum). The DSDT is Intel's reference code: every camera value is a runtime GNVS variable (GNVS at 0x7bf62000,
+  C0TP 0x442, L0CL 0x4ff, L1CL 0x551 = the 5290's offsets + 8) and nothing gives the TPS68470 rail voltages or its GPIO map, so the
+  rear OV8858 (INT3477) and the IR OV7251 (INT347E) still need them from elsewhere. Don't copy the 5290's values.
+  **The front OV5670 does not use the TPS68470**: the discrete controller INT3472:02 (bound) gives it `avdd` and INT3479_00::privacy_led,
+  and `ov5670` is bound without a chip-id error (its probe reads the id when the device is in D0). It has no video node only because
+  ipu3-cio2 waits for all 3 sensors, and INT3477/INT347E never appear without the PMIC. Next: a DMI-gated skip of those two in
+  ipu-bridge (no voltages involved), kernel build, test the front camera. Streaming is not proven yet.
