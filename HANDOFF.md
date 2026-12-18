@@ -2400,3 +2400,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   camera-power.txt was not written, correctly: the picture was not black. INT3472:02 GPIOs of this model, from the new log line: clk-enable 122,
   avdd 144, reset 130 (active low), privacy-led 90. The committed binary comes from this PC's gcc 15.2 (CAMERA_BUILD=host); the docker
   path of build_camera_tools.sh uses gcc 14.2 and gives another file from the same source.
+- 2026-12-18 **Update 202612181942 published: IPU3 camera colour fix** (set 7e6e2d15…, commit 66c7f90 = PR #88, kernel still #90). Only
+  `device/ipu3-webcam` and its README differ from 202612181847. Delta 2.4 MB (covers 1705/1804/1847), full 815 MB. Feed checked live.
+  Next: the HP reporter updates, shows white paper in good light for at least 40 s and sends a Toolbox report: compare the paper in
+  front-1280x960.ppm and front-1280x960-late.ppm with the wb values on their "snapshot" lines in camera-front.txt. Also ask for a look on the 5290.
