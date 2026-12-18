@@ -6,11 +6,12 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
 awk '
-  /^(dessert_enable_latitude7320_sensors|dessert_sensor_axes)\(\) \{/ { copy=1 }
+  /^(dessert_enable_latitude7320_sensors|dessert_sensor_axes|dessert_sensor_features)\(\) \{/ { copy=1 }
   copy { print }
   copy && /^}/ { copy=0 }
 ' "$ROOT/usb/hook.sh" > "$T/function.sh"
 grep -q '^dessert_sensor_axes()' "$T/function.sh" || { echo "FAIL: dessert_sensor_axes missing"; exit 1; }
+grep -q '^dessert_sensor_features()' "$T/function.sh" || { echo "FAIL: dessert_sensor_features missing"; exit 1; }
 [ -s "$T/function.sh" ] || { echo "FAIL: sensor HAL function missing"; exit 1; }
 . "$T/function.sh"
 grep -Fq 'sensor_vendor_overlay.sh' "$ROOT/tools/make_dessert86_image.sh"
@@ -96,6 +97,13 @@ dessert_enable_latitude7320_sensors
 [ "$(grep -Fc '/vendor/lib64/android.hardware.sensors@2.1-trogdor-subhal.so' \
   "$T/root/vendor/etc/sensors/hals.conf")" = 1 ]
 [ "$(grep -c '^mount -t overlay ' "$T/mounts")" = 1 ]
+# Sensor features (Settings' Auto-rotate toggle needs android.hardware.sensor.accelerometer): the 7320 fixture has no IIO
+# names, so only the accelerometer; the re-run ("already selected") rewrites the same file.
+F=$T/root/vendor/etc/permissions/dessert-sensors.xml
+grep -Fq '<feature name="android.hardware.sensor.accelerometer" />' "$F" || { cat "$T/log"; echo "FAIL: accelerometer feature not declared"; exit 1; }
+! grep -Fq 'gyroscope' "$F" && ! grep -Fq 'sensor.light' "$F"
+[ "$(grep -c '<feature ' "$F")" = 1 ] && grep -Fqx '</permissions>' "$F" && [ ! -e "$F.part" ]
+grep -Fq 'hook: sensor features declared (android.hardware.sensor.accelerometer)' "$T/log"
 
 setup
 printf 'Other Product\n' > "$T/sys/class/dmi/id/product_name"
@@ -177,13 +185,24 @@ generic() {
   printf '%s\n' "$3" > "$T/sys/class/dmi/id/chassis_type"
   case "$4" in
     iio) mkdir -p "$T/sys/bus/iio/devices/iio:device0"; printf 'accel_3d\n' > "$T/sys/bus/iio/devices/iio:device0/name" ;;
+    iio3) for _i in 0:accel_3d 1:gyro_3d 2:als 3:gyro_3d; do mkdir -p "$T/sys/bus/iio/devices/iio:device${_i%%:*}"
+            printf '%s\n' "${_i#*:}" > "$T/sys/bus/iio/devices/iio:device${_i%%:*}/name"; done ;;
     ish) mkdir -p "$T/sys/bus/pci/drivers/intel_ish_ipc/0000:00:12.0" ;;
   esac
 }
-generic "LENOVO" "82N6" 31 iio
+generic "LENOVO" "82N6" 31 iio3
 dessert_enable_latitude7320_sensors
 [ "$DESSERT_SENSOR_HAL_SELECTED" = 1 ] || { cat "$T/log"; echo "FAIL: convertible with accel_3d not selected"; exit 1; }
 grep -Fq 'chassis_type 31 with a HID accelerometer' "$T/log"
+F=$T/root/vendor/etc/permissions/dessert-sensors.xml
+grep -Fq '<feature name="android.hardware.sensor.accelerometer" />' "$F"
+grep -Fq '<feature name="android.hardware.sensor.gyroscope" />' "$F"
+grep -Fq '<feature name="android.hardware.sensor.light" />' "$F"
+[ "$(grep -c '<feature ' "$F")" = 3 ]
+SENSOR_FEATURES=0
+dessert_sensor_features "$T/root/vendor" "$T/sys"
+[ ! -e "$F" ] && grep -Fq 'sensor features not declared (SENSOR_FEATURES=0)' "$T/log"
+unset SENSOR_FEATURES
 [ ! -e "$T/root/vendor/etc/sensors/dessert-accel-axes" ]
 generic "Dell Inc." "XPS 13 9365" 31 ish
 SENSOR_AXES=y,-x,-z
