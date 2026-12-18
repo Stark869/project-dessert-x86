@@ -2290,3 +2290,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   tools/test_ipu3_acpi_dump.sh. Next: decode the camera nodes (CLDB, SSDB, _DEP, GPIOs) with iasl, compare with the 5290
   board data, then a DMI-gated HP board-data patch + kernel build. The OV7251 IR camera may need dropping from ipu-bridge
   on this model, since the CIO2 graph waits for every sensor. Nobody has these cameras working on Linux (Launchpad 1913809).
+- 2026-12-18 **Update 202612181538 published: IPU3 ACPI table capture** (set 87ffe750…, commit 03412c3 = PR #73 on top of
+  202612180936). Only device/ipu3-camera.sh and dessert.cfg.default differ from 0936; full 815 MB, delta 61 MB (covers
+  0838/0922/0936). Feed checked live. Next: Jayhits (HP Elite x2 1012 G2) updates and sends a Toolbox report with acpi-*.txt.
