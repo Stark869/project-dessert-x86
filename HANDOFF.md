@@ -2201,5 +2201,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   build/dessert-tree/dessert got #88's modules (rsync from usb/, build id 70688b66…); kmod was already #88. The delta carries
   the kernel, `sysupdate.sh` (writes grubx64.efi on shim installs) and the module build id. Discord changelog not posted yet.
 - 2026-12-18 **Ports study follow-up** (`docs/ports-study-2026-12-18.md`): gbOS86 forks, issues #162-#170, GitHub search, gbos86.com.
-  New and worth doing: ChromeOS EC sensor modules for Chromebook auto-rotation (gbOS86 #168) and a Wi-Fi reconnect after
-  resume for Intel Wi-Fi (n0white 7ee1211; #163, T480). Nothing else new for Intel gen 6+.
+  Redrafted the same day for AMD (Dessert supports AMD now). Worth doing: AMD kernel drivers missing from #88
+  (`X86_AMD_PLATFORM_DEVICE`, the likely cause of the MSI Modern 15's missing touchpad; `AMD_SFH_HID` sensors; `K10TEMP`;
+  `I2C_PIIX4`; `AMD_WBRF`; AMD SoundWire later), ChromeOS EC sensor modules (gbOS86 #168), `LENOVO_YMC` Yoga tablet mode (#163),
+  a Wi-Fi reconnect after resume (n0white 7ee1211; #163, T480), radeonsi VA-API for AMD video decode, a real minigbm amdgpu
+  backend, and the installer's EFI label fallback (gbosamd).
+- 2026-12-18 Changelog for update 202612180838 posted in Discord #changelogs.
