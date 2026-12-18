@@ -33,6 +33,25 @@ dessert_sensor_hal_device() {
   return 1
 }
 
+# A Chromebook convertible whose ChromeOS EC reports its own motion sensors (cros-ec-* IIO devices: IIO_CROS_EC_SENSORS*, kernel
+# #89). Google's stock Desktop IIO sub-HAL reads them; only the auto-rotation overlay and the sensor features are missing. A lid
+# angle sensor, or accelerometers in both halves, mean a convertible; a clamshell with a single lid accelerometer is left alone.
+# Sets DESSERT_CROS_EC_REASON. $1 = sysfs.
+dessert_cros_ec_convertible() {
+  _cec_acc=0; _cec_lid=0
+  for _cec_n in "${1:-/sys}"/bus/iio/devices/*/name; do
+    case "$(cat "$_cec_n" 2>/dev/null)" in
+      cros-ec-accel) _cec_acc=$((_cec_acc + 1));;
+      cros-ec-lid-angle) _cec_lid=1;;
+    esac
+  done
+  if [ $_cec_lid = 1 ]; then DESSERT_CROS_EC_REASON="ChromeOS EC lid angle sensor, $_cec_acc accelerometer(s)"; return 0; fi
+  if [ $_cec_acc -ge 2 ]; then DESSERT_CROS_EC_REASON="ChromeOS EC accelerometers in base and lid"; return 0; fi
+  if [ $_cec_acc = 1 ]; then DESSERT_CROS_EC_REASON="one ChromeOS EC accelerometer (clamshell)"; else DESSERT_CROS_EC_REASON=; fi
+  return 1
+}
+
+# $1 = cros: only the writable vendor overlay (for the rotation RRO), without the HID sensor HAL's own conditions.
 dessert_prepare_sensor_vendor_overlay() {
   _sensor_root=${NEWROOT:-/new}
   _sensor_sysfs=${SYSFS:-/sys}
@@ -44,7 +63,9 @@ dessert_prepare_sensor_vendor_overlay() {
   _sensor_tmp=${SENSOR_HAL_TMP:-/dev/.dessert-sensor-hal}
 
   dessert_sensor_hal_device "$_sensor_sysfs" && _s_match=1 || _s_match=0
-  if [ "${SENSOR_HAL:-0}" != 1 ] ||
+  if [ "${1:-}" = cros ]; then
+    [ -d "$_sensor_vendor/etc" ] || return 1
+  elif [ "${SENSOR_HAL:-0}" != 1 ] ||
      [ "$_s_match" != 1 ] ||
      [ ! -s "$_sensor_source" ] || [ ! -d "$_sensor_vendor/lib64" ] ||
      [ ! -f "$_sensor_hals" ] ||

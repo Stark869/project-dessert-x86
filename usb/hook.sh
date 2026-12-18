@@ -386,7 +386,7 @@ dessert_sensor_features() {
   _sf_list=android.hardware.sensor.accelerometer
   for _sf_n in "${2:-/sys}"/bus/iio/devices/*/name; do
     case "$(cat "$_sf_n" 2>/dev/null)" in
-      gyro_3d) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;
+      gyro_3d|cros-ec-gyro) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;
       als) case " $_sf_list " in *" android.hardware.sensor.light "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.light" ;; esac ;;
     esac
   done
@@ -401,6 +401,39 @@ dessert_sensor_features() {
   fi
 }
 dessert_enable_latitude7320_sensors
+
+# Chromebook convertibles (MrChromebox firmware; gbOS86 #168, Galaxy Chromebook 2): the ChromeOS EC's accelerometers, gyro and lid
+# angle appear as cros-ec-* IIO devices (kernel #89), which Google's own Desktop IIO sub-HAL already reads. Android still has
+# config_supportAutoRotation=false and no sensor features, so this stages the same signed rotation RRO as the HID path and declares
+# the features. In laptop position Android keeps the user's rotation; it rotates in tablet mode (TBMC tablet switch). SENSOR_HAL=0
+# in dessert.cfg turns it off with the rest of the sensor work.
+dessert_enable_cros_ec_rotation() {
+  [ "${DESSERT_SENSOR_HAL_SELECTED:-0}" = 1 ] && return 0
+  [ "${SENSOR_HAL:-1}" = 0 ] && return 0
+  [ -f "$G/sensor_vendor_overlay.sh" ] || return 0
+  command -v dessert_cros_ec_convertible >/dev/null 2>&1 || . "$G/sensor_vendor_overlay.sh"
+  _cer_sys=${SYSFS:-/sys}
+  if ! dessert_cros_ec_convertible "$_cer_sys"; then
+    [ -n "$DESSERT_CROS_EC_REASON" ] && log "hook: ChromeOS EC auto-rotation not enabled ($DESSERT_CROS_EC_REASON)"
+    return 0
+  fi
+  _cer_vendor=${NEWROOT:-/new}/vendor
+  _cer_name=dessert-latitude7320-rotation-policy.apk
+  _cer_src=$G/display/$_cer_name
+  _cer_dst=$_cer_vendor/overlay/$_cer_name
+  if [ ! -s "$_cer_src" ]; then
+    log "hook: ChromeOS EC auto-rotation unavailable (missing $_cer_src)"; return 0
+  fi
+  dessert_prepare_sensor_vendor_overlay cros || { log "hook: ChromeOS EC auto-rotation not enabled (no writable vendor overlay)"; return 1; }
+  if mkdir -p "$_cer_vendor/overlay" && cp "$_cer_src" "$_cer_dst" && chmod 0644 "$_cer_dst"; then
+    DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
+    dessert_sensor_features "$_cer_vendor" "$_cer_sys"
+    log "hook: ChromeOS EC auto-rotation enabled ($DESSERT_CROS_EC_REASON)"
+  else
+    rm -f "$_cer_dst"; log "hook: ChromeOS EC auto-rotation not enabled (cannot stage $_cer_dst)"; return 1
+  fi
+}
+dessert_enable_cros_ec_rotation
 
 # Adaptive brightness on the Latitude 7320 (needs the sensor HAL above for its "als" light sensor, and its writable
 # vendor overlay). framework-res and Google's Lapis vendor overlay set config_automatic_brightness_available=false,

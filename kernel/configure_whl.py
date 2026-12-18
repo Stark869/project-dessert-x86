@@ -252,6 +252,19 @@ _y('INPUT_TOUCHSCREEN', 'PINCTRL_METEORPOINT')
 _m('MMC_REALTEK_USB', 'TOUCHSCREEN_GOODIX', 'INTEL_ISH_FIRMWARE_DOWNLOADER', 'MFD_INTEL_LPSS_ACPI', 'INTEL_IDMA64',
    'TYPEC_MUX_INTEL_PMC', 'RTW88_USB', 'RTW88_8822CU', 'RTW88_8821CU', 'RTW89_USB', 'RTW89_8852BU', 'RTW89_8851BU')
 
+# Kernel #89 (docs/ports-study-2026-12-18.md): AMD Ryzen laptops and ChromeOS EC convertibles.
+# - X86_AMD_PLATFORM_DEVICE (bool): ACPI glue that registers the clocks of AMD's I2C controllers (AMDI0010) and UARTs; most Ryzen
+#   laptops have I2C-HID touchpads behind those (MSI Modern 15 B7M: no built-in touchpad without it). Matches AMD ACPI ids only.
+# - AMD_WBRF (bool): amdgpu and the Wi-Fi card agree on bands, against Wi-Fi interference from DDR5 on Ryzen 7000+ (project-churro).
+# - AMD_SFH_HID: AMD Sensor Fusion Hub (accelerometer, gyro, light, lid angle on Ryzen 2-in-1s); it feeds hid-sensor-hub, so the
+#   same accel_3d/gyro_3d/als IIO devices as Intel's ISH appear and sensor_vendor_overlay.sh picks the convertible up as before.
+# - SENSORS_K10TEMP: Ryzen CPU temperature (Intel: coretemp). I2C_PIIX4: the AMD SMBus controller (touchpad SMBus side channel, SPD).
+# - IIO_CROS_EC_SENSORS*: the ChromeOS EC's accelerometers, gyro and lid angle (gbOS86 #168, Galaxy Chromebook 2); CROS_EC_SENSORHUB
+#   was already on. CROS_EC_ISHTP: Chromebooks whose EC sensors sit behind Intel's ISH. Google's Desktop IIO sub-HAL reads cros-ec-*.
+_y('X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF')
+_m('AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
+   'IIO_CROS_EC_SENSORS_CORE', 'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP')
+
 # These must come out exactly as requested after olddefconfig.
 # Kernel #80 (docs/kernel-driver-audit-2026-12-17.md): Lunar Lake / Panther Lake cameras (IPU7, a staging driver) and the
 # Skylake/Kaby Lake audio DSP (AVS: built-in digital mics; upstream_fixes.py keeps Raptor Lake-M and Fatcat Lake on SOF).
@@ -275,7 +288,9 @@ REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BIND
             'BRCMFMAC_PCIE', 'BRCMFMAC_USB', 'CHROME_PLATFORMS', 'CROS_EC_LPC', 'VIDEO_OV02C10', 'VIDEO_HI556',
             'USB_LJCA', 'INTEL_VSC', 'INTEL_MEI_GSC_PROXY', 'INTEL_HFI_THERMAL', 'SENSORS_CORETEMP', 'FUJITSU_TABLET',
             'SAMSUNG_GALAXYBOOK', 'SND_HDA_SCODEC_TAS2781_SPI', 'MTK_T7XX', 'MMC_REALTEK_USB',
-            'STAGING_MEDIA', 'VIDEO_INTEL_IPU7', 'SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SENSORS_DELL_SMM']
+            'STAGING_MEDIA', 'VIDEO_INTEL_IPU7', 'SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SENSORS_DELL_SMM',
+            'X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF', 'AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
+            'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP']
 
 
 def parse(text):

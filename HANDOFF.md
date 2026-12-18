@@ -2203,7 +2203,30 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Ports study follow-up** (`docs/ports-study-2026-12-18.md`): gbOS86 forks, issues #162-#170, GitHub search, gbos86.com.
   Redrafted the same day for AMD (Dessert supports AMD now). Worth doing: AMD kernel drivers missing from #88
   (`X86_AMD_PLATFORM_DEVICE`, the likely cause of the MSI Modern 15's missing touchpad; `AMD_SFH_HID` sensors; `K10TEMP`;
-  `I2C_PIIX4`; `AMD_WBRF`; AMD SoundWire later), ChromeOS EC sensor modules (gbOS86 #168), `LENOVO_YMC` Yoga tablet mode (#163),
+  `I2C_PIIX4`; `AMD_WBRF`; AMD SoundWire later), ChromeOS EC sensor modules (gbOS86 #168), Yoga tent mode (#163: `LENOVO_YMC` is
+  already in #88, needs logs; the first draft misread gbOS86's stale `gbos-ksrc` volume),
   a Wi-Fi reconnect after resume (n0white 7ee1211; #163, T480), radeonsi VA-API for AMD video decode, a real minigbm amdgpu
   backend, and the installer's EFI label fallback (gbosamd).
 - 2026-12-18 Changelog for update 202612180838 posted in Discord #changelogs.
+- 2026-12-18 **Kernel #90: AMD laptop drivers and ChromeOS EC sensors (QEMU-tested, NOT on hardware; not in an update yet)**
+  (#89 skipped by the counter). From docs/ports-study-2026-12-18.md items 1-2. `kernel/configure_whl.py` (all in REQUIRED):
+  `X86_AMD_PLATFORM_DEVICE=y` (clocks of AMD's I2C controllers AMDI0010: likely the MSI Modern 15 B7M's missing touchpad),
+  `AMD_WBRF=y`, modules `amd_sfh` (AMD Sensor Fusion Hub: same accel_3d/gyro_3d/als IIO devices as Intel ISH, so
+  sensor_vendor_overlay.sh takes AMD convertibles as before), `k10temp`, `i2c-piix4`, `cros_ec_sensors(_core)`,
+  `cros_ec_lid_angle`, `cros_ec_ishtp`. Config diff against #88's embedded config: exactly these 9. 631 modules (#88: 627),
+  BOOTX64.EFI sha256 a8f5673b…, signed with the Dessert MOK (`sign_kernel --check` ok), 14 out-of-tree modules rebuilt and
+  matched, PSYS restamped (build/ipu6hal-pack). Release `modules-k90` (r12, 0de42519…) pinned in build.sh. #88 kept in
+  build/kernel88-backup.efi.
+  - *Hook:* `dessert_enable_cros_ec_rotation` (usb/hook.sh, helper `dessert_cros_ec_convertible` in sensor_vendor_overlay.sh):
+    a Chromebook convertible (cros-ec-lid-angle, or two cros-ec-accel) gets the signed rotation RRO in the vendor overlay
+    (`dessert_prepare_sensor_vendor_overlay cros`) and the sensor features (cros-ec-gyro counts as a gyroscope); Google's own
+    Desktop IIO sub-HAL reads the cros-ec-* devices (gbOS86 #168). Clamshells with one lid accelerometer, SENSOR_HAL=0 and
+    machines the HID sensor HAL already took are left alone. tools/test_cros_ec_rotation.sh (sh + dash).
+  - *Tests:* ISA_EMU (Skylake, EPYC-Rome, EPYC-Milan), KSU, VOLKEYS, LID_GUARD, SECUREBOOT_QEMU pass; configure_whl.py --check
+    clean; test_sensor_overlay_mount.sh now copies dessert_sensor_axes/_features too (failed on main with "dessert_sensor_axes: not
+    found"), passes in a privileged container. Build traps hit: the kernel scripts asked for clang-r584948c, but fetch_kernel_sources.sh installs r584948b
+    (now fixed in all of them); in a worktree, kernel/out/busybox must be a real copy (a symlink is invisible in the container).
+  - *Correction:* the `gbos-ksrc` docker volume is gbOS86's old build (#72); Dessert builds in `dessert-ksrc`. Read a shipped
+    kernel's config with tools/extract_ikconfig.py, not from a volume.
+  - *On hardware, look for:* `Linux version ... #90`; on an AMD laptop `i2c_designware AMDI0010` bound and the touchpad in
+    getevent, `amd_sfh` in lsmod on a Ryzen 2-in-1; on a Chromebook convertible `hook: ChromeOS EC auto-rotation enabled`.

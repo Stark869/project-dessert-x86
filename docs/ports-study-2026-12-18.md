@@ -5,7 +5,9 @@ studies set aside as out of scope (Dessert now supports AMD). Scope: gbOS86 (lin
 #162-#170 and its open AMD issues, its 82 forks (every branch of the 16 pushed since 12-10 compared with gbOS86 main), a GitHub
 search (12 queries, 288 repos; the ones pushed since 12-01 and not named in our docs read), the AMD ports (project-churro,
 fukayatti, gbosamd, gbos86-radeon-vaapi), gbos86.com/hardware and a web search (no Reddit/XDA threads found).
-AMD options were checked against the built kernel #88 (`/build/out/.config` in the `gbos-ksrc` volume).
+AMD options were checked against the config embedded in kernel #88 (`tools/extract_ikconfig.py usb/out/BOOTX64.EFI`). The first draft
+read `/build/out/.config` in the `gbos-ksrc` volume, which is gbOS86's old build (#72), and wrongly listed `LENOVO_YMC` and the
+ChromeOS EC hub as missing; corrected below. **Items 1 and 2 are in kernel #89** (`kernel/configure_whl.py`, HANDOFF).
 
 ## Already in Dessert for AMD (no work)
 
@@ -33,13 +35,14 @@ the btrtl NULL-deref fix (fukayatti), HDMI audio card naming on AMD.
    - Not needed: `AMD_PMF` (needs AMD TEE + `CRYPTO_DEV_CCP`), `AMD_IOMMU`, SI/CIK GPUs (pre-Ryzen APUs lack AVX2).
 2. **ChromeOS EC sensors: auto-rotation and lid angle on Chromebook convertibles** (gbOS86 #168, Galaxy Chromebook 2
    "Nightfury", MrChromebox firmware; tested on hardware by the reporter). Intel and AMD Chromebooks alike. Dessert already has
-   `CHROME_PLATFORMS=y`, `CROS_EC`, `CROS_EC_LPC`, `CHROMEOS_TBMC` and `CROS_KBD_LED_BACKLIGHT`. Missing: `MFD_CROS_EC_DEV`,
-   `CROS_EC_SENSORHUB`, `IIO_CROS_EC_SENSORS_CORE`, `IIO_CROS_EC_SENSORS`, `IIO_CROS_EC_SENSORS_LID_ANGLE`. Google's stock
+   `CHROME_PLATFORMS=y`, `CROS_EC`, `CROS_EC_LPC`, `MFD_CROS_EC_DEV`, `CROS_EC_SENSORHUB`, `CHROMEOS_TBMC` and
+   `CROS_KBD_LED_BACKLIGHT`. Missing: `IIO_CROS_EC_SENSORS_CORE`, `IIO_CROS_EC_SENSORS`, `IIO_CROS_EC_SENSORS_LID_ANGLE`
+   (and `CROS_EC_ISHTP` for Chromebooks whose EC sensors sit behind Intel's ISH). Google's stock
    `sensors@2.1-Desktop-IIO-Subhal` already accepts the `cros-ec-*` IIO names; the hook only applies the auto-rotation RRO
    when an IIO device named `cros-ec-accel` exists. Likely helps #162 (Latitude 5300 Chromebook). Small.
-3. **Lenovo Yoga tablet mode** (`LENOVO_YMC`, not set in #88): Lenovo's WMI "Yoga Mode Control" reports tent/tablet/laptop
-   positions as `SW_TABLET_MODE`, Intel and AMD Yogas. gbOS86 #163 (Yoga 7 2-in-1 14ILL10): tablet mode only fires folded
-   flat at 360°, the keyboard stays on in tent mode. One module; confirm the WMI GUID is present in a Yoga's hwdetect.
+3. **Lenovo Yoga tent mode** (gbOS86 #163, Yoga 7 2-in-1 14ILL10): tablet mode only fires folded flat at 360°, the keyboard
+   stays on in tent mode. `LENOVO_YMC` (Lenovo's WMI "Yoga Mode Control", which reports tent as tablet) is already a module
+   in #88, so this is not a missing driver: needs a Yoga's hwdetect/kmsg to see whether `lenovo-ymc` binds and what it sends.
 4. **Wi-Fi slow after sleep** (gbOS86 #163: Intel BE201 at ~4 Mbps after resume; gbos86.com: ThinkPad T480 "Wi-Fi must be
    toggled after sleep"). n0white `7ee1211` (Surface Laptop 7, iwlmld) disconnects `wlan0` once after an s2idle resume
    (wpa_supplicant reconnects) and keeps `iw ... power_save off` while awake. Dessert does `power_save off` only for ath11k

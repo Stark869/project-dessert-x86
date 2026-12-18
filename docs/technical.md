@@ -286,7 +286,7 @@ NDK r30 in Docker (about 10 minutes after the downloads) and writes `build/radv/
 2 graphics queues and Vulkan 1.4 on Android, so apps and SurfaceFlinger draw with Skia on Vulkan: `GPU_UI`) into `usb/patched/`, and updates carry it; with `GPU_VULKAN=auto` (default) `hook.sh` then binds it over
 `vulkan.intel.so` instead of SwiftShader when `amdgpu` is bound (`GPU_VULKAN=swiftshader` goes back). It reaches the desktop on an
 MSI Modern 15 B7M (Ryzen 5 7530U, Barcelo, RADV RENOIR), and video previews in Play Store and Photos play. Known problems on that machine: Photos cannot open
-HEVC clips (the software HEVC decoder fails), the pointer renders as a red square, and the built-in touchpad is absent; AMD pinctrl/GPIO is now enabled in the generic kernel profile, but that touchpad change still needs hardware verification. See `HANDOFF.md`.
+HEVC clips (the software HEVC decoder fails), the pointer renders as a red square, and the built-in touchpad is absent; AMD pinctrl/GPIO is enabled, and kernel #89 adds `X86_AMD_PLATFORM_DEVICE` (the clocks of AMD's I2C controllers, AMDI0010), the likely missing piece; still needs hardware verification. See `HANDOFF.md`.
 `tools/test_gpu_select.sh` tests only the driver-selection logic.
 
 **hasvk (Intel Haswell / Broadwell GPUs, experimental, never run on such a GPU).** Google's Intel driver (ANV) needs Gen 9 (Skylake) or newer,
