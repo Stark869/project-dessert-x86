@@ -2404,3 +2404,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `device/ipu3-webcam` and its README differ from 202612181847. Delta 2.4 MB (covers 1705/1804/1847), full 815 MB. Feed checked live.
   Next: the HP reporter updates, shows white paper in good light for at least 40 s and sends a Toolbox report: compare the paper in
   front-1280x960.ppm and front-1280x960-late.ppm with the wb values on their "snapshot" lines in camera-front.txt. Also ask for a look on the 5290.
+- 2026-12-18 **HP Elite x2 1012 G2 back camera: parked, not dropped.** What is there (boot 86): the power chip answers (`i2c-INT3472:05` TPS68470
+  REVID 0x21) and ACPI lists OV8858 (INT3477) and the IR OV7251 (INT347E) behind it. The OV8858 driver, the INT3477 bridge entry and the
+  TPS68470 regulator/clock/GPIO drivers are already in kernel #90 for the Latitude 5290. Missing: this board's rail voltages and the PMIC
+  GPIOs for reset/powerdown; without them the sensor itself has never been powered, so it is not proven to work. No Linux patch for this
+  model found (Fedora and Launchpad reports only show it failing). Best lead: HP's own Windows driver for this model, "Intel IPU3 Camera Driver"
+  SP95479 (ftp.hp.com/pub/softpaq/sp95001-95500/sp95479.exe, not downloaded), whose control-logic driver has to program the same chip. Not
+  known whether the values can be read from it. Needs the owner's OK to download; the 5290's values stay off limits as a guess.
