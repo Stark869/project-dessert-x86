@@ -2316,3 +2316,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (fake ACPI sensors under kernel #90: 1 of 3 connected on the G2, 3 of 3 on a G1 and a 5290; the old module fails the G2 case).
   Not tested on the laptop: whether the OV5670 streams. Trap: a single-module `make .../x.ko` overwrites `Module.symvers` with a partial one and
   deletes `modules.order` in the build volume: save and restore both (modroot_all's modules.order converts back).
+- 2026-12-18 **Update 202612181705 published: HP Elite x2 1012 G2 front camera module** (set d57b29f9…, commit b1299c8 = PR #77, kernel still
+  #90). Only `ipu-bridge.ko` and `dessert-build-id` differ from 202612181538; full 815 MB, delta 61 MB (covers 0922/0936/1538). Feed checked
+  live. The local update tree (`build/dessert-tree`) now holds the new module; the old pair is in `build/hp-cam-ko/before/`.
+  Next: Jayhits updates, tries the front camera and sends a Toolbox report (look for "Skipping sensor" and ipu3-camera.txt).
