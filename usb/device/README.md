@@ -22,7 +22,8 @@ on the rear lens; a Laplacian sharpening pass on luma, strong at low gain and fa
 focus); motion-adaptive temporal noise reduction that only acts at high gain. In the dark the frame time stretches to 20 fps to keep
 analogue gain at 4x, then to 10 fps (`--dark-fps`) before analogue gain goes past that; then digital gain to 4x and software gain to
 8x with stronger noise reduction. A sensor that only delivers flat black frames (no read noise, so not just a dark scene) is
-power-cycled. Eight capture buffers; when processing falls behind, stale frames are skipped and their buffers returned at once, so
+power-cycled. The black level follows the sensor (OV8858 16, others 64; `--black` overrides it), and the log line every 10 s ends with the
+raw mean, spread and minimum: noise there means a dark or covered lens, a spread near 0 means no image data. Eight capture buffers; when processing falls behind, stale frames are skipped and their buffers returned at once, so
 the CIO2 never runs out of buffers ("no ready buffers found on DMA channel"). The sensor streams (and its LED lights) only while an app has the camera open, with a 2 s grace period so an app that closes
 and reopens the camera while switching modes does not restart the sensor. The two sensors share the TPS68470 and cannot stream at
 once: the bridges hold a shared lock (`/data/local/tmp/ipu3-webcam.lock`), and a bridge in its grace period hands the sensor over

@@ -2446,3 +2446,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   and `Detected OV8858`. If the front camera stopped working: `CAMERA_REAR=0`.
   - *Trap:* write the output of `module_build_id.sh` outside the module directory. A temporary file inside it is hashed too, and the release
     guard then refuses the set ("was not built with this kernel image").
+- **2026-12-18: HP Elite x2 1012 G2, back camera: found and streaming, picture black (report boot-88, update 202612182024).**
+  - *Seen:* `CLDB` board design 0x50 (CRD-G2); `Detected OV8858 sensor, revision 0xb2`; the dw9714 lens bound; rails CORE, ANA, VCM, VIO, VSIO on,
+    GPIO 7 and 9 high, clock on at 19.2 MHz. 1632x1224 frames arrive, all with mean 0/0/0, even at again 2047, dgain 2048, sw 8.00. No CSI errors.
+  - *Compared with HP's Windows driver (read only):* its rear path switches the same supplies (registers 0x43, 0x44, 0x47, 0x48). Its closest
+    OV8858 tables (4 lanes) match the Linux start-up values except for size, timing and exposure, and three undocumented registers: 0x3617 (HP 0x40,
+    Linux 0x90), 0x3763 (0x00, 0x18), 0x3768 (0x22, 0xcc). Left as they are; try HP's values if the sensor still gives no image data.
+  - *Bug found:* `ipu3-webcam` subtracted a black level of 64 from every sensor. The OV8858 is set to 16 (0x4005 = 0x10, in both drivers), so
+    everything up to 48 steps above black was cut off, noise included. Now 16 for the OV8858 and 64 for the others.
+  - *Not proven:* that this alone gives a picture. The front snapshot, 12 s before the first rear start, looks straight up at a ceiling, so the
+    tablet was probably lying on its back with the rear lens covered. The log line every 10 s now ends with `raw <mean> sd <spread> min <n> (black <n>)`:
+    noise means a dark or covered lens, a spread near 0 means no image data. Next test: rear camera pointed at something bright for 15 s or more.
+  - *Open:* "no frame for 1.5 s: restarting the stream" on two of three rear starts; the restart worked both times.
+  - *Front camera:* works at about 28 fps with the right lens choice; the snapshot's colours look neutral to slightly purple in dim light.
