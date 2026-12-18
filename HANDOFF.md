@@ -2338,3 +2338,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Ask for a torch on the bare lens, whether the camera LED lights, and whether it works in Windows. If still black: log the INT3472:02 GPIO
   types/pins (its messages are dev_dbg, DYNAMIC_DEBUG is off) and the regulator/GPIO state while streaming; try the sensor's test pattern.
   Auto-rotate toggle (PR #60) confirmed by the reporter. Also reported, not looked at: fans at full speed at random times.
+- 2026-12-18 **Google Apps Lab "Installing Linux failed (exit 100) ... resolving 'deb.debian.org:80' (-5 - No address associated with
+  hostname)" on the 7320 (boot 15, six attempts): the home router's DNS, not Dessert.** Labs writes the network's DNS servers
+  (LinkProperties.getDnsServers) to the guest's /etc/resolv.conf with `options edns0 timeout:2 attempts:3`. This router answers EDNS0
+  queries with the OPT record inside the answer section, ahead of the A record, so glibc finds no address. Android's own lookups
+  worked all along. Reproduced off the laptop's Android in a debian:trixie container through the same router: `getent ahosts
+  deb.debian.org` 0/20 with edns0, 20/20 without it, 20/20 with edns0 through 8.8.8.8 or 1.1.1.1. Other names break too
+  (dl.google.com, github.com), not all. Workaround: give the Wi-Fi network DNS 8.8.8.8 / 8.8.4.4 (Labs copies it), or install over
+  another network. Wi-Fi also dropped 5 times that boot (iwlwifi missed beacons), none during an install attempt; cause not looked at.
