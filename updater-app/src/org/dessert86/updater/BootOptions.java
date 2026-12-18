@@ -29,12 +29,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Settings > Experimental > Boot options: the dessert.cfg options tagged with "#@" lines (usb/dessert.cfg, shipped as dessert.cfg.default),
- * read and written through the root service (sysupdate.sh cfg-read / cfg-write, which checks every value again).
- * Design: docs/superpowers/specs/2026-12-02-dessert-cfg-editor-design.md.
+ * Settings > Experimental > Boot options, and Settings > System flags (the options of the group "System flags"): the dessert.cfg options
+ * tagged with "#@" lines (usb/dessert.cfg, shipped as dessert.cfg.default), read and written through the root service (sysupdate.sh
+ * cfg-read / cfg-write, which checks every value again). Design: docs/superpowers/specs/2026-12-02-dessert-cfg-editor-design.md.
  */
 final class BootOptions {
     private final Activity a;
+    /** This card shows the group CfgOptions.FLAGS (the System flags tab); else every other group. */
+    private final boolean flags;
     private final LinearLayout card, body, restartCard;
     private final Button save, undo;
     private final TextView msg;
@@ -45,15 +47,18 @@ final class BootOptions {
     private final Set<String> invalid = new HashSet<>();
     private boolean busy;
 
-    static View card(Activity a) { return new BootOptions(a).card; }
+    static View card(Activity a) { return new BootOptions(a, false).card; }
+    static View flagsCard(Activity a) { return new BootOptions(a, true).card; }
 
-    private BootOptions(Activity a) {
+    private BootOptions(Activity a, boolean flags) {
         this.a = a;
+        this.flags = flags;
         card = M3.card(a, 24);
-        TextView title = M3.titleLarge(a, "Boot options");
+        TextView title = M3.titleLarge(a, flags ? "System flags" : "Boot options");
         title.setPadding(0, 0, 0, M3.dp(a, 4));
         card.addView(title);
-        TextView intro = M3.body(a, "Saved in dessert.cfg on this laptop. Changes apply the next time it starts.");
+        TextView intro = M3.body(a, flags ? "Hidden Android switches. Changes apply the next time the laptop starts."
+                : "Saved in dessert.cfg on this laptop. Changes apply the next time it starts.");
         intro.setPadding(0, 0, 0, M3.dp(a, 8));
         card.addView(intro);
 
@@ -78,7 +83,7 @@ final class BootOptions {
         TextView rt = M3.titleMedium(a, "Restart to apply");
         rt.setTextColor(M3Theme.onWarningContainer(a));
         restartCard.addView(rt);
-        TextView rb = M3.bodySmall(a, "The new boot options are used the next time the laptop starts.");
+        TextView rb = M3.bodySmall(a, "The new settings are used the next time the laptop starts.");
         rb.setTextColor(M3Theme.onWarningContainer(a));
         rb.setPadding(0, M3.dp(a, 4), 0, M3.dp(a, 4));
         restartCard.addView(rb);
@@ -101,7 +106,7 @@ final class BootOptions {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, M3.dp(a, 4));
         plp.setMargins(0, M3.dp(a, 8), 0, M3.dp(a, 8));
         body.addView(pb, plp);
-        body.addView(M3.bodySmall(a, "Reading the boot options …"));
+        body.addView(M3.bodySmall(a, "Reading the options …"));
         new Thread(() -> {
             String error = null;
             CfgOptions.Parsed p = null;
@@ -112,7 +117,7 @@ final class BootOptions {
             } catch (Root.NoService e) {
                 error = notInstalled();
             } catch (Exception e) {
-                error = "Could not read the boot options: " + e.getMessage();
+                error = "Could not read the options: " + e.getMessage();
             }
             final String err = error;
             final CfgOptions.Parsed res = p;
@@ -126,8 +131,8 @@ final class BootOptions {
         }).start();
     }
 
-    private static String needUpdate() { return "Update Project Dessert x86 to change boot options here."; }
-    private static String notInstalled() { return "Boot options can be changed here only on Project Dessert x86 installed on the laptop's disk."; }
+    private static String needUpdate() { return "Update Project Dessert x86 to change these options here."; }
+    private static String notInstalled() { return "These options can be changed only on Project Dessert x86 installed on the laptop's disk."; }
 
     /** A message instead of the controls (live USB, an older system, an error). */
     private void showOnly(String text) {
@@ -149,19 +154,21 @@ final class BootOptions {
         invalid.clear();
         Map<String, List<CfgOptions.Option>> groups = new LinkedHashMap<>();
         for (CfgOptions.Option o : parsed.options) {
-            if (!CfgOptions.shown(o, parsed.dmi)) continue;
+            if (!CfgOptions.shown(o, parsed.dmi) || CfgOptions.isFlag(o) != flags) continue;
             String g = o.group.isEmpty() ? "Other" : o.group;
             if (!groups.containsKey(g)) groups.put(g, new ArrayList<>());
             groups.get(g).add(o);
         }
-        addRestore();
-        if (groups.isEmpty()) body.addView(M3.body(a, "There are no boot options for this laptop."));
+        if (!flags) addRestore();   // (it restores the flags too)
+        if (groups.isEmpty()) body.addView(M3.body(a, flags ? needUpdate() : "There are no boot options for this laptop."));
         boolean first = true;
         for (Map.Entry<String, List<CfgOptions.Option>> g : groups.entrySet()) {
-            TextView eb = M3.eyebrow(a, g.getKey());
-            eb.setAccessibilityHeading(true);
-            eb.setPadding(0, M3.dp(a, first ? 8 : 24), 0, M3.dp(a, 4));
-            body.addView(eb);
+            if (!flags) {   // (one group there, named by the card's title)
+                TextView eb = M3.eyebrow(a, g.getKey());
+                eb.setAccessibilityHeading(true);
+                eb.setPadding(0, M3.dp(a, first ? 8 : 24), 0, M3.dp(a, 4));
+                body.addView(eb);
+            }
             first = false;
             for (CfgOptions.Option o : g.getValue()) {
                 loaded.put(o.key, CfgOptions.value(parsed, o));
