@@ -2156,3 +2156,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   *Read on the next boot:* `hook: sensor features declared (...)` in kmsg; `pm list features | grep sensor`.
   Also from that report: Adaptive battery needs Device Health Services (`com.google.android.apps.turbo`), which Google's
   Googlebook image does not include ("Failed to find provider com.google.android.apps.turbo..."); not shipped by us.
+- 2026-12-18 **Update 202612180759 published** (set feebcf9a…, commit c525d88 = PR #60, kernel #86; delta 35 MB covers
+  1509/1923/2040). Only change against 2040: hook.sh (sensor features for convertibles, Auto-rotate toggle) and
+  dessert.cfg.default (SENSOR_FEATURES). Feed verified live. Published without a 7320 test (maintainer's call).
