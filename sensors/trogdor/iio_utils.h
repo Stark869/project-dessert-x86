@@ -100,7 +100,9 @@ int decode_scan_value(const iio_info_channel& channel, const uint8_t* data,
 bool valid_hid_scan_layout(const iio_device_data& data);
 double scale_iio_value(const iio_device_data& data, double raw);
 int enable_sensor(const std::string& name, const bool flag);
-int set_sampling_frequency(const std::string& name, const double frequency);
+/* Writes every *sampling_frequency attribute, or only `only_attribute` when given. */
+int set_sampling_frequency(const std::string& name, const double frequency,
+                           const char* only_attribute = nullptr);
 }  // namespace implementation
 }  // namespace subhal
 }  // namespace V2_1

@@ -1,5 +1,16 @@
 # Experimental HID IIO Sensors sub-HAL
 
+**2026-12-18: magnetometer (compass) added.** HID `magn_3d` becomes Android `MAGNETIC_FIELD`
+through the same buffered path as the gyroscope, so Android's sensor service adds the rotation
+vector, geomagnetic rotation vector and orientation sensors on its own. Only `in_magn_x/y/z` and
+the timestamp are enabled (the hub's heading channel `in_rot_from_north_magnetic_tilt_comp`, index
+3, is root-owned and not needed); the scale is `in_magn_scale` (gauss) x 100 = microtesla, not
+`in_rot_scale`; only `in_magn_sampling_frequency` is written (`in_rot_sampling_frequency` is
+root-owned). Identity axis mapping (no sign convention, like the gyroscope), a provisional
++-1300 uT range and `ACCURACY_MEDIUM`. Unverified on hardware: a compass app should point north.
+On the 7320 (boot 2026-12-18) the hub read 59/1/-50 uT, about 78 uT in all: more than the
+earth's field there, so expect the hub to need a figure-eight motion before headings are good.
+
 **2026-11-17: gyroscope and ambient light added (Latitude 7320).** On the Latitude profile the
 `gyro_3d` device now gets the same treatment as the accelerometer: its own current
 `in_anglvel_sampling_frequency` as the only rate, a provisional ±2000 °/s range (no range

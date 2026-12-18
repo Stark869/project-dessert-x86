@@ -43,6 +43,7 @@ grep -Fqx '/sys/bus/iio/devices/iio:device* in_anglvel_sampling_frequency 0660 s
 dessert_sensor_ueventd
 [ "$(grep -Fc 'in_accel_sampling_frequency 0660 system system' "$T/root/vendor/etc/ueventd/ueventd.dessert-sensors.rc")" = 1 ]
 [ "$(grep -Fc 'in_anglvel_sampling_frequency 0660 system system' "$T/root/vendor/etc/ueventd/ueventd.dessert-sensors.rc")" = 1 ]
+[ "$(grep -Fc 'in_magn_sampling_frequency 0660 system system' "$T/root/vendor/etc/ueventd/ueventd.dessert-sensors.rc")" = 1 ] || { echo "FAIL: no magnetometer sampling-frequency rule"; exit 1; }
 if FAIL_MOUNT=1 dessert_sensor_ueventd; then
   echo "FAIL: accepted mount failure" >&2
   exit 1

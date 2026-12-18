@@ -20,8 +20,30 @@ struct ProvisionalAxisMapping {
 };
 
 inline bool isHidMotionSensor(std::string_view name) {
-    return name == "accel_3d" || name == "gyro_3d";
+    return name == "accel_3d" || name == "gyro_3d" || name == "magn_3d";
 }
+
+/* IIO channel prefix of a HID motion sensor's x/y/z values (in_accel_x, in_anglvel_x, in_magn_x). */
+inline const char* hidChannelPrefix(std::string_view name) {
+    if (name == "gyro_3d") return "in_anglvel_";
+    if (name == "magn_3d") return "in_magn_";
+    return "in_accel_";
+}
+
+/*
+ * Scan channels the HAL enables. HID magn_3d also offers a compass heading
+ * (in_rot_from_north_magnetic_tilt_comp, root-owned, index 3 before the timestamp): only x, y, z
+ * and the timestamp are read, so the buffer has the same layout as the accelerometer's.
+ */
+inline bool hidScanChannelWanted(std::string_view sensor, std::string_view channel) {
+    if (!isHidMotionSensor(sensor) || channel == "in_timestamp") return true;
+    const std::string_view prefix = hidChannelPrefix(sensor);
+    return channel.size() == prefix.size() + 1 && channel.substr(0, prefix.size()) == prefix &&
+           channel.back() >= 'x' && channel.back() <= 'z';
+}
+
+/* HID magnetometers report gauss (IIO); Android wants microtesla. */
+constexpr double kMicroTeslaPerGauss = 100.0;
 
 /*
  * Latitude 7320 axis mappings. The accelerometer's was derived from Windows pose captures and
@@ -30,7 +52,9 @@ inline bool isHidMotionSensor(std::string_view name) {
  * velocity has no such sign convention difference, so the gyroscope keeps the axes unchanged.
  */
 inline ProvisionalAxisMapping latitude7320ProvisionalAxisMapping(std::string_view name = "accel_3d") {
-    if (name == "gyro_3d") return {0, 1, 2, false, false, false};
+    /* The magnetic field, like angular velocity, has no sign convention to undo: HID and Android
+     * share the device axes (X right, Y up, Z out of the screen). Unverified on hardware. */
+    if (name == "gyro_3d" || name == "magn_3d") return {0, 1, 2, false, false, false};
     return {0, 1, 2, true, true, true};
 }
 
@@ -83,11 +107,24 @@ inline bool isConvertibleChassis(std::string_view chassis_type) {
 }
 
 inline const char* hidSamplingFrequencyAttribute(std::string_view name) {
-    return name == "gyro_3d" ? "in_anglvel_sampling_frequency" : "in_accel_sampling_frequency";
+    if (name == "gyro_3d") return "in_anglvel_sampling_frequency";
+    if (name == "magn_3d") return "in_magn_sampling_frequency";
+    return "in_accel_sampling_frequency";
+}
+
+/*
+ * The one sampling-frequency attribute to write, or nullptr for all of them. magn_3d has a second,
+ * in_rot_sampling_frequency (same hub setting, root-owned), that the HAL (system) cannot write.
+ */
+inline const char* hidOnlySamplingFrequencyAttribute(std::string_view name) {
+    return name == "magn_3d" ? "in_magn_sampling_frequency" : nullptr;
 }
 
 /* Provisional gyroscope full scale when the device exposes none: +-2000 deg/s in rad/s. */
 constexpr double kProvisionalGyroFullScaleRadPerSec = 34.906585;
+
+/* Provisional magnetometer full scale when the device exposes none: +-1300 uT (typical laptop hubs). */
+constexpr double kProvisionalMagnFullScaleMicroTesla = 1300.0;
 
 /* Ambient light: lux from the IIO raw value, never negative. */
 inline double illuminanceLux(double raw, double scale, double offset) {
