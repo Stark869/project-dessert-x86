@@ -2353,6 +2353,17 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   gain; CAMERA_POWER_LOG=0 = off. Test: tools/test_ipu3_power_log.sh. Only `intel_skl_int3472_discrete.ko` was rebuilt for kernel #90; it
   waits with its dessert-build-id in `build/cam-power-ko/`. It loads under #90 in QEMU; the new log line itself is not exercised there.
   The capture needs the camera app open for about 15 s. Single-module builds must name the sibling `intel_skl_int3472_common.ko` too.
+- 2026-12-18 **Update 202612181804 published: IPU3 camera power logging** (set e178f136…, commit 937d594 = PR #82, kernel still #90). Four files
+  differ from 202612181705: `device/ipu3-camera.sh`, `dessert.cfg.default`, `intel_skl_int3472_discrete.ko`, `dessert-build-id`. Delta 820 KB
+  (covers 0936/1538/1705), full 815 MB. Feed checked live. The local update tree holds the new module; the old pair is in
+  `build/cam-power-ko/before/`. Next: the HP reporter updates, keeps the Camera app open for 30 s and sends a Toolbox report: look for
+  "GPIO for i2c-INT3479:00" in kmsg.log and for camera-power.txt.
+- 2026-12-18 **Correction: the HP Elite x2 1012 G2 front camera works; "missing analog power" above is wrong.** Later screenshots (still on
+  202612181705, after the reporter cleared the camera app's data) show a torch with lens flare in a proper picture, and a faint but sharp real
+  scene without the torch. So sensor, lens and power are fine; the vertical lines are column noise of a very dark picture at full gain
+  (64x sensor, 8x software). Open: whether the room was simply dark or the picture is too dark in normal light. Ask for one picture in a
+  well-lit room plus a Toolbox report (camera-front.txt has exposure, gain and mean). camera-power.txt (202612181804) is only a side check now.
+  Lesson: a torch that "changes nothing" was a first answer; ask for the picture itself before building on it.
 - 2026-12-18 **Toolbox: "System flags" tab (Settings, between General and Experimental); host-tested only, NOT on a laptop yet.** Six hidden
   Android switches as ordinary `#@option` entries of the group "System flags" in `usb/dessert.cfg`: UI_BLUR, WINDOW_CORNERS, WINDOW_SHADOWS,
   WINDOW_LIMIT, DESK_LIMIT, CLIPBOARD_CLEAR. Same editor, checks and cfg-write as Boot options (`BootOptions.flagsCard`); an older app shows them
