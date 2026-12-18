@@ -2220,3 +2220,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     *Read on the next boot:* sensors.txt lists `magn_3d ... android.sensor.magnetic_field(2)` and a `Rotation Vector
     Sensor`; logcat has no "Unexpected number of channels"/"Cannot set sampling frequency" for magn_3d; kmsg
     `sensor features declared (... compass)`; a compass app points north (after a figure-eight).
+  Redrafted the same day for AMD (Dessert supports AMD now). Worth doing: AMD kernel drivers missing from #88
+  (`X86_AMD_PLATFORM_DEVICE`, the likely cause of the MSI Modern 15's missing touchpad; `AMD_SFH_HID` sensors; `K10TEMP`;
+  `I2C_PIIX4`; `AMD_WBRF`; AMD SoundWire later), ChromeOS EC sensor modules (gbOS86 #168), `LENOVO_YMC` Yoga tablet mode (#163),
+  a Wi-Fi reconnect after resume (n0white 7ee1211; #163, T480), radeonsi VA-API for AMD video decode, a real minigbm amdgpu
+  backend, and the installer's EFI label fallback (gbosamd).
+- 2026-12-18 Changelog for update 202612180838 posted in Discord #changelogs.
