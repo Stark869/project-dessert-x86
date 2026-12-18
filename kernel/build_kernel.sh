@@ -83,6 +83,8 @@ P=/host/kernel/kernelsu sh /host/kernel/kernelsu/apply.sh | tail -2
 P=/host/kernel/surface sh /host/kernel/surface/apply.sh
 # Cameras that cannot start yet must not block the working ones (HP Elite x2 1012 G2). After every other ipu-bridge change.
 python3 /host/kernel/ipu_bridge_skip.py /build/src
+# Print the camera power GPIOs at probe (reports need them). After surface/apply.sh.
+python3 /host/kernel/int3472_gpio_log.py /build/src
 P=/host/kernel/max98390 sh /host/kernel/max98390/apply.sh
 
 # 2. the config
