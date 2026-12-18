@@ -607,6 +607,23 @@ static void list_modes(struct camera *c) {
 	}
 }
 
+/* Is the lens `lens` (I2C device name) the one of `sensor`? ipu-bridge names it "<sensor>-VCM": 1 = yes, 0 = another sensor's, -1 = not named so. */
+static int lens_owner(const char *sensor, const char *lens) {
+	const char *e = strstr(lens, "-VCM");
+	if (!e || e[4] || !sensor[0]) return -1;
+	return strlen(sensor) == (size_t)(e - lens) && !strncmp(sensor, lens, e - lens);
+}
+
+/* name of the I2C device behind a sub-device node (empty if unknown) */
+static void i2c_name(unsigned maj, unsigned min, char *out, size_t n) {
+	char p[64], l[512];
+	snprintf(p, sizeof(p), "/sys/dev/char/%u:%u/device", maj, min);
+	ssize_t r = readlink(p, l, sizeof(l) - 1);
+	l[r > 0 ? r : 0] = 0;
+	const char *b = strrchr(l, '/');
+	snprintf(out, n, "%.90s", b ? b + 1 : l);
+}
+
 static int find_camera(struct camera *c, const char *want, int nth, int verbose) {
 	int seen = 0;
 	for (int m = 0; m < 16; m++) {
@@ -670,10 +687,15 @@ static int find_camera(struct camera *c, const char *want, int nth, int verbose)
 			const char *sp = strchr(c->sensor_name, ' ');
 			char bus[16] = "";
 			if (sp) { snprintf(bus, sizeof(bus), "%s", sp + 1); char *dash = strchr(bus, '-'); if (dash) dash[1] = 0; }
+			char sdev[96], ldev[96];
+			i2c_name(ents[i].dev.major, ents[i].dev.minor, sdev, sizeof(sdev));
 			for (int k = 0; k < nent; k++) {
 				if (ents[k].type != MEDIA_ENT_F_LENS) continue;
+				/* two sensors can share a bus: the lens belongs to the one it is named after, the bus only decides without such a name */
+				i2c_name(ents[k].dev.major, ents[k].dev.minor, ldev, sizeof(ldev));
+				int own = lens_owner(sdev, ldev);
 				const char *lp = strchr(ents[k].name, ' ');
-				if (bus[0] && lp && !strncmp(lp + 1, bus, strlen(bus))) {
+				if (own == 1 || (own < 0 && bus[0] && lp && !strncmp(lp + 1, bus, strlen(bus)))) {
 					c->lens_ent = ents[k].id;
 					snprintf(c->lens_name, sizeof(c->lens_name), "%s", ents[k].name);
 					devnode_for(ents[k].dev.major, ents[k].dev.minor, c->lens_dev, sizeof(c->lens_dev));
@@ -1649,6 +1671,9 @@ static int selftest(void) {
 		if (!(dn * 2 < dr) || moved > 1) { printf("FAIL denoise: residual %ld vs %ld, motion error %d\n", dn, dr, moved); fails++; }
 		free(o); free(ref); free(p.raw); free(p.map_x); free(p.map_y); free(p.yplane); free(p.prev);
 	}
+	if (lens_owner("i2c-INT3477:00", "i2c-INT3477:00-VCM") != 1 || lens_owner("i2c-INT3479:00", "i2c-INT3477:00-VCM") != 0 ||
+	    lens_owner("i2c-INT3477:00", "1-000c") != -1 || lens_owner("", "i2c-INT3477:00-VCM") != -1) { printf("FAIL lens owner\n"); fails++; }
+
 	printf(fails ? "SELFTEST FAILED (%d)\n" : "SELFTEST PASS\n", fails);
 	return fails ? 1 : 0;
 }
