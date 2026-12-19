@@ -2522,6 +2522,19 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   it on a laptop yet.** Set b0706390…, commit 5bd6a64. Against 202612182154 only `dessert_fp`, `dessert_fp_syna`, `hook.sh`, `sysupdate.sh`, `device/ipu3-webcam`,
   `device/README.md` and `dessert.cfg.default` changed; `camera_debug.sh` and `installer/bin/camera-v4l2-probe` are new. Delta 3.4 MB, covers 202612181847 and later.
   For the HP reader, `fingerprint.txt` in a bug report says the sensor type, or which firmware file is missing.
+- 2026-12-19 **Built-in webcam as front camera, FocalTech `2808:6553`, optional Berberis bundle (from the ports study). None of it on a laptop yet.**
+  - *Webcam (`WEBCAM_FRONT=1`, hook.sh `dessert_webcam_front`):* read from the USB camera HAL's code (17068098): a webcam whose id is not in
+    `internal_usb_camera_info.txtpb` gets facing EXTERNAL and hardware level EXTERNAL, nothing else is looked at. The hook adds the laptop's
+    own webcam as FACING_FRONT, with the size from its USB descriptors. Left alone: several candidates, plugged-in cameras, laptops with a
+    camera bridge, and modules whose infrared camera shares the USB id and offers MJPG/YUYV (the HAL keeps whichever camera comes first).
+    `stage0-dmesg.txt` says which: `hook: webcam: ...`. The lens data is a typical webcam's, not measured.
+  - *FocalTech `2808:6553` (Galaxy Book4, gbOS86 PR #171):* this sensor does not return the names we give prints; `dessert_fp` keeps them in
+    `/data/vendor/crosfp/dessert_fp/ft_tids.bin`. After a reinstall its old prints are nameless: they neither unlock nor get deleted.
+    `dessert_fp_syna` came out of the rebuild unchanged.
+  - *Berberis (gbOS86 PR #172):* `dessert/berberis17.tar.gz`, the user's own copy of Google's files, never ours to ship (docs/arm-translation.md).
+    Tested with a made-up bundle only.
+  - *Not taken, gbOS86 PR #173 (Terminal graphics):* build 17068098's Terminal has no `gfxstream_supported` any more and always offers
+    "GPU-accelerated renderer" in its settings. *Lesson:* check that a resource exists in our image before porting an overlay.
 - 2026-12-19 **HP Elite x2 1012 G2: the fingerprint reader works and saved a finger; the progress bar looked stuck (fixed, host-tested, NOT published and NOT on the laptop yet).**
   Report of 14:39 UTC, boot-94, set 202612191422: `sensor 0x0190 version 0x54: type 0x0581, rom6.7.164`, so the type nobody had confirmed. Firmware 1.0 was
   already on the reader, its database was empty, calibration took 2.2 s, no errors. **No unlock attempt in the log: matching is not confirmed.**
