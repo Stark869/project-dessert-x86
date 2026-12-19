@@ -2518,3 +2518,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Checks: commands, calibration and flash layout byte for byte equal to the branch's own code (run offline) for both types, all 65536 inputs of the ratio,
   the 0097/0090 vectors unchanged; simulated 0092 of both types (TLS, calibrate, enroll, unlock, delete; also under ASan/UBSan); `test_dessert_fp.sh`.
   The flash setup, the firmware upload and the USB reset are not covered by the simulation.
+- 2026-12-19 **Update 202612191422 published: HP fingerprint reader `138a:0092` (PR #101), bug report fixes (PR #99), `CAMERA_DEBUG` switch (PR #100). None of
+  it on a laptop yet.** Set b0706390…, commit 5bd6a64. Against 202612182154 only `dessert_fp`, `dessert_fp_syna`, `hook.sh`, `sysupdate.sh`, `device/ipu3-webcam`,
+  `device/README.md` and `dessert.cfg.default` changed; `camera_debug.sh` and `installer/bin/camera-v4l2-probe` are new. Delta 3.4 MB, covers 202612181847 and later.
+  For the HP reader, `fingerprint.txt` in a bug report says the sensor type, or which firmware file is missing.
