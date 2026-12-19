@@ -177,7 +177,10 @@ static void test_python_validity_vectors(void)
 	free(avg);
 }
 
-/* ---- 1b. HP's 138a:0092: vectors made with python-validity's device/0092 branch (72d37cfc), which reproduces HP's driver ---- */
+/*
+ * ---- 1b. HP's 138a:0092: vectors made with python-validity's device/0092 branch (72d37cfc), which reproduces HP's driver ----
+ * One change: that branch gives only type 0x1825 the older finger detect (0x26) for identify; here type 0x0581 has it too.
+ */
 
 static void check_0092_type(uint16_t type, unsigned int iterations, const char *const calib[3], size_t len0, const char *calibrate0,
 			    size_t len1, const char *calibrate1, size_t len2, const char *identify, const char *enroll)
@@ -215,6 +218,12 @@ static void check_0092_type(uint16_t type, unsigned int iterations, const char *
 	}
 	assert(validity_build_cmd_02(&s, VALIDITY_MODE_IDENTIFY, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len2);
 	assert_sha256(cmd, n, identify);
+	if (type == 0x0581) {	/* the same type on another reader keeps python-validity's newer finger detect (0x4e) */
+		s.pid = 0x0097;
+		assert(validity_build_cmd_02(&s, VALIDITY_MODE_IDENTIFY, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len2);
+		assert_sha256(cmd, n, "8af1989616acfd371ebdea919bbb8ac1461c389a25a46757e549fd9e65026ba6");
+		s.pid = 0x0092;
+	}
 	assert(validity_build_cmd_02(&s, VALIDITY_MODE_ENROLL, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len2);
 	assert_sha256(cmd, n, enroll);
 	free(cmd); free(raw); free(avg);
@@ -242,7 +251,7 @@ static void test_0092_vectors(void)
 			"5d9084ade01ec8a9c9f682f8487560406ac108c52c0d076936e171b35d47dcbc");
 	check_0092_type(0x0581, 3, c0581, 885, "1299efee441be6a0a06530aee77e9a7dccbcaadd15f7b737a8cb0c853b586a5c",
 			13653, "672379464274d186e8865483c7d399fd51fdfe056be633a08e897213d71e4819",
-			13729, "8af1989616acfd371ebdea919bbb8ac1461c389a25a46757e549fd9e65026ba6",
+			13729, "875a9e59c41c3ea54491965ae1930a30dde223efba1430185bfda1e1c023f416",
 			"45b590d1980d8f16eeab437934f8f4225be9f43a4d2c055c41a8da5b24a38f87");
 	for (int i = 0; i < 3; i++) {
 		const struct validity_sensor_type_info *ti = validity_find_type(0x1825, roms[i].minor);
@@ -364,6 +373,7 @@ static struct {
 	int inject_51_err;
 	int captures;			/* finger captures started (cmd 02 without calibration lines) */
 	int finger_present;		/* which physical finger is placed on sensor */
+	uint16_t pid;
 	uint16_t sensor_minor;	/* identify_sensor (0x75) */
 	bool refuse_finger_del;	/* 0x48 answers 04b6 for a finger record (seen on 138a:0092); deleting its user works */
 } vsim;
@@ -515,6 +525,10 @@ static void vsim_handle_app_cmd(const uint8_t *cmd, size_t len, uint8_t *rsp, si
 				vsim.ep82_buf[i] = (uint8_t)((i * 7 + 0x55) & 0xff);
 		} else {
 			vsim.captures++;
+			/* HP's 0092 never notices a finger when asked with the newer finger detect chunk (python-validity issue 77) */
+			if (vsim.pid == 0x0092)
+				for (size_t p = 5; p + 4 <= len; p += 4 + val_le16(cmd + p + 2))
+					assert(val_le16(cmd + p) != 0x4e);
 			static const uint8_t i0[4] = { 0, 0, 0, 0 };
 			static const uint8_t i2[4] = { 2, 0, 0, 0 };
 			static const uint8_t i3[4] = { 3, 0, 4, 0 };
@@ -1133,6 +1147,7 @@ static void test_simulated_sensor_flow(uint16_t pid, uint16_t minor, uint16_t ty
 	memset(&vsim, 0, sizeof(vsim));
 	vsim.next_dbid = 10;
 	vsim.sensor_minor = minor;
+	vsim.pid = pid;
 	vsim.refuse_finger_del = pid == 0x0092;
 	vsim.ep82_buf = malloc(128 * 1024);
 	assert(vsim.ep82_buf);
