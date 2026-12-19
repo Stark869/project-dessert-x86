@@ -2480,3 +2480,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-18 **Update 202612182154 published: Dell power profile changes and `KBD_LIGHT` (PR #96), not on a laptop yet.** Set f5c8d278…, commit 4722528.
   Against 202612182112 only `hook.sh`, `optimize.sh` and `dessert.cfg.default` differ. Made with `--bases 5`: a tester two or three updates back (the
   Latitude 7400 was on 202612181847) would otherwise need the full 835 MB; the delta grew from 2.3 to 2.7 MB.
+- 2026-12-19 **HP Elite x2 1012 G2: the back camera works** (report of 2026-12-18 22:12 UTC, boot-90, set 202612182154). The black pictures before were the
+  tester's lens protector; their photo is now sharp with good colour. One rear session, 834 frames at 29.7-29.8 fps, autofocus ran, raw mean 150-160 sd 72-76
+  (black 16), no "no frame" restart; it came after 152 s of s2idle in the same boot, so the rear camera also survives a sleep. The front camera was not opened.
+  First hardware run of the PR #96 power change: no platform profile on this HP, `optimize.sh slider` logs "no Intel SoC slider here" and exits 0. This
+  says nothing about the Dell freezes. `ipu3-webcam` log times leave out sleep, kmsg's include it (here 150 s apart after the sleep).
+  Open, report tool only: `su_report_copy` strips NULs and filters every file as text, so `rear-1920x1080.ppm` arrives garbled; and the "native crash" signal
+  (`>>> .* <<<`) also counts the normal `>>>>>> START ... <<<<<<` lines (13 here, 0 real crashes).
