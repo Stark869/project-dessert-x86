@@ -2554,3 +2554,17 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Lesson:* our byte-exact vector for this scan was made from the reference, so it agreed with the reference's untested branch.
   - *Next report, look for* in `fingerprint.txt` after a lock: `authenticate starting`, then `Validity identify: finger detected` (new), then `matched` or
     `not recognized`. Only the first = the reader still sees no finger; none of them = Android never asked.
+- 2026-12-19 **Cronet's BoringSSL (`libcrypto_httpengine.so` in the tethering APEX) replaced by our own build, so downloads stop running on the instruction emulator.
+  QEMU only: not tried on a laptop, not published.** Port of upstream's d5b9878b (ports study 2026-12-19, item 2). Upstream measured about 59 million
+  emulated VAES/VPCLMULQDQ instructions in two minutes on an i5-8365U's first boot (laptop frozen, fan at full speed). It matters on every CPU without VAES.
+  - *What:* `BORINGSSL_FLAVOR=httpengine tools/boringssl-android/build.sh` builds the same BoringSSL commit (e2da59b2, x86-64-v3, not FIPS) with Google's
+    323 exports, all `@@INTERSECTED_SYMBOLS`. `port_build.py` ships it as an `apex` MANIFEST line for original 223db1af99ed; `apex_patch.sh` binds it.
+  - *Built here from source, offline:* sha256 035ad2a0…, byte for byte the same as upstream's file. The plain `libcrypto` flavour still gives the shipped
+    `patched/libcrypto.so`, except the 20-byte build ID (the build folder has a new name).
+  - *Checks:* `compare_exports.py` EXPORTS_MATCH (names and versions); `port_build.sh --isa --product` 0 FAIL, 0 WARN. `qemu_test.py --httpengine` on Haswell-noTSX:
+    1720 tests pass on KVM, 470 (AEAD, AES, GCM, SHA, P-256, ECDSA, X25519, HKDF...) on TCG, where the CPU really has no VAES.
+  - *Shipped file itself* (crypto_test uses a twin with all exports), one-off test on TCG with Google's linker: libhttpengine.so loads against it, and
+    AES-128-GCM seal + open of 2 MB takes 0.10 s with no emulation, against 68.8 s with Google's library, whose profile shows kinds 9 and 10 (VAES, VPCLMULQDQ).
+  - *Struct layouts:* Google's copy is from Cronet 150.0.7871.41, somewhat newer than e2da59b2. No struct in BoringSSL's public headers changed up to 2026-06-10.
+  - *Not tested:* a real TLS download through Cronet. *Look for* `apex_patch: patched /apex/com.android.tethering/lib64/libcrypto_httpengine.so` in
+    logcat, and no `libcrypto_httpengine` in `isa_emu_prof` lines. If Play downloads fail instead, take that `apex` line out of `patched/MANIFEST` on the stick first.
