@@ -45,7 +45,7 @@
 #define VALIDITY_NID_P256       415	/* NID_X9_62_prime256v1 in BoringSSL and OpenSSL */
 #define VALIDITY_GBOS_SID_MAGIC 0x47424f53U	/* "GBOS": a GBOS- name (the gbOS86 lab's HAL) */
 #define VALIDITY_DSRT_SID_MAGIC 0x54525344U	/* "DSRT": a DSRT- name (this HAL) */
-#define VALIDITY_ENROLL_STAGES  7
+#define VALIDITY_RETRY_PAUSE_MS 600	/* after a failed enrollment scan: time to lift the finger */
 #define VALIDITY_MAX_TEMPLATES  32
 #define VALIDITY_DMI_FILE       "/dev/dessert-fp-dmi"
 #define VALIDITY_IO_BUF_MAX     (20 * 1024)
@@ -3364,6 +3364,37 @@ static inline int validity_delete(struct validity *s, const char *uid)
 	return VALIDITY_OK;
 }
 
+/*
+ * How far the enrollment is, in percent: byte 2 of the reader's answer to each scan (tag 1, 60 bytes). It goes up in steps of 20; a scan
+ * that adds nothing new repeats the last value (5 to 13 scans seen). Without a usable value: an estimate from the number of scans.
+ */
+static inline int validity_enroll_percent(const uint8_t *info, size_t len, int scans)
+{
+	if (info && len >= 4 && info[2] >= 1 && info[2] <= 100)
+		return info[2];
+	return scans * 8 < 95 ? scans * 8 : 95;
+}
+
+/*
+ * The "remaining" number Android's progress bar is drawn from; prev is the last one (0 = none yet). A repeated percentage still moves the
+ * bar a little, up to the next step, so it never looks stuck. Never below 1: the HAL sends 0 once the finger is saved.
+ */
+static inline int validity_enroll_remaining(int prev, int percent)
+{
+	int rem = (100 - percent) / 4, next = (100 - percent - 20) / 4 + 1;
+
+	if (rem < 1)
+		rem = 1;
+	if (next < 1)
+		next = 1;
+	if (prev > 0 && rem >= prev) {
+		rem = prev - 1 > next ? prev - 1 : next;
+		if (rem > prev)
+			rem = prev;
+	}
+	return rem;
+}
+
 static inline int validity_enroll(struct validity *s, const char *uid,
 				  const struct validity_ev *ev, int *fail)
 {
@@ -3373,7 +3404,7 @@ static inline int validity_enroll(struct validity *s, const char *uid,
 	uint8_t *tmpl = NULL, *tid = NULL, *upd_cmd = NULL, *upd_rx = NULL;
 	size_t tmpl_len = 0, tid_len = 0, rx_len = 0, ilen = 0;
 	uint32_t key = 0;
-	int stage = 0, r = 0, result = VALIDITY_FAILED;
+	int stage = 0, tried_stage = -1, remaining = 0, r = 0, result = VALIDITY_FAILED;
 
 	if (!validity_name_to_identity(uid, identity))
 		return -EINVAL;
@@ -3393,8 +3424,21 @@ static inline int validity_enroll(struct validity *s, const char *uid,
 
 	for (;;) {
 		uint8_t cmd68[9];
-		size_t upd_len = 0, pos = 0;
+		size_t upd_len = 0, pos = 0, info_len = 0;
+		const uint8_t *info = NULL;
 		uint16_t total_len;
+
+		/* The last scan failed. A finger left on the reader is scanned again at once and fails again (seen 16 times in a row). */
+		if (tried_stage == stage) {
+			validity_glow(s, false);
+			for (int ms = 0; ms < VALIDITY_RETRY_PAUSE_MS && !validity_cancel_requested(s); ms += 50)
+				usleep(50 * 1000);
+			if (validity_cancel_requested(s)) {
+				result = -ECANCELED;
+				goto out;
+			}
+		}
+		tried_stage = stage;
 
 		validity_glow(s, true);
 		r = validity_capture(s, VALIDITY_MODE_ENROLL, ev, fail);
@@ -3492,11 +3536,21 @@ static inline int validity_enroll(struct validity *s, const char *uid,
 			} else if (tag == 3 && l <= 256) {
 				memcpy(tid, upd_rx + pos + 0x38, l);
 				tid_len = l;
+			} else if (tag == 1) {
+				info = upd_rx + pos + 0x38;
+				info_len = l;
 			}
 			pos += entry_len;
 		}
 		stage++;
-		validity_emit(ev, VALIDITY_EV_PROGRESS, stage);
+		{
+			int percent = validity_enroll_percent(info, info_len, stage);
+
+			remaining = validity_enroll_remaining(remaining, percent);
+			VALIDITY_LOGI("Validity enroll: scan %d ok, %d%%%s, quality %d", stage, percent,
+				      tid_len ? " (complete)" : "", info && info_len > 20 ? info[20] : -1);
+			validity_emit(ev, VALIDITY_EV_PROGRESS, remaining);
+		}
 		if (tid_len > 0)
 			break;
 	}

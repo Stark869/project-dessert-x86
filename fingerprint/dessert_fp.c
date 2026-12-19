@@ -974,7 +974,7 @@ static void on_validity_event(void *ctx, int kind, int value)
 	} else if (kind == VALIDITY_EV_PROGRESS && c->enroll_id) {
 		struct cbargs a = {
 			.a = c->enroll_id,
-			.b = value < VALIDITY_ENROLL_STAGES ? VALIDITY_ENROLL_STAGES - value : 1,
+			.b = value,	/* remaining, 1 at the least; op_enroll sends 0 once the finger is saved */
 		};
 
 		cb_send(c->ss, CB_ENROLLMENT_PROGRESS, fill_int_int, &a);
