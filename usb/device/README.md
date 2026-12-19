@@ -52,7 +52,8 @@ Kernel side (drivers, Dell board data, quirks): `kernel/dell5290_camera/`, confi
   probed before the PMIC).
 - `ipu3-camera.txt`: what `ipu3-camera.sh` found and started. `camera-front.txt` / `camera-rear.txt`: the bridges (modes, AE/AWB/AF every
   10 s). `front-WxH.ppm` / `rear-WxH.ppm`: the 90th frame of the first session, to judge colour and exposure;
-  `front-WxH-late.ppm`: the 900th frame (about 30 s). The log line of each has its mean R/G/B and white balance.
+  `front-WxH-late.ppm`: the 900th frame (about 30 s). The log line of each has its mean R/G/B and white balance. They are half the
+  output size, so a bug report carries them whole; automatic error reports leave them out.
 - `tablet.txt`: `dumpsys media.camera`, sensors, tablet mode, `dessert-autorotate --read`. `autorotate.txt`: rotation decisions.
 - Camera logs print fps and processing ms per frame every 10 s.
 
