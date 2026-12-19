@@ -2571,3 +2571,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Struct layouts:* Google's copy is from Cronet 150.0.7871.41, somewhat newer than e2da59b2. No struct in BoringSSL's public headers changed up to 2026-06-10.
   - *Not tested:* a real TLS download through Cronet. *Look for* `apex_patch: patched /apex/com.android.tethering/lib64/libcrypto_httpengine.so` in
     logcat, and no `libcrypto_httpengine` in `isa_emu_prof` lines. If Play downloads fail instead, take that `apex` line out of `patched/MANIFEST` on the stick first.
+- 2026-12-19 **Update 202612191540 published: our BoringSSL for Cronet (`libcrypto_httpengine.so`, PR #107). Not on a laptop yet.** Set e6348ad1…, commit 0b447b4.
+  Against 202612191519 only `patched/libcrypto_httpengine.so` (new) and `patched/MANIFEST` changed. Delta 4.6 MB, covers 202612182154 and later. Before publishing,
+  the original was extracted again from our system image: sha256 223db1af…, the one the MANIFEST names, and ours has all 323 of its exports.
+  Wanted from any laptop without VAES: a Play Store download, then a report (the `apex_patch: patched` line for `libcrypto_httpengine.so` in logcat).
