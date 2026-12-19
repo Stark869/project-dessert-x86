@@ -3,7 +3,7 @@
  * dessert_fp: android.hardware.biometrics.fingerprint.IFingerprint/default (AIDL V4) for USB
  * match-on-chip fingerprint sensors:
  *  - Goodix 27c6:6384 (Dell Latitude 7320 Detachable; goodix.h, ported from libfprint)
- *  - Validity/Synaptics 9x: 138a:0090, 138a:0097 (ThinkPad T470), 138a:009d, 06cb:009a
+ *  - Validity/Synaptics 9x: 138a:0090, 138a:0092 (HP), 138a:0097 (ThinkPad T470), 138a:009d, 06cb:009a
  *    (validity.h, ported from python-validity)
  * Experimental research source only; neither its ABI nor authentication behavior has been validated.
  *
@@ -81,6 +81,7 @@ int *__errno(void);
 #define O_APPEND 02000
 #define O_NOFOLLOW 0400000
 #define O_CLOEXEC 02000000
+#define EPERM 1
 #define ENOENT 2
 #define EINTR 4
 #define EAGAIN 11
@@ -1807,6 +1808,7 @@ int main(int argc, char **argv, char **envp)
 	goodix_init(&dev);
 	validity_init(&vdev);
 	snprintf(vdev.data_dir, sizeof(vdev.data_dir), "%s", DATA_DIR);
+	vdev.replace_foreign = replace_foreign;
 	if (dmi_file)
 		snprintf(vdev.dmi_file, sizeof(vdev.dmi_file), "%s", dmi_file);
 	if (mkdir(DATA_DIR, 0700) != 0 && errno != EEXIST)

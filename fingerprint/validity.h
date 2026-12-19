@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Blocking usbfs + custom TLS 1.2 backend for Validity/Synaptics 9x MOC sensors
- * (ThinkPad T470 138a:0097, plus 138a:0090, 138a:009d, 06cb:009a).
+ * (ThinkPad T470 138a:0097, HP 138a:0092, plus 138a:0090, 138a:009d, 06cb:009a).
  * Protocol, TLS handshake, calibration, timeslot patching, and on-chip DB
  * commands are ported from python-validity (uunicorn/python-validity).
  *
@@ -173,6 +173,8 @@ struct validity {
 	size_t factory_calib_data_len;
 	uint8_t calib_data[VALIDITY_CALIB_MAX];
 	size_t calib_data_len;
+	uint8_t calib_prev[VALIDITY_CALIB_MAX];	/* the previous round's averaged raw frame (VALIDITY_CALIB_PREV_*) */
+	bool replace_foreign;	/* --replace-foreign: delete another OS's finger when it matches */
 	char fw_version[32];
 };
 
@@ -241,13 +243,43 @@ static inline void val_reverse_copy(uint8_t *dst, const uint8_t *src, size_t n)
 
 static inline bool validity_is_supported_usbid(uint16_t vid, uint16_t pid)
 {
-	return (vid == 0x138a && (pid == 0x0090 || pid == 0x0097 || pid == 0x009d)) ||
+	return (vid == 0x138a && (pid == 0x0090 || pid == 0x0092 || pid == 0x0097 || pid == 0x009d)) ||
 	       (vid == 0x06cb && pid == 0x009a);
 }
 
 static inline bool validity_is_0090(const struct validity *s)
 {
 	return s->vid == 0x138a && s->pid == 0x0090;
+}
+
+static inline bool validity_is_0092(const struct validity *s)
+{
+	return s->vid == 0x138a && s->pid == 0x0092;
+}
+
+/* The sensor's firmware file, named as in the laptop maker's Windows driver package */
+static inline const char *validity_fwext_name(const struct validity *s)
+{
+	return validity_is_0090(s) ? "6_07f_Lenovo.xpfwext" :
+	       validity_is_0092(s) ? "6_07f_hp_8x8pb.xpfwext" : "6_07f_lenovo_mis_qm.xpfwext";
+}
+
+/* The row with a capture program for exactly this ROM, or else the type's general one */
+static inline const struct validity_sensor_type_info *validity_find_type(uint16_t type, uint8_t rom_minor)
+{
+	const struct validity_sensor_type_info *any = NULL;
+
+	for (size_t i = 0; i < sizeof(validity_sensor_types) / sizeof(validity_sensor_types[0]); i++) {
+		const struct validity_sensor_type_info *ti = &validity_sensor_types[i];
+
+		if (ti->sensor_type != type)
+			continue;
+		if (ti->rom_minor == rom_minor)
+			return ti;
+		if (ti->rom_minor == VALIDITY_ROM_ANY)
+			any = ti;
+	}
+	return any;
 }
 
 /* ---- Lifecycle & cancel ---- */
@@ -1594,6 +1626,48 @@ static inline bool val_make_tls_flash(const struct validity *s, uint8_t out[0x10
 	return true;
 }
 
+/* 5 partitions (12 bytes + 4 zeros + sha256 = 48 each) and Synaptics' 256-byte signature over that layout */
+static inline bool val_partition_chunk(const struct validity *s, uint8_t out[5 * 48 + 256])
+{
+	struct part { uint8_t id, type; uint16_t acc; uint32_t off, sz; };
+	static const struct part parts_97[5] = {
+		{ 1, 4, 7, 0x00001000, 0x00001000 },
+		{ 2, 1, 2, 0x00002000, 0x0003e000 },
+		{ 5, 5, 3, 0x00040000, 0x00008000 },
+		{ 6, 6, 3, 0x00048000, 0x00008000 },
+		{ 4, 3, 5, 0x00050000, 0x00080000 },
+	};
+	static const struct part parts_90[5] = {
+		{ 1, 4, 7, 0x00001000, 0x00001000 },
+		{ 2, 1, 2, 0x00002000, 0x0003e000 },
+		{ 5, 5, 3, 0x00040000, 0x00008000 },
+		{ 6, 6, 3, 0x00048000, 0x00008000 },
+		{ 4, 3, 5, 0x00050000, 0x00030000 },
+	};
+	static const struct part parts_92[5] = {	/* a larger firmware partition, 3 in place of 5 */
+		{ 1, 4, 7, 0x00001000, 0x00001000 },
+		{ 2, 1, 2, 0x00002000, 0x00055000 },
+		{ 6, 6, 3, 0x00057000, 0x00008000 },
+		{ 3, 2, 0x17, 0x0005f000, 0x0004f000 },
+		{ 4, 3, 5, 0x000ae000, 0x00052000 },
+	};
+	const struct part *p = validity_is_0090(s) ? parts_90 : validity_is_0092(s) ? parts_92 : parts_97;
+
+	for (int i = 0; i < 5; i++, out += 48) {
+		out[0] = p[i].id;
+		out[1] = p[i].type;
+		val_put_le16(out + 2, p[i].acc);
+		val_put_le32(out + 4, p[i].off);
+		val_put_le32(out + 8, p[i].sz);
+		memset(out + 12, 0, 4);
+		if (!val_sha256(out, 12, out + 16))
+			return false;
+	}
+	memcpy(out, validity_is_0090(s) ? validity_part_sig_90 :
+	       validity_is_0092(s) ? validity_part_sig_92 : validity_part_sig_97, 256);
+	return true;
+}
+
 static inline int validity_init_flash_if_needed(struct validity *s, bool *did_reboot)
 {
 	static const uint8_t cmd3e = 0x3e, cmd01 = 0x01, cmd50 = 0x50;
@@ -1638,8 +1712,10 @@ static inline int validity_init_flash_if_needed(struct validity *s, bool *did_re
 
 	/* reset_blob */
 	{
-		const uint8_t *rb = validity_is_0090(s) ? validity_reset_90 : validity_reset_97;
-		size_t rblen = validity_is_0090(s) ? sizeof(validity_reset_90) : sizeof(validity_reset_97);
+		const uint8_t *rb = validity_is_0090(s) ? validity_reset_90 :
+				    validity_is_0092(s) ? validity_reset_92 : validity_reset_97;
+		size_t rblen = validity_is_0090(s) ? sizeof(validity_reset_90) :
+			       validity_is_0092(s) ? sizeof(validity_reset_92) : sizeof(validity_reset_97);
 
 		if ((r = validity_cmd_status(s, rb, rblen, rx, sizeof(rx), &rx_len)) < 0)
 			return r;
@@ -1669,48 +1745,13 @@ static inline int validity_init_flash_if_needed(struct validity *s, bool *did_re
 	cmd[off + 11] = 0;
 	off += 12;
 
-	/* chunk 1: 5 partitions (each 12 + 4 + 32 = 48 bytes) + 256-byte signature */
-	{
-		static const struct { uint8_t id, type; uint16_t acc; uint32_t off, sz; } parts_97[5] = {
-			{ 1, 4, 7, 0x00001000, 0x00001000 },
-			{ 2, 1, 2, 0x00002000, 0x0003e000 },
-			{ 5, 5, 3, 0x00040000, 0x00008000 },
-			{ 6, 6, 3, 0x00048000, 0x00008000 },
-			{ 4, 3, 5, 0x00050000, 0x00080000 },
-		};
-		static const struct { uint8_t id, type; uint16_t acc; uint32_t off, sz; } parts_90[5] = {
-			{ 1, 4, 7, 0x00001000, 0x00001000 },
-			{ 2, 1, 2, 0x00002000, 0x0003e000 },
-			{ 5, 5, 3, 0x00040000, 0x00008000 },
-			{ 6, 6, 3, 0x00048000, 0x00008000 },
-			{ 4, 3, 5, 0x00050000, 0x00030000 },
-		};
-		const uint8_t *psig = validity_is_0090(s) ? validity_part_sig_90 : validity_part_sig_97;
-
-		val_put_le16(cmd + off, 1); val_put_le16(cmd + off + 2, 5 * 48 + 256); off += 4;
-		for (int i = 0; i < 5; i++) {
-			uint8_t pbuf[12];
-			const uint8_t id = validity_is_0090(s) ? parts_90[i].id : parts_97[i].id;
-			const uint8_t tp = validity_is_0090(s) ? parts_90[i].type : parts_97[i].type;
-			const uint16_t ac = validity_is_0090(s) ? parts_90[i].acc : parts_97[i].acc;
-			const uint32_t po = validity_is_0090(s) ? parts_90[i].off : parts_97[i].off;
-			const uint32_t ps = validity_is_0090(s) ? parts_90[i].sz : parts_97[i].sz;
-
-			pbuf[0] = id; pbuf[1] = tp;
-			val_put_le16(pbuf + 2, ac);
-			val_put_le32(pbuf + 4, po);
-			val_put_le32(pbuf + 8, ps);
-			memcpy(cmd + off, pbuf, 12);
-			memset(cmd + off + 12, 0, 4);
-			if (!val_sha256(pbuf, 12, cmd + off + 16)) {
-				r = -EIO;
-				goto out;
-			}
-			off += 48;
-		}
-		memcpy(cmd + off, psig, 256);
-		off += 256;
+	/* chunk 1: the partition layout and its signature */
+	val_put_le16(cmd + off, 1); val_put_le16(cmd + off + 2, 5 * 48 + 256); off += 4;
+	if (!val_partition_chunk(s, cmd + off)) {
+		r = -EIO;
+		goto out;
 	}
+	off += 5 * 48 + 256;
 
 	/* chunk 5: client cert signed by hs_key() (444 bytes) */
 	{
@@ -1813,7 +1854,7 @@ static inline int validity_init_flash_if_needed(struct validity *s, bool *did_re
 		goto out;
 	if ((r = validity_erase_flash(s, 1)) < 0 ||
 	    (r = validity_erase_flash(s, 2)) < 0 ||
-	    (r = validity_erase_flash(s, 5)) < 0 ||
+	    (r = validity_erase_flash(s, validity_is_0092(s) ? 3 : 5)) < 0 ||
 	    (r = validity_erase_flash(s, 6)) < 0 ||
 	    (r = validity_erase_flash(s, 4)) < 0)
 		goto out;
@@ -1838,7 +1879,7 @@ static inline int validity_upload_fwext_if_needed(struct validity *s, bool *did_
 {
 	bool present = false;
 	uint16_t maj = 0, min = 0;
-	const char *fwname = validity_is_0090(s) ? "6_07f_Lenovo.xpfwext" : "6_07f_lenovo_mis_qm.xpfwext";
+	const char *fwname = validity_fwext_name(s);
 	char fwpath[200];
 	uint8_t *buf = NULL;
 	uint8_t cmd[10], rx[64];
@@ -1855,7 +1896,7 @@ static inline int validity_upload_fwext_if_needed(struct validity *s, bool *did_
 	snprintf(fwpath, sizeof(fwpath), "%s/%s", s->data_dir, fwname);
 	fd = open(fwpath, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) {
-		VALIDITY_LOGE("Validity sensor has no firmware (fwext); pair once in Windows/Linux or place %s in %s",
+		VALIDITY_LOGE("Validity sensor has no firmware (fwext); set the reader up once in Windows, or copy %s from the laptop maker's Windows fingerprint driver to %s",
 			      fwname, s->data_dir);
 		return -ENOENT;
 	}
@@ -2160,7 +2201,7 @@ static inline int val_append_chunk(uint8_t *out, size_t cap, size_t *off,
 	return 0;
 }
 
-/* Exact C port of sensor.py:build_cmd_02 for type 0x0199 (type_1) and 0x00db (type_2) */
+/* Exact C port of sensor.py:build_cmd_02 for types 0x0199, 0x1825, 0x0581 (type_1) and 0x00db (type_2) */
 static inline int validity_build_cmd_02(const struct validity *s, int mode,
 					uint8_t *out, size_t cap, size_t *out_len)
 {
@@ -2168,6 +2209,7 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 	uint8_t tst[1024];
 	size_t tst_len = 0, off = 5, p = 0;
 	uint16_t req_lines;
+	const bool type_1 = ti && ti->sensor_type != 0x00db;
 	int r;
 
 	if (!ti || s->rom.product != 0x30 || cap < 5)
@@ -2199,7 +2241,7 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 			if (mode != VALIDITY_MODE_CALIBRATE)
 				val_patch_timeslot_again(s, tst, tst_len);
 			memcpy(patched, tst, tst_len);
-			if (ti->sensor_type == 0x0199) {
+			if (type_1) {
 				/* get_key_line() replaces first line_width bytes of chunk 0x34 */
 				if (s->calib_data_len > 0) {
 					size_t bpl = s->calib_data_len / ti->lines_per_calib;
@@ -2228,7 +2270,7 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 	if ((r = val_append_chunk(out, cap, &off, 0x17, NULL, 0)) < 0)
 		return r;
 
-	if (ti->sensor_type == 0x0199) {
+	if (type_1) {
 		/* line_update_type_1 */
 		static const uint8_t id_4e[40] = {
 			0xfb, 0xb2, 0x0f, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x30, 0x00, 0x00, 0x00, 0x87, 0x00, 0x02, 0x00,
@@ -2244,6 +2286,13 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 			0x67, 0x00, 0x0a, 0x00, 0x01, 0x80, 0x00, 0x00, 0x0a, 0x02, 0x00, 0x00, 0x0b, 0x19, 0x00, 0x00,
 			0x50, 0xc3, 0x60, 0xea, 0x01, 0x09, 0x10, 0x00,
 		};
+		/* 0x1825 uses one finger detect chunk (0x26) for both */
+		static const uint8_t fd_26_1825[40] = {
+			0xfb, 0xb2, 0x0f, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x30, 0x00, 0x00, 0x00, 0x54, 0x00, 0x02, 0x00,
+			0x34, 0x00, 0x0a, 0x00, 0x01, 0x80, 0x00, 0x00, 0x0a, 0x02, 0x00, 0x00, 0x0b, 0x19, 0x00, 0x00,
+			0x50, 0xc3, 0x60, 0xea, 0x01, 0x09, 0x10, 0x00,
+		};
+		const bool is_1825 = ti->sensor_type == 0x1825;
 		static const uint8_t en_2e[28] = {
 			0x02, 0x00, 0x18, 0x00, 0x23, 0x00, 0x00, 0x00, 0x70, 0x00, 0x70, 0x00, 0x4d, 0x01, 0x00, 0x00,
 			0xa0, 0x00, 0x8c, 0x00, 0x3c, 0x32, 0x32, 0x1e, 0x3c, 0x0a, 0x02, 0x02,
@@ -2255,11 +2304,11 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 		size_t lu_len, ut_len;
 
 		if (mode == VALIDITY_MODE_IDENTIFY) {
-			if ((r = val_append_chunk(out, cap, &off, 0x4e, id_4e, sizeof(id_4e))) < 0 ||
+			if ((r = val_append_chunk(out, cap, &off, is_1825 ? 0x26 : 0x4e, is_1825 ? fd_26_1825 : id_4e, 40)) < 0 ||
 			    (r = val_append_chunk(out, cap, &off, 0x2e, id_2e, sizeof(id_2e))) < 0)
 				return r;
 		} else if (mode == VALIDITY_MODE_ENROLL) {
-			if ((r = val_append_chunk(out, cap, &off, 0x26, en_26, sizeof(en_26))) < 0 ||
+			if ((r = val_append_chunk(out, cap, &off, 0x26, is_1825 ? fd_26_1825 : en_26, 40)) < 0 ||
 			    (r = val_append_chunk(out, cap, &off, 0x2e, en_2e, sizeof(en_2e))) < 0)
 				return r;
 		}
@@ -2404,9 +2453,9 @@ static inline uint8_t val_clip(int x)
 	return (uint8_t)(x & 0xff);
 }
 
-static inline uint8_t val_scale(uint8_t x)
+static inline uint8_t val_scale(uint8_t x, int div)
 {
-	int v = ((int)x - 0x80) * 10 / 0x22;
+	int v = ((int)x - 0x80) * 10 / div;
 
 	return val_clip(v);
 }
@@ -2414,6 +2463,23 @@ static inline uint8_t val_scale(uint8_t x)
 static inline uint8_t val_add_signed(uint8_t l, uint8_t r)
 {
 	return val_clip((int)(int8_t)l + (int)(int8_t)r);
+}
+
+/*
+ * 0x1825: the previous raw value l, divided by how much the new raw value r moved per scaled step. HP's driver falls back to the
+ * integer div / mul (2, not 2.7) and works in float32; both are kept, so the sensor gets the same bytes as from Windows.
+ */
+static inline uint8_t val_combine_ratio(uint8_t l, uint8_t r, int mul, int div)
+{
+	int orig = (int8_t)val_clip(((int)l - 0x80) * mul / div);
+	int diff = (int)l - (int)r;
+	float corr = (float)(div / mul);
+
+	if (orig == 0)
+		return 0;
+	if (orig != -128 && orig != 127 && (diff >= 10 || diff <= -10))
+		corr = (float)diff / (float)orig;
+	return val_clip((int)((float)((int)l - 0x80) / corr));
 }
 
 static inline int validity_average_calib(const struct validity *s, const uint8_t *raw, size_t raw_len,
@@ -2465,7 +2531,9 @@ static inline int validity_average_calib(const struct validity *s, const uint8_t
 
 static inline void validity_process_calib(struct validity *s, const uint8_t *cooked, size_t len)
 {
-	size_t bpl = s->type_info->bytes_per_line;
+	const struct validity_sensor_type_info *ti = s->type_info;
+	const int div = ti->scale_div;
+	size_t bpl = ti->bytes_per_line;
 	size_t lines = len / bpl;
 
 	if (s->calib_data_len == 0) {
@@ -2474,18 +2542,33 @@ static inline void validity_process_calib(struct validity *s, const uint8_t *coo
 
 			memcpy(s->calib_data + base, cooked + base, 8);
 			for (size_t c = 8; c < bpl; c++)
-				s->calib_data[base + c] = val_scale(cooked[base + c]);
+				s->calib_data[base + c] = val_scale(cooked[base + c], div);
 		}
 		s->calib_data_len = len;
+	} else if (ti->calib_mode != VALIDITY_CALIB_ACCUMULATE) {
+		for (size_t l = 0; l < lines; l++) {
+			size_t base = l * bpl;
+
+			memcpy(s->calib_data + base, s->calib_prev + base, 8);
+			for (size_t c = 8; c < bpl; c++) {
+				uint8_t was = s->calib_prev[base + c], now = cooked[base + c];
+
+				s->calib_data[base + c] = ti->calib_mode == VALIDITY_CALIB_PREV_RATIO
+					? val_combine_ratio(was, now, 10, div)
+					: val_add_signed(val_scale(was, div), val_scale(now, div));
+			}
+		}
 	} else {
 		for (size_t l = 0; l < lines; l++) {
 			size_t base = l * bpl;
 
 			for (size_t c = 8; c < bpl; c++)
 				s->calib_data[base + c] = val_add_signed(s->calib_data[base + c],
-									 val_scale(cooked[base + c]));
+									 val_scale(cooked[base + c], div));
 		}
 	}
+	if (ti->calib_mode != VALIDITY_CALIB_ACCUMULATE)
+		memcpy(s->calib_prev, cooked, len);
 }
 
 static inline bool validity_check_clean_slate(struct validity *s)
@@ -2689,18 +2772,6 @@ static inline int validity_sensor_open(struct validity *s)
 		VALIDITY_LOGE("Validity unknown sensor major=0x%04x minor=0x%04x", major, minor);
 		return -ENODEV;
 	}
-	s->type_info = NULL;
-	for (size_t i = 0; i < sizeof(validity_sensor_types) / sizeof(validity_sensor_types[0]); i++) {
-		if (validity_sensor_types[i].sensor_type == stype) {
-			s->type_info = &validity_sensor_types[i];
-			break;
-		}
-	}
-	if (!s->type_info) {
-		VALIDITY_LOGE("Validity sensor type 0x%04x not supported", stype);
-		return -ENODEV;
-	}
-
 	/* RomInfo (0x01) */
 	if ((r = validity_cmd_status(s, &cmd01, 1, rx, sizeof(rx), &rx_len)) < 0 || rx_len < 18)
 		return r < 0 ? r : -EPROTO;
@@ -2711,6 +2782,12 @@ static inline int validity_sensor_open(struct validity *s)
 	s->rom.product = rx[13];
 	s->rom.u1 = rx[17];
 	snprintf(s->fw_version, sizeof(s->fw_version), "rom%u.%u.%u", s->rom.major, s->rom.minor, s->rom.build);
+	VALIDITY_LOGI("Validity %04x:%04x sensor 0x%04x version 0x%02x: type 0x%04x, %s", s->vid, s->pid, major, minor, stype, s->fw_version);
+	s->type_info = validity_is_0092(s) && s->rom.major != 6 ? NULL : validity_find_type(stype, s->rom.minor);
+	if (!s->type_info) {
+		VALIDITY_LOGE("Validity sensor type 0x%04x with %s not supported", stype, s->fw_version);
+		return -ENODEV;
+	}
 
 	/* Extract lines_2d from chunk 0x2f in capture_prog */
 	s->lines_per_frame = 0;
@@ -2973,14 +3050,24 @@ static inline int validity_db_lookup_user(struct validity *s, uint16_t stg_id,
 	return validity_db_parse_user(rx, rx_len, u);
 }
 
+/* -EPERM: the reader refuses to delete this record (status 04b6, seen for single fingers on a 138a:0092); deleting its user works */
 static inline int validity_db_del_record(struct validity *s, uint16_t dbid)
 {
 	uint8_t cmd[3], rx[64];
 	size_t rx_len = 0;
+	uint16_t st = 0;
+	int r;
 
 	cmd[0] = 0x48;
 	val_put_le16(cmd + 1, dbid);
-	return validity_cmd_status(s, cmd, sizeof(cmd), rx, sizeof(rx), &rx_len);
+	if ((r = validity_tls_cmd(s, cmd, sizeof(cmd), rx, sizeof(rx), &rx_len)) < 0)
+		return r;
+	if ((r = validity_check_status(rx, rx_len, &st)) < 0) {
+		VALIDITY_LOGE("Validity deleting record %u: status=0x%04x", dbid, st);
+		if (st == 0x04b6)
+			r = -EPERM;
+	}
+	return r;
 }
 
 /* ---- Open / Close ---- */
@@ -3024,6 +3111,12 @@ static inline int validity_open(struct validity *s)
 	s->fd = open(s->path, O_RDWR | O_CLOEXEC);
 	if (s->fd < 0)
 		return -VALIDITY_ERRNO;
+	if (validity_is_0092(s)) {
+		/* HP's reader keeps the firmware's or the last system's session and then refuses the clear-text start */
+		if (ioctl(s->fd, (int)VALIDITY_USB_RESET) < 0)
+			VALIDITY_LOGW("Validity USB reset before the start failed: %d", -VALIDITY_ERRNO);
+		usleep(1000 * 1000);
+	}
 	(void)ioctl(s->fd, (int)VALIDITY_USB_SETCONFIGURATION, &cfg);
 	if (ioctl(s->fd, (int)VALIDITY_USB_CLAIMINTERFACE, &iface) < 0) {
 		r = -VALIDITY_ERRNO;
@@ -3262,7 +3355,8 @@ static inline int validity_delete(struct validity *s, const char *uid)
 	if ((r = validity_db_lookup_user(s, stg_id, identity, &u)) < 0)
 		return r == -ENOENT ? VALIDITY_NORECORD : r;
 	for (size_t i = 0; i < u.finger_count; i++) {
-		if ((r = validity_db_del_record(s, u.finger_dbids[i])) < 0)
+		/* -EPERM: deleting the user below removes its fingers too */
+		if ((r = validity_db_del_record(s, u.finger_dbids[i])) < 0 && r != -EPERM)
 			return r;
 	}
 	if ((r = validity_db_del_record(s, u.dbid)) < 0)
@@ -3463,6 +3557,27 @@ out:
 	return result;
 }
 
+/* --replace-foreign: the finger (or, where the reader refuses that, its whole user) another OS saved, which hides our own print */
+static inline int validity_delete_foreign(struct validity *s, const struct validity_user_info *u, uint16_t subtype)
+{
+	int r = -ENOENT;
+
+	for (size_t i = 0; i < u->finger_count; i++) {
+		if (u->finger_subtypes[i] != subtype)
+			continue;
+		r = validity_db_del_record(s, u->finger_dbids[i]);
+		if (r == -EPERM) {
+			r = validity_db_del_record(s, u->dbid);
+			VALIDITY_LOGW("Validity: the reader refuses to delete one finger; deleted user %u with its %zu finger(s): %d (--replace-foreign)",
+				      u->dbid, u->finger_count, r);
+		} else {
+			VALIDITY_LOGW("Validity: deleted another system's finger 0x%02x of user %u: %d (--replace-foreign)", subtype, u->dbid, r);
+		}
+		break;
+	}
+	return r;
+}
+
 static inline int validity_identify(struct validity *s, const char *const *uids, int count,
 				    const struct validity_ev *ev, char *matched, int *fail)
 {
@@ -3496,7 +3611,7 @@ static inline int validity_identify(struct validity *s, const char *const *uids,
 	{
 		uint16_t dlen = val_le16(rx + 2);
 		size_t pos = 4;
-		uint32_t usrid = 0;
+		uint32_t usrid = 0, subtype = 0;
 		bool got_usr = false;
 
 		if (4 + (size_t)dlen != rx_len) {
@@ -3513,6 +3628,8 @@ static inline int validity_identify(struct validity *s, const char *const *uids,
 			if (k == 1 && l == 4) {
 				usrid = val_le32(rx + pos);
 				got_usr = true;
+			} else if (k == 3 && l == 2) {
+				subtype = val_le16(rx + pos);
 			}
 			pos += l;
 		}
@@ -3525,7 +3642,7 @@ static inline int validity_identify(struct validity *s, const char *const *uids,
 		validity_glow(s, false);
 		{
 			struct validity_user_info u;
-			char name[FP_NAME_MAX + 1];
+			char name[FP_NAME_MAX + 1] = "";
 
 			if ((r = validity_db_get_user(s, (uint16_t)usrid, &u)) < 0)
 				return r;
@@ -3539,7 +3656,9 @@ static inline int validity_identify(struct validity *s, const char *const *uids,
 				}
 			}
 			VALIDITY_LOGI("Validity identify: matched dbid %u (%s), not one of this user's",
-				      (unsigned int)usrid, name[0] ? name : "non-gbOS");
+				      (unsigned int)usrid, name[0] ? name : "another system");
+			if (!name[0] && s->replace_foreign)
+				(void)validity_delete_foreign(s, &u, (uint16_t)subtype);
 			return VALIDITY_NOMATCH;
 		}
 	}

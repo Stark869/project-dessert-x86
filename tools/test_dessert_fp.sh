@@ -150,6 +150,10 @@ printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_f
   && [ "$(cat "$W/dev/dessert-fp-dmi" 2>/dev/null)" = "$(printf '20HD000000\nPF0TEST1')" ] \
   && [ "$(stat -c %a "$W/dev/dessert-fp-dmi")" = 400 ] \
   && ok "Validity 138a:0097 starts the HAL with its DMI file (0400)" || bad "Validity selection or DMI file"
+printf '0092\n' > "$W/usb/1-1/idProduct"; rm -f "$W/dev/dessert-fp-dmi"
+RC=$(DESSERT_DMI="$W/dmi" DESSERT_DEV="$W/dev"; export DESSERT_DMI DESSERT_DEV; run_service 1)
+printf '%s\n' "$RC" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp ' && [ -s "$W/dev/dessert-fp-dmi" ] \
+  && ok "Validity 138a:0092 (HP) starts the HAL with its DMI file" || bad "Validity 0092 selection"
 grep -q '"/dev/dessert-fp-dmi"' "$ROOT/fingerprint/validity.h" && ok "HAL reads the same DMI file" || bad "DMI file path differs"
 
 # Goodix 27c6:533c (XPS 13 9310) runs dessert_fp_533c, only when it is on the stick
