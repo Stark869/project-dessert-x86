@@ -2554,6 +2554,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Lesson:* our byte-exact vector for this scan was made from the reference, so it agreed with the reference's untested branch.
   - *Next report, look for* in `fingerprint.txt` after a lock: `authenticate starting`, then `Validity identify: finger detected` (new), then `matched` or
     `not recognized`. Only the first = the reader still sees no finger; none of them = Android never asked.
+- 2026-12-19 **Update 202612191519 published: fingerprint progress bar and retry pause (PR #104), unlock finger detect on HP `138a:0092` (PR #105), webcam as front camera,
+  FocalTech `2808:6553` and optional Berberis (PR #103). None of it on a laptop yet.** Set 4dd167ea…, commit 337baa1. Against 202612191422 only `dessert_fp`,
+  `dessert_fp_syna`, `hook.sh` and `dessert.cfg.default` changed. Delta 3.4 MB, covers 202612181942 and later. Wanted from the Elite x2 1012 G2: a lock, a touch, then a report.
 - 2026-12-19 **Cronet's BoringSSL (`libcrypto_httpengine.so` in the tethering APEX) replaced by our own build, so downloads stop running on the instruction emulator.
   QEMU only: not tried on a laptop, not published.** Port of upstream's d5b9878b (ports study 2026-12-19, item 2). Upstream measured about 59 million
   emulated VAES/VPCLMULQDQ instructions in two minutes on an i5-8365U's first boot (laptop frozen, fan at full speed). It matters on every CPU without VAES.
