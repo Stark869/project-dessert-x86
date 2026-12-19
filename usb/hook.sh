@@ -1541,7 +1541,7 @@ dessert_touchpads() {
 }
 
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
-# FocalTech 2808:a99a (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
+# FocalTech 2808:a99a and 2808:6553 (Galaxy Book4) (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
 # Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
 # runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher).
 # USBDEVS is for regression tests.
@@ -1549,7 +1549,7 @@ dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
     _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
     case "$_gfp" in
-      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|06cb:00c4|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|2808:6553|06cb:00c4|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
     esac
   done
 }
@@ -1898,7 +1898,7 @@ on property:sys.boot_completed=1
         fi
         log "hook: fingerprint: starting $FPBIN for $FPDEV${FPARGS:+ ($FPARGS)}"
       else
-        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a, Synaptics 06cb:00c4, Goodix 533c, Validity 9x); CrosFP left as-is"
+        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a/6553, Synaptics 06cb:00c4, Goodix 533c, Validity 9x); CrosFP left as-is"
       fi
     else
       log "hook: fingerprint: $FPBIN binary missing; CrosFP left as-is"
@@ -2807,6 +2807,58 @@ dessert_libnb_stage() {
   log "hook: native bridge: libnb.so $(sha256sum "$G/libnb.so" | cut -c1-12) staged in /system_ext/lib64 (logcat tag libnb shows the 7 patch checks)"
   return 0
 }
+# Optional: another Berberis. dessert/berberis17.tar.gz (the user's own copy of the files from Google's Android 17 emulator image; they are
+# Google's, so never in this repo or an update; layout in docs/arm-translation.md) replaces the image's one while Berberis is the bridge.
+# From gbOS86 PR #172 (fixed ARM64 game crashes on an ASUS ExpertBook P1403CVA; not tried by us). All or nothing: an incomplete bundle or a
+# failed mount leaves the image's Berberis. $1 = /new. The tmpfs is under /dev for the same reason as libnb's.
+#
+# $1 = cpuinfo template, $2 = /sys/.../cpu/present ("0-3,6"). Prints the first CPU's block once per CPU of this machine.
+dessert_berberis_cpuinfo() {
+  awk -v list="$(cat "$2" 2>/dev/null)" '
+    /^processor[ \t]*:/ { if (seen++) exit; next }
+    seen && NF { body = body $0 "\n" }
+    END {
+      if (body == "" || list !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) exit 1
+      n = split(list, r, ",")
+      for (i = 1; i <= n; i++) { m = split(r[i], e, "-"); for (c = e[1] + 0; c <= e[m] + 0; c++) printf "processor\t: %d\n%s\n", c, body }
+    }' "$1"
+}
+dessert_berberis_stage() {
+  _bb_tar=${G:-/dessert}/berberis17.tar.gz
+  [ -s "$_bb_tar" ] || return 1
+  _bb_tmp=${BERBERIS_TMP:-/dev/.dessert-berberis}; _bb_done=
+  _bb_no() {
+    for _bb_m in $_bb_done; do umount "$_bb_m" 2>/dev/null; done
+    log "hook: native bridge: berberis17.tar.gz NOT used ($1), the image's own Berberis stays"; return 1
+  }
+  if ! { mkdir -p "$_bb_tmp" && mount -t tmpfs -o size=768m,mode=0755 tmpfs "$_bb_tmp"; }; then _bb_no "cannot make $_bb_tmp"; return 1; fi
+  _bb_done=$_bb_tmp
+  tar -xzf "$_bb_tar" -C "$_bb_tmp" 2>/dev/null || { _bb_no "cannot unpack it"; return 1; }
+  _bb_run=ndk_translation_program_runner_binfmt_misc_arm64
+  for _bb_f in lib64/libndk_translation.so lib64/libberberis_exec_region.so lib64_arm64/libc.so bin_arm64/app_process64 bin_arm64/linker64 bin/$_bb_run etc/cpuinfo.arm64.txt; do
+    [ -f "$_bb_tmp/$_bb_f" ] && [ ! -L "$_bb_tmp/$_bb_f" ] && [ -s "$_bb_tmp/$_bb_f" ] || { _bb_no "$_bb_f is missing in it"; return 1; }
+  done
+  for _bb_f in lib64/libndk_translation.so lib64/libberberis_exec_region.so lib64/berberis/arm64 bin/$_bb_run etc/berberis/cpuinfo.arm64.txt build.prop; do
+    [ -e "$1/system/$_bb_f" ] || { _bb_no "this Google build has no /system/$_bb_f"; return 1; }
+  done
+  # /system/bin gets a read-only overlay: the program runner, berberis/arm64/ and arm64/ (which the image does not have)
+  _bb_bin=$_bb_tmp/system_bin
+  if ! { mkdir -p "$_bb_bin/berberis/arm64" "$_bb_bin/arm64" &&
+         cp "$_bb_tmp/bin_arm64/app_process64" "$_bb_tmp/bin_arm64/linker64" "$_bb_bin/berberis/arm64/" &&
+         cp "$_bb_tmp/bin_arm64/app_process64" "$_bb_tmp/bin_arm64/linker64" "$_bb_bin/arm64/" && cp "$_bb_tmp/bin/$_bb_run" "$_bb_bin/" &&
+         chmod -R a+rX,go-w "$_bb_tmp/lib64" "$_bb_tmp/lib64_arm64" "$_bb_bin" && chmod 0755 "$_bb_bin/$_bb_run" "$_bb_bin"/arm64/* "$_bb_bin"/berberis/arm64/* &&
+         dessert_berberis_cpuinfo "$_bb_tmp/etc/cpuinfo.arm64.txt" "${SYSFS:-/sys}/devices/system/cpu/present" > "$_bb_tmp/cpuinfo" &&
+         { cat "$1/system/build.prop" && printf '\nro.berberis.flags=accurate-sigsegv\nberberis.mode=heavy-optimize\n'; } > "$_bb_tmp/build.prop" &&
+         chmod 0644 "$_bb_tmp/cpuinfo" "$_bb_tmp/build.prop"; }; then _bb_no "cannot prepare its files"; return 1; fi
+  for _bb_f in lib64/libndk_translation.so:lib64/libndk_translation.so lib64/libberberis_exec_region.so:lib64/libberberis_exec_region.so \
+               lib64_arm64:lib64/berberis/arm64 cpuinfo:etc/berberis/cpuinfo.arm64.txt build.prop:build.prop; do
+    mount --bind "$_bb_tmp/${_bb_f%%:*}" "$1/system/${_bb_f#*:}" || { _bb_no "cannot mount ${_bb_f#*:}"; return 1; }
+    _bb_done="$1/system/${_bb_f#*:} $_bb_done"
+  done
+  mount -t overlay overlay -o "lowerdir=$_bb_bin:$1/system/bin" "$1/system/bin" || { _bb_no "overlay on /system/bin failed"; return 1; }
+  log "hook: native bridge: Berberis from dessert/berberis17.tar.gz $(sha256sum "$_bb_tar" | cut -c1-12) in place ($(grep -c '^processor' "$_bb_tmp/cpuinfo") CPUs)"
+  return 0
+}
 # $1 = root of the mounted Android partitions (/new). Rewrites ro.dalvik.vm.native.bridge in the prop files that name another
 # bridge (bind-mounted copies; the erofs images are untouched).
 dessert_native_bridge_apply() {
@@ -2817,6 +2869,7 @@ dessert_native_bridge_apply() {
     return 1
   fi
   [ "$_nb_lib" = libhoudini.so ] && dessert_libnb_stage "$1" && _nb_lib=libnb.so
+  [ "$_nb_lib" = libndk_translation.so ] && dessert_berberis_stage "$1"
   _nb_i=0
   for _nb_f in "$1/system/build.prop" "$1/system/etc/prop.default" "$1/system_ext/etc/build.prop" "$1/product/etc/build.prop" "$1/vendor/default.prop" "$1/vendor/build.prop" "$1/odm/etc/build.prop"; do
     [ -f "$_nb_f" ] && grep -Eq '^ro\.dalvik\.vm\.native\.bridge=(libhoudini|libndk_translation|libnb)\.so$' "$_nb_f" 2>/dev/null || continue
@@ -2887,6 +2940,105 @@ if [ "$GPU_SW" = 1 ] && [ -f /new/vendor/etc/camera/internal_usb_camera_info.txt
     && mount --bind /tmp/internal_usb_camera_info.txtpb /new/vendor/etc/camera/internal_usb_camera_info.txtpb \
     && log "hook: USB camera: disabled VA-API hardware JPEG decoder (non-Intel GPU)"
 fi
+# --- built-in webcam as front camera (tested by tools/test_webcam_front.sh) ---
+# Google's USB camera HAL takes facing and lens data from internal_usb_camera_info.txtpb by USB id. It lists the 10 webcams of Google's own
+# laptops; every other webcam becomes LENS_FACING_EXTERNAL (read from the HAL's code, build 17068098), and apps that ask for a front camera
+# find none. So add an entry for this laptop's built-in webcam (idea: kesali/googlebook-os-builder, MSI Modern 15 B7M; our own code).
+# The HAL allows one camera per facing (a second one is refused, whichever comes first stays) and uses only MJPG and YUYV, so nothing is
+# added when a listed webcam or one of our camera bridges is the front camera already, or when it is not clear which camera that is.
+# WEBCAM_FRONT=0 in dessert.cfg skips it. SYSFS= is for the test.
+#
+# $1 = a USB device's sysfs folder. Prints "WIDTH HEIGHT FUNCTIONS": the largest MJPG/YUYV frame, and how many of its cameras (a Windows
+# Hello module has colour and infrared under one USB id) offer MJPG or YUYV.
+dessert_uvc_frames() {
+  od -An -v -tu1 "$1/descriptors" 2>/dev/null | awk '
+    { for (i = 1; i <= NF; i++) b[n++] = $i + 0 }
+    END {
+      for (o = 0; o + 2 < n && b[o] >= 3; o += b[o]) {
+        if (o + b[o] > n) break
+        if (b[o+1] == 4) { video = (b[o+5] == 14); stream = (video && b[o+6] == 2); if (video && b[o+6] == 1 && b[o+3] == 0) f++; ok = 0; continue }
+        if (b[o+1] != 36 || !stream) continue
+        if (b[o+2] == 6) ok = 1                                                                             # VS_FORMAT_MJPEG
+        else if (b[o+2] == 4) ok = (b[o+5] == 89 && b[o+6] == 85 && b[o+7] == 89 && b[o+8] == 50)            # VS_FORMAT_UNCOMPRESSED: YUY2
+        else if (b[o+2] == 16) ok = 0                                                                       # frame based (H.264)
+        else if ((b[o+2] == 5 || b[o+2] == 7) && ok) {
+          fw = b[o+5] + 256 * b[o+6]; fh = b[o+7] + 256 * b[o+8]; use[f] = 1
+          if (fw * fh > w * h) { w = fw; h = fh }
+        }
+      }
+      for (i in use) c++
+      print w + 0, h + 0, c + 0
+    }'
+}
+# $1 = Google's table. Prints "VID:PID WIDTH HEIGHT NAME" of the webcam to add, or "- REASON".
+dessert_webcam_pick() {
+  _wp_sys=${SYSFS:-/sys}; _wp_fixed=; _wp_maybe=; _wp_skip=
+  case "$(cat "$_wp_sys/class/dmi/id/product_name" 2>/dev/null)" in
+    "Latitude 7320 Detachable"|*Surface*) echo "- this model's front camera comes from a camera bridge"; return;;
+  esac
+  for _wp_d in "$_wp_sys"/bus/pci/devices/*; do
+    [ "$(cat "$_wp_d/vendor" 2>/dev/null):$(cat "$_wp_d/device" 2>/dev/null)" = 0x8086:0x9d32 ] && { echo "- this laptop's cameras come from the IPU3 camera bridge"; return; }
+  done
+  # no "fixed"/"removable" from the firmware (removable = unknown): only on a portable or all-in-one, and only on the laptop's own ports
+  case "$(cat "$_wp_sys/class/dmi/id/chassis_type" 2>/dev/null)" in 8|9|10|11|13|14|30|31|32) _wp_portable=1;; *) _wp_portable=0;; esac
+  for _wp_d in "$_wp_sys"/bus/usb/devices/*; do
+    cat "$_wp_d"/*:*/bInterfaceClass 2>/dev/null | grep -qi '^0e' || continue
+    _wp_id=$(cat "$_wp_d/idVendor" 2>/dev/null):$(cat "$_wp_d/idProduct" 2>/dev/null)
+    case "$_wp_id" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]:[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) continue;; esac
+    grep -q "^ *key: *\"$_wp_id\"" "$1" && { echo "- $_wp_id is in Google's table"; return; }
+    _wp_name=$(cat "$_wp_d/product" 2>/dev/null | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
+    case "$(cat "$_wp_d/removable" 2>/dev/null)" in
+      fixed) _wp_tier=fixed;;
+      removable) _wp_skip="$_wp_skip $_wp_id plugged in;"; continue;;
+      *) case "$_wp_portable${_wp_d##*/}" in 0*|*.*) _wp_skip="$_wp_skip $_wp_id not known to be built in;"; continue;; esac; _wp_tier=maybe;;
+    esac
+    set -- "$1" $(dessert_uvc_frames "$_wp_d")
+    # under 640x480: an infrared camera, or nothing the HAL can use
+    if [ "$2" -lt 640 ] || [ "$3" -lt 480 ]; then _wp_skip="$_wp_skip $_wp_id no usable picture ($2x$3);"; continue; fi
+    if [ "$4" -gt 1 ]; then _wp_skip="$_wp_skip $_wp_id has $4 cameras under one USB id;"; continue; fi
+    case "$_wp_name" in *[Rr]ear*|*REAR*|*[Ww]orld*) _wp_skip="$_wp_skip $_wp_id is a rear camera;"; continue;; esac
+    if [ $_wp_tier = fixed ]; then _wp_fixed="$_wp_fixed$_wp_id $2 $3 $_wp_name
+"; else _wp_maybe="$_wp_maybe$_wp_id $2 $3 $_wp_name
+"; fi
+  done
+  [ -n "$_wp_fixed" ] || _wp_fixed=$_wp_maybe
+  # infrared (Windows Hello) cameras with their own USB id are small: when any camera is 1280 wide or more, only those count
+  printf '%s' "$_wp_fixed" | awk -v skip="$_wp_skip" '
+    { line[NR] = $0; wide[NR] = ($2 >= 1280); w += wide[NR]; if (tolower($0) ~ /front/) { fr = $0; nf++ } }
+    END {
+      for (i = 1; i <= NR; i++) if (!w || wide[i]) { last = line[i]; c++; split(line[i], a, " "); ids = ids " " a[1] }
+      if (c == 1) print last
+      else if (c > 1 && nf == 1) print fr
+      else if (c > 1) print "- cannot tell which is the front camera:" ids
+      else print "- " (skip == "" ? "no built-in USB webcam" : "left as it is:" skip)
+    }'
+}
+# $1 = VID:PID, $2 $3 = largest frame, $4 = name. One table entry; the lens data is a typical laptop webcam (about 73 degrees wide).
+dessert_webcam_entry() {
+  awk -v id="$1" -v w="$2" -v h="$3" -v name="$4" 'BEGIN {
+    printf "camera_modules {\n  key: \"%s\" # Dessert: built-in webcam of this laptop (%s)\n  value {\n", id, name
+    printf "    lens_info {\n      available_focal_lengths: 1.83\n      minimum_focus_distance: 0.30\n      optimal_focus_distance: 0.5\n      available_apertures: 2.0\n    }\n"
+    printf "    sensor_info {\n      physical_size {\n        width: 2.7\n        height: %.4f\n      }\n", 2.7 * h / w
+    printf "      pixel_array_size {\n        width: %d\n        height: %d\n      }\n", w, h
+    printf "      active_array {\n        left: 0\n        top: 0\n        right: %d\n        bottom: %d\n      }\n    }\n", w, h
+    printf "    facing: FACING_FRONT\n  }\n}\n" }'
+}
+dessert_webcam_front() {
+  _wf_t=${NEWROOT:-/new}/vendor/etc/camera/internal_usb_camera_info.txtpb
+  [ "${WEBCAM_FRONT:-1}" = 0 ] && { log "hook: webcam: left to Google's table (WEBCAM_FRONT=0)"; return 0; }
+  [ -f "$_wf_t" ] || return 0
+  _wf_p=$(dessert_webcam_pick "$_wf_t")
+  case "$_wf_p" in "- "*|"") log "hook: webcam: nothing added to Google's table: ${_wf_p#- }"; return 0;; esac
+  _wf_c=${TMPDIR:-/tmp}/webcam_front.txtpb
+  set -- $_wf_p; _wf_id=$1; _wf_w=$2; _wf_h=$3; shift 3
+  if { cat "$_wf_t" && echo && dessert_webcam_entry "$_wf_id" "$_wf_w" "$_wf_h" "$*"; } > "$_wf_c" && chmod 0644 "$_wf_c" && mount --bind "$_wf_c" "$_wf_t"; then
+    log "hook: webcam: $_wf_id ($*, ${_wf_w}x$_wf_h) is the front camera now (it was not in Google's table)"
+  else
+    log "hook: webcam: $_wf_id ($*) NOT added to Google's table, Android will call it external"
+  fi
+}
+# --- end built-in webcam as front camera ---
+dessert_webcam_front
 # Vulkan stream manipulators (VcEffects, StreamAdapter, CropRotate) fail on non-Intel Vulkan
 # (RADV/SwiftShader reporting Vulkan 1.1) because vulkano requires Vulkan 1.2 or
 # khr_image_format_list for ext_image_drm_format_modifier, aborting camera open (-38).

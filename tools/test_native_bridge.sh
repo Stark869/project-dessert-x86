@@ -13,14 +13,15 @@ log() { echo "$*" >> "$T/log"; }
 # files into the target (what the merged directory would show). MOUNT_FAIL=overlay makes the overlay fail.
 mount() {
   case "$1 $2 ${3:-}" in
-    "--bind "*) cp "$2" "$3";;
+    "--bind "*) [ "${MOUNT_FAIL:-}" = bind ] && case "$3" in */cpuinfo.arm64.txt) return 1;; esac
+       if [ -d "$2" ]; then cp -r "$2/." "$3/"; else cp "$2" "$3"; fi; echo "bind $3" >> "$T/mounts";;
     "-t tmpfs "*) return 0;;
     "-t overlay "*) [ "${MOUNT_FAIL:-}" = overlay ] && return 1
-       _lo=$(echo "$5" | sed 's/^lowerdir=//; s/:.*//'); cp "$_lo"/* "$6"/; echo "overlay $6" >> "$T/mounts";;
+       _lo=$(echo "$5" | sed 's/^lowerdir=//; s/:.*//'); cp -r "$_lo"/. "$6"/; echo "overlay $6" >> "$T/mounts";;
     *) return 1;;
   esac
 }
-umount() { :; }
+umount() { echo "umount $1" >> "$T/mounts"; }
 G=$T/g; mkdir -p "$G"; LIBNB_TMP=$T/libnbtmp
 TMPDIR=$T/tmp; mkdir -p "$TMPDIR"
 . "$T/block.sh"
@@ -87,5 +88,46 @@ mk GenuineIntel libnb.so "$both"; dessert_native_bridge_apply "$T/new"
 check "a prop already naming libnb.so stays" '[ "$(prop)" = libnb.so ]'
 printf 'ro.dalvik.vm.native.bridge=0\n' > "$T/new/system/build.prop"; dessert_native_bridge_apply "$T/new"
 check "a bridge switched off (=0) is never switched on" '[ "$(prop)" = 0 ]'
+
+# dessert/berberis17.tar.gz (the user's own Berberis, docs/arm-translation.md)
+B=$T/bundle; mkdir -p "$B/lib64" "$B/lib64_arm64" "$B/bin_arm64" "$B/bin" "$B/etc"; RUN=ndk_translation_program_runner_binfmt_misc_arm64
+for f in lib64/libndk_translation.so lib64/libberberis_exec_region.so lib64_arm64/libc.so bin_arm64/app_process64 bin_arm64/linker64 bin/$RUN; do echo "NEW $f" > "$B/$f"; done
+printf 'processor\t: 0\nFeatures\t: fp asimd aes\nCPU part\t: 0x802\n\nprocessor\t: 1\nFeatures\t: fp asimd aes\nCPU part\t: 0x802\n' > "$B/etc/cpuinfo.arm64.txt"
+SYSFS=$T/bsys; mkdir -p "$SYSFS/devices/system/cpu"; echo 0-3,6-7 > "$SYSFS/devices/system/cpu/present"
+bmk() { # a Google image with its own Berberis; each case unpacks into its own folder
+  mk "$@"; BN=$((${BN:-0} + 1)); BERBERIS_TMP=$T/btmp$BN; NS=$T/new/system
+  mkdir -p "$NS/lib64/berberis/arm64" "$NS/bin/berberis/arm64" "$NS/etc/berberis"
+  for f in lib64/libndk_translation.so lib64/libberberis_exec_region.so lib64/berberis/arm64/libc.so bin/berberis/arm64/linker64 bin/$RUN etc/berberis/cpuinfo.arm64.txt bin/sh; do echo OLD > "$NS/$f"; done
+}
+old() { [ "$(cat "$NS/lib64/libndk_translation.so" "$NS/bin/$RUN" "$NS/lib64/berberis/arm64/libc.so" | sort -u)" = OLD ] && [ ! -e "$NS/bin/arm64" ] && ! grep -q berberis.flags "$NS/build.prop"; }
+bundle() { tar -czf "$G/berberis17.tar.gz" -C "$B" $(cd "$B" && find . -type f ! -path "./${1:-none}"); }   # $1 = file to leave out
+unset NATIVE_BRIDGE LIBNB MOUNT_FAIL
+bmk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
+check "no bundle: the image's Berberis, nothing about a bundle in the log" 'old && ! grep -q berberis17 "$T/log" && [ "$(prop)" = libndk_translation.so ]'
+bundle
+bmk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
+check "bundle: libraries, ARM64 libraries and program runner replaced" '[ "$(cat "$NS/lib64/libndk_translation.so")" = "NEW lib64/libndk_translation.so" ] && [ "$(cat "$NS/lib64/libberberis_exec_region.so")" = "NEW lib64/libberberis_exec_region.so" ] && [ "$(cat "$NS/lib64/berberis/arm64/libc.so")" = "NEW lib64_arm64/libc.so" ] && [ "$(cat "$NS/bin/$RUN")" = "NEW bin/$RUN" ]'
+check "bundle: /system/bin/arm64 added, the rest of /system/bin kept" '[ -x "$NS/bin/arm64/linker64" ] && [ -x "$NS/bin/berberis/arm64/app_process64" ] && [ "$(cat "$NS/bin/sh")" = OLD ]'
+check "bundle: settings in build.prop, bridge switched, other lines kept" 'grep -qx "ro.berberis.flags=accurate-sigsegv" "$NS/build.prop" && grep -qx "berberis.mode=heavy-optimize" "$NS/build.prop" && [ "$(prop)" = libndk_translation.so ] && grep -qx ro.bar=2 "$NS/build.prop"'
+check "bundle: cpuinfo lists this machine's CPUs (0-3,6-7)" '[ "$(sed -n "s/^processor.*: //p" "$NS/etc/berberis/cpuinfo.arm64.txt" | tr "\n" " ")" = "0 1 2 3 6 7 " ] && [ "$(grep -c "CPU part" "$NS/etc/berberis/cpuinfo.arm64.txt")" = 6 ]'
+check "bundle: logged" 'grep -q "Berberis from dessert/berberis17.tar.gz .* in place (6 CPUs)" "$T/log"'
+bmk GenuineIntel libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
+check "Houdini as the bridge: the bundle is not touched" 'old && ! grep -q berberis17 "$T/log"'
+for miss in lib64/libndk_translation.so lib64_arm64/libc.so bin_arm64/linker64 bin/$RUN etc/cpuinfo.arm64.txt; do
+  bundle "$miss"
+  bmk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
+  check "bundle without $miss: the image's Berberis, still switched" 'old && grep -q "NOT used ($miss is missing in it)" "$T/log" && [ "$(prop)" = libndk_translation.so ]'
+done
+echo junk > "$G/berberis17.tar.gz"
+bmk AuthenticAMD libhoudini.so "$both"; dessert_native_bridge_apply "$T/new"
+check "a broken file: the image's Berberis" 'old && grep -q "NOT used (cannot unpack it)" "$T/log"'
+bundle
+bmk AuthenticAMD libhoudini.so "$both"; echo "0-x; rm" > "$SYSFS/devices/system/cpu/present"; dessert_native_bridge_apply "$T/new"
+check "an odd CPU list: the image's Berberis" 'old && grep -q "NOT used (cannot prepare its files)" "$T/log"'; echo 0-3 > "$SYSFS/devices/system/cpu/present"
+bmk AuthenticAMD libhoudini.so "$both"; MOUNT_FAIL=bind; dessert_native_bridge_apply "$T/new"
+check "a mount fails half way: the earlier ones are undone, newest first" '[ "$(grep ^umount "$T/mounts" | sed "s|.*/||" | tr "\n" " ")" = "arm64 libberberis_exec_region.so libndk_translation.so btmp$BN " ] && grep -q "NOT used (cannot mount" "$T/log"'
+bmk AuthenticAMD libhoudini.so "$both"; MOUNT_FAIL=overlay; dessert_native_bridge_apply "$T/new"
+check "the overlay fails: everything is undone" '[ "$(grep -c ^umount "$T/mounts")" = 6 ] && grep -q "overlay on /system/bin failed" "$T/log"'; unset MOUNT_FAIL
+check "install.sh takes the bundle along" 'grep -q "berberis17.tar.gz\" \] && FILES" "$HERE/../usb/install.sh"'
 
 [ "$fails" = 0 ] && echo NATIVE_BRIDGE_TEST_PASS || { echo "$fails check(s) failed"; exit 1; }

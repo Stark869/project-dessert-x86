@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
-/* Host unit tests for the FocalTech MoC (2808:a99a) protocol and template mapping. */
+/* Host unit tests for the FocalTech MoC (2808:a99a, 2808:6553) protocol and template mapping. */
 #define _DEFAULT_SOURCE
 #include <assert.h>
 #include <errno.h>
@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#define FT_TID_MAP_PATH "focaltech_test_tids.bin"	/* in the current directory, removed at the end */
 #include "goodix.h"
 
 int main(void)
@@ -59,7 +60,13 @@ int main(void)
 	assert(ft_probe_descriptors(desc, sizeof(desc), &pid, &ep_in, &ep_out));
 	assert(pid == 0xa99a && ep_in == 0x81 && ep_out == 0x02);
 
+	desc[10] = 0x53;
+	desc[11] = 0x65;
+	assert(ft_probe_descriptors(desc, sizeof(desc), &pid, &ep_in, &ep_out));
+	assert(pid == 0x6553 && ep_in == 0x81 && ep_out == 0x02);
+
 	desc[10] = 0x99;
+	desc[11] = 0xa9;
 	assert(!ft_probe_descriptors(desc, sizeof(desc), &pid, &ep_in, &ep_out));
 
 	struct ft_enrolled_item items[FT_MAX_FINGERS];
@@ -83,6 +90,49 @@ int main(void)
 	assert(count == 2);
 	assert(strcmp(tmpls[0].uid, "WINHELLO-USER") == 0);
 	assert(strcmp(tmpls[1].uid, "DSRT-1234-u10-99") == 0);
+
+	/* 2808:6553 returns no names: ours come from the local file, another system's print stays unnamed */
+	unlink(FT_TID_MAP_PATH);
+	memset(items, 0, sizeof(items));
+	ft_map_tables(items, &uids, tmpls, &count);
+	ft_apply_local_map(tmpls, count);
+	assert(count == 2 && tmpls[0].uid_len == 0 && tmpls[1].uid_len == 0);
+	assert(ft_local_set(uids.uid[1], "DSRT-1234-u10-99", &uids));
+	ft_apply_local_map(tmpls, count);
+	assert(tmpls[0].uid_len == 0);
+	assert(strcmp(tmpls[1].uid, "DSRT-1234-u10-99") == 0 && tmpls[1].uid_len == 16);
+
+	/* a name from the sensor wins over the file */
+	memcpy(items[1].uid_prefix, uids.uid[1], 8);
+	memcpy(items[1].user_id, "DSRT-sensor", 11);
+	ft_map_tables(items, &uids, tmpls, &count);
+	ft_apply_local_map(tmpls, count);
+	assert(strcmp(tmpls[1].uid, "DSRT-sensor") == 0);
+
+	/* 25 prints enrolled and removed elsewhere: their names are dropped, the file never fills up */
+	memset(items, 0, sizeof(items));
+	for (int i = 0; i < 25; i++) {
+		uint8_t tid[FT_TID_LEN];
+
+		memset(tid, 0x10 + i, sizeof(tid));
+		assert(ft_local_set(tid, "DSRT-gone", &uids));
+	}
+	ft_map_tables(items, &uids, tmpls, &count);
+	ft_apply_local_map(tmpls, count);
+	assert(strcmp(tmpls[1].uid, "DSRT-1234-u10-99") == 0);
+
+	ft_local_del(uids.uid[1]);
+	ft_map_tables(items, &uids, tmpls, &count);
+	ft_apply_local_map(tmpls, count);
+	assert(tmpls[1].uid_len == 0);
+
+	/* a truncated file names nothing */
+	assert(ft_local_set(uids.uid[1], "DSRT-1234-u10-99", &uids));
+	assert(truncate(FT_TID_MAP_PATH, 100) == 0);
+	ft_apply_local_map(tmpls, count);
+	assert(tmpls[1].uid_len == 0);
+	unlink(FT_TID_MAP_PATH);
+	assert(!ft_local_set(uids.uid[1], "", &uids));
 
 	printf("FOCALTECH_UNIT_TEST_PASS\n");
 	return 0;

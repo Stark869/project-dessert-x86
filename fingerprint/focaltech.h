@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 /*
- * Blocking usbfs backend for FocalTech Match-on-Chip (2808:a99a) sensors.
+ * Blocking usbfs backend for FocalTech Match-on-Chip (2808:a99a, 2808:6553) sensors.
+ * 2808:6553 (Samsung Galaxy Book4; gbOS86 PR #171 by its owner) does not keep the names this HAL gives its prints, so
+ * the names are also kept in FT_TID_MAP_PATH, by the 32-byte id the sensor gives each print.
  * Protocol and command sequences are adapted from libfprint's focaltech_moc driver.
  * No mass-erase (0xac) command is implemented, and other systems' templates are never deleted.
  */
@@ -9,6 +11,10 @@
 
 #define FT_VID 0x2808
 #define FT_PID 0xa99a
+#define FT_PID_6553 0x6553
+#ifndef FT_TID_MAP_PATH
+#define FT_TID_MAP_PATH "/data/vendor/crosfp/dessert_fp/ft_tids.bin"
+#endif
 #define FT_MAX_FINGERS 10
 #define FT_UID_PREFIX_LEN 8
 #define FT_USER_ID_LEN 64
@@ -19,6 +25,18 @@
 #define FT_CODE_OK 0x04
 #define FT_CODE_DATA_FULL 0x05
 #define FT_CODE_EMPTY 0x09
+
+static inline bool ft_pid_supported(uint16_t pid)
+{
+	return pid == FT_PID || pid == FT_PID_6553;
+}
+
+/* one record of FT_TID_MAP_PATH */
+struct ft_local_entry {
+	uint8_t used;
+	uint8_t tid[FT_TID_LEN];
+	char uid[FT_USER_ID_LEN + 1];
+};
 
 struct ft_enrolled_item {
 	uint8_t uid_prefix[FT_UID_PREFIX_LEN];
@@ -86,12 +104,14 @@ static inline bool ft_probe_descriptors(const uint8_t *buf, size_t n, uint16_t *
 {
 	size_t off;
 	uint8_t in_ep = 0, out_ep = 0;
+	uint16_t dev_pid;
 
 	if (n < 18 || buf[0] < 18 || buf[1] != 1)
 		return false;
 	if ((uint16_t)(buf[8] | ((uint16_t)buf[9] << 8)) != FT_VID)
 		return false;
-	if ((uint16_t)(buf[10] | ((uint16_t)buf[11] << 8)) != FT_PID)
+	dev_pid = (uint16_t)(buf[10] | ((uint16_t)buf[11] << 8));
+	if (!ft_pid_supported(dev_pid))
 		return false;
 
 	off = buf[0];
@@ -111,7 +131,7 @@ static inline bool ft_probe_descriptors(const uint8_t *buf, size_t n, uint16_t *
 		}
 		off += dlen;
 	}
-	*pid = FT_PID;
+	*pid = dev_pid;
 	*ep_in = in_ep ? in_ep : 0x81;
 	*ep_out = out_ep ? out_ep : 0x01;
 	return true;
@@ -246,8 +266,8 @@ static inline int ft_open(struct goodix *s)
 	if ((r = ft_release_finger(s)) < 0)
 		goto fail;
 
-	GOODIX_LOGI("FocalTech 2808:a99a ready (ep_in=0x%02x ep_out=0x%02x stages=%u)",
-		    s->ft_ep_in, s->ft_ep_out, (unsigned int)s->ft_enroll_stages);
+	GOODIX_LOGI("FocalTech 2808:%04x ready (ep_in=0x%02x ep_out=0x%02x stages=%u)",
+		    (unsigned int)s->pid, s->ft_ep_in, s->ft_ep_out, (unsigned int)s->ft_enroll_stages);
 	return 0;
 fail:
 	goodix_close(s);
@@ -358,6 +378,102 @@ static inline void ft_map_tables(const struct ft_enrolled_item *items, const str
 	*count = n;
 }
 
+static inline void ft_local_load(struct ft_local_entry *entries)
+{
+	const size_t total = sizeof(*entries) * FT_MAX_FINGERS;
+	long n;
+	int fd;
+
+	memset(entries, 0, total);
+	fd = open(FT_TID_MAP_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return;
+	n = read(fd, entries, total);
+	close(fd);
+	if (n != (long)total)
+		memset(entries, 0, total);
+	for (int i = 0; i < FT_MAX_FINGERS; i++)
+		entries[i].uid[FT_USER_ID_LEN] = 0;
+}
+
+static inline bool ft_local_save(const struct ft_local_entry *entries)
+{
+	const size_t total = sizeof(*entries) * FT_MAX_FINGERS;
+	bool ok;
+	int fd = open(FT_TID_MAP_PATH ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+
+	if (fd < 0)
+		return false;
+	ok = write(fd, entries, total) == (long)total && fsync(fd) == 0;
+	close(fd);
+	return ok && rename(FT_TID_MAP_PATH ".tmp", FT_TID_MAP_PATH) == 0;
+}
+
+/* Remember a new print's name. Names of prints the sensor no longer lists (*active, read before the enrollment) go. */
+static inline bool ft_local_set(const uint8_t *tid, const char *uid, const struct ft_uid_list *active)
+{
+	struct ft_local_entry entries[FT_MAX_FINGERS];
+	const size_t ulen = strlen(uid);
+	int slot = -1;
+
+	if (ulen == 0 || ulen > FT_USER_ID_LEN)
+		return false;
+	ft_local_load(entries);
+	for (int i = 0; i < FT_MAX_FINGERS; i++) {
+		bool listed = false;
+
+		for (int j = 0; j < FT_MAX_FINGERS && entries[i].used && !listed; j++)
+			listed = active->actived[j] && memcmp(active->uid[j], entries[i].tid, FT_TID_LEN) == 0;
+		if (!listed || memcmp(entries[i].tid, tid, FT_TID_LEN) == 0)
+			memset(&entries[i], 0, sizeof(entries[i]));
+		if (!entries[i].used && slot < 0)
+			slot = i;
+	}
+	if (slot < 0)
+		return false;
+	entries[slot].used = 1;
+	memcpy(entries[slot].tid, tid, FT_TID_LEN);
+	memcpy(entries[slot].uid, uid, ulen);
+	return ft_local_save(entries);
+}
+
+static inline void ft_local_del(const uint8_t *tid)
+{
+	struct ft_local_entry entries[FT_MAX_FINGERS];
+	bool changed = false;
+
+	ft_local_load(entries);
+	for (int i = 0; i < FT_MAX_FINGERS; i++) {
+		if (entries[i].used && memcmp(entries[i].tid, tid, FT_TID_LEN) == 0) {
+			memset(&entries[i], 0, sizeof(entries[i]));
+			changed = true;
+		}
+	}
+	if (changed && !ft_local_save(entries))
+		GOODIX_LOGW("FocalTech: cannot update %s", FT_TID_MAP_PATH);
+}
+
+/* Prints the sensor lists without a name get the one kept here. A name the sensor has always wins; another system's
+ * print is in neither place and stays unnamed, so it never unlocks and is never deleted. */
+static inline void ft_apply_local_map(struct goodix_template *templates, size_t count)
+{
+	struct ft_local_entry entries[FT_MAX_FINGERS];
+
+	ft_local_load(entries);
+	for (size_t i = 0; i < count; i++) {
+		for (int j = 0; j < FT_MAX_FINGERS && templates[i].uid_len == 0; j++) {
+			const size_t ulen = strlen(entries[j].uid);
+
+			if (!entries[j].used || ulen == 0 || ulen > GOODIX_MAX_UID ||
+			    memcmp(entries[j].tid, templates[i].tid, FT_TID_LEN) != 0)
+				continue;
+			memcpy(templates[i].uid, entries[j].uid, ulen);
+			templates[i].uid[ulen] = 0;
+			templates[i].uid_len = ulen;
+		}
+	}
+}
+
 static inline int ft_list_templates(struct goodix *s, struct goodix_template *templates,
 				    size_t *count, int *fail)
 {
@@ -368,6 +484,7 @@ static inline int ft_list_templates(struct goodix *s, struct goodix_template *te
 	if (r != GOODIX_OK)
 		return r;
 	ft_map_tables(items, &uids, templates, count);
+	ft_apply_local_map(templates, *count);
 	return GOODIX_OK;
 }
 
@@ -551,6 +668,8 @@ static inline int ft_enroll(struct goodix *s, const char *uid, const struct good
 		*fail = code;
 		return GOODIX_FAILED;
 	}
+	if (!ft_local_set(new_uid, uid, &uids))
+		GOODIX_LOGW("FocalTech: cannot save the new print's name in %s (2808:6553 will not know it)", FT_TID_MAP_PATH);
 	return GOODIX_OK;
 }
 
@@ -607,6 +726,8 @@ static inline int ft_delete_template(struct goodix *s, const struct goodix_templ
 		*fail = code;
 		return GOODIX_FAILED;
 	}
+
+	ft_local_del(t->tid);
 
 	if ((r = ft_list_templates(s, after, &nafter, fail)) != GOODIX_OK)
 		return r;

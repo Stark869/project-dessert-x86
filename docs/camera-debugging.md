@@ -41,8 +41,22 @@ restart; the tracer's offsets are for kernel #61). Not possible: `dev_dbg` messa
 ## Google's webcam table
 
 `/vendor/etc/camera/internal_usb_camera_info.txtpb` (build CL3B.260622.301.R2) lists 10 USB ids, all FACING_FRONT: 0408:4052, 0408:406a,
-30c9:00fa, 30c9:013f, 04f2:b84b, 04f2:b890, 04f2:b842, 3277:0099, 5986:11ae, 174f:11b7. A webcam that is not there is reported
-as external (kesali/googlebook-os-builder found this on an MSI Modern 15 B7M, 30c9:0042; not confirmed by us on hardware).
+30c9:00fa, 30c9:013f, 04f2:b84b, 04f2:b890, 04f2:b842, 3277:0099, 5986:11ae, 174f:11b7. A webcam that is not there is external: that is the
+only test in the HAL's code (kesali/googlebook-os-builder found it on an MSI Modern 15 B7M, 30c9:0042). Two cameras with the same facing: the
+first one stays, the second is refused with a warning. The HAL uses only MJPG and YUYV.
+
+Since 2026-12-19 `hook.sh` (`dessert_webcam_front`, `WEBCAM_FRONT=1`) adds the laptop's own webcam as the front camera. `stage0-dmesg.txt` says what it did:
+
+| `hook: webcam:` | meaning |
+|---|---|
+| `... is the front camera now` | added |
+| `... is in Google's table` | nothing to do |
+| `... has 2 cameras under one USB id` | colour and infrared share an id and the HAL could take the infrared one: left external |
+| `cannot tell which is the front camera: ...` | two candidates: left external |
+| `... plugged in`, `... not known to be built in` | not the laptop's own |
+| `... no usable picture` | only an infrared camera, or no MJPG/YUYV |
+
+Not tried on a laptop yet. The lens data is a typical webcam's, not measured.
 
 ## Tests
 
