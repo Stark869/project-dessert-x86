@@ -83,7 +83,9 @@ check "errors: only the newest 3 boots are scanned" "mkdir -p '$L/boot-3' && ech
 # the report a sent error carries holds that error's boot: --last N = the newest boot to include
 RP() { SU_PI=$T/rp SU_DMESG=true "$BB" sh "$ROOT/usb/sysupdate.sh" report "$G" "$T/ro" --desc "$T/desc" --id-file "$T/rid" "$@"; }
 mkdir -p "$T/rp" "$T/ro"; echo 'Automatic error report' > "$T/desc"
+printf 'P6\n1 1\n255\nabc' > "$L/boot-5/rear-1x1.ppm"
 check "report: --last 5 takes boots 4 and 5, not the newest" "RP --last 5 > '$T/rp1' 2>&1 && mkdir -p '$T/rx' && tar -C '$T/rx' -xzf '$T/ro'/*.tar.gz && [ -d \$(echo '$T/rx'/dessert86-report-*)/logs/boot-5 ] && [ -d \$(echo '$T/rx'/dessert86-report-*)/logs/boot-4 ] && [ ! -e \$(echo '$T/rx'/dessert86-report-*)/logs/boot-6 ] && grep -q 'boots: \[boot-5 (previous), boot-4 (previous)\]' '$T/rx'/dessert86-report-*/REPORT.md"
+check "report: an automatic error report (--last) carries no camera picture" "[ -z \"\$(find '$T/rx' -name '*.ppm')\" ] && grep -q '^pictures_left_out: boot-5/rear-1x1.ppm' '$T/rx'/dessert86-report-*/REPORT.md"
 check "report: the request takes last N" "grep -q \"s/^last \" '$ROOT/usb/sysupdate.sh' && grep -q -- '--last \"\$_rlast\"' '$ROOT/usb/sysupdate.sh'"
 check "errors: no stderr noise" "[ ! -s '$T/all.err' ] && [ ! -s '$T/init.err' ]"
 check "errors: REPORT_URL=off and no dessert.cfg" "printf 'REPORT_URL=off\r\n' > '$G/dessert.cfg' && ER --init | grep -qx 'report_url=off' && rm '$G/dessert.cfg' && ER --init | grep -qx 'report_url='"

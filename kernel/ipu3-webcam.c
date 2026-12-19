@@ -1119,19 +1119,19 @@ static void loopback_size(int fd, int *w, int *h) {
 	}
 }
 
+/* Half size (each pixel the mean of 2x2): a 1080p picture is 1.5 MB, small enough for a bug report to carry it whole. */
 static void write_ppm(const char *path, const uint8_t *yuyv, int w, int h) {
 	FILE *f = fopen(path, "wb");
 	if (!f) return;
-	fprintf(f, "P6\n%d %d\n255\n", w, h);
-	for (int i = 0; i < w * h; i += 2) {
-		const uint8_t *p = yuyv + i * 2;
-		for (int k = 0; k < 2; k++) {
-			int Y = p[k * 2], U = p[1] - 128, V = p[3] - 128;
+	fprintf(f, "P6\n%d %d\n255\n", w / 2, h / 2);
+	for (int y = 0; y + 1 < h; y += 2)
+		for (int x = 0; x + 1 < w; x += 2) {
+			const uint8_t *p = yuyv + ((size_t)y * w + x) * 2, *q = p + w * 2;
+			int Y = (p[0] + p[2] + q[0] + q[2] + 2) >> 2, U = ((p[1] + q[1] + 1) >> 1) - 128, V = ((p[3] + q[3] + 1) >> 1) - 128;
 			int r = Y + ((359 * V) >> 8), g = Y - ((88 * U + 183 * V) >> 8), b = Y + ((454 * U) >> 8);
 			uint8_t px[3] = { r < 0 ? 0 : r > 255 ? 255 : r, g < 0 ? 0 : g > 255 ? 255 : g, b < 0 ? 0 : b > 255 ? 255 : b };
 			fwrite(px, 1, 3, f);
 		}
-	}
 	fclose(f);
 }
 
@@ -1407,7 +1407,7 @@ static int run(void) {
 		/* one frame early and one after about 30 s, with the values it was made with, to judge colour from a report */
 		if (opt.debug_dir && snap_done < 2 && session_frames == (snap_done ? 900 : 90)) {
 			char path[256];
-			snprintf(path, sizeof(path), "%s/%s-%dx%d%s.ppm", opt.debug_dir, opt.name, map_w, map_h, snap_done ? "-late" : "");
+			snprintf(path, sizeof(path), "%s/%s-%dx%d%s.ppm", opt.debug_dir, opt.name, map_w / 2, map_h / 2, snap_done ? "-late" : "");
 			write_ppm(path, frame, map_w, map_h);
 			snap_done++;
 			LOG("snapshot %s: mean R/G/B %.0f/%.0f/%.0f sw %.2f wb %.3f/%.3f", path, st.mean[0], st.mean[1], st.mean[2],
@@ -1624,6 +1624,20 @@ static int selftest(void) {
 			printf("FAIL sharpen: flat %d/%d edge dark %d/%d light %d/%d\n", flat0, flat1, dark0, dark1, lite0, lite1); fails++;
 		}
 		free(o0); free(o1); free(p.raw); free(p.map_x); free(p.map_y); free(p.yplane); free(p.prev);
+	}
+	{	/* the report picture: half size, 2x2 mean, grey stays grey */
+		char pp[64], hd[16] = "";
+		uint8_t in[8 * 4 * 2], px[4 * 2 * 3] = { 0 };
+		snprintf(pp, sizeof(pp), "/tmp/ipu3-webcam-test-%d.ppm", (int)getpid());
+		for (int i = 0; i < 8 * 4; i++) { in[i * 2] = (i & 1) ? 110 : 90; in[i * 2 + 1] = 128; }
+		write_ppm(pp, in, 8, 4);
+		FILE *f = fopen(pp, "rb");
+		size_t hn = f ? fread(hd, 1, 11, f) : 0, n = f ? fread(px, 1, sizeof(px), f) : 0;
+		int end = f ? fgetc(f) : 0, bad = hn != 11 || memcmp(hd, "P6\n4 2\n255\n", 11) || n != sizeof(px) || end != EOF;
+		for (size_t i = 0; i < sizeof(px); i++) bad |= px[i] != 100;
+		if (f) fclose(f);
+		unlink(pp);
+		if (bad) { printf("FAIL picture: header %zu, data %zu, first %d\n", hn, n, px[0]); fails++; }
 	}
 	{
 		char lp[64];

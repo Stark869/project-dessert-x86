@@ -620,6 +620,11 @@ printf 'model name\t: Test CPU\nMemTotal:       16000000 kB\n' > "$RG/logs/boot-
 printf 'I wifi: SSID: "Casa Silva" BSSID: 12:34:56:78:9a:bc\nI acct: Account {name=jane.doe@gmail.com, type=com.google}\nE AndroidRuntime: FATAL EXCEPTION: main\nI x: ro.serialno]: [SN0001] mail joe@example.pt resource-cache@com.android.systemui\n' > "$RG/logs/boot-9/logcat.txt"
 printf 'old boot 12:34:56:78:9a:bc\n' > "$RG/logs/boot-8/kmsg.log"; printf 'oldest\n' > "$RG/logs/boot-7/kmsg.log"
 printf 'the screen goes black after resume\n' > "$T/rg/desc"
+# a camera test picture (ipu3-webcam): every byte value, NULs included; one over the size limit; a text file that is only named .ppm
+{ printf 'P6\n16 16\n255\n'; _o=$(awk 'BEGIN { for (i = 0; i < 768; i++) printf "%c%03o", 92, i % 256 }'); printf "$_o"; } > "$RG/logs/boot-9/rear-16x16.ppm"
+{ printf 'P6\n1920 1080\n255\n'; head -c 6220800 /dev/zero; } > "$RG/logs/boot-9/front-1920x1080.ppm"
+printf 'not a picture 12:34:56:78:9a:bc\n' > "$RG/logs/boot-9/fake.ppm"
+printf 'D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<\nF DEBUG   : pid: 1, tid: 1, name: x  >>> /system/bin/x <<<\n' > "$RG/logs/boot-9/logcat.txt.01"
 RP() { SYSUPDATE_TEST=1 SU_PI=$T/rg SU_DMESG=true "$BB" sh "$ROOT/usb/sysupdate.sh" report "$RG" "$RO" --desc "$T/rg/desc" --id-file "$T/rg/rid" "$@"; }
 check "report: packs dessert86-report-<id>-<time>.tar.gz and says file/id" "RP > '$T/rg/r1' && grep -qE '^file=dessert86-report-[0-9a-f]{8}-[0-9]{12}\.tar\.gz$' '$T/rg/r1' && grep -qE '^id=dessert86-[0-9a-f]{8}$' '$T/rg/r1' && [ -f \"$RO/\$(sed -n 's/^file=//p' '$T/rg/r1')\" ]"
 rm -rf "$T/rg/x"; mkdir -p "$T/rg/x"; tar -C "$T/rg/x" -xzf "$RO"/*.tar.gz; RX=$(ls -d "$T/rg/x"/dessert86-report-*)
@@ -628,6 +633,10 @@ check "report: the user's words, model, kernel and signals in REPORT.md" "grep -
 check "report: no serial, MAC, Wi-Fi name, account or e-mail left" "! grep -rqE 'STICKSERIAL1|12:34:56:78:9a:bc|Casa Silva|jane.doe|SN0001|joe@example.pt' '$RX'"
 check "report: package-style names with @ are kept (not e-mails)" "grep -q 'resource-cache@com.android.systemui' '$RX/logs/boot-9/logcat.txt'"
 check "report: one value is one token in every file (MAC in kmsg and logcat of two boots)" "_t=\$(grep -o 'MAC-[0-9]*' '$RX/logs/boot-9/kmsg.log'); [ -n \"\$_t\" ] && grep -q \"BSSID: \$_t\" '$RX/logs/boot-9/logcat.txt' && grep -q \"old boot \$_t\" '$RX/logs/boot-8/kmsg.log'"
+check "report: the test picture is 781 bytes and arrives byte for byte" "[ \$(wc -c < '$RG/logs/boot-9/rear-16x16.ppm') = 781 ] && cmp '$RG/logs/boot-9/rear-16x16.ppm' '$RX/logs/boot-9/rear-16x16.ppm'"
+check "report: a picture over the size limit is left out and listed" "[ ! -e '$RX/logs/boot-9/front-1920x1080.ppm' ] && grep -q '^pictures_left_out: boot-9/front-1920x1080.ppm' '$RX/REPORT.md'"
+check "report: a text file named .ppm is still redacted" "grep -q 'not a picture MAC-' '$RX/logs/boot-9/fake.ppm'"
+check "report: zygote START lines are not native crashes" "grep -q '^- native crash: 1, first at logs/boot-9/logcat.txt.01:2' '$RX/REPORT.md'"
 check "report: SHA256SUMS matches" "(cd '$RX' && sha256sum -c --quiet SHA256SUMS)"
 check "report: the id stays the same next time" "RP > '$T/rg/r2' && [ \"\$(grep '^id=' '$T/rg/r1')\" = \"\$(grep '^id=' '$T/rg/r2')\" ]"
 printf '#!/bin/sh\necho "[    9.6] FAT-fs (sdq2): Volume was not properly unmounted. Some data may be corrupt. Please run fsck."\n' > "$T/rg/dmesg"; chmod +x "$T/rg/dmesg"

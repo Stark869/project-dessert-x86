@@ -1320,7 +1320,10 @@ su_report_copy() { # SRC DST: a log file, damage-tolerant (FAT: a damaged chain 
   fi | tr -d '\000' | su_report_redact "$W/redact.map" > "$2"
   return 0
 }
-# the signals HANDOFF.md readers look for first: label|ERE
+su_report_is_picture() { # FILE: a camera test picture (ipu3-webcam writes binary PPM), not a text file with that name
+  case "$1" in *.ppm) [ "$(dd if="$1" bs=2 count=1 2>/dev/null | tr -d '\000')" = P6 ];; *) return 1;; esac
+}
+# the signals HANDOFF.md readers look for first: label|ERE (Android logs ">>>>>> START ... <<<<<<" for every runtime start: no crash)
 SU_REPORT_SIGNALS='PATCH-STATUS|PATCH-STATUS
 NOT patched|NOT patched
 FAT-CHECK|FAT-CHECK
@@ -1330,7 +1333,7 @@ USB disconnect|USB disconnect|usb .*: reset
 kernel BUG/Oops|BUG:|Oops|Call Trace:
 FATAL EXCEPTION|FATAL EXCEPTION
 ANR|ANR in
-native crash|>>> .* <<<|Fatal signal
+native crash|(^|[^>])>>> .* <<<([^<]|$)|Fatal signal
 Trusty wait|Waited one second for
 BOOT FAILURE|BOOT FAILURE
 sysupdate|dessert-sysupdate:'
@@ -1451,7 +1454,7 @@ cmd_report() {
   # error that makes the kernel set the volume read-only (su_booted_ok). On a volume mounted dirty, leave the previous boots' big logs.
   _dirty=0; [ -z "$SU_DEV" ] && SU_DEV=$(awk -v m="$SU_PI" '$2 == m { print $1; exit }' /proc/mounts 2>/dev/null)
   su_fat_mounted_dirty && _dirty=1
-  _skipped=
+  _skipped=; _nopic=
   for _b in $_boots; do
     mkdir -p "$R/logs/$_b"
     for _f in "$G/logs/$_b"/*; do
@@ -1459,6 +1462,15 @@ cmd_report() {
       case "$_fn" in *.gz|*.zip|*.img|*.bin) continue;; esac
       if [ $_dirty = 1 ] && [ "$_b" != "$_run" ]; then
         case "$_fn" in kmsg.log|logcat.txt*|fat-heartbeat.txt) _skipped="$_skipped $_b/$_fn"; continue;; esac
+      fi
+      # pictures are copied as they are (the text filter would damage them). Not in an automatic error report (--last): nobody chose to
+      # send a photo there. Not over the size limit: half a picture is no use, and the report must stay small enough to send.
+      if su_report_is_picture "$_f"; then
+        _ps=$(su_size "$_f")
+        if [ -n "$_rl" ] || [ "${_ps:-0}" -gt $SU_REPORT_MAXFILE ] || ! cp "$_f" "$R/logs/$_b/$_fn" 2>/dev/null; then
+          rm -f "$R/logs/$_b/$_fn"; _nopic="$_nopic $_b/$_fn"
+        fi
+        continue
       fi
       su_report_copy "$_f" "$R/logs/$_b/$_fn"
     done
@@ -1496,6 +1508,7 @@ cmd_report() {
     echo "boots: [$(echo "$_boots" | awk -v c="$_run" '{ printf "%s%s%s", (NR > 1 ? ", " : ""), $0, ($0 == c ? " (current, still running)" : " (previous)") }')]"
     echo "redacted: [MAC, SERIAL, SSID, ACCOUNT, EMAIL]  # stable tokens: the same value is the same token in every file"
     [ -n "$_skipped" ] && echo "skipped:$_skipped  # the volume was mounted dirty: a previous boot's open logs could be damaged"
+    [ -n "$_nopic" ] && echo "pictures_left_out:$_nopic  # camera test pictures: never in an automatic error report, and none over 4 MiB"
     echo "---"
     echo
     echo "## What the user says"

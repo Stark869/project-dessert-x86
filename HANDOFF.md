@@ -2487,3 +2487,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   says nothing about the Dell freezes. `ipu3-webcam` log times leave out sleep, kmsg's include it (here 150 s apart after the sleep).
   Open, report tool only: `su_report_copy` strips NULs and filters every file as text, so `rear-1920x1080.ppm` arrives garbled; and the "native crash" signal
   (`>>> .* <<<`) also counts the normal `>>>>>> START ... <<<<<<` lines (13 here, 0 real crashes).
+- 2026-12-19 **Bug reports: camera pictures arrive whole, and normal runtime starts are no longer counted as crashes. Not on a laptop yet.**
+  `su_report_copy` filtered every file as text (NULs stripped, "e-mail" matches replaced), which garbled `rear-1920x1080.ppm`. `sysupdate.sh report` now copies
+  a real PPM (starts with `P6`) byte for byte, and lists in REPORT.md (`pictures_left_out:`) the ones it leaves out: over 4 MiB, and every
+  picture in an automatic error report (`--last`), because nobody chose to send a photo there. Before this they went out in those too.
+  `ipu3-webcam` writes the test pictures at half size (1080p: 1.5 MB instead of 6.2; the report relay takes 8 MiB); pictures from older versions are over the
+  limit. "native crash" no longer matches `>>>>>> START ... <<<<<<`.
+  Checks: `test_system_update.sh` (dash, bash), `test_error_scan.sh`, `ipu3-webcam --selftest` (new picture check).
