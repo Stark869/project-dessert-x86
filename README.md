@@ -167,8 +167,8 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Tested in a virtual machine, not yet on a laptop |
 | ✅ | Updates from the laptop | Dessert Toolbox (System update), signed, rolled back automatically if a new version does not start |
 | ✅ | Screen-lock password and fingerprint | Fingerprint: the Goodix reader of the Latitude 7320 Detachable |
-| 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a, Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (not tested on a laptop yet) |
-| ✅ | Front and rear cameras | Latitude 7320 Detachable, through Intel's camera HAL. USB webcams everywhere |
+| 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a and 2808:6553 (Galaxy Book4), Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (not tested on a laptop yet) |
+| ✅ | Front and rear cameras | Latitude 7320 Detachable, through Intel's camera HAL. USB webcams everywhere, the laptop's own one as front camera |
 | 🟡 | Microsoft Surface | Touchscreen and pen on Pro 8/9, battery health on Pro 7+ and Laptop 3+, Pro 4 Wi-Fi. Surface Laptop 7 partly works |
 | 🟡 | Chromebooks (MrChromebox) | Keyboard backlight, tablet-mode switch, auto-rotation on convertibles (kernel #90) |
 | ✅ | Root for apps (KernelSU) | Granted per app in the KernelSU manager |

@@ -161,6 +161,8 @@ FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_
 [ -f "$G/google-ota.pub" ] && FILES="$FILES google-ota.pub"
 # What sysupdate.sh port-check expects of a Google build (anchors of hook.sh and friends).
 [ -f "$G/port_anchors.txt" ] && FILES="$FILES port_anchors.txt"
+# The user's own Berberis (hook.sh dessert_berberis_stage, docs/arm-translation.md): optional, never shipped by the project.
+[ -f "$G/berberis17.tar.gz" ] && FILES="$FILES berberis17.tar.gz"
 DIRS="firmware patched audio installer kmod modules surface ksu"
 # Optional, used at boot when present: sensors/, camera/ (calibration extracted from the Windows tuning files,
 # stick only, never in git: read by installer/bin/ipu6-camera-bridge.sh), thermal/ (hook.sh's Latitude 7320

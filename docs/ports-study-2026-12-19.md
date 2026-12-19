@@ -5,6 +5,10 @@ search (9 queries), open PRs on 10 other ports, and 12 ports that were not read 
 
 ## Worth taking, ranked
 
+Done the same day: 1 (`WEBCAM_FRONT`), 3, and 5 as an option for people who have the files (`arm-translation.md`). **4 is not needed:** build
+17068098's Terminal has no `gfxstream_supported` any more; its settings always offer "GPU-accelerated renderer" (Venus), so that overlay
+would change nothing. 2 is separate work. None of it has been on a laptop of ours.
+
 1. **Built-in webcams missing from Google's table** (kesali/googlebook-os-builder, MSI Modern 15 B7M, 30c9:0042). Google's USB camera HAL takes
    facing and lens data from `/vendor/etc/camera/internal_usb_camera_info.txtpb`, which lists 10 webcams. Any other one is external, and apps
    that ask for the front camera find none. Dessert adds an entry only for the Latitude 7320's rear camera. Idea: at boot, add a `FACING_FRONT`
