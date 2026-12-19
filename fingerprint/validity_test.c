@@ -362,6 +362,7 @@ static struct {
 	int calib_captures;
 	int enroll_scans;
 	int inject_51_err;
+	int captures;			/* finger captures started (cmd 02 without calibration lines) */
 	int finger_present;		/* which physical finger is placed on sensor */
 	uint16_t sensor_minor;	/* identify_sensor (0x75) */
 	bool refuse_finger_del;	/* 0x48 answers 04b6 for a finger record (seen on 138a:0092); deleting its user works */
@@ -513,6 +514,7 @@ static void vsim_handle_app_cmd(const uint8_t *cmd, size_t len, uint8_t *rsp, si
 			for (size_t i = 0; i < vsim.ep82_len; i++)
 				vsim.ep82_buf[i] = (uint8_t)((i * 7 + 0x55) & 0xff);
 		} else {
+			vsim.captures++;
 			static const uint8_t i0[4] = { 0, 0, 0, 0 };
 			static const uint8_t i2[4] = { 2, 0, 0, 0 };
 			static const uint8_t i3[4] = { 3, 0, 4, 0 };
@@ -746,8 +748,18 @@ static void vsim_handle_app_cmd(const uint8_t *cmd, size_t len, uint8_t *rsp, si
 			val_put_le16(rsp + pos, 0);
 			val_put_le16(rsp + pos + 2, 16);
 			pos += 0x38 + 16;
-			/* On 3rd scan, also emit tag 3 (tid) to finish enrollment */
-			if (vsim.enroll_scans >= 3) {
+			/* tag 1: what the reader says about this scan; a scan that adds nothing new repeats the percentage */
+			static const uint8_t pct[7] = { 20, 20, 40, 60, 60, 80, 100 };
+			int scan = vsim.enroll_scans < 7 ? vsim.enroll_scans : 7;
+			memset(rsp + pos, 0, 0x38 + 60);
+			val_put_le16(rsp + pos, 1);
+			val_put_le16(rsp + pos + 2, 60);
+			rsp[pos + 0x38] = (uint8_t)((1 << (pct[scan - 1] / 20)) - 1);
+			rsp[pos + 0x38 + 2] = pct[scan - 1];
+			rsp[pos + 0x38 + 20] = 87;
+			pos += 0x38 + 60;
+			/* with 100 % comes tag 3 (tid), which finishes the enrollment */
+			if (scan == 7) {
 				memset(rsp + pos, 0, 0x38 + 16);
 				val_put_le16(rsp + pos, 3);
 				val_put_le16(rsp + pos + 2, 16);
@@ -1030,6 +1042,50 @@ static int sim_ioctl(int fd, unsigned long request, ...)
 	}
 }
 
+struct enroll_log { int remaining[16]; int n, retries; struct validity *cancel_on_retry; };
+
+static void log_enroll(void *ctx, int kind, int value)
+{
+	struct enroll_log *l = ctx;
+
+	if (kind == VALIDITY_EV_PROGRESS) {
+		assert(l->n < 16);
+		l->remaining[l->n++] = value;
+	} else if (kind == VALIDITY_EV_RETRY) {
+		l->retries++;
+		if (l->cancel_on_retry)
+			validity_request_cancel(l->cancel_on_retry);
+	}
+}
+
+/* The progress bar: Android draws (first + 1 - remaining) / (first + 1) */
+static void test_enroll_progress(void)
+{
+	uint8_t hdr[60] = { 7, 0, 60, 0 };
+	int rem = 0;
+
+	assert(validity_enroll_percent(hdr, sizeof(hdr), 3) == 60);
+	/* no usable percentage: an estimate from the scans so far, never finished */
+	assert(validity_enroll_percent(NULL, 0, 1) > 0 && validity_enroll_percent(NULL, 0, 50) < 100);
+	hdr[2] = 0;
+	assert(validity_enroll_percent(hdr, sizeof(hdr), 6) == validity_enroll_percent(NULL, 0, 6));
+	hdr[2] = 101;
+	assert(validity_enroll_percent(hdr, sizeof(hdr), 6) == validity_enroll_percent(NULL, 0, 6));
+	assert(validity_enroll_percent(hdr, 2, 6) == validity_enroll_percent(NULL, 0, 6));
+
+	/* the longest real enrollment in python-validity's issue 3: 60 % came five times in a row */
+	static const int seen[10] = { 20, 40, 40, 60, 60, 60, 60, 60, 80, 100 };
+	static const int want[10] = { 20, 15, 14, 10, 9, 8, 7, 6, 5, 1 };
+	for (int i = 0; i < 10; i++) {
+		rem = validity_enroll_remaining(rem, seen[i]);
+		assert(rem == want[i]);
+	}
+	/* never back, never 0 (the HAL sends 0 itself, once the finger is saved) */
+	assert(validity_enroll_remaining(1, 100) == 1);
+	assert(validity_enroll_remaining(5, 60) == 5);
+	assert(validity_enroll_remaining(6, 60) == 6);
+}
+
 static void test_simulated_sensor_flow(uint16_t pid, uint16_t minor, uint16_t type, int calib_captures)
 {
 	char tmpdir[] = "/tmp/valsim.XXXXXX";
@@ -1163,8 +1219,23 @@ static void test_simulated_sensor_flow(uint16_t pid, uint16_t minor, uint16_t ty
 	vsim.finger_present = 7;
 	vsim.enroll_scans = 0;
 	vsim.inject_51_err = 1;
-	assert(validity_enroll(&s, "DSRT-1234abcd-u0-00000042", NULL, &fail) == VALIDITY_OK);
-	assert(vsim.enroll_scans == 3 && vsim.inject_51_err == 0);
+	{
+		static const int want[7] = { 20, 19, 15, 10, 9, 5, 1 };
+		struct enroll_log l = { .cancel_on_retry = &s };
+		struct validity_ev lev = { log_enroll, &l };
+
+		/* cancelled in the pause after a failed scan: no new capture is started */
+		vsim.captures = 0;
+		assert(validity_enroll(&s, "DSRT-1234abcd-u0-00000042", &lev, &fail) == -ECANCELED);
+		assert(vsim.captures == 1 && l.retries == 1 && l.n == 0);
+		validity_clear_cancel(&s);
+
+		memset(&l, 0, sizeof(l));
+		vsim.inject_51_err = 1;
+		assert(validity_enroll(&s, "DSRT-1234abcd-u0-00000042", &lev, &fail) == VALIDITY_OK);
+		assert(vsim.enroll_scans == 7 && vsim.inject_51_err == 0);
+		assert(l.retries == 1 && l.n == 7 && memcmp(l.remaining, want, sizeof(want)) == 0);
+	}
 
 	/* Identify: matching finger 7 succeeds */
 	{
@@ -1228,6 +1299,7 @@ int main(void)
 	test_python_validity_vectors();
 	test_0092_vectors();
 	test_sid_mapping();
+	test_enroll_progress();
 	test_simulated_sensor_flow(0x0097, 0x4a, 0x0199, 4);
 	test_simulated_sensor_flow(0x0092, 0x41, 0x1825, 3);
 	test_simulated_sensor_flow(0x0092, 0x55, 0x0581, 4);

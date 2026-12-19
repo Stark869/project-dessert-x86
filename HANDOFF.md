@@ -2535,3 +2535,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Tested with a made-up bundle only.
   - *Not taken, gbOS86 PR #173 (Terminal graphics):* build 17068098's Terminal has no `gfxstream_supported` any more and always offers
     "GPU-accelerated renderer" in its settings. *Lesson:* check that a resource exists in our image before porting an overlay.
+- 2026-12-19 **HP Elite x2 1012 G2: the fingerprint reader works and saved a finger; the progress bar looked stuck (fixed, host-tested, NOT published and NOT on the laptop yet).**
+  Report of 14:39 UTC, boot-94, set 202612191422: `sensor 0x0190 version 0x54: type 0x0581, rom6.7.164`, so the type nobody had confirmed. Firmware 1.0 was
+  already on the reader, its database was empty, calibration took 2.2 s, no errors. **No unlock attempt in the log: matching is not confirmed.**
+  - *Stuck bar:* we told Android 7 scans; this reader took 12 good ones (31 s in all), so the bar stood at "one left" from the sixth to the last.
+    The reader's answer to each scan has the real percentage (tag 1, 60 bytes: byte 2 = 20/40/60/80/100, byte 20 looks like the image quality; layout
+    from the dumps in python-validity's issue 3). The bar now follows it, and a scan that repeats the percentage still moves it a little.
+  - *Failed scans:* 17 with status 0x0007 (python-validity's author: probably "failed to scan a finger"), 16 in a row every 0.86 s. The finger was probably left
+    on the reader (inferred from the timing, not proven). Now a failed scan is followed by 0.6 s of pause with the light off.
+  - *Next report, look for* in `fingerprint.txt`: `Validity enroll: scan N ok, P%, quality Q` (does 0x0581 send the percentage? 8, 16, 24 ... means it does
+    not and we estimate), fewer `status=0x0007` lines, and `accepted enrollment` after a lock.
