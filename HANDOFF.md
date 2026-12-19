@@ -2503,3 +2503,18 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Trap:* v4l2loopback hands a reader the producer's buffer number (0-7), also beyond the count it granted: ask for 8 buffers.
   - *Lead:* Google's webcam table has 10 ids; any other built-in webcam may count as external (docs/ports-study-2026-12-19.md, item 1).
   - *To ship:* `camera_debug.sh` and `installer/bin/camera-v4l2-probe` must be in the update tree. No APK change: the app reads the option list.
+- 2026-12-19 **Fingerprint reader of HP laptops (Validity `138a:0092`, the Elite x2 1012 G2's) added to `dessert_fp`. Not on a laptop yet.** Ported from
+  python-validity's `device/0092` branch (72d37cfc, uunicorn, MIT; behind its issue 77 and PR 259). The ID covers two sensors, told apart by
+  `cmd 0x75`: type **0x1825** (reported working on EliteBook x360 1030 G2) and **0x0581** (EliteBook 1040 G4; nobody has confirmed it). Nobody
+  has reported the Elite x2 1012 G2. `fingerprint.txt` now says which one a laptop has: `sensor 0x0190 version 0x41: type 0x1825, rom6.7.164`.
+  What differs from 0097: capture program (0x1825 has its own for ROM 6.7, else the 6.0 one), finger detect chunk, calibration arithmetic (scale 10/27;
+  each round uses the previous raw frame, and 0x1825 a float32 ratio, as HP's driver does), reset blob, flash layout, and a USB reset + 1 s before the start.
+  Version 0x55 is now type 0x0581 for every reader (python-validity master says 0x0d51, which has no capture program and never worked).
+  **Firmware:** a reader that Windows never set up, or that was reset in the HP BIOS, has none. Then the log names `6_07f_hp_8x8pb.xpfwext` (306201 bytes,
+  inside HP's fingerprint driver, e.g. sp135737) and the folder it must be copied to, `/data/vendor/crosfp/dessert_fp`. It is HP's file: never commit or ship it.
+  **Old Windows prints** stay in the reader and match first, so a finger saved in Windows does not unlock. `FINGERPRINT_REPLACE_FOREIGN=1` now works on
+  Validity readers too: such a match never unlocks, but deletes that print, and the next touch can match ours. Some 0092 refuse to delete one
+  finger (status 04b6); then its whole user record goes (also for our own prints, where the user holds only that finger).
+  Checks: commands, calibration and flash layout byte for byte equal to the branch's own code (run offline) for both types, all 65536 inputs of the ratio,
+  the 0097/0090 vectors unchanged; simulated 0092 of both types (TLS, calibrate, enroll, unlock, delete; also under ASan/UBSan); `test_dessert_fp.sh`.
+  The flash setup, the firmware upload and the USB reset are not covered by the simulation.

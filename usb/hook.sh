@@ -1541,7 +1541,7 @@ dessert_touchpads() {
 }
 
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
-# FocalTech 2808:a99a (focaltech.h); Validity/Synaptics 9x 138a:0090/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era);
+# FocalTech 2808:a99a (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
 # Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
 # runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher).
 # USBDEVS is for regression tests.
@@ -1549,7 +1549,7 @@ dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
     _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
     case "$_gfp" in
-      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|06cb:00c4|138a:0090|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|06cb:00c4|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
     esac
   done
 }

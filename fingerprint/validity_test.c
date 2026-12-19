@@ -2,7 +2,7 @@
 /*
  * Host unit tests for Validity 9x backend (validity.h):
  *  - Exact SHA-256 vector cross-checks against python-validity (PRF/DMI hwkey,
- *    bitpack, calibration average/process, and build_cmd_02 for 0x0199 & 0x00db)
+ *    bitpack, calibration average/process, and build_cmd_02 for 0x0199, 0x00db and HP's 0x1825, 0x0581)
  *  - SID <-> gbOS template-name round-trip & dual-boot safety (Windows/Linux SIDs)
  *  - Full simulated Validity 138a:0097 sensor: TLS 1.2 handshake (including every
  *    Synaptics wire quirk), encrypted commands, calibration + clean-slate caching,
@@ -177,6 +177,102 @@ static void test_python_validity_vectors(void)
 	free(avg);
 }
 
+/* ---- 1b. HP's 138a:0092: vectors made with python-validity's device/0092 branch (72d37cfc), which reproduces HP's driver ---- */
+
+static void check_0092_type(uint16_t type, unsigned int iterations, const char *const calib[3], size_t len0, const char *calibrate0,
+			    size_t len1, const char *calibrate1, size_t len2, const char *identify, const char *enroll)
+{
+	static struct validity s;
+	const size_t raw_len = 3 * 224 * 120;
+	uint8_t *cmd = malloc(VALIDITY_IO_BUF_MAX), *raw = malloc(raw_len), *avg = malloc(VALIDITY_CALIB_MAX);
+	size_t n = 0;
+
+	assert(cmd && raw && avg);
+	validity_init(&s);
+	s.vid = 0x138a; s.pid = 0x0092;
+	s.rom.major = 6; s.rom.minor = 7; s.rom.build = 164; s.rom.product = 0x30;
+	s.type_info = validity_find_type(type, 7);
+	assert(s.type_info && s.type_info->sensor_type == type && s.type_info->calib_iterations == iterations);
+	s.lines_per_frame = 0x70 * 2;
+	for (size_t i = 0; i < 112; i++)
+		s.factory_calib_values[i] = (uint8_t)(0x20 + (i * 7) % 19);
+	s.factory_calib_values_len = 112;
+
+	assert(validity_build_cmd_02(&s, VALIDITY_MODE_CALIBRATE, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len0);
+	assert_sha256(cmd, n, calibrate0);
+	for (int round = 0; round < 3; round++) {
+		for (size_t i = 0; i < raw_len; i++)
+			raw[i] = (uint8_t)(round == 0 ? i * 13 + 0x40 : round == 1 ? i * 13 + 0x40 + (i / 120) % 31 :
+					   0x80 + (i * i / 7 + i / 120) % 61 - 30);
+		assert(validity_average_calib(&s, raw, raw_len, avg, &n) == 0 && n == 13440);
+		validity_process_calib(&s, avg, n);
+		assert(s.calib_data_len == 13440);
+		assert_sha256(s.calib_data, s.calib_data_len, calib[round]);
+		if (round == 0) {
+			assert(validity_build_cmd_02(&s, VALIDITY_MODE_CALIBRATE, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len1);
+			assert_sha256(cmd, n, calibrate1);
+		}
+	}
+	assert(validity_build_cmd_02(&s, VALIDITY_MODE_IDENTIFY, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len2);
+	assert_sha256(cmd, n, identify);
+	assert(validity_build_cmd_02(&s, VALIDITY_MODE_ENROLL, cmd, VALIDITY_IO_BUF_MAX, &n) == 0 && n == len2);
+	assert_sha256(cmd, n, enroll);
+	free(cmd); free(raw); free(avg);
+}
+
+static void test_0092_vectors(void)
+{
+	static const char *const c1825[3] = { "4f8a0c15dd896be3591e1e7028f525cc7c1ae6a122befb644dcbd76a51fde016",
+		"ca0861ba33883af16075775385aa742397a0903f5a27cede94bc711183c064bd",
+		"16678703e820bdf84601e1f76b89437a1f8ac7c90e2a9e0d44402a12fdbae453" };
+	static const char *const c0581[3] = { "4f8a0c15dd896be3591e1e7028f525cc7c1ae6a122befb644dcbd76a51fde016",
+		"a571dd84a4847ec0f35266ee10bc5f28e5975d2de411580be02ea97380ce0e43",
+		"83298b56665f3be11857187a0fae0efbc5b86dbeb870a44eb8a7a187cdde1b1c" };
+	static const struct { uint8_t minor; const char *prog; } roms[3] = {	/* 6.7 has its own capture program */
+		{ 0, "1ed1ad4fd7eb9abf7f88fe13e63850b008e744f46c8fcd90391ae5d5e060737f" },
+		{ 7, "34cf4c9a72f5a046a39301fbd5d455509018f8ff10f7e878be4d6bab304036cf" },
+		{ 8, "1ed1ad4fd7eb9abf7f88fe13e63850b008e744f46c8fcd90391ae5d5e060737f" },
+	};
+	struct validity s;
+	uint8_t chunk[600], *all = malloc(65536);
+
+	check_0092_type(0x1825, 2, c1825, 881, "f872525845c625e43edbc6a4a8479dabd7a98422bad22bf96dc064db23b4d8f7",
+			13649, "7478deeb041a30bf665f9e3919693089461f41c734949b050a382ee85e7d78a8",
+			13725, "097395edbf50d62a6e8b16fbf710f0cea31ee14c530925cff5a4dd4873e4eddf",
+			"5d9084ade01ec8a9c9f682f8487560406ac108c52c0d076936e171b35d47dcbc");
+	check_0092_type(0x0581, 3, c0581, 885, "1299efee441be6a0a06530aee77e9a7dccbcaadd15f7b737a8cb0c853b586a5c",
+			13653, "672379464274d186e8865483c7d399fd51fdfe056be633a08e897213d71e4819",
+			13729, "8af1989616acfd371ebdea919bbb8ac1461c389a25a46757e549fd9e65026ba6",
+			"45b590d1980d8f16eeab437934f8f4225be9f43a4d2c055c41a8da5b24a38f87");
+	for (int i = 0; i < 3; i++) {
+		const struct validity_sensor_type_info *ti = validity_find_type(0x1825, roms[i].minor);
+		assert(ti && ti->capture_prog_len == 644);
+		assert_sha256(ti->capture_prog, ti->capture_prog_len, roms[i].prog);
+	}
+	assert(!validity_find_type(0x0d51, 7));
+	assert(validity_find_type(0x0199, 7) == &validity_sensor_types[0] && validity_find_type(0x00db, 7) == &validity_sensor_types[1]);
+	/* the 0x1825 ratio formula (float32 as in HP's driver) for every pair of inputs */
+	assert(all);
+	for (int l = 0; l < 256; l++)
+		for (int r = 0; r < 256; r++)
+			all[l * 256 + r] = val_combine_ratio((uint8_t)l, (uint8_t)r, 10, 27);
+	assert_sha256(all, 65536, "3912256363058bdd8b2d739b7048cfa32d1729a5d47b8da3809cef0323ae967c");
+	free(all);
+
+	/* flash layout: HP's for 0092 (its firmware does not fit the ThinkPad one), unchanged for the others */
+	validity_init(&s);
+	s.vid = 0x138a; s.pid = 0x0092;
+	assert(val_partition_chunk(&s, chunk));
+	assert_sha256(chunk, 5 * 48 + 256, "443f9bb2350ba5a47feefdc9b0298d82997f5853052907406b7309b51883d9a9");
+	assert(strcmp(validity_fwext_name(&s), "6_07f_hp_8x8pb.xpfwext") == 0);
+	s.pid = 0x0097;
+	assert(val_partition_chunk(&s, chunk) && val_le32(chunk + 48 + 8) == 0x0003e000);
+	assert(strcmp(validity_fwext_name(&s), "6_07f_lenovo_mis_qm.xpfwext") == 0);
+	s.pid = 0x0090;
+	assert(val_partition_chunk(&s, chunk) && val_le32(chunk + 4 * 48 + 8) == 0x00030000);
+	assert(strcmp(validity_fwext_name(&s), "6_07f_Lenovo.xpfwext") == 0);
+}
+
 /* ---- 2. SID <-> gbOS name mapping & dual-boot safety ---- */
 
 static void test_sid_mapping(void)
@@ -267,6 +363,8 @@ static struct {
 	int enroll_scans;
 	int inject_51_err;
 	int finger_present;		/* which physical finger is placed on sensor */
+	uint16_t sensor_minor;	/* identify_sensor (0x75) */
+	bool refuse_finger_del;	/* 0x48 answers 04b6 for a finger record (seen on 138a:0092); deleting its user works */
 } vsim;
 
 static void vsim_push_int(const uint8_t *b, size_t n)
@@ -516,6 +614,8 @@ static void vsim_handle_app_cmd(const uint8_t *cmd, size_t len, uint8_t *rsp, si
 				continue;
 			if (vsim.users[i].dbid == id)
 				vsim.users[i].used = false;
+			else if (vsim.users[i].finger_dbid == id && vsim.refuse_finger_del)
+				val_put_le16(rsp, 0x04b6);
 			else if (vsim.users[i].finger_dbid == id)
 				vsim.users[i].finger_dbid = 0;
 		}
@@ -676,9 +776,9 @@ static void vsim_handle_app_cmd(const uint8_t *cmd, size_t len, uint8_t *rsp, si
 		*rsp_len = off;
 		break;
 	}
-	case 0x75: /* identify_sensor: major=0x0190, minor=0x4a -> type 0x0199 (57K0) */
+	case 0x75: /* identify_sensor: major=0x0190, minor=0x4a -> type 0x0199 (57K0), 0x41 -> 0x1825, 0x55 -> 0x0581 on 0092 */
 		val_put_le32(rsp + 2, 0);
-		val_put_le16(rsp + 6, 0x004a);
+		val_put_le16(rsp + 6, vsim.sensor_minor);
 		val_put_le16(rsp + 8, 0x0190);
 		*rsp_len = 10;
 		break;
@@ -930,7 +1030,7 @@ static int sim_ioctl(int fd, unsigned long request, ...)
 	}
 }
 
-static void test_simulated_sensor_flow(void)
+static void test_simulated_sensor_flow(uint16_t pid, uint16_t minor, uint16_t type, int calib_captures)
 {
 	char tmpdir[] = "/tmp/valsim.XXXXXX";
 	char devpath[31], dmipath[64];
@@ -945,9 +1045,9 @@ static void test_simulated_sensor_flow(void)
 	snprintf(devpath, sizeof(devpath), "%s/usbdev", tmpdir);
 	snprintf(dmipath, sizeof(dmipath), "%s/dmi", tmpdir);
 
-	/* Write fake USB descriptor for ThinkPad T470 Validity 138a:0097 */
+	/* Write the fake USB descriptor (138a:0097 ThinkPad T470, 138a:0092 HP) */
 	desc[8] = 0x8a; desc[9] = 0x13;
-	desc[10] = 0x97; desc[11] = 0x00;
+	desc[10] = (uint8_t)pid; desc[11] = 0x00;
 	{
 		int fd = open(devpath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 		assert(fd >= 0 && write(fd, desc, sizeof(desc)) == (ssize_t)sizeof(desc));
@@ -962,9 +1062,11 @@ static void test_simulated_sensor_flow(void)
 
 	/* Probe checks */
 	{
-		uint16_t vid = 0, pid = 0;
-		assert(validity_probe_node(devpath, &vid, &pid) && vid == 0x138a && pid == 0x0097);
+		uint16_t vid = 0, found = 0;
+		assert(validity_probe_node(devpath, &vid, &found) && vid == 0x138a && found == pid);
 		assert(validity_is_supported_usbid(0x138a, 0x0090));
+		assert(validity_is_supported_usbid(0x138a, 0x0092));
+		assert(!validity_is_supported_usbid(0x138a, 0x0091));
 		assert(validity_is_supported_usbid(0x138a, 0x0097));
 		assert(validity_is_supported_usbid(0x138a, 0x009d));
 		assert(validity_is_supported_usbid(0x06cb, 0x009a));
@@ -974,6 +1076,8 @@ static void test_simulated_sensor_flow(void)
 
 	memset(&vsim, 0, sizeof(vsim));
 	vsim.next_dbid = 10;
+	vsim.sensor_minor = minor;
+	vsim.refuse_finger_del = pid == 0x0092;
 	vsim.ep82_buf = malloc(128 * 1024);
 	assert(vsim.ep82_buf);
 	memset(vsim.part6, 0xff, sizeof(vsim.part6));
@@ -1008,7 +1112,7 @@ static void test_simulated_sensor_flow(void)
 	 * (since only Synaptics holds the private key matching fwpub). */
 	s.fd = open(devpath, O_RDWR | O_CLOEXEC);
 	assert(s.fd >= 0);
-	s.vid = 0x138a; s.pid = 0x0097;
+	s.vid = 0x138a; s.pid = pid;
 	assert(validity_send_init(&s) == 0);
 	{
 		uint8_t fl[0x1000];
@@ -1026,15 +1130,16 @@ static void test_simulated_sensor_flow(void)
 		bool did_reboot = false;
 		assert(validity_upload_fwext_if_needed(&s, &did_reboot) == 0 && !did_reboot);
 	}
-	/* First sensor_open runs 3 calibration iterations + 1 blank clean-slate = 4 captures */
+	/* First sensor_open runs the type's calibration iterations + 1 blank clean-slate */
 	assert(validity_sensor_open(&s) == 0);
-	assert(vsim.calib_captures == 4 && s.calib_data_len == 13440);
+	assert(s.type_info->sensor_type == type);
+	assert(vsim.calib_captures == calib_captures && s.calib_data_len == 13440);
 	assert(validity_init_db(&s) == 0);
 	s.ready = true;
 
 	/* Second sensor_open hits cached validity-calib.bin + flash clean-slate hash: 0 new captures! */
 	assert(validity_sensor_open(&s) == 0);
-	assert(vsim.calib_captures == 4);
+	assert(vsim.calib_captures == calib_captures);
 
 	/* List templates & apply dessert_fp_policy: stale live template deleted, Windows Hello kept */
 	assert(validity_list_templates(&s, listed, VALIDITY_MAX_TEMPLATES, &count) == VALIDITY_OK);
@@ -1090,6 +1195,17 @@ static void test_simulated_sensor_flow(void)
 	assert(validity_list_templates(&s, listed, VALIDITY_MAX_TEMPLATES, &count) == VALIDITY_OK && count == 1);
 	assert(listed[0].user_dbid == 8);
 
+	/* --replace-foreign: a finger that matches another OS's template has that template deleted; still no unlock from it */
+	{
+		const char *uids[1] = { "DSRT-1234abcd-u0-00000042" };
+		vsim.finger_present = 99;
+		matched[0] = 0;
+		s.replace_foreign = true;
+		assert(validity_identify(&s, uids, 1, NULL, matched, &fail) == VALIDITY_NOMATCH && !matched[0]);
+		assert(vsim.refuse_finger_del ? !vsim.users[0].used : vsim.users[0].used && !vsim.users[0].finger_dbid);
+		s.replace_foreign = false;
+	}
+
 	validity_close(&s, true);
 	EC_KEY_free(vsim.srv_ecdh);
 	EC_KEY_free(vsim.cli_key);
@@ -1110,8 +1226,11 @@ static void test_simulated_sensor_flow(void)
 int main(void)
 {
 	test_python_validity_vectors();
+	test_0092_vectors();
 	test_sid_mapping();
-	test_simulated_sensor_flow();
+	test_simulated_sensor_flow(0x0097, 0x4a, 0x0199, 4);
+	test_simulated_sensor_flow(0x0092, 0x41, 0x1825, 3);
+	test_simulated_sensor_flow(0x0092, 0x55, 0x0581, 4);
 	puts("VALIDITY_PROTOCOL_TEST_PASS");
 	return 0;
 }
