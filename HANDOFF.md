@@ -2545,3 +2545,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     on the reader (inferred from the timing, not proven). Now a failed scan is followed by 0.6 s of pause with the light off.
   - *Next report, look for* in `fingerprint.txt`: `Validity enroll: scan N ok, P%, quality Q` (does 0x0581 send the percentage? 8, 16, 24 ... means it does
     not and we estimate), fewer `status=0x0007` lines, and `accepted enrollment` after a lock.
+- 2026-12-19 **HP Elite x2 1012 G2: touching the reader on the lock screen does nothing (user report); likely cause found and changed, host-tested, NOT published and NOT on the laptop yet.**
+  The report of 14:39 UTC ends 57 s after the finger was saved, with no lock in between, so there is no log of the attempt.
+  - *Likely cause:* for unlocking we asked this reader (`138a:0092`, type 0x0581) to watch for a finger with the newer chunk 0x4e. In python-validity's issue 77
+    the other 0092 type (0x1825, same ROM 6.7.164) saved fingers but stayed silent on identify until the author went back to chunk 0x26 (72d37cfc). He did that
+    for 0x1825 only and said 0x0581 was never tried. Enrollment already uses 0x26 and works on this tablet, so identify on 0092 now uses the same 0x26.
+  - *Not proven:* no 0x0581 unlock is known anywhere. The same type on other USB ids keeps 0x4e.
+  - *Lesson:* our byte-exact vector for this scan was made from the reference, so it agreed with the reference's untested branch.
+  - *Next report, look for* in `fingerprint.txt` after a lock: `authenticate starting`, then `Validity identify: finger detected` (new), then `matched` or
+    `not recognized`. Only the first = the reader still sees no finger; none of them = Android never asked.

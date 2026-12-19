@@ -2293,6 +2293,13 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 			0x50, 0xc3, 0x60, 0xea, 0x01, 0x09, 0x10, 0x00,
 		};
 		const bool is_1825 = ti->sensor_type == 0x1825;
+		/*
+		 * Identify on HP's 138a:0092 needs the older finger detect (0x26): with the newer one (0x4e) its 0x1825 sensor never
+		 * reported a finger (python-validity issue 77, fixed there in 72d37cfc for 0x1825 only). 0x0581 runs the same ROM 6.7.164
+		 * and enrolls with en_26, so it identifies with en_26 too.
+		 */
+		const uint8_t *fd_26 = is_1825 ? fd_26_1825 : en_26;
+		const bool id_old = is_1825 || (s->vid == 0x138a && s->pid == 0x0092);
 		static const uint8_t en_2e[28] = {
 			0x02, 0x00, 0x18, 0x00, 0x23, 0x00, 0x00, 0x00, 0x70, 0x00, 0x70, 0x00, 0x4d, 0x01, 0x00, 0x00,
 			0xa0, 0x00, 0x8c, 0x00, 0x3c, 0x32, 0x32, 0x1e, 0x3c, 0x0a, 0x02, 0x02,
@@ -2304,11 +2311,11 @@ static inline int validity_build_cmd_02(const struct validity *s, int mode,
 		size_t lu_len, ut_len;
 
 		if (mode == VALIDITY_MODE_IDENTIFY) {
-			if ((r = val_append_chunk(out, cap, &off, is_1825 ? 0x26 : 0x4e, is_1825 ? fd_26_1825 : id_4e, 40)) < 0 ||
+			if ((r = val_append_chunk(out, cap, &off, id_old ? 0x26 : 0x4e, id_old ? fd_26 : id_4e, 40)) < 0 ||
 			    (r = val_append_chunk(out, cap, &off, 0x2e, id_2e, sizeof(id_2e))) < 0)
 				return r;
 		} else if (mode == VALIDITY_MODE_ENROLL) {
-			if ((r = val_append_chunk(out, cap, &off, 0x26, is_1825 ? fd_26_1825 : en_26, 40)) < 0 ||
+			if ((r = val_append_chunk(out, cap, &off, 0x26, fd_26, 40)) < 0 ||
 			    (r = val_append_chunk(out, cap, &off, 0x2e, en_2e, sizeof(en_2e))) < 0)
 				return r;
 		}
@@ -3252,6 +3259,8 @@ static inline int validity_capture(struct validity *s, int mode, const struct va
 		if (ilen >= 1 && ibuf[0] == 2)
 			break;
 	}
+	if (mode == VALIDITY_MODE_IDENTIFY)
+		VALIDITY_LOGI("Validity identify: finger detected");	/* missing after "authenticate starting" = the sensor saw no touch */
 	validity_emit(ev, VALIDITY_EV_CAPTURE, 0);
 
 	/* Wait for capture complete (type 3, ibuf[2] & 4) */
