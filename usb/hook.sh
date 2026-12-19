@@ -694,6 +694,27 @@ dessert_configure_appcast_debug() {
   fi
 }
 
+# Camera debugging (CAMERA_DEBUG=1, the Toolbox's "Camera debugging" switch; docs/camera-debugging.md), default off: the camera's part of
+# the log from the start of the boot (camera-logcat.txt) and usb/camera_debug.sh once Android is up. The log levels are not persist.*
+# properties, so they are gone at the next start.
+dessert_configure_camera_debug() {
+  DESSERT_CAMDEBUG_LOG=
+  DESSERT_CAMDEBUG_PROPS=
+  DESSERT_CAMDEBUG_START=
+  # tags seen on the Latitude 7320 (libcamera) and in Google's USB camera HAL
+  DESSERT_CAMDEBUG_TAGS='CameraService:V CameraService_proxy:V CameraProviderManager:V CameraLatencyHistogram:V CameraManagerGlobal:V CameraDevice-JV-0:V CameraX:V Camera3-Device:V AidlCamera3-Device:V Camera2ClientBase:V CameraHardwareInterface:V cameraserver:V CXCP:V camera_hal_usb:V desktop_usb_camera_hal:V camera_hal_adapter_AidlCameraProvider:V camera_hal_adapter_AidlCameraDevice:V camera_hal_adapter_AidlCameraDeviceSession:V camera_hal_adapter_AidlCameraService:V desktop_camera_effect_ffi:V ipu6hal_feeder:V .desktop.camera:V libcamera:I'
+  if [ "${CAMERA_DEBUG:-0}" = 1 ] && [ -f "$G/camera_debug.sh" ]; then
+    DESSERT_CAMDEBUG_LOG='    start dessert_camera_logcat'
+    DESSERT_CAMDEBUG_PROPS='    setprop log.tag.CameraX DEBUG
+    setprop log.tag.CameraManagerGlobal DEBUG
+    setprop log.tag.CameraService DEBUG
+    setprop log.tag.CameraProviderManager DEBUG
+    setprop log.tag.Camera3-Device DEBUG'
+    DESSERT_CAMDEBUG_START='    start dessert_camera_debug'
+    log "hook: camera debugging on (camera-debug.txt, camera-logcat.txt, camera-session-N.txt)"
+  fi
+}
+
 # Google's init.lapis.rc writes its own laptop's CPU power limits on every boot ("on init": PL1 25 W and
 # PL2 55 W to intel-rapl:0 and intel-rapl-mmio:0, plus a TCC offset). Dessert never runs on a Lapis: on the
 # Latitude 7320 (a 7-15 W i7-1180G7) those writes landed after the RAPL drivers loaded (boot-8), and on
@@ -1172,6 +1193,7 @@ dessert_charge_limit "${CHARGE_LIMIT:-}"
 
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
+dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
   # KMS-only diagnostics during initial modesets; disabled again at boot_completed.
@@ -1920,6 +1942,21 @@ service dessert_crashlog /system/bin/logcat -b crash -v threadtime -f /postinsta
     group root log
     seclabel u:r:shell:s0
 
+# Camera debugging (started only when CAMERA_DEBUG=1, see dessert_configure_camera_debug). libcamera at INFO: its debug level is hundreds of
+# lines a second and would push everything else out; camera_debug.sh keeps the newest of those per camera session. Everything else from WARN.
+service dessert_camera_logcat /system/bin/logcat -b all -v threadtime -r 1024 -n 6 -f /postinstall/dessert/logs/boot-$N/camera-logcat.txt $DESSERT_CAMDEBUG_TAGS *:W
+    user root
+    group root log
+    seclabel u:r:shell:s0
+    disabled
+
+service dessert_camera_debug /system/bin/sh /postinstall/dessert/camera_debug.sh /postinstall/dessert/logs/boot-$N/
+    user root
+    group root log camera
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
 # App Cast attestation capture (started only when APPCAST_DEBUG=1, see dessert_configure_appcast_debug).
 # Own filterspec: the key tags at VERBOSE plus everything else at INFO (so the streaming app and the
 # phone-side verdict still show), independent of DESSERT_LOGCAT_FILTER which drops keystore2 to :F.
@@ -2069,6 +2106,7 @@ $DESSERT_PHONEHUB_START
 $DESSERT_SENSOR_TRIAL_START
     start dessert_cameradiag
 $DESSERT_CAMERA_CAPTURE_START
+$DESSERT_CAMDEBUG_START
     start dessert_devname
     start dessert_talkback
     start dessert_refresh
@@ -2360,6 +2398,7 @@ on early-init
     setprop remote_provisioning.tee.rkp_only 0
     setprop remote_provisioning.strongbox.rkp_only 0
 $DESSERT_APPCAST_PROPS
+$DESSERT_CAMDEBUG_PROPS
 on init && property:trusty.security_vm.enabled=1
     setprop desktop.security_vm.vm_image /system_ext/etc/vm/trusty_vm/desktop_trusty_ext_boot_signed.elf
     setprop trusty.security_vm.vm_cid 200
@@ -2381,6 +2420,7 @@ $DESSERT_LOGCAT_START
 on post-fs-data
 $DESSERT_LOGCAT_START
 $DESSERT_APPCAST_START
+$DESSERT_CAMDEBUG_LOG
     start dessert_sync
     start dessert_crashlog
     # KernelSU: the daemon has to be in /data/adb before the kernel's own init.rc runs it.
