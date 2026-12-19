@@ -2494,6 +2494,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `ipu3-webcam` writes the test pictures at half size (1080p: 1.5 MB instead of 6.2; the report relay takes 8 MiB); pictures from older versions are over the
   limit. "native crash" no longer matches `>>>>>> START ... <<<<<<`.
   Checks: `test_system_update.sh` (dash, bash), `test_error_scan.sh`, `ipu3-webcam --selftest` (new picture check).
+- 2026-12-19 **Camera debugging switch (`CAMERA_DEBUG`, Toolbox > Boot options > Diagnostics), QEMU- and host-tested, NOT published and NOT on a laptop yet.**
+  One switch for what we asked reporters for one by one; list of tools and how to read it: docs/camera-debugging.md. `usb/camera_debug.sh` writes
+  camera-debug.txt (RESULT lines first), camera-session-N.txt (first 6 uses), and `dessert_camera_logcat` writes camera-logcat.txt. Text only.
+  - *New tool:* `installer/bin/camera-v4l2-probe` takes 15 frames from a USB webcam without Android: splits kernel faults from HAL faults.
+  - *Kernel:* no `DYNAMIC_DEBUG`, so `dev_dbg` stays silent. V4L2 `dev_debug`, uvcvideo `trace` and a private ftrace instance (`i2c_result`
+    with `ret < 0`, regulator, gpio) work on kernel #90 (`kernel/camera_debug_test/run_qemu.py`).
+  - *Trap:* v4l2loopback hands a reader the producer's buffer number (0-7), also beyond the count it granted: ask for 8 buffers.
+  - *Lead:* Google's webcam table has 10 ids; any other built-in webcam may count as external (docs/ports-study-2026-12-19.md, item 1).
+  - *To ship:* `camera_debug.sh` and `installer/bin/camera-v4l2-probe` must be in the update tree. No APK change: the app reads the option list.
 - 2026-12-19 **Fingerprint reader of HP laptops (Validity `138a:0092`, the Elite x2 1012 G2's) added to `dessert_fp`. Not on a laptop yet.** Ported from
   python-validity's `device/0092` branch (72d37cfc, uunicorn, MIT; behind its issue 77 and PR 259). The ID covers two sensors, told apart by
   `cmd 0x75`: type **0x1825** (reported working on EliteBook x360 1030 G2) and **0x0581** (EliteBook 1040 G4; nobody has confirmed it). Nobody
