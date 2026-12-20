@@ -2658,3 +2658,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     not. Removed once per user from `sysui_qs_tiles`, not on chassis 30-32 or with an accelerometer. `ROTATION_TILE=1` keeps it. Settings' search entry is still there.
   - *Stick dead after Windows "repaired" its GPT (gbOS86 #144):* `tools/Repair-Stick.bat` writes the table again for the stick's real size. Tested on image files with Windows
     PowerShell (tools/test_repair_stick.py), NOT on a real stick. stage0 cannot recover by itself yet: it would need the partitions read from sector 2, in a new kernel.
+- 2026-12-20 **Update 202612201935 published: Wi-Fi after sleep (Intel Wi-Fi 7) and the Auto-rotate tile. Kernel still #94. Not on a laptop yet.** Set 52266387…, commit c282e83 (PR #112). Full 845 MB,
+  delta 69 MB covering 202612191519, 202612191540 and 202612201024. Against 202612201024 only hook.sh, dessert.cfg.default and the new wifi_resume.sh and rotation_tile.sh differ. Feed live; GitHub's sha256 of
+  all four files equals the local ones. NOT in it, because they need a new kernel: the slow-stick wait in stage0 (PR #114) and the 26 MHz OV02C10 webcam (PR #115).
+  - *Read on the next 7320 boot:* wifi-resume.txt should say "not needed", rotation-tile.txt "tablet or convertible: tile kept".
