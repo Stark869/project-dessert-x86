@@ -1,6 +1,6 @@
 # Dessert Game Bar: design
 
-Date: 2026-12-20. Status: waiting for the owner's approval.
+Date: 2026-12-20. Status: approved by the owner on 2026-12-20.
 "(call)" marks a decision the builder made, not the owner.
 
 ## Intent
