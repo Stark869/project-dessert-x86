@@ -378,6 +378,23 @@ dessert_synaptics_intertouch() {
   fi
 }
 
+# Arrow Lake-H graphics (Core Ultra 200H, 8086:7d51): on i915 Google's Vulkan driver crashes, on xe it works with the minigbm that hook.sh
+# binds there (dessert_arl_gralloc; gbOS86 issue 174, LG Gram Pro 16). PSR and FBC off as in that report. ARL_XE=0 in
+# dessert.cfg, or an own xe/i915 force_probe in MODOPTS, leaves the drivers alone. Prints the modprobe.d lines (if any).
+dessert_arl_opts() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  [ "${ARL_XE:-1}" = 0 ] && return 0
+  case " $MODOPTS " in *" xe.force_probe="*|*" i915.force_probe="*) return 0 ;; esac
+  for _ad in "$sys"/bus/pci/devices/*; do
+    case "$(cat "$_ad/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    [ "$(cat "$_ad/vendor" 2>/dev/null):$(cat "$_ad/device" 2>/dev/null)" = 0x8086:0x7d51 ] || continue
+    echo "options xe force_probe=7d51 enable_psr=0 enable_fbc=0"
+    echo "options i915 force_probe=!7d51"
+    log "hwdetect: Arrow Lake-H graphics (8086:7d51): xe instead of i915" >&2
+    return 0
+  done
+}
+
 # HP Elite x2 1012 G2: CAMERA_REAR=0 (dessert.cfg) keeps the rear OV8858 unpowered and out of the camera graph, as before its support
 # (kernel/hp1012_rear_camera.py). Prints the modprobe.d lines (if any).
 dessert_hp1012_rear_opts() {
@@ -401,6 +418,7 @@ dessert_modopts() {
   dessert_button_array_opts >> /etc/modprobe.d/dessert.conf
   dessert_sdw_link_opts >> /etc/modprobe.d/dessert.conf
   dessert_hp1012_rear_opts >> /etc/modprobe.d/dessert.conf
+  dessert_arl_opts >> /etc/modprobe.d/dessert.conf
 
   # Backward compatibility: map legacy XE_PARAMS to options xe ...
   if [ -n "$XE_PARAMS" ]; then
@@ -577,6 +595,18 @@ dessert_modcache_save() {
   if cmp -s "$_ms_new" "$DESSERT_MODCACHE"; then rm -f "$_ms_new"; else mv -f "$_ms_new" "$DESSERT_MODCACHE" && log "hwdetect: driver list cache saved ($(($(wc -l < "$DESSERT_MODCACHE") - 1)) modules)"; fi
 }
 
+# USB Wi-Fi sticks (Realtek RTL8811CU/8821CU, RTL8852BU/CU) that start as a USB disk with the Windows driver on it. usb-storage leaves them
+# alone, so they need an eject from user space, as usb_modeswitch sends on Linux. Before each coldplug pass: drivers are only loaded here,
+# not once Android runs, so a stick has to be plugged in when the laptop starts. USB_MODESWITCH=0 in dessert.cfg turns it off.
+dessert_usb_modeswitch() {
+  [ "${USB_MODESWITCH:-1}" = 0 ] && return 0
+  _ms_sys=${DESSERT_SYSFS_ROOT:-/sys}
+  cat "$_ms_sys"/bus/usb/devices/*/uevent 2>/dev/null | grep -q -i -E '^PRODUCT=bda/(1a2b|a192)/' || return 0
+  _ms_t=$G/installer/bin/dessert-pctool
+  [ -x "$_ms_t" ] || { log "hwdetect: USB Wi-Fi stick in disk mode, but dessert-pctool is missing"; return 0; }
+  "$_ms_t" usbswitch 2>&1 | while read -r _ms_l; do log "hwdetect: USB Wi-Fi stick $_ms_l"; done
+}
+
 dessert_coldplug() {
   [ -f ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} ] || { log "hwdetect: no modules.alias, skipping coldplug"; return 1; }
   dessert_preload_phy
@@ -586,6 +616,7 @@ dessert_coldplug() {
   # Not loaded by alias: ACPI video (brightness keys), battery already built in.
   p=1; before=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
   while [ $p -le 4 ]; do
+    dessert_usb_modeswitch
     dessert_coldplug_pass || return 1
     # The 1 s settle is only for devices created by drivers this pass loaded. A pass that loaded nothing new has
     # nothing to wait for: the hook's second coldplug spent its whole 1.1 s here ("122 (was 122)", Latitude 7320).

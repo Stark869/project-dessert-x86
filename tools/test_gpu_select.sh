@@ -163,4 +163,20 @@ else echo "FAIL build.prop Vulkan UI"; cat "$T/out.prop"; fails=$((fails+1)); fi
 n=$((n+1)); ( GPU_SW=1; GPU_UI_IS=gl; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
 grep -q '^debug.renderengine.backend=skiaglthreaded$' "$T/out.prop" && grep -q '^ro.hwui.use_vulkan=false$' "$T/out.prop" \
   && echo "ok   build.prop: GL UI keeps skiaglthreaded and HWUI on GL" || { echo "FAIL build.prop GL UI"; fails=$((fails+1)); }
+# Arrow Lake-H (8086:7d51) on xe: both patched libraries and the composer props; other GPUs, i915 and software rendering untouched
+ARL=0x8086:0x030000:0x7d51; printf 'ro.vendor.hwc.use_overlay_planes=false\nvendor.hwc.drm.enable_color_pipeline=true\n' > "$T/vendor.build.prop"
+: > $G/patched/libminigbm_gralloc.arl.so; : > $G/patched/libgbm.arl.so
+arl() { # name expected(GPU_ARL) cards pci GPU_SW
+  n=$((n+1)); mk "$3" "$4"; SYSFS=$T/sys; GPU_SW=$5; dessert_arl_gralloc; m=$(grep -c '\.arl\.so' "$T/mounts" 2>/dev/null)
+  if [ "$GPU_ARL" = "$2" ] && [ "${m:-0}" = $(( $2 * 2 )) ]; then echo "ok   Arrow Lake: $1 -> $GPU_ARL"; else echo "FAIL Arrow Lake: $1: GPU_ARL=$GPU_ARL, $m binds"; cat "$T/log"; fails=$((fails+1)); fi
+}
+arl "8086:7d51 on xe" 1 card0:xe $ARL 0
+grep -q 'Arrow Lake graphics: gralloc .* replaced' "$T/log" || { echo "FAIL Arrow Lake: log"; fails=$((fails+1)); }
+n=$((n+1)); ( DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
+[ "$(grep -E '^(ro\.)?vendor\.hwc' "$T/out.prop" | tr '\n' ' ')" = "ro.vendor.hwc.use_overlay_planes=true vendor.hwc.drm.use_overlay_planes=0 vendor.hwc.drm.enable_color_pipeline=false " ] \
+  && echo "ok   Arrow Lake: build.prop" || { echo "FAIL Arrow Lake build.prop"; cat "$T/out.prop"; fails=$((fails+1)); }
+arl "8086:7d51 still on i915" 0 card0:i915 $ARL 0
+arl "Lunar Lake on xe" 0 card0:xe 0x8086:0x030000:0x64a0 0
+arl "software rendering" 0 card0:xe $ARL 1
+FAKE_GRALLOC_SHA=deadbeef; mk card0:xe $ARL; GPU_SW=0; dessert_arl_gralloc; n=$((n+1)); [ $GPU_ARL = 0 ] && echo "ok   Arrow Lake: new Google build -> not bound" || { echo "FAIL Arrow Lake: new build"; fails=$((fails+1)); }; unset FAKE_GRALLOC_SHA
 [ $fails = 0 ] && echo "GPU_SELECT_TEST_PASS ($n checks)" || { echo "$fails FAILED"; exit 1; }

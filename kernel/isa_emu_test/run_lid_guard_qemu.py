@@ -4,6 +4,8 @@ uinput lid (SW_LID, phys PNP0C0D/...) and a uinput power button (phys LNXPWRBN/.
 kernel/dessert_lid_guard/test/lidtest.c (built with the dessert-kbuild image's gcc -static):
   - KEY_WAKEUP passes while the lid is open, is dropped while it is closed, passes again once it is open;
   - KEY_POWER always passes; both devices are watched (dmesg); recheck_lid is off by default;
+  - real S3 suspend with the lid closed, the lid reported open right after the resume and the power button's key 250 ms later
+    (kernel/capiva/0001): still dropped; a second later it passes;
   - after rmmod KEY_WAKEUP passes with the lid closed (clean unload), and no kernel warning.
 Needs qemu-system-x86_64 (QEMU env var = command prefix) and docker. Prints LID_GUARD_TEST_PASS."""
 import os, pathlib, shlex, subprocess, sys, tempfile, time
@@ -37,6 +39,13 @@ insmod /dessert-lid-guard.ko && echo INSMOD_OK || echo INSMOD_FAIL
 echo "recheck_lid=$(cat /sys/module/dessert_lid_guard/parameters/recheck_lid)"
 run guard
 echo "dropped=$(cat /sys/module/dessert_lid_guard/parameters/dropped_wakeups)"
+echo "lid 1" >&3; sleep 0.4
+cat $P > /tmp/p.bin & RP=$!
+sleep 0.3; echo 0 > /sys/class/rtc/rtc0/wakealarm; echo +2 > /sys/class/rtc/rtc0/wakealarm
+echo deep > /sys/power/mem_sleep; echo mem > /sys/power/state; echo "suspend rc=$?"
+echo "lid 0" >&3; usleep 250000; echo wake >&3
+sleep 2; echo wake >&3; sleep 0.5; kill $RP; sleep 0.2
+echo "PHASE resume$(dump /tmp/p.bin)"
 rmmod dessert_lid_guard && echo RMMOD_OK || echo RMMOD_FAIL
 run plain
 echo quit >&3; sleep 0.3
@@ -60,7 +69,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get('LID_TMP')) as tmp:
     (t / 'kernel').write_bytes(kernel.read_bytes())
     serial = t / 'serial.log'
     cmd = shlex.split(os.environ.get('QEMU', '')) + [
-        'qemu-system-x86_64', '-machine', 'pc', '-m', '1024', '-smp', '2', '-display', 'none', '-no-reboot',
+        'qemu-system-x86_64', '-machine', 'pc', '-global', 'PIIX4_PM.disable_s3=0', '-m', '1024', '-smp', '2', '-display', 'none', '-no-reboot',
         '-serial', f'file:{serial}', '-kernel', str(t / 'kernel'), '-initrd', str(t / 'rd.cpio'),
         '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=4 rdinit=/init']
     q = subprocess.Popen(cmd)
@@ -93,6 +102,8 @@ check(g is not None and [e for e in g if e[0] == WAKE] == [(WAKE, 1), (WAKE, 0)]
       f'KEY_WAKEUP passes with the lid open (twice), dropped while closed (got {g})')
 check(g is not None and [e for e in g if e[0] == POWER] == [(POWER, 1), (POWER, 0)], 'KEY_POWER passes with the lid closed')
 check('dropped=2' in out and 'lid closed: dropped resume KEY_WAKEUP from Test Power Button' in out, 'drop counted and logged')
+r = phase('resume')
+check('suspend rc=0' in out and r == [(WAKE, 1), (WAKE, 0)], f'after a resume from a closed lid the delayed KEY_WAKEUP is dropped, a later one passes (got {r})')
 check('RMMOD_OK' in out, 'rmmod works')
 check(p is not None and [e for e in p if e[0] == WAKE] == [(WAKE, 1), (WAKE, 0)] * 3, f'without the module every KEY_WAKEUP passes (got {p})')
 check('KERNEL_CLEAN' in out, 'no kernel warning/oops')

@@ -291,7 +291,7 @@ def anchors(root):
         elif var == 'DESSERT_VKINTEL_SHA':
             note('FAIL', 'anchor: vendor/%s is new (%s): add it to hook.sh %s (replaced whole, so listing it is enough)' % (rel, h, var))
         else:
-            note('FAIL', 'anchor: vendor/%s is new (%s): its amdgpu patch (tools/patch_*_amdgpu.py) must be redone and %s updated' % (rel, h, var))
+            note('FAIL', 'anchor: vendor/%s is new (%s): its amdgpu and Arrow Lake patches (tools/patch_*_amdgpu.py, patch_minigbm_arl.py) must be redone and %s updated' % (rel, h, var))
     # sepolicy domains dessert.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
     note('INFO', 'anchor: not checkable here: SELinux types used by dessert.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
          'first-stage init expectations. Boot once and read stage0-dmesg.txt')

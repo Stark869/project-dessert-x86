@@ -240,7 +240,10 @@ def swap(s, old, new):
 
 
 def patch_board(s):
-    return insert(insert(s, A_DMI, DATA), A_DMI, DMI, before=False)
+    # Each half on its own: camera_7320.py used to delete the data of an already patched tree and leave the DMI entry.
+    if BOARD_MARK not in s:
+        s = insert(s, A_DMI, DATA)
+    return s if DMI in s else insert(s, A_DMI, DMI, before=False)
 
 
 def patch_board_h(s):
@@ -261,7 +264,8 @@ def patch_cio2(s):
     return swap(insert(s, A_BOUND_FN, CIO2_DMI), A_BOUND_END, BOUND_END)
 
 
-FILES = [(BOARD, patch_board, 'hp_1012_g2_tps68470_board_data'), (BOARD_H, patch_board_h, 'crd_g_only'),
+BOARD_MARK = 'board_data hp_1012_g2_tps68470_board_data = {'
+FILES = [(BOARD, patch_board, BOARD_MARK), (BOARD_H, patch_board_h, 'crd_g_only'),
          (PMIC, patch_pmic, 'skl_int3472_tps68470_board_ok'), (BRIDGE, patch_bridge, 'ipu_bridge_hp1012_rear_ok'),
          (CIO2, patch_cio2, 'cio2_partial_models')]
 

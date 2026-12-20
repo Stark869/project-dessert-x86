@@ -2575,3 +2575,28 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Against 202612191519 only `patched/libcrypto_httpengine.so` (new) and `patched/MANIFEST` changed. Delta 4.6 MB, covers 202612182154 and later. Before publishing,
   the original was extracted again from our system image: sha256 223db1af…, the one the MANIFEST names, and ours has all 323 of its exports.
   Wanted from any laptop without VAES: a Play Store download, then a report (the `apex_patch: patched` line for `libcrypto_httpengine.so` in logcat).
+- 2026-12-20 **Fixes from the other ports: kernel #92, Fn and radio keys, Arrow Lake-H graphics (host- and QEMU-tested, NOT on hardware; not in an
+  update yet).** From docs/ports-study-2026-12-20.md. (#91 is the same build's first pass: build_kernel.sh links the kernel twice.)
+  - *Kernel #92* (`kernel/capiva/`, from CapivaOS, sources in apply.sh): no screen-on after a wake alarm or an aborted suspend (0001, our own
+    version for this tree's button.c); volume and power buttons of the Intel HID button array can be held (0002, 0003); no suspend while Bluetooth loads its
+    firmware (0004); touchpad interrupt pins restored after S3 (0005); failed RDRAND hidden from apps on AMD (0006); no panic on an HDA jack event of an unbound codec
+    (0007); amdgpu DDC/AUX pins (0008). `DPM_WATCHDOG` 120/60 s instead of 25/10 s (the NVMe driver itself waits 60 s); config diff against #90: only those two values.
+    Left out: CapivaOS 0057 (drops a power press that comes with a wake notification: risky on laptops, one AMD desktop needs it).
+  - *dessert-lid-guard* keeps "the lid was closed" for 1 s after a resume: the power button's KEY_WAKEUP now comes 250 ms after it. With the old module and the
+    late key, a false "lid open" after a resume would have lit a closed laptop (run_lid_guard_qemu.py's new step fails on the old module).
+  - *Second build in the same volume was broken since 92da3ee* (dell5290_camera/apply.sh "does not apply (0 of 15 already present)"): hp1012_rear_camera.py changes the same lines;
+    and camera_7320.py, run again, deleted the HP board data. Both fixed (stamp `.dessert-dell5290`); the whole patch sequence run twice gives identical files.
+  - *Fn keys* (`dessert-pctool keymap`, stage0): codes the AT keyboard driver does not know are named from systemd's keyboard hwdb (usb/installer/hwdb, LGPL, unchanged).
+    Not on the 7320 (FN_KEYS=force there). *Radio keys:* airplane, Wi-Fi and Bluetooth keys switch Android's own setting (RADIO_KEYS=0: off).
+    *USB Wi-Fi sticks in disk mode* (0bda:1a2b, 0bda:a192) are ejected before coldplug, so only when plugged in at start: drivers are not loaded once Android runs.
+    *AMD panel power saving*: PANEL_POWER_SAVING=1, off by default (colours shift).
+  - *Arrow Lake-H* (8086:7d51, gbOS86 issue 174): xe instead of i915 (`dessert_arl_opts`) and minigbm with the id added (`tools/patch_minigbm_arl.py`, libraries
+    `patched/*.arl.so`). Tested by the issue's author on an LG Gram Pro 16 with gbOS86, not by us. 7d41 and 7d67 are not covered.
+  - *Keyboard light:* without a light sensor every laptop keeps its own light (was: Dell and ThinkPad only). *Virtual lid:* also on desktops, all-in-ones and mini PCs by DMI
+    chassis type, when the firmware announces an eDP connector.
+  - *Tests:* ISA_EMU, LID_GUARD, VOLKEYS, KSU, hwdetect, SECUREBOOT_QEMU; new run_power_wakeup_qemu.py (real S3/s2idle; `--old` shows #90 lit the screen every time),
+    run_pctool_qemu.py, tools/test_pctool.sh. QEMU cannot wake s2idle by an alarm (no ACPI RTC event in S0), so that case is only covered in S3.
+  - *Modules:* 631, release `modules-k92` (r13, 634f3c50…) pinned in build.sh; kernel de28ad7d…, signed with the Dessert MOK.
+  - *Not done:* newer CPU microcode (needs a download, ask first). Before an image: rebuild the camera pack for #92 (tools/ipu6hal/build_pack.sh).
+  - *On hardware, look for:* `Linux version ... #92`; `ACPI: button: screen left off after resume: only an alarm woke the PC` in kmsg after a night asleep, and that the power
+    button and the lid still light the screen; `hook: Fn keys:` in stage0-dmesg.txt; logs/boot-N/pctool.txt; on Arrow Lake `hook: Arrow Lake graphics: ... replaced`.

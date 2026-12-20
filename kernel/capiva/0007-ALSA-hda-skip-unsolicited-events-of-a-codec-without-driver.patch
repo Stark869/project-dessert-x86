@@ -1,0 +1,27 @@
+From: Arpit777 (issue #80)
+Subject: [PATCH] ALSA: hda: skip unsolicited events of a codec without a driver
+
+snd_hdac_bus_process_unsol_events() takes the codec's driver from
+codec->dev.driver without checking it. An event (a jack) queued while the
+codec is unbound, which happens when a reboot starts right after the codec
+probed, makes it read the driver's unsol_event at NULL + 0xb0: an oops in
+the kworker, then "Kernel panic - not syncing: Fatal exception", seen on an
+HP Pavilion x360 14-dh0 rebooting a few seconds into the boot.
+
+Skip the event when the codec has no driver, as for a codec that is not
+registered.
+
+Reported in issue #80 of android_device_pc_x86_64.
+
+--- a/sound/hda/core/bus.c
++++ b/sound/hda/core/bus.c
+@@ -180,7 +180,8 @@
+ 		if (!(caddr & (1 << 4))) /* no unsolicited event? */
+ 			continue;
+ 		codec = bus->caddr_tbl[caddr & 0x0f];
+-		if (!codec || !codec->registered)
++		/* An unbound codec (a reboot under way) has no driver to take it. */
++		if (!codec || !codec->registered || !codec->dev.driver)
+ 			continue;
+ 		spin_unlock_irq(&bus->reg_lock);
+ 		drv = drv_to_hdac_driver(codec->dev.driver);

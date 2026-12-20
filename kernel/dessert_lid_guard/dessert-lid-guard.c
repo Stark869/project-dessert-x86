@@ -58,6 +58,7 @@ static struct input_handle *lids[MAX_LIDS];
 static const unsigned int recheck_ms[] = { 1000, 2500, 5000 };
 static unsigned int recheck_step;
 static struct delayed_work recheck_work;
+static struct delayed_work forget_work;
 
 static bool any_lid_closed(void)
 {
@@ -135,13 +136,23 @@ static void recheck_fn(struct work_struct *work)
 				      msecs_to_jiffies(recheck_ms[recheck_step] - recheck_ms[recheck_step - 1]));
 }
 
+static void forget_fn(struct work_struct *work)
+{
+	WRITE_ONCE(closed_at_suspend, false);
+}
+
 static int guard_pm_notify(struct notifier_block *nb, unsigned long action, void *data)
 {
-	if (action == PM_SUSPEND_PREPARE)
+	if (action == PM_SUSPEND_PREPARE) {
+		cancel_delayed_work_sync(&forget_work);
 		WRITE_ONCE(closed_at_suspend, any_lid_closed());
-	/* The resume KEY_WAKEUP is reported during device resume, before this. */
+	}
+	/*
+	 * dessert: since kernel #92 the power button reports its resume KEY_WAKEUP 250 ms after the resume
+	 * (kernel/capiva/0001), so the lid state at suspend is kept for a second more.
+	 */
 	if (action == PM_POST_SUSPEND)
-		WRITE_ONCE(closed_at_suspend, false);
+		schedule_delayed_work(&forget_work, msecs_to_jiffies(1000));
 	if (action == PM_POST_SUSPEND && recheck_lid) {
 		cancel_delayed_work(&recheck_work);
 		recheck_step = 0;
@@ -243,6 +254,7 @@ static int __init guard_init(void)
 	int err;
 
 	INIT_DELAYED_WORK(&recheck_work, recheck_fn);
+	INIT_DELAYED_WORK(&forget_work, forget_fn);
 	err = register_pm_notifier(&guard_pm_nb);
 	if (err)
 		return err;
@@ -256,6 +268,7 @@ static void __exit guard_exit(void)
 {
 	unregister_pm_notifier(&guard_pm_nb);
 	cancel_delayed_work_sync(&recheck_work);
+	cancel_delayed_work_sync(&forget_work);
 	input_unregister_handler(&guard_handler);
 }
 

@@ -232,6 +232,7 @@ dessert_load_tps68470_children() { :; }; dessert_modcache_load() { :; }   # test
 mdev() { :; }
 log() { :; }
 sleep() { echo s >> "$TMP/sleeps"; }
+dessert_usb_modeswitch() { echo u >> "$TMP/switches"; }   # itself tested by test_pctool.sh
 dessert_settle_devices() { sleep; }
 dessert_coldplug_pass() {
   cp_add=$(echo "$CP_PLAN" | cut -d' ' -f1); CP_PLAN=$(echo "$CP_PLAN" | cut -s -d' ' -f2-)
@@ -239,14 +240,14 @@ dessert_coldplug_pass() {
   echo p >> "$TMP/passes"
 }
 cp_case() {
-  : > "$DESSERT_PROC_MODULES"; : > "$TMP/sleeps"; : > "$TMP/passes"; CP_PLAN=$1
+  : > "$DESSERT_PROC_MODULES"; : > "$TMP/sleeps"; : > "$TMP/passes"; : > "$TMP/switches"; CP_PLAN=$1
   dessert_coldplug
-  [ "$(wc -l < "$TMP/passes")" = "$2" ] && [ "$(wc -l < "$TMP/sleeps")" = "$3" ]
+  [ "$(wc -l < "$TMP/passes")" = "$2" ] && [ "$(wc -l < "$TMP/sleeps")" = "$3" ] && [ "$(wc -l < "$TMP/switches")" = "$2" ]
 }
 cp_case "5 3 0" 3 2      # settles: no sleep after the empty pass
 cp_case "0" 1 0          # nothing to load (the hook's second run): no sleep at all
 cp_case "1 1 1 1 1" 4 4  # still loading: capped at 4 passes, each followed by the settle
-unset -f sleep dessert_coldplug_pass dessert_preload_phy dessert_preload_qcom_wifi mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load
+unset -f sleep dessert_coldplug_pass dessert_preload_phy dessert_preload_qcom_wifi mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
 
 # Qualcomm Wi-Fi preload (ath11k_pci/ath12k): qrtr + qrtr_mhi + michael_mic loaded before coldplug only when PCI 0x17cb class 0x0280* exists.
 sed -n '/^dessert_preload_qcom_wifi() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/qcom_wifi.sh"

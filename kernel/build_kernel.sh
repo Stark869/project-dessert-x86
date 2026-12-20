@@ -10,7 +10,7 @@
 #   JOBS         parallel compile jobs (default: nproc)
 #
 # What it does:
-#   1. applies the patches (isa_emu, ashmem, i915 and AMD colours, SELinux, Surface, ALC269, MAX98390, Speakup, SoundWire, btrtl/intel-hid fixes) and
+#   1. applies the patches (isa_emu, ashmem, i915 and AMD colours, SELinux, Surface, ALC269, MAX98390, Speakup, SoundWire, btrtl/intel-hid fixes, CapivaOS sleep/button fixes) and
 #      KernelSU (kernel/kernelsu/apply.sh)
 #   2. writes the config (kernel/configure_whl.py --generic), the kernel command line and the
 #      initramfs path, then olddefconfig
@@ -88,6 +88,8 @@ python3 /host/kernel/hp1012_rear_camera.py /build/src
 # Print the camera power GPIOs at probe (reports need them). After surface/apply.sh.
 python3 /host/kernel/int3472_gpio_log.py /build/src
 P=/host/kernel/max98390 sh /host/kernel/max98390/apply.sh
+# Sleep, button, touchpad and AMD fixes from CapivaOS. After upstream_fixes.py (both change intel-hid).
+P=/host/kernel/capiva sh /host/kernel/capiva/apply.sh
 
 # 2. the config
 cp /cfg/base.config /build/out/.config

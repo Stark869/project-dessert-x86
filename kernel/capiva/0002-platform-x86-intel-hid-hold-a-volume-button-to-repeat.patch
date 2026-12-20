@@ -1,0 +1,107 @@
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Subject: [PATCH] platform/x86: intel-hid: hold a volume button to repeat it
+
+The 5-button array sends a press (0xc4, 0xc6) and a release (0xc5, 0xc7)
+for the volume buttons, but the keymap reported the press as a whole key
+stroke and ignored the release, so holding a button changed the volume by
+one step (issue #63; traced on a Surface Go 2: 0xc6 on press, 0xc7 five
+seconds later on release). Once the array has sent a release, a press
+keeps the key down until its release, and the key repeats while held.
+Firmware that never sends releases keeps the old strokes. The keys are
+released before a suspend, since a release that comes while suspended
+goes to the wakeup path.
+
+---
+--- a/drivers/platform/x86/intel/hid.c
++++ b/drivers/platform/x86/intel/hid.c
+@@ -244,6 +244,7 @@
+ 	struct input_dev *array;
+ 	struct input_dev *switches;
+ 	bool wakeup_mode;
++	bool volume_releases;	/* The array sent a volume button release */
+ };
+ 
+ #define HID_EVENT_FILTER_UUID	"eeec56b3-4442-408f-a792-4edd4d758054"
+@@ -421,8 +422,73 @@
+ 		dev_warn(device, "failed to set button capability\n");
+ }
+ 
++/*
++ * The 5-button array sends a press (0xc4, 0xc6) and a release (0xc5, 0xc7) for the volume buttons. The
++ * keymap reports the press as a whole key stroke and ignores the release, so holding a button changed
++ * the volume one step. Once a release has been seen, a press keeps the key down until its release
++ * comes, and the key repeats while it is held. Firmware that never sends releases keeps the strokes.
++ */
++static bool report_volume_event(struct intel_hid_priv *priv, u32 event)
++{
++	struct input_dev *dev = priv->array;
++	unsigned int code;
++	bool is_press;
++
++	switch (event) {
++	case 0xc4:
++	case 0xc5:
++		code = KEY_VOLUMEUP;
++		is_press = event == 0xc4;
++		break;
++	case 0xc6:
++	case 0xc7:
++		code = KEY_VOLUMEDOWN;
++		is_press = event == 0xc6;
++		break;
++	default:
++		return false;
++	}
++
++	if (!is_press) {
++		priv->volume_releases = true;
++		if (test_bit(code, dev->key)) {
++			input_report_key(dev, code, 0);
++			input_sync(dev);
++		}
++		return true;
++	}
++	if (!priv->volume_releases)
++		return false;
++
++	input_event(dev, EV_MSC, MSC_SCAN, event);
++	input_report_key(dev, code, 1);
++	input_sync(dev);
++	return true;
++}
++
++/* A release that comes while suspended goes to the wakeup path: no key stays down across a suspend. */
++static void release_volume_keys(struct intel_hid_priv *priv)
++{
++	static const unsigned int codes[] = { KEY_VOLUMEUP, KEY_VOLUMEDOWN };
++	bool is_released = false;
++
++	guard(mutex)(&priv->mutex);
++	if (!priv->array)
++		return;
++	for (size_t i = 0; i < ARRAY_SIZE(codes); i++) {
++		if (!test_bit(codes[i], priv->array->key))
++			continue;
++		input_report_key(priv->array, codes[i], 0);
++		is_released = true;
++	}
++	if (is_released)
++		input_sync(priv->array);
++}
++
+ static int intel_hid_pm_prepare(struct device *device)
+ {
++	release_volume_keys(dev_get_drvdata(device));
++
+ 	if (device_may_wakeup(device)) {
+ 		struct intel_hid_priv *priv = dev_get_drvdata(device);
+ 
+@@ -657,6 +723,8 @@
+ 
+ 	/* 0xC0 is for HID events, other values are for 5 button array */
+ 	if (event != 0xc0) {
++		if (priv->array && report_volume_event(priv, event))
++			return;
+ 		if (!priv->array ||
+ 		    !sparse_keymap_report_event(priv->array, event, 1, true))
+ 			dev_dbg(&device->dev, "unknown event 0x%x\n", event);
