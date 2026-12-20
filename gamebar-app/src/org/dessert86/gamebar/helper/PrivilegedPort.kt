@@ -19,13 +19,3 @@ interface PrivilegedPort {
     /** Asks for the focused window again; [onResult] runs on the main thread. */
     fun refreshFocus(onResult: () -> Unit)
 }
-
-/** No helper: nothing happens. */
-object NoPrivileges : PrivilegedPort {
-    override val focused: GameWindow? = null
-    override fun touch(action: TouchAction, pointerId: Int, points: List<TouchPoint>, displayId: Int) = Unit
-    override fun forwardMouse(event: MotionEvent) = Unit
-    override fun setMouseScaling(isEnabled: Boolean, displayId: Int) = Unit
-    override fun setServiceOn(isOn: Boolean) = Unit
-    override fun refreshFocus(onResult: () -> Unit) = Unit
-}

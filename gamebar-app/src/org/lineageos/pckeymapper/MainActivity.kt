@@ -15,7 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import org.dessert86.gamebar.helper.NoPrivileges
+import org.dessert86.gamebar.helper.HelperClient
 import org.lineageos.pckeymapper.core.Profile
 import org.lineageos.pckeymapper.ui.GameChoice
 import org.lineageos.pckeymapper.ui.KeyMapperScreen
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
             isServiceOn = isServiceOn,
             findGames = ::findLaunchableGames,
             onServiceChange = { on ->
-                if (on) ServiceEnabler.enable(this, NoPrivileges) else ServiceEnabler.disable(NoPrivileges)
+                if (on) ServiceEnabler.enable(this, HelperClient.get(this)) else ServiceEnabler.disable(HelperClient.get(this))
                 isServiceOn = on
             },
             onEdit = ::openEditorOver,
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     /** Brings the game to the front; the editor opens over it as soon as it has the focus. */
     private fun openEditorOver(profile: Profile) {
-        ServiceEnabler.enable(this, NoPrivileges)
+        ServiceEnabler.enable(this, HelperClient.get(this))
         store.saveProfile(profile)
         val running = KeyMapperService.instance
         if (running != null) running.requestEditor(profile.packageName) else KeyMapperService.requestEditorOnStart(profile.packageName)

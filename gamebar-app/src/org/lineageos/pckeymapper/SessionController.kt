@@ -13,8 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import org.dessert86.gamebar.helper.NoPrivileges
-import org.dessert86.gamebar.helper.PrivilegedPort
+import org.dessert86.gamebar.helper.HelperClient
 import org.lineageos.pckeymapper.core.Hotkey
 import org.lineageos.pckeymapper.core.KeyCodes
 import org.lineageos.pckeymapper.core.KeyMapEngine
@@ -28,7 +27,8 @@ import org.lineageos.pckeymapper.core.WindowSize
  * editor hotkey opens the editor over it; leaving the game stops everything. Keys and the mouse come in
  * from the accessibility service and go down a short list of routes, the first that takes the event wins.
  */
-class SessionController(private val service: KeyMapperService, private val port: PrivilegedPort = NoPrivileges) {
+class SessionController(private val service: KeyMapperService) {
+    private val port = HelperClient.get(service)
     private val store = KeyMapperStore.get(service)
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -52,8 +52,7 @@ class SessionController(private val service: KeyMapperService, private val port:
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            refresh()
-            if (isPollNeeded()) handler.postDelayed(this, POLL_MS)
+            askAndRefresh()
         }
     }
     private val tickRunnable = object : Runnable {
@@ -102,13 +101,16 @@ class SessionController(private val service: KeyMapperService, private val port:
     /** A run of the app that died while aiming left the pointer hidden and the mouse taken: both go back first. */
     fun start() {
         releaseInput()
+        port.addListener(helperListener)
         scope.launch {
             combine(store.profiles, store.settings) { _, _ -> Unit }.collect { refresh() }
         }
-        refresh()
+        askAndRefresh()
     }
 
     fun stop() {
+        isStopped = true
+        port.removeListener(helperListener)
         handler.removeCallbacksAndMessages(null)
         closeEditorWindow()
         stopGame()
@@ -128,7 +130,7 @@ class SessionController(private val service: KeyMapperService, private val port:
     /** The settings page asks for the editor of a game it is about to bring to the front. */
     fun requestEditor(packageName: String) {
         pendingEditor = PendingEditor(packageName, SystemClock.uptimeMillis() + PENDING_MS)
-        refresh()
+        askAndRefresh()
     }
 
     fun onWindowEvent() {
@@ -137,7 +139,12 @@ class SessionController(private val service: KeyMapperService, private val port:
         handler.postDelayed(refreshRunnable, EVENT_DEBOUNCE_MS)
     }
 
-    private val refreshRunnable = Runnable { refresh() }
+    private val refreshRunnable = Runnable { askAndRefresh() }
+    private val helperListener: () -> Unit = { askAndRefresh() }
+    private var isStopped = false
+
+    /** Asks the helper which window has the focus, then brings everything in line with the answer. */
+    private fun askAndRefresh() = port.refreshFocus { if (!isStopped) refresh() }
 
     private fun isPollNeeded() = game != null || editor != null || pendingEditor != null ||
         store.profiles.value.values.any { it.isEnabled }
