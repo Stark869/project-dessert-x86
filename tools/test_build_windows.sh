@@ -23,7 +23,7 @@ printf '#!/bin/sh\r\necho crlf\r\n' > "$T/usb/hook.sh"
 mkdir -p "$T/usb/firmware/Long Name Dir"; printf 'x%.0s' $(seq 1 5000) > "$T/usb/firmware/Long Name Dir/a_very_long_file_name.with.dots.bin"
 for i in $(seq 1 40); do echo $i > "$T/usb/firmware/same_prefix_file_$i.txt"; done
 dd if=/dev/urandom of="$T/super.img" bs=1M count=3 status=none; truncate -s 300M "$T/super.img"
-printf 'system_a 2048 1000\n' > "$T/super.layout"
+printf 'system_a 2048 1000\r\n' > "$T/super.layout"   # as older Windows builds left it in build/ or dist/
 
 build() { # type data_size -> image path
   ( cd "$T" && python3 -c '
@@ -60,6 +60,8 @@ if build standard 0; then
     && ok "standard: shim and MokManager on the EFI partition" || bad "standard: shim chain missing"
   rm -rf "$T/out"; mkdir "$T/out"; mcopy -s -n -i "$T/p2.fat" ::/ "$T/out/" 2>"$T/mcopy.err" || { bad "mcopy -s"; cat "$T/mcopy.err"; }
   cmp -s "$T/out/dessert/super.img" "$T/super.img" && ok "standard: super.img intact (300 MB, mostly holes)" || bad "super.img differs"
+  [ "$(od -An -c "$T/out/dessert/super.layout" | tr -d ' \n')" = 'system_a20481000\n' ] \
+    && ok "standard: CRLF super.layout converted to LF" || bad "super.layout still has CR"
   cmp -s "$T/out/EFI/BOOT/BOOTX64.EFI" "$ROOT/usb/out/BOOTX64.EFI" && ok "standard: DESSERT/EFI/BOOT copy" || bad "DESSERT/EFI/BOOT copy"
   grep -qx 'MODE=install' "$T/out/dessert/dessert.cfg" || grep -qx 'MODE=ask' "$T/out/dessert/dessert.cfg" \
     && ok "standard: MODE=ask/install" || bad "standard: MODE"

@@ -94,7 +94,7 @@ def main():
                         break
                     f.write(buf)
             print('%-16s %10d bytes at sector %d' % (name, size, off // SECTOR), flush=True)
-    with open(layout_path, 'w') as lf:
+    with open(layout_path, 'w', newline='\n') as lf:  # stage0 reads it: never CRLF, which Python writes on Windows
         for name, _size, off, sz in placed:
             lf.write('%s %d %d\n' % (name, off // SECTOR, sz // SECTOR))
     print('super: %d bytes' % total)

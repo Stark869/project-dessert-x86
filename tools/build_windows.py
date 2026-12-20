@@ -411,7 +411,7 @@ def stage_tree(usb, args, super_img, super_layout):
         return out
 
     efi = os.path.join(usb, 'out', 'BOOTX64.EFI')
-    G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(super_layout)}
+    G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(data=text_lf(super_layout))}  # an older Windows build left CRLF in it
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
               'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'system_flags.sh', 'camera_debug.sh',
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',

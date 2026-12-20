@@ -394,16 +394,17 @@ command mkdir -p "$U/drivers/usb-storage/1-1:1.0/host0/target0:0:0/0:0:0:0/block
 DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled >/dev/null || { echo "usb_settled: a stick with its disk is settled" >&2; exit 1; }
 command mkdir -p "$U/drivers/uas/2-1:1.0/host1"
 if DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled >/dev/null; then echo "usb_settled: a uas stick without its disk must not be settled" >&2; exit 1; fi
-grep -q 'STICK_SETTLE_Q' "$ROOT/usb/stage0_init.sh" && grep -q 'n -ge 24' "$ROOT/usb/stage0_init.sh" && grep -q 'sleep 0.25' "$ROOT/usb/stage0_init.sh" || { echo "stage0: settle wait, quarter-second poll or 6 s cap missing" >&2; exit 1; }
+grep -q 'STICK_SETTLE_Q' "$ROOT/usb/stage0_init.sh" && grep -qF 'n -ge $((24+slow*24))' "$ROOT/usb/stage0_init.sh" && grep -q 'sleep 0.25' "$ROOT/usb/stage0_init.sh" || { echo "stage0: settle wait, quarter-second poll or 6 s cap missing" >&2; exit 1; }
 # The wait loop itself, with stubs: quiet USB ends it after the settle (7 polls = 1750 ms), a busy USB at the 6 s cap,
 # a stick that shows up wins, and before DESSERTSYS appears it waits in whole seconds.
-sed -n '/^STICK=; SYS=; n=0; usbn=; still=0; waited=0$/,/^done$/p' "$ROOT/usb/stage0_init.sh" > "$TMP/wait.sh"
+sed -n '/^STICK=; SYS=; n=0; usbn=; still=0; waited=0/,/^done$/p' "$ROOT/usb/stage0_init.sh" > "$TMP/wait.sh"
 [ -s "$TMP/wait.sh" ] || { echo "stage0: stick wait loop not found" >&2; exit 1; }
 wait_run() {  # $1 = polls before DESSERTSYS appears, $2 = poll at which a stick appears (0 = never), $3 = busy USB (1/0)
   ( set +e; calls=0; slept=
     mdev() { calls=$((calls+1)); }
     findfs() { case $1 in LABEL=DESSERT) [ "$W_STICK" != 0 ] && [ $calls -ge $W_STICK ] && echo /dev/sdb1;; LABEL=DESSERTSYS) [ $calls -gt $W_SYS ] && echo /dev/nvme0n1p5;; esac; }
     usb_settled() { [ "$W_BUSY" = 1 ] && echo $calls || echo 30; }
+    usb_pending() { echo 0; }; usb_unready() { return 1; }
     sleep() { slept="$slept $1"; }
     log() { echo "LOG $*"; }
     W_SYS=$1; W_STICK=$2; W_BUSY=$3
