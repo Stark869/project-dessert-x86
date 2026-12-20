@@ -2176,6 +2176,8 @@ $DESSERT_CAMDEBUG_START
     start dessert_devname
     start dessert_talkback
     start dessert_refresh
+    start dessert_wifi_resume
+    start dessert_rotation_tile
     start dessert_iptsd
     $SURFACESTART
     $CAMSTART
@@ -2368,6 +2370,22 @@ service dessert_sleep_guard /system/bin/sh /postinstall/dessert/surface/sleep-gu
 
 # 120 Hz built-in panels: "Smooth display" on once per /data (usb/display_refresh.sh, logs/boot-N/refresh.txt). PEAK_REFRESH=0 skips it.
 service dessert_refresh /system/bin/sh -c "[ '$PEAK_REFRESH' = 0 ] && exit 0; sh /postinstall/dessert/display_refresh.sh /postinstall/dessert/logs/boot-$N/refresh.txt"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Wi-Fi slow after sleep with Intel's Wi-Fi 7 driver: reconnect once after a resume (usb/wifi_resume.sh, logs/boot-N/wifi-resume.txt).
+service dessert_wifi_resume /system/bin/sh /postinstall/dessert/wifi_resume.sh /postinstall/dessert/logs/boot-$N/wifi-resume.txt ${WIFI_RESUME:-auto}
+    user root
+    group root net_admin
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# No accelerometer: take the Auto-rotate tile out of Quick Settings, once per user (usb/rotation_tile.sh). ROTATION_TILE=1 keeps it.
+service dessert_rotation_tile /system/bin/sh -c "[ '$ROTATION_TILE' = 1 ] && exit 0; sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt"
     user root
     group root
     seclabel u:r:shell:s0
