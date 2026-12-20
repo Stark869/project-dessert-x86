@@ -2691,3 +2691,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   partition. Before, the fallbacks were `findfs LABEL=DESSERT_EFI` / `LABEL=EFI` over every disk, which found the laptop's DESSERT_EFI. install.log now names the partition it used.
   Project images are GPT and were never affected. New SATA test case 3b (MBR stick, FAT32 type `c`): fails with the old install.sh, passes now; run_installer_sata 32 checks,
   run_installer_dualboot 36, the eight host installer tests and `sh -n` pass. install.sh lives on sticks only: it reaches users with a newly made stick, not through an app update.
+- 2026-12-20 **Images built by anyone but the maintainer had no Dessert Toolbox (so no updates, ever). Fixed: builders download a pinned copy.**
+  `usb/dessert86-updater.apk` is gitignored and only `updater-app/build.sh` (the maintainer's key) makes it; `build.sh` never fetched it and `build_windows.py`, `install.sh`
+  and `hook.sh` all skip it quietly. Seen on the Galaxy Book4 Pro report: no `hook: sysupdate: updater app service queued` in either boot. Now: release `dessert-toolbox-r1`
+  (Toolbox 2.0, the APK in update 202612201953, sha256 ec8bfdb3…, signer cert 7649b843…), pinned in `build.sh` (`REL_TOOLBOX`, `TOOLBOX_APK`, `TOOLBOX_SHA`, read by
+  `build_windows.py` too); both download it when missing, and `build_windows.py` and `make_dessert86_image.sh` stop without it. A local build is used as it is (reported as
+  "a local build"). `publish_system_update.sh` notes when the published app is not the pinned one: **a new app version needs a new dessert-toolbox-rN release and pins**, or
+  new images start with the old app (it then updates itself through the feed). Tested: test_build_windows 44 ok (app on the stick; build stops without it), test_build_lists,
+  both real downloads match the pin, the image script refuses. Installs made without the app need a reinstall from a new stick.

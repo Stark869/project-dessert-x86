@@ -17,6 +17,7 @@ bad() { echo "FAIL $*"; fails=$((fails+1)); }
 # a usb/ tree like the one build.sh leaves: the repository's files + downloaded modules (faked) + a stick script with CRLF
 cp -R "$ROOT/usb" "$T/usb"
 for d in firmware patched audio installer kmod modules surface ksu thermal display modem linux; do mkdir -p "$T/usb/$d"; done
+[ -s "$T/usb/dessert86-updater.apk" ] || echo 'fake toolbox apk' > "$T/usb/dessert86-updater.apk"   # ignored by git: build.sh/build.cmd download it
 M="$T/usb/modules/lib/modules/6.18.21-dessert-whl+"; mkdir -p "$M/kernel/drivers/iio/accel"
 echo fake > "$M/kernel/drivers/iio/accel/hid-sensor-accel-3d.ko"; echo dep > "$M/modules.dep"
 printf '#!/bin/sh\r\necho crlf\r\n' > "$T/usb/hook.sh"
@@ -67,6 +68,7 @@ if build standard 0; then
     && ok "standard: MODE=ask/install" || bad "standard: MODE"
   grep -qx 'DENSITY=160' "$T/out/dessert/dessert.cfg" && ok "standard: --set DENSITY=160 applied" || bad "--set not applied"
   cmp -s "$T/out/dessert/dessert.cfg.default" "$ROOT/usb/dessert.cfg" && ok "standard: dessert.cfg.default as shipped" || bad "dessert.cfg.default"
+  cmp -s "$T/out/dessert/dessert86-updater.apk" "$T/usb/dessert86-updater.apk" && ok "standard: Dessert Toolbox app on the stick" || bad "standard: no Dessert Toolbox app"
   [ "$(od -An -c "$T/out/dessert/hook.sh" | grep -c '\\r')" = 0 ] && grep -qx 'echo crlf' "$T/out/dessert/hook.sh" \
     && ok "standard: CRLF stick script converted to LF" || bad "hook.sh still has CR"
   grep -q "$(printf '\r')" "$T/out/Setup-Boot-Menu.bat" && cmp -s "$T/out/Setup-Boot-Menu.bat" "$ROOT/usb/Setup-Boot-Menu.bat" \
@@ -186,5 +188,13 @@ print(('ok  ' if ok else 'FAIL') + ' busybox from a .deb (odd-sized ar members, 
 sys.exit(fails)
 PYEOF
 python3 "$T/helpers.py" "$ROOT" "$T" 2>/dev/null || fails=$((fails+1))
+
+# without the Dessert Toolbox app the build stops (Galaxy Book4 Pro, 2026-12-20: an image built without it never got an update)
+mv "$T/usb/dessert86-updater.apk" "$T/toolbox.apk"
+if build standard 0; then bad "no Toolbox app: the build went on"; else
+  grep -q 'missing .*dessert86-updater.apk: the Dessert Toolbox app' "$T/build-standard.log" && ok "no Toolbox app: the build stops and says why" \
+    || { bad "no Toolbox app: wrong error"; tail -3 "$T/build-standard.log"; }
+fi
+mv "$T/toolbox.apk" "$T/usb/dessert86-updater.apk"
 
 [ $fails = 0 ] && echo "PASS: docker-free image builder" || { echo "FAIL: $fails check(s)"; exit 1; }
