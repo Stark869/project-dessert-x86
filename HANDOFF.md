@@ -2600,3 +2600,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Not done:* newer CPU microcode (needs a download, ask first). Before an image: rebuild the camera pack for #92 (tools/ipu6hal/build_pack.sh).
   - *On hardware, look for:* `Linux version ... #92`; `ACPI: button: screen left off after resume: only an alarm woke the PC` in kmsg after a night asleep, and that the power
     button and the lid still light the screen; `hook: Fn keys:` in stage0-dmesg.txt; logs/boot-N/pctool.txt; on Arrow Lake `hook: Arrow Lake graphics: ... replaced`.
+- 2026-12-20 **Kernel #94: CPU microcode built in (QEMU-tested, NOT on hardware).** #92 plus `CONFIG_EXTRA_FIRMWARE` (the only config change). 49 Intel files (client CPUs
+  from the 6th generation on, release microcode-20261110) and AMD families 17h/19h/1Ah (linux-firmware d418cdea), pinned in `kernel/microcode.sha256`, downloaded by
+  `kernel/fetch_microcode.sh` (called by build_kernel.sh) into the ignored `kernel/microcode/`; licences in `usb/installer/microcode/`. Built in because shim starts the kernel
+  without an initrd. Left out: Xeon and Broadwell-and-older files (the kernel grew from 34 to 40 MB; install.sh asks for 45 MB free on the EFI partition, and a Windows one has 100 MB).
+  - The CPU only takes a newer, signed microcode, and forgets it at power-off: an older kernel goes back to the BIOS's.
+  - *AMD:* the kernel checks patches against its own list (amd_shas.c) when the BIOS is older than AMD's signature fix. All Zen 5 (1Ah) patches are newer than our list, so
+    on Zen 5 with such an old BIOS nothing is loaded ("No sha256 digest for patch ID"). Zen 2 to 4 laptops have a listed patch.
+  - *Test:* `run_microcode_qemu.py KERNEL VMLINUX` stops the CPU at the load instruction (gdb stub) and compares what it is given with the file.
+    Not covered: platform masks other than 0 (QEMU's platform ID), so not the 7320's 06-8c-01, and the effect on a real CPU.
+  - `modules-k94` (r14) pinned in build.sh; `modules-k92` was never in an update.
+  - *On hardware, look for:* `microcode: Updated early from: 0x...` in kmsg (only when the BIOS is older), `Current revision`. 7320: 06-8c-01.

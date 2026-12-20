@@ -28,6 +28,9 @@ JOBS=${2:-$(nproc)}
 VOL=${DESSERT_KERNEL_VOLUME:-dessert-ksrc}
 C=${CLANG_DIR:-/build/inputs/clang-r584948b}
 
+# CPU microcode to build in (kernel/microcode/, pinned by kernel/microcode.sha256).
+sh "$ROOT/kernel/fetch_microcode.sh" || { echo "ERROR: no CPU microcode (kernel/fetch_microcode.sh)" >&2; exit 1; }
+
 # The base config: the one embedded in the shipped kernel, unless one is given.
 BASE=${1:-}
 W=$(mktemp -d "${TMPDIR:-/tmp}/kcfg.XXXXXX"); trap 'rm -rf "$W"' EXIT
@@ -102,6 +105,10 @@ cp /build/out/.config.new /build/out/.config
 # the signature. The file is copied into the build volume so later incremental builds (isa_emu_patch/build.sh) still find it.
 cp /host/kernel/sbat.csv /build/out/dessert-sbat.csv
 /build/src/scripts/config --file /build/out/.config --set-str EFI_SBAT_FILE /build/out/dessert-sbat.csv
+# CPU microcode inside the kernel: shim starts it without an initrd, the other place early loading looks in.
+rm -rf /build/out/dessert-microcode && cp -r /host/kernel/microcode /build/out/dessert-microcode
+/build/src/scripts/config --file /build/out/.config --set-str EXTRA_FIRMWARE_DIR /build/out/dessert-microcode \\
+  --set-str EXTRA_FIRMWARE "\$(sed 's/^[0-9a-f]*  //' /host/kernel/microcode.sha256 | tr '\\n' ' ' | sed 's/ \$//')"
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null 2> /tmp/olddefconfig.err || { cat /tmp/olddefconfig.err >&2; exit 1; }
 cat /tmp/olddefconfig.err >&2
 # A request the kernel refuses ("symbol value 'm' invalid for X": an on/off option asked for as a module) silently leaves X off:
@@ -142,6 +149,16 @@ for m in btusb btintel btrtl; do
   f=\$(find /build/out/drivers/bluetooth -name "\$m.ko" | head -1)
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
+EOF
+# The microcode really is in the kernel: one built-in firmware entry per file.
+docker run --rm -i --platform linux/amd64 -v "$VOL":/build:ro -v "$ROOT":/host:ro dessert-kbuild bash -s <<EOF || { echo "ERROR: the CPU microcode is not complete in the kernel" >&2; exit 1; }
+set -e
+while read -r s f; do
+  o=/build/out/drivers/base/firmware_loader/builtin/\$f.gen.o
+  objcopy -O binary -j .rodata \$o /tmp/fw.bin 2>/dev/null || $C/bin/llvm-objcopy -O binary -j .rodata \$o /tmp/fw.bin
+  n=\$(stat -c %s /build/out/dessert-microcode/\$f)
+  [ "\$(head -c \$n /tmp/fw.bin | sha256sum | cut -d' ' -f1)" = \$s ] || { echo "not built in: \$f" >&2; exit 1; }
+done < /host/kernel/microcode.sha256
 EOF
 # 5b. Sign the kernel with the project's Secure Boot key (MOK) when this machine has it; the signed file is the one that ships (images,
 # updates), so the module build ID below is taken from it. Without the key the kernel stays unsigned and boots with Secure Boot off.

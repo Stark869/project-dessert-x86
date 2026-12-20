@@ -16,6 +16,7 @@
 # Kernel build trees (the build itself lives in the dessert-ksrc docker volume)
 /kernel/out/
 /kernel/out_isa/
+/kernel/microcode/
 /kernel/isa_emu_test/t
 
 # Build intermediates. The deployable results ARE tracked:
