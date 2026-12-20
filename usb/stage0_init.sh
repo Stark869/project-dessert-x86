@@ -203,6 +203,7 @@ fi
 mkdir -p /new /dev/block/by-name
 dmctl() { LD_LIBRARY_PATH=/system/lib64/bootstrap:/system/lib64 chroot /new /system/bin/bootstrap/linker64 /system/bin/dmctl "$@"; }
 target() { case $1 in system_a) echo /new;; *) echo /new/${1%_a};; esac; }
+CR=$(printf '\r')  # a super.layout written on Windows had CRLF: dmctl refuses the size "2221608\r" (rc=234) and vold reboots
 if [ -f $G/super.img ] && [ -f $G/super.layout ]; then
   log "using super.img (dynamic partitions)"
   losetup -r /dev/loop7 $G/super.img || fail "losetup super.img failed"
@@ -216,6 +217,7 @@ if [ -f $G/super.img ] && [ -f $G/super.layout ]; then
   done < $G/super.layout
   mount --bind /dev /new/dev; mount --bind /proc /new/proc; mount --bind /sys /new/sys
   while read n start len; do
+    len=${len%"$CR"}
     dmctl create $n -ro linear 0 $len /dev/block/loop7 $start >/dev/null 2>&1
     log "dmctl $n = super[$start +$len] rc=$?"
   done < $G/super.layout
