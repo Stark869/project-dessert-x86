@@ -2686,3 +2686,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     the laptop's. Every image the project makes is GPT, so this only hits hand-made MBR sticks; not changed. The test stick is now GPT, laid out like `make_dessert86_image.sh`'s.
   - `run_installer_emmc.py` cannot run with Debian's QEMU 10.0 (`emmc` is not creatable from the command line): it prints ISA_EMU_INSTALLER_EMMC_SKIPPED and exits 77. Not run.
   - Tests need `usb/modules` (ignored by git: link it from `build/dessert-tree/dessert/modules` in a worktree). Run with a qemu wrapper: see the kernel #96 entry above.
+- 2026-12-20 **install.sh: an Update from a hand-made MBR stick now installs the stick's kernel (it reinstalled the laptop's own). QEMU-tested, NOT on hardware.**
+  The stick's EFI partition is now looked for only on the stick: GPT type, then the MBR type `ef`, then a FAT label `EFI`/`DESSERT_EFI` on one of its partitions, then its first
+  partition. Before, the fallbacks were `findfs LABEL=DESSERT_EFI` / `LABEL=EFI` over every disk, which found the laptop's DESSERT_EFI. install.log now names the partition it used.
+  Project images are GPT and were never affected. New SATA test case 3b (MBR stick, FAT32 type `c`): fails with the old install.sh, passes now; run_installer_sata 32 checks,
+  run_installer_dualboot 36, the eight host installer tests and `sh -n` pass. install.sh lives on sticks only: it reaches users with a newly made stick, not through an app update.

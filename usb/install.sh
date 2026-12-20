@@ -127,10 +127,18 @@ say "=============================================================="
 
 # Everything this needs must be on the stick before anything is touched.
 STICKDISK=$(basename $(readlink -f /sys/class/block/${DEV##*/}/..))
+# Only the stick's own partitions: a label lookup over every disk found the laptop's DESSERT_EFI on a stick without a GPT (MBR), and an Update
+# then copied the laptop's own kernel back instead of the stick's (QEMU, 2026-12-20). GPT type first, then the MBR type ef, then the FAT
+# label EFI or DESSERT_EFI on the stick, then its first partition.
 EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
-[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=EFI 2>/dev/null)
+[ -b "$EFIPART" ] || EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'tolower($0) ~ /type= *ef($|[ ,])/ {print $1; exit}')
+if [ ! -b "$EFIPART" ]; then
+  for _sp in $(ls /sys/class/block/$STICKDISK | grep "^${STICKDISK}p\?[0-9][0-9]*$"); do
+    case "$(tool blkid -o value -s LABEL /dev/$_sp 2>/dev/null)" in EFI|DESSERT_EFI) EFIPART=/dev/$_sp; break;; esac
+  done
+fi
 [ -b "$EFIPART" ] || EFIPART=/dev/$(ls /sys/class/block/$STICKDISK | grep -m1 "^${STICKDISK}p\?1$")
+echo "stick EFI partition: $EFIPART (stick $STICKDISK)" >> $L/install.log
 mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null \
   || die "cannot mount the stick's EFI partition ($EFIPART)"
 KERNEL=""

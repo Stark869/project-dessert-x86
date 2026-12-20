@@ -6,6 +6,7 @@ boots QEMU several times:
   1. wrong serial typed      -> installer must show "(SATA)", the drive's serial, and write NOTHING to the disk
   2. correct serial          -> install; then the host checks the GPT, FAT and ext4 partitions and compares every file
   3. ACTION=update           -> finds the installed copy by label, verifies; changed file and newer kernel arrive
+     3b. the same from a hand-made MBR stick: its kernel arrives (not the laptop's own DESSERT_EFI one)
   4. no stick, SATA only     -> stage0 must find DESSERTSYS on sda
   5. NVMe + SATA present     -> the menu lists both, NVMe first; Enter takes the NVMe, the SATA disk is left alone
   6. NVMe + SATA, INSTALL_DISK=sda -> the SATA disk is the target, no menu

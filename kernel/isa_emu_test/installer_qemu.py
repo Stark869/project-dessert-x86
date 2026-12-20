@@ -104,9 +104,10 @@ def build_tree(cfg):
         shutil.copy(src / 'kernel/drivers/mmc/host' / (m + '.ko'), mmc / (m + '.ko'))
     (G / 'dessert.cfg').write_text(cfg)
 
-def make_stick(path, cfg, edit=None, stick_kernel=None):
+def make_stick(path, cfg, edit=None, stick_kernel=None, mbr=False):
     """GPT stick image like tools/make_dessert86_image.sh makes: p1 EFI system partition (FAT "EFI") with the kernel, p2 FAT "DESSERT".
-    edit(DIR) changes the dessert/ folder first; stick_kernel = the kernel file's bytes on the stick (QEMU boots the real one with -kernel)."""
+    edit(DIR) changes the dessert/ folder first; stick_kernel = the kernel file's bytes on the stick (QEMU boots the real one with -kernel).
+    mbr=True: an MBR stick made by hand instead, both partitions FAT32 LBA (type c), no EFI partition type."""
     build_tree(cfg)
     if edit: edit(work / 'dessert/dessert')
     efi = work / 'efi'; shutil.rmtree(efi, ignore_errors=True); (efi / 'EFI/BOOT').mkdir(parents=True)
@@ -121,7 +122,12 @@ def make_stick(path, cfg, edit=None, stick_kernel=None):
             parts.append((guid, name, first, first + mb * MIB // 512 - 1)); first += mb * MIB // 512
         size = (first + 2048) * 512
         out.truncate(size)
-        write_gpt(out, size, parts)
+        if not mbr: write_gpt(out, size, parts); return
+        table = bytearray(512)
+        for i, (_, _, a, b) in enumerate(parts):
+            table[446 + 16 * i:446 + 16 * (i + 1)] = struct.pack('<B3sB3sII', 0, b'\xfe\xff\xff', 0x0c, b'\xfe\xff\xff', a, b - a + 1)
+        table[510:512] = b'\x55\xaa'
+        out.seek(0); out.write(table)
 
 def installed_files_differ(tree):
     """Files of the stick's dessert/ folder that are missing or different in TREE (the installed dessert/ folder)."""
@@ -256,6 +262,13 @@ def clean_install_and_update(stick, img, disks, dev, kind, serial_ok, cfg):
     check(hook_updated(at('DESSERTSYS')), 'changed file reached DESSERTSYS')
     check(installed_kernel() == newer, "the stick's newer kernel was installed")
     check(e2fsck(img, parts['DESSERT_DATA'][0]).returncode == 0, 'DESSERT_DATA still clean after the update')
+
+    print('== 3b. update from a hand-made MBR stick: its kernel, not the laptop\'s DESSERT_EFI one', flush=True)
+    newest = kernel.read_bytes() + b'newest kernel, on an MBR stick'
+    make_stick(stick, cfg + 'ACTION=update\n', stick_kernel=newest, mbr=True)
+    txt, ok = qemu(stick, disks, 'update-test', r'Update done\.', 900, 'update-mbr', [img])
+    check(ok and 'verify failed' not in txt, 'update from the MBR stick completed and verified')
+    check(installed_kernel() == newest, "the MBR stick's kernel was installed")
     return parts
 
 def check_installed_cfg(tree):
