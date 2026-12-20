@@ -2621,10 +2621,22 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   The installed system rebooted after ~13 s on every start: `dmctl system_a = super[2048 +2221608] rc=234` for all partitions, then vold `could not find logical partition
   system_a` (`reboot,vold-failed`).
   - *Cause:* `make_super.py` wrote the layout in text mode, which is CRLF in Python on Windows. The mounts use only the start sector and worked; `dmctl` got the size as `2221608\r`.
-    Google's own dmctl (from system_a.img, in a container) returns 234 with the `\r` and accepts the size without it. The reporter's logs and layout file were not opened.
+    Google's own dmctl (from system_a.img, in a container) returns 234 with the `\r` and accepts the size without it. The reporter's log, read later, shows `+2221608\x0d`.
   - *Fix:* `make_super.py` always writes LF; `build_windows.py` converts an older layout left in `build/` or `dist/`; stage0 drops a trailing `\r`. stage0 is in the kernel's
     initramfs, so that last part only counts from the next kernel build (#94 does not have it).
   - *Workaround for an installed system:* convert `dessert/super.layout` on DESSERTSYS to LF, or rebuild the image with this fix and install again.
   - *Lesson:* `rc=234` is dmctl's own -EINVAL for an argument it cannot read. A log line hides a `\r`; look with `od -c`.
   - *Tests:* new `tools/test_super_layout.sh`; `test_build_windows.sh` now starts from a CRLF layout.
-  - *Open, same report:* with DESSERTSYS installed, starting the stick skips the menu and goes to the installed system (the reporter thinks the stick is found too late). Not looked into.
+  - *Same report:* with DESSERTSYS installed, starting the stick skips the menu: next entry.
+- 2026-12-20 **A slow USB stick was missed when Dessert is installed, so the menu never came (Galaxy Book4 Pro with a dock, boot-8). stage0 changed, host- and QEMU-tested;
+  NOT in a kernel yet (stage0 is in the initramfs: needs the next kernel build) and NOT on hardware.**
+  - *Log:* `usb 3-2.1.2: new high-speed USB device` at 3.24 s; stage0 `USB settled (32 devices, no DESSERT stick) after 3000 ms` at 5.16 s; the device (SMI USB DISK) answered at 6.09 s, its disk
+    came at 7.20 s with `Media removed`. It is probably the Dessert stick (only in boot-8), but its label is never logged, and whether the media became readable is not known.
+  - *Cause:* `usb_settled` counts /sys/bus/usb/devices, where a device appears only after it has answered.
+  - *Fix:* `usb_pending` reads dmesg for devices announced but not identified; while there is one, USB is not settled. If one takes 1 s or more, the limit is 48 polls (12 s) instead of 24.
+    `usb_unready`: a USB disk without media gets 2 s more to become readable, 5 s after a slow device.
+  - *Cost:* none on a normal start (QEMU: 1750 ms before and after). An empty USB card reader adds under 1 s; a device that never answers and that the kernel does not give up on, about 10 s.
+  - *Tests:* `tools/test_slow_stick.sh` replays boot-8's timeline (the old loop misses the stick). QEMU with kernel #94 and the new /init: no stick, stick (menu), and an announced device that never answers (12 s).
+  - *On hardware, look for:* the menu with a stick behind a dock; `no DESSERT stick after N polls ... still connecting` means a device never answered.
+  - *First Dessert logs from this model:* MAX98390: `Instantiated 4 I2C devices` and four `HDA component bound`, so the speaker driver binds (no word yet on sound).
+    Camera: `ov02c10 ... external clock 26000000 is not supported`, so no webcam; the samsung-galaxy-book-linux-fixes project has a 26 MHz fix. Not done.
