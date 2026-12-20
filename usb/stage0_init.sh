@@ -57,20 +57,43 @@ usb_settled() {
   done
   return 0
 }
+# A device is in /sys only once it has answered. These two see the stick before that (Galaxy Book4 Pro behind a dock, 2026-12-20: announced at
+# 3.2 s, answered at 6.1 s, disk at 7.2 s still without media; stage0 had stopped at 5.2 s and the menu never came).
+usb_pending() {  # prints how many USB devices the kernel has announced ("new ... USB device") but not identified or given up on
+  dmesg 2>/dev/null | awk '
+    !match($0, /usb [^ ]+: /) { next }
+    { d = substr($0, RSTART + 4, RLENGTH - 6); m = substr($0, RSTART + RLENGTH) }
+    m ~ /^new .*USB device number/ { p[d] = 1 }
+    m ~ /^New USB device found/ || m ~ /^USB disconnect/ { delete p[d] }
+    m ~ /^unable to enumerate/ { if (d ~ /^usb/) { sub(/^usb/, "", d); sub(/-port/, "-", d) } else sub(/-port/, ".", d); delete p[d] }
+    END { n = 0; for (d in p) n++; print n }'
+}
+usb_unready() {  # true while a USB disk has no readable media (a stick still starting up; also an empty card reader)
+  _r=${DESSERT_SYSFS_ROOT:-/sys}
+  for _b in "$_r"/block/sd*; do
+    [ "$(cat "$_b/size" 2>/dev/null)" = 0 ] || continue
+    case "$(readlink -f "$_b")" in */usb[0-9]*) return 0;; esac
+  done
+  return 1
+}
 log "waiting for LABEL=DESSERT (USB) or LABEL=DESSERTSYS (NVMe) ..."
 # Polled every 0.25 s once DESSERTSYS is there (n and still count quarter seconds). With whole seconds and a 2 s settle the
 # check could fire at 3 s at the earliest, and a dock adding devices for ~1.5 s pushed it to 5 s (Latitude 7320 NVMe boot 16,
-# 36 USB devices). Settle: no new USB device for STICK_SETTLE_Q quarter seconds (default 6 = 1.5 s); still at most 6 s.
-STICK=; SYS=; n=0; usbn=; still=0; waited=0
+# 36 USB devices). Settle: no new USB device for STICK_SETTLE_Q quarter seconds (default 6 = 1.5 s) and none still connecting; at most 6 s.
+# A device that takes 1 s or more to answer (slow=1) raises that to 12 s. A disk without media gets 2 s more to become readable, 5 s when slow.
+STICK=; SYS=; n=0; usbn=; still=0; waited=0; pq=0; slow=0; nomedia=0
 while [ $waited -lt 240 ]; do
   mdev -s
   STICK=$(findfs LABEL=DESSERT 2>/dev/null)
   SYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
   [ -n "$STICK" ] && break
   if [ -n "$SYS" ]; then
-    n=$((n+1)); [ $n -ge 24 ] && break
+    n=$((n+1)); _p=$(usb_pending); _p=${_p:-0}
+    if [ "$_p" -gt 0 ]; then pq=$((pq+1)); [ $pq -ge 4 ] && slow=1; else pq=0; fi
+    [ $n -ge $((24+slow*24)) ] && { log "no DESSERT stick after $n polls with DESSERTSYS ($_p USB devices still connecting)"; break; }
     _u=$(usb_settled) && _ok=1 || _ok=0
-    if [ "$_u" = "$usbn" ]; then still=$((still+1)); else still=0; usbn=$_u; fi
+    if [ "$_u" = "$usbn" ] && [ "$_p" = 0 ]; then still=$((still+1)); else still=0; usbn=$_u; fi
+    usb_unready && { nomedia=$((nomedia+1)); [ $nomedia -le $((8+slow*12)) ] && _ok=0; }
     [ $_ok = 1 ] && [ $still -ge ${STICK_SETTLE_Q:-6} ] && { log "USB settled ($usbn devices, no DESSERT stick) after $((n*250)) ms with DESSERTSYS"; break; }
     sleep 0.25; waited=$((waited+1))
   else
