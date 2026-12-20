@@ -2650,3 +2650,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Still needed for a picture:* the public camera pack (`build/ipu6hal-public`) has Intel's ipu6epmtl plugin and three OV02C10 tunings, but `ipu6-camera-bridge.sh` and `ipu6hal-camera.sh` know only
     the 7320's two sensors, and the pack is not on sticks. Needed first: a boot with this kernel and its `camera.txt` (media graph, CSI port, lanes, which of the three modules it is).
   - *On hardware, look for:* `ov02c10 ... external clock 26000000 Hz: link frequency 541666666, pixel rate ...` and `ov02c10` bound in camera.txt. `Frame sync error` from csi2 would mean the link is still wrong.
+- 2026-12-20 **Three fixes from gbOS86's open issues (host-tested, NOT on hardware).** All open gbOS86 issues were compared with Dessert; most fixable ones were already in.
+  - *Wi-Fi slow after sleep (gbOS86 #163, BE201):* `usb/wifi_resume.sh`, service `dessert_wifi_resume`, logs/boot-N/wifi-resume.txt. With `iwlmld` only (Wi-Fi 7), it
+    disconnects wlan0 once after a real suspend when the screen is on (wpa_supplicant reconnects) and keeps power saving off. Idea n0white 7ee1211. `WIFI_RESUME=1` = any
+    driver (ThinkPad T480 report), 0 = never. The 7320 (AX201, `iwlmvm`) is not affected: its log should say "not needed".
+  - *Auto-rotate tile without a sensor (gbOS86 #80):* `usb/rotation_tile.sh`, logs/boot-N/rotation-tile.txt. SystemUI's phone tile list has `rotation`; the 7320's saved lists do
+    not. Removed once per user from `sysui_qs_tiles`, not on chassis 30-32 or with an accelerometer. `ROTATION_TILE=1` keeps it. Settings' search entry is still there.
+  - *Stick dead after Windows "repaired" its GPT (gbOS86 #144):* `tools/Repair-Stick.bat` writes the table again for the stick's real size. Tested on image files with Windows
+    PowerShell (tools/test_repair_stick.py), NOT on a real stick. stage0 cannot recover by itself yet: it would need the partitions read from sector 2, in a new kernel.
