@@ -340,7 +340,7 @@ driver inside Google's userspace under QEMU.
 | `kernel/build_kernel.sh` | builds the whole kernel (patches, config, modules, initramfs) in the `dessert-kbuild` container |
 | `kernel/stage0_modules.txt` | the modules the stage0 initramfs carries (see `kernel/make_stage0_initramfs.sh`) |
 | `kernel/ashmem_shim/` | C memfd ashmem shim |
-| `kernel/isa_emu_test/` | QEMU tests: the emulator (16 instructions), `run_isa_qemu.py` and `run_ksu_qemu.py` (KernelSU in the kernel), hwdetect, `run_installer_emmc.py` (installer on an emulated eMMC) and `run_installer_sata.py` (on emulated SATA disks) |
+| `kernel/isa_emu_test/` | QEMU tests: the emulator (16 instructions), `run_isa_qemu.py` and `run_ksu_qemu.py` (KernelSU in the kernel), hwdetect, `run_installer_sata.py` (installer on emulated SATA disks, disk menu, USB refused), `run_installer_dualboot.py` (next to Windows) and `run_installer_emmc.py` (eMMC; skipped where QEMU cannot create one), sharing `installer_qemu.py` |
 | `isa-emu/` | emulator core + host known-answer tests |
 | `tools/` | image extraction (`lp_extract.py`), ISA scanner (`isa_scan.py`), binary patchers, and the new-build porting tools (`port_build.sh`, `check_new_build.sh`, `ota_check.py`/`ota_apply.py` for Google delta updates, see [`porting.md`](../porting.md); `google_delta_feed.py` lists Google's deltas for the Updater app, see [`docs/system-update.md`](system-update.md); `qemu_boot_test.py` boots the whole system in QEMU/KVM to Google's desktop) |
 | `lapis/BUILD` | the Google build this repo is ported to (id, version, download URL) |

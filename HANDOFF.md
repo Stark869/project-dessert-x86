@@ -2676,3 +2676,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `build/dessert-tree` has #96's modules and kmod.
   - *Read on the next 7320 boot:* `Linux version ... #96`, and `USB settled (... no DESSERT stick) after N ms` (about 2 s, as before).
   - *Galaxy Book4 Pro 960XGK:* the menu with the stick behind the dock, and the `ov02c10 ... external clock 26000000 Hz` line.
+- 2026-12-20 **Installer QEMU tests repaired (`run_installer_sata.py` PASS 30 checks, `run_installer_dualboot.py` PASS 36, with kernel #96, about 2 min each).** They had failed with any kernel.
+  - *Why they broke:* install.sh now requires ~15 more stick files (`stick_fat.sh` first: "INSTALL FAILED: missing dessert/stick_fat.sh"); it talks only on /dev/tty1 (the tests read the serial port);
+    it now offers a disk menu, with the stick itself in it, where it used to refuse two disks; DESSERTSYS is 12 GiB; dual-boot needs 21 GB.
+  - *Now:* the shared `kernel/isa_emu_test/installer_qemu.py` builds the stick from install.sh's own `FILES=`/`DIRS=` lines (a new required file needs no test change), points the stick
+    copy's `TTY=` at /dev/ttyS0, answers the disk menu, quits QEMU from its console (Ctrl-A x) so the images are unlocked before the next boot, and uses KVM when it can.
+    `ignore_loglevel` shows stage0's log for the boots without the stick. New checks: the stick's newer kernel is installed by an update; the menu lists NVMe first; choice 2 picks the second disk.
+  - *Found:* with an **MBR** stick, an update copies the laptop's own kernel back, not the stick's. install.sh finds the stick's EFI partition by GPT type, then by `LABEL=DESSERT_EFI`, which is
+    the laptop's. Every image the project makes is GPT, so this only hits hand-made MBR sticks; not changed. The test stick is now GPT, laid out like `make_dessert86_image.sh`'s.
+  - `run_installer_emmc.py` cannot run with Debian's QEMU 10.0 (`emmc` is not creatable from the command line): it prints ISA_EMU_INSTALLER_EMMC_SKIPPED and exits 77. Not run.
+  - Tests need `usb/modules` (ignored by git: link it from `build/dessert-tree/dessert/modules` in a worktree). Run with a qemu wrapper: see the kernel #96 entry above.
