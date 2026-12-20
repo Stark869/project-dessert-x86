@@ -2611,3 +2611,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Not covered: platform masks other than 0 (QEMU's platform ID), so not the 7320's 06-8c-01, and the effect on a real CPU.
   - `modules-k94` (r14) pinned in build.sh; `modules-k92` was never in an update.
   - *On hardware, look for:* `microcode: Updated early from: 0x...` in kmsg (only when the BIOS is older), `Current revision`. 7320: 06-8c-01.
+- 2026-12-20 **Update 202612201024 published: kernel #94 (CPU microcode, CapivaOS fixes), Fn and radio keys, Arrow Lake-H. Not on a laptop yet.** Set f480fd13…, commit 687c768
+  (PRs #109, #110). Full 845 MB, delta 70 MB covering 202612191422, 202612191519 and 202612191540. Against 202612191540 only the kernel, four files under modules/, `kmod/` stamps and
+  dessert-lid-guard.ko, hook.sh, hwdetect.sh, optimize.sh, dessert.cfg.default and the new installer/ and patched/*.arl.so files differ. Feed live; the three uploaded files downloaded again and equal.
+  Changelog posted in Discord #changelogs. The camera pack for images (build/ipu6hal-pack) is NOT rebuilt for #94: do that before the next image.
+  - `build/dessert-tree` got #94's modules and kmod (rsync from the build worktree).
+  - *Read on the next 7320 boot:* `Linux version ... #94`, `microcode:` lines, `ACPI: button: screen left off after resume` after a night asleep, logs/boot-N/pctool.txt.
