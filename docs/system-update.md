@@ -127,6 +127,12 @@ asks for the stick.
 `updater-app/build.sh --test-key` signs with a throwaway key; a release build signs with `~/.config/dessert86/updater-app.p12`
 (made on the first build; back it up, and Android only updates the app with the same key). The result is `usb/dessert86-updater.apk`;
 on the stick it is in `install.sh`'s FILES, and `hook.sh` installs it with `pm` at boot when it changed. The APK is not committed.
+**Images get the app from a release.** `usb/dessert86-updater.apk` is not in git, so `build.sh` and `build.cmd` download the pinned
+copy (`REL_TOOLBOX`/`TOOLBOX_APK`/`TOOLBOX_SHA` in `build.sh`, release `dessert-toolbox-rN`) when it is missing, and every image builder
+stops without it: an install without the app never gets an update. After changing the app, attach the new APK to a new
+`dessert-toolbox-rN` release and update the three pins; `tools/publish_system_update.sh` prints a note when the app it publishes is not
+the pinned one.
+
 The app's default update source is this checkout's GitHub `origin` (or `REPO=OWNER/NAME updater-app/build.sh`); Settings can change it.
 
 ## The app
