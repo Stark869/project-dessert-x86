@@ -29,9 +29,10 @@ class KeyMapperService : AccessibilityService() {
 
     // A failure here must never hold back the keyboard: the key then goes to the game as usual.
     override fun onKeyEvent(event: KeyEvent): Boolean =
-        runCatching { session?.onKeyEvent(event) }.getOrNull() ?: false
+        probe?.invoke(event) == true || runCatching { session?.onKeyEvent(event) }.getOrNull() ?: false
 
     override fun onMotionEvent(event: MotionEvent) {
+        probe?.let { it(event); return }
         runCatching { session?.onMotionEvent(event) }
     }
 
@@ -71,6 +72,10 @@ class KeyMapperService : AccessibilityService() {
     }
 
     companion object {
+        /** Temporary, for ProbeActivity: sees every event first; true takes a key. */
+        @Volatile
+        var probe: ((android.view.InputEvent) -> Boolean)? = null
+
         @Volatile
         var instance: KeyMapperService? = null
             private set
