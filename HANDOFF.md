@@ -2617,3 +2617,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Changelog posted in Discord #changelogs. The camera pack for images (build/ipu6hal-pack) is NOT rebuilt for #94: do that before the next image.
   - `build/dessert-tree` got #94's modules and kmod (rsync from the build worktree).
   - *Read on the next 7320 boot:* `Linux version ... #94`, `microcode:` lines, `ACPI: button: screen left off after resume` after a night asleep, logs/boot-N/pctool.txt.
+- 2026-12-20 **Images built on Windows did not start: `super.layout` had CRLF line ends (Samsung Galaxy Book4 Pro 960XGK, Discord report). Fixed, host-tested, NOT yet confirmed by the reporter.**
+  The installed system rebooted after ~13 s on every start: `dmctl system_a = super[2048 +2221608] rc=234` for all partitions, then vold `could not find logical partition
+  system_a` (`reboot,vold-failed`).
+  - *Cause:* `make_super.py` wrote the layout in text mode, which is CRLF in Python on Windows. The mounts use only the start sector and worked; `dmctl` got the size as `2221608\r`.
+    Google's own dmctl (from system_a.img, in a container) returns 234 with the `\r` and accepts the size without it. The reporter's logs and layout file were not opened.
+  - *Fix:* `make_super.py` always writes LF; `build_windows.py` converts an older layout left in `build/` or `dist/`; stage0 drops a trailing `\r`. stage0 is in the kernel's
+    initramfs, so that last part only counts from the next kernel build (#94 does not have it).
+  - *Workaround for an installed system:* convert `dessert/super.layout` on DESSERTSYS to LF, or rebuild the image with this fix and install again.
+  - *Lesson:* `rc=234` is dmctl's own -EINVAL for an argument it cannot read. A log line hides a `\r`; look with `od -c`.
+  - *Tests:* new `tools/test_super_layout.sh`; `test_build_windows.sh` now starts from a CRLF layout.
+  - *Open, same report:* with DESSERTSYS installed, starting the stick skips the menu and goes to the installed system (the reporter thinks the stick is found too late). Not looked into.
