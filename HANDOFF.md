@@ -2662,3 +2662,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   delta 69 MB covering 202612191519, 202612191540 and 202612201024. Against 202612201024 only hook.sh, dessert.cfg.default and the new wifi_resume.sh and rotation_tile.sh differ. Feed live; GitHub's sha256 of
   all four files equals the local ones. NOT in it, because they need a new kernel: the slow-stick wait in stage0 (PR #114) and the 26 MHz OV02C10 webcam (PR #115).
   - *Read on the next 7320 boot:* wifi-resume.txt should say "not needed", rotation-tile.txt "tablet or convertible: tile kept".
+- 2026-12-20 **Kernel #96 = #94 + slow-stick wait and CRLF safety net in stage0 (PRs #113, #114) + OV02C10 at 26 MHz (PR #115). QEMU-tested, NOT on hardware.** Config identical to #94; of 631 modules only
+  `ov02c10.ko` differs. BOOTX64.EFI sha256 b7f46d63…, signed, `modules-k96` (r15) pinned in build.sh. #95 was this build's first link, before the initramfs.
+  - *Passed:* ISA (Skylake, Haswell), KernelSU, hwdetect, microcode, Secure Boot, screen reader, lid guard, volume keys, power wakeup, pctool, slow_stick, super_layout, boot_tuning, payloads, and
+    `tools/qemu_boot_test.py`: the whole system to the desktop in 111 s from a DESSERTSYS disk.
+  - *`run_installer_sata.py` and `run_installer_dualboot.py` cannot pass with any kernel (#94 fails the same way):* their fake stick has no `stick_fat.sh`, which install.sh now requires ("INSTALL FAILED:
+    missing dessert/stick_fat.sh"), and it then waits for Enter until the timeout. install.sh also prints only to /dev/tty1, so the serial console the tests read stays empty. Not fixed. `run_installer_emmc.py` not run.
+  - `qemu_boot_test.py`: renews `dessert-build-id` in its own copy after adding the virtual GPU modules; the image builder's payload check refused the image.
+  - *Running these tests through a docker wrapper:* they SIGKILL QEMU, which docker does not pass on, so the VM stays. The wrapper needs a watcher that does `docker kill`.
+  - Camera pack (build/ipu6hal-pack) NOT rebuilt for #96: do that before the next image.
