@@ -110,6 +110,11 @@ def main():
         for k in ('virtio-gpu.ko', 'virtio_dma_buf.ko'):
             shutil.copy(os.path.join(gpu, k), extra)
         run(['depmod', '-b', os.path.join(tree, 'modules'), rel])
+        # the two extra modules change the tree's build id, which the image builder checks (tools/check_kernel_payloads.sh)
+        moddir = os.path.join(tree, 'modules', 'lib', 'modules', rel)
+        bid = subprocess.run(['sh', os.path.join(ROOT, 'kernel', 'module_build_id.sh'), kernel, moddir], check=True, capture_output=True).stdout
+        with open(os.path.join(moddir, 'dessert-build-id'), 'wb') as f:
+            f.write(bid)
         print('== looper image (tools/make_dessert86_image.sh)', flush=True)
         out = os.path.join(W, 'img')
         env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET='DEBUG_LOGS=1')
