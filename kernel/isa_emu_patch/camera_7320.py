@@ -59,9 +59,11 @@ def replace_section(path, start_marker, end_marker, replacement, tag):
                 + str(path)
             )
         start = source.index(start_marker)
-        end = source.index(end_marker, start + len(start_marker))
-        if source[start:end] == replacement:
+        # Compare the section itself, not everything up to end_marker: a later step (hp1012_rear_camera.py) adds its own data in
+        # between, and a second build in the same tree deleted it.
+        if source.startswith(replacement, start):
             return
+        end = source.index(end_marker, start + len(start_marker))
         path.write_text(source[:start] + replacement + source[end:])
         return
     if tag in source:

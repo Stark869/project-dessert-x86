@@ -56,6 +56,10 @@ OVERRIDES = {
     # (upstream's mechanism, no kernel source patch needed).
     'KSU': 'y',
     'KSU_X86_PATCH_SYSCALL_DISPATCHER': 'y',
+    # Suspend watchdog (hook.sh turns it on): warn with a stack trace at 60 s, panic at 120 s. It was 10/25 s, shorter than the NVMe
+    # driver's own 60 s admin timeout: a disk that stalls once in suspend (Samsung PM9B1, CapivaOS a2ccb35) recovers after that, but
+    # the laptop had already panicked.
+    'DPM_WATCHDOG_TIMEOUT': '120', 'DPM_WATCHDOG_WARNING_TIMEOUT': '60',
 }
 
 # Generic Intel gen6+ laptop support (kernel #31). Everything is a module, loaded at boot by modalias coldplug
@@ -290,7 +294,8 @@ REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BIND
             'SAMSUNG_GALAXYBOOK', 'SND_HDA_SCODEC_TAS2781_SPI', 'MTK_T7XX', 'MMC_REALTEK_USB',
             'STAGING_MEDIA', 'VIDEO_INTEL_IPU7', 'SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SENSORS_DELL_SMM',
             'X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF', 'AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
-            'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP']
+            'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP',
+            'DPM_WATCHDOG_TIMEOUT', 'DPM_WATCHDOG_WARNING_TIMEOUT']
 
 
 def parse(text):

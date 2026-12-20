@@ -88,6 +88,15 @@ run; ! queued || fail "LVDS laptop got the virtual lid"
 connectors card0-DSI-1
 run; ! queued || fail "DSI tablet got the virtual lid"
 ok "LVDS / DSI: none"
+# 2b. A desktop by chassis type keeps the virtual lid although its firmware announces an eDP connector; a laptop's type does not.
+for ty in 3 13 35; do
+  connectors card1-eDP-1 card1-DP-1; mkdir -p "$T/sys/class/dmi/id"; echo $ty > "$T/sys/class/dmi/id/chassis_type"
+  run; queued || fail "chassis type $ty with eDP not queued"
+  grep -q "queued: desktop chassis (type $ty), no lid switch" "$T/log" || fail "chassis log: $(cat "$T/log")"
+done
+cp "$T/devices.lid" "$T/devices"; run; ! queued || fail "desktop chassis with a lid switch queued"; cp "$T/devices.desktop" "$T/devices"
+for ty in 9 10 14 30 31 32; do echo $ty > "$T/sys/class/dmi/id/chassis_type"; run; ! queued || fail "laptop chassis type $ty queued"; done
+ok "chassis type: desktops with eDP get it, laptops and tablets do not"
 
 # 3. A desktop that has a lid switch device (some all-in-ones): nothing.
 connectors card1-DP-1 card1-HDMI-A-1

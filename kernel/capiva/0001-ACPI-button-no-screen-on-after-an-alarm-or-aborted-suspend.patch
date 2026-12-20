@@ -1,0 +1,233 @@
+Subject: [PATCH] ACPI: button: no screen-on after an alarm, a charger event or an aborted suspend
+
+Written for this tree (6.18, acpi_driver based button.c) after CapivaOS's kernel patches 0016, 0038 and 0067
+(github.com/mateusseiboth/android_device_pc_x86_64, GPL-2.0), with one difference: when a suspend is aborted, a wakeup
+event of any other device (the Intel HID button array, where many laptops have their power button) still lights the
+screen. CapivaOS looks only at the ACPI button itself there, so a press that cancels the sleep would leave it dark.
+
+---
+diff --git a/drivers/acpi/button.c b/drivers/acpi/button.c
+index 3c6dd9b..e27e58f 100644
+--- a/drivers/acpi/button.c
++++ b/drivers/acpi/button.c
+@@ -19,6 +19,9 @@
+ #include <linux/slab.h>
+ #include <linux/acpi.h>
+ #include <linux/dmi.h>
++#include <linux/pm_wakeup.h>
++#include <linux/rtc.h>
++#include <linux/workqueue.h>
+ #include <acpi/button.h>
+ 
+ #define ACPI_BUTTON_CLASS		"button"
+@@ -150,12 +153,17 @@ static void acpi_button_remove(struct acpi_device *device);
+ 
+ #ifdef CONFIG_PM_SLEEP
+ static int acpi_button_suspend(struct device *dev);
++static int acpi_button_suspend_noirq(struct device *dev);
+ static int acpi_button_resume(struct device *dev);
+ #else
+ #define acpi_button_suspend NULL
++#define acpi_button_suspend_noirq NULL
+ #define acpi_button_resume NULL
+ #endif
+-static SIMPLE_DEV_PM_OPS(acpi_button_pm, acpi_button_suspend, acpi_button_resume);
++static const struct dev_pm_ops acpi_button_pm = {
++	SET_SYSTEM_SLEEP_PM_OPS(acpi_button_suspend, acpi_button_resume)
++	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(acpi_button_suspend_noirq, NULL)
++};
+ 
+ static struct acpi_driver acpi_button_driver = {
+ 	.name = "button",
+@@ -177,6 +185,14 @@ struct acpi_button {
+ 	ktime_t last_time;
+ 	bool suspended;
+ 	bool lid_state_initialized;
++#ifdef CONFIG_PM_SLEEP
++	/* Wakeup events counted before suspend: the clock's alarms, and every other device's. */
++	unsigned long clock_wakeups;
++	unsigned long other_wakeups;
++	bool slept;		/* the last step before sleep was reached: not an aborted suspend */
++	bool pressed;		/* the button was pressed as the PC went to sleep */
++	struct delayed_work wake_work;
++#endif
+ };
+ 
+ static struct acpi_device *lid_device;
+@@ -458,6 +474,10 @@ static void acpi_button_notify(acpi_handle handle, u32 event, void *data)
+ 	acpi_pm_wakeup_event(&device->dev);
+ 
+ 	button = acpi_driver_data(device);
++#ifdef CONFIG_PM_SLEEP
++	if (button->suspended && event == ACPI_BUTTON_NOTIFY_STATUS)
++		button->pressed = true;
++#endif
+ 	if (button->suspended || event == ACPI_BUTTON_NOTIFY_WAKE)
+ 		return;
+ 
+@@ -486,18 +506,127 @@ static u32 acpi_button_event(void *data)
+ }
+ 
+ #ifdef CONFIG_PM_SLEEP
++/*
++ * After a resume the power button reports KEY_WAKEUP, and Android turns the screen on for it. It used
++ * to do so for every resume, so a wake alarm (a sync, the lock screen's timer) and a suspend that was
++ * aborted lit the screen. It stays quiet now when
++ *  - the clock alone woke the PC: the RTC's or alarmtimer's wakeup events went up, no other device's;
++ *  - the PC never slept, and neither this button nor another device asked for the abort.
++ * A wake no source recorded still lights the screen, as before.
++ */
++#define ACPI_BUTTON_WAKE_DELAY_MS	250
++
++/* Some firmware notifies the power button and the lid from _WAK on every resume: not a sign of anything. */
++static bool acpi_button_own_wakeup(struct wakeup_source *ws)
++{
++	const struct acpi_device_id *id;
++
++	for (id = button_device_ids; id->id[0]; id++)
++		if (strstarts(ws->name, id->id))
++			return true;
++	return false;
++}
++
++/* The charger and the battery: Android decides itself whether plugging the charger lights the screen. */
++static bool acpi_button_power_supply_wakeup(struct wakeup_source *ws)
++{
++	const struct class *class = ws->dev->parent->class;
++
++	if (class && !strcmp(class->name, "power_supply"))
++		return true;
++	return strstarts(ws->name, "ACPI0003") || strstarts(ws->name, "PNP0C0A");
++}
++
++/*
++ * A device with an ACPI companion has a second wakeup source, registered by acpi_add_pm_notifier()
++ * for the companion, which the firmware may notify on every resume. It counts only if the device it
++ * stands for may wake the PC.
++ */
++static bool acpi_button_deaf_companion(struct wakeup_source *ws)
++{
++	struct acpi_device *adev = ACPI_COMPANION(ws->dev->parent);
++
++	return adev && adev->wakeup.ws == ws && !device_may_wakeup(ws->dev->parent);
++}
++
++static void acpi_button_count_wakeups(unsigned long *clock, unsigned long *other)
++{
++	struct rtc_device *rtc = rtc_class_open(CONFIG_RTC_HCTOSYS_DEVICE);
++	const char *rtc_name = rtc && rtc->dev.parent ? dev_name(rtc->dev.parent) : NULL;
++	struct wakeup_source *ws;
++	int idx;
++
++	*clock = 0;
++	*other = 0;
++	idx = wakeup_sources_read_lock();
++	/* A timerfd (Android's wake alarm), eventpoll or wakelock has no parent device: not counted. */
++	for_each_wakeup_source(ws) {
++		if (!ws->name || !ws->dev || acpi_button_own_wakeup(ws))
++			continue;
++		if (strstarts(ws->name, "alarmtimer") ||
++		    (rtc_name && !strcmp(ws->name, rtc_name)))
++			*clock += ws->event_count;
++		else if (ws->dev->parent && !acpi_button_power_supply_wakeup(ws) &&
++			 !acpi_button_deaf_companion(ws))
++			*other += ws->event_count;
++	}
++	wakeup_sources_read_unlock(idx);
++	if (rtc)
++		rtc_class_close(rtc);
++}
++
++/* Runs a moment after resume, once the device that woke the PC has counted its wakeup event. */
++static void acpi_button_wake_work(struct work_struct *work)
++{
++	struct acpi_button *button = container_of(to_delayed_work(work), struct acpi_button,
++						  wake_work);
++	unsigned long clock, other;
++	const char *why = NULL;
++
++	acpi_button_count_wakeups(&clock, &other);
++	if (button->slept) {
++		if (clock != button->clock_wakeups && other == button->other_wakeups)
++			why = "only an alarm woke the PC";
++	} else if (!button->pressed && other == button->other_wakeups) {
++		why = "the PC did not sleep";
++	}
++	if (why) {
++		pr_info("screen left off after resume: %s\n", why);
++		return;
++	}
++
++	input_report_key(button->input, KEY_WAKEUP, 1);
++	input_sync(button->input);
++	input_report_key(button->input, KEY_WAKEUP, 0);
++	input_sync(button->input);
++}
++
+ static int acpi_button_suspend(struct device *dev)
+ {
+ 	struct acpi_device *device = to_acpi_device(dev);
+ 	struct acpi_button *button = acpi_driver_data(device);
+ 
++	if (button->type == ACPI_BUTTON_TYPE_POWER) {
++		cancel_delayed_work_sync(&button->wake_work);
++		acpi_button_count_wakeups(&button->clock_wakeups, &button->other_wakeups);
++		button->slept = false;
++		button->pressed = false;
++	}
+ 	button->suspended = true;
+ 	return 0;
+ }
+ 
++/* The last step before the PC sleeps: an aborted suspend resumes the button without it. */
++static int acpi_button_suspend_noirq(struct device *dev)
++{
++	struct acpi_button *button = acpi_driver_data(to_acpi_device(dev));
++
++	button->slept = true;
++	return 0;
++}
++
+ static int acpi_button_resume(struct device *dev)
+ {
+-	struct input_dev *input;
+ 	struct acpi_device *device = to_acpi_device(dev);
+ 	struct acpi_button *button = acpi_driver_data(device);
+ 
+@@ -508,13 +637,9 @@ static int acpi_button_resume(struct device *dev)
+ 		acpi_lid_initialize_state(device);
+ 	}
+ 
+-	if (button->type == ACPI_BUTTON_TYPE_POWER) {
+-		input = button->input;
+-		input_report_key(input, KEY_WAKEUP, 1);
+-		input_sync(input);
+-		input_report_key(input, KEY_WAKEUP, 0);
+-		input_sync(input);
+-	}
++	if (button->type == ACPI_BUTTON_TYPE_POWER)
++		schedule_delayed_work(&button->wake_work,
++				      msecs_to_jiffies(ACPI_BUTTON_WAKE_DELAY_MS));
+ 	return 0;
+ }
+ #endif
+@@ -550,6 +675,9 @@ static int acpi_button_add(struct acpi_device *device)
+ 		return -ENOMEM;
+ 
+ 	device->driver_data = button;
++#ifdef CONFIG_PM_SLEEP
++	INIT_DELAYED_WORK(&button->wake_work, acpi_button_wake_work);
++#endif
+ 
+ 	button->input = input = input_allocate_device();
+ 	if (!input) {
+@@ -688,6 +816,9 @@ static void acpi_button_remove(struct acpi_device *device)
+ 		break;
+ 	}
+ 	acpi_os_wait_events_complete();
++#ifdef CONFIG_PM_SLEEP
++	cancel_delayed_work_sync(&button->wake_work);
++#endif
+ 
+ 	acpi_button_remove_fs(device);
+ 	input_unregister_device(button->input);

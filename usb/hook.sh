@@ -1021,9 +1021,10 @@ dessert_gpu_decide() {
 }
 # Bind patched/$2 over $3 when it exists and $3 is the exact original ($4 = its sha256). $1 = what it is, for the log.
 dessert_gpu_bind() {
-  if [ ! -f "$G/patched/$2" ]; then log "hook: software rendering: dessert/patched/$2 missing ($1 not replaced; stick too old?)"; return 1; fi
-  case " $4 " in *" $(sha256sum "$3" | cut -d' ' -f1) "*) ;; *) false;; esac || { log "hook: software rendering: $1 NOT replaced (unexpected original, new Google build?)"; return 1; }
-  mount --bind "$G/patched/$2" "$3" && log "hook: software rendering: $1 replaced" || { log "hook: software rendering: $1 bind FAILED"; return 1; }
+  _gt=${GPU_BIND_TAG:-software rendering}
+  if [ ! -f "$G/patched/$2" ]; then log "hook: $_gt: dessert/patched/$2 missing ($1 not replaced; stick too old?)"; return 1; fi
+  case " $4 " in *" $(sha256sum "$3" | cut -d' ' -f1) "*) ;; *) false;; esac || { log "hook: $_gt: $1 NOT replaced (unexpected original, new Google build?)"; return 1; }
+  mount --bind "$G/patched/$2" "$3" && log "hook: $_gt: $1 replaced" || { log "hook: $_gt: $1 bind FAILED"; return 1; }
 }
 # radv, hasvk or swiftshader: which Vulkan driver to use (GPU_VULKAN=radv|hasvk|swiftshader forces one). auto = RADV when the stick has
 # it and amdgpu is bound; hasvk (Mesa's Vulkan driver for Intel Gen 7/7.5/8: Haswell, Broadwell; tools/radv-android/build.sh with
@@ -1064,11 +1065,29 @@ dessert_gpu_ui() {
   case "${GPU_UI:-auto}" in gl|vulkan) echo "$GPU_UI"; return 0;; esac
   if [ "$1" = radv ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' "$2" 2>/dev/null; then echo vulkan; else echo gl; fi
 }
+# Arrow Lake-H graphics (8086:7d51) on xe (hwdetect.sh, dessert_arl_opts): Google's Vulkan driver supports them, its minigbm refuses the PCI
+# id. The libraries with the id added (tools/patch_minigbm_arl.py) go over Google's, and the composer stays off overlay planes and the
+# colour pipeline (app windows turned black under the mouse pointer). gbOS86 issue 174, LG Gram Pro 16. Sets GPU_ARL=1 when it applies.
+dessert_arl_gralloc() {
+  GPU_ARL=0
+  [ "${GPU_SW:-0}" = 1 ] && return 0
+  dessert_gpu_cards | grep -q ' xe$' || return 0
+  for d in ${SYSFS:-/sys}/bus/pci/devices/*; do
+    [ "$(cat $d/vendor 2>/dev/null):$(cat $d/device 2>/dev/null)" = 0x8086:0x7d51 ] || continue
+    GPU_ARL=1; break
+  done
+  [ $GPU_ARL = 1 ] || return 0
+  V=${NEWROOT:-/new}/vendor; GPU_BIND_TAG="Arrow Lake graphics"
+  dessert_gpu_bind "gralloc (libminigbm_gralloc with 8086:7d51)" libminigbm_gralloc.arl.so $V/lib64/libminigbm_gralloc.so $DESSERT_GRALLOC_SHA || GPU_ARL=0
+  dessert_gpu_bind "libgbm (with 8086:7d51)" libgbm.arl.so $V/lib64/libgbm.so $DESSERT_LIBGBM_SHA
+  GPU_BIND_TAG=
+}
 # --- end software rendering ---
 
 # Let the DRM driver (amdgpu probes for several seconds and loads ~20 firmware files) finish before deciding.
 dessert_gpu_decide ${GPU_WAIT:-25}
 [ "$GPU_SW" = 1 ] && dessert_gpu_enable
+dessert_arl_gralloc
 GPU_UI_IS=gl
 if [ "$GPU_SW" = 1 ]; then
   GPU_UI_IS=$(dessert_gpu_ui "${GPU_VK:-none}" "$G/patched/vulkan.$GPU_VK.so")
@@ -1354,7 +1373,9 @@ dessert_tablet_mode_config() {
 # folded shut and turns off the composer's display 0 (the first connected monitor, reported as "Built-in Screen"): one monitor
 # stays black, and after a hot-plug the next one takes its place. A uinput device that has SW_LID, created by Android's own
 # uinput command (/system/bin/uinput) at "on boot", before system_server asks, reports the lid open (a new switch reads 0 = open).
-# VIRTUAL_LID=auto (default: only without a built-in panel connector (eDP, LVDS, DSI) and without a lid switch), 1 always, 0 never.
+# VIRTUAL_LID=auto (default: only without a built-in panel connector (eDP, LVDS, DSI), or on a desktop by its DMI chassis type, and
+# without a lid switch), 1 always, 0 never. The chassis type covers all-in-ones and mini PCs whose firmware announces an eDP connector
+# (gbOS86 PR 142).
 # The device description goes to /dev/dessert-virtual-lid.json (stage0's /dev moves into Android); log logs/boot-N/virtual-lid.txt.
 dessert_virtual_lid_config() {
   DESSERT_VIRTUAL_LID_START=
@@ -1366,11 +1387,16 @@ dessert_virtual_lid_config() {
     0) log "hook: virtual lid off (VIRTUAL_LID=0)"; return 0 ;;
     1) _vl_why="VIRTUAL_LID=1" ;;
     auto)
-      _vl_conn=0
+      # SMBIOS: 3-7 desktops and towers, 13 all-in-one, 15/16 space-saving and lunch box, 17/23/24 servers, 35 mini PC, 36 stick PC.
+      _vl_type=$(cat "$_vl_sys/class/dmi/id/chassis_type" 2>/dev/null) || _vl_type=
+      case "$_vl_type" in 3|4|5|6|7|13|15|16|17|23|24|35|36) _vl_desk=1 ;; *) _vl_desk=0 ;; esac
+      _vl_conn=0; _vl_why="no built-in panel connector, no lid switch"
       for _vl_c in "$_vl_sys"/class/drm/card*-*; do
         [ -e "$_vl_c" ] || continue
         case "${_vl_c##*/}" in
-          card*-eDP-*|card*-LVDS-*|card*-DSI-*) return 0 ;;
+          card*-eDP-*|card*-LVDS-*|card*-DSI-*)
+            [ $_vl_desk = 1 ] || return 0
+            _vl_conn=$((_vl_conn + 1)); _vl_why="desktop chassis (type $_vl_type), no lid switch" ;;
           card*-Writeback-*) ;;
           *) _vl_conn=$((_vl_conn + 1)) ;;
         esac
@@ -1382,8 +1408,7 @@ dessert_virtual_lid_config() {
       # "B: SW=" is a hex bitmap; SW_LID is bit 0, so an odd last digit means the device has a lid switch.
       if grep -q -i '^B: SW=.*[13579bdf]$' "$_vl_input" 2>/dev/null; then
         return 0
-      fi
-      _vl_why="no built-in panel connector, no lid switch" ;;
+      fi ;;
     *) log "hook: VIRTUAL_LID='$VIRTUAL_LID' ignored (auto, 1 or 0)"; return 0 ;;
   esac
   if [ ! -f "${DESSERT_NEW_ROOT:-/new}/system/bin/uinput" ]; then
@@ -1405,6 +1430,40 @@ dessert_virtual_lid_config() {
     disabled"
   log "hook: virtual lid switch (open) queued: $_vl_why"
 }
+
+# --- pctool (tools/pctool/dessert_pctool.c; tested by tools/test_pctool.sh) ---
+# Fn keys: laptop keys the kernel does not know (brightness, microphone mute, display switch...) get their names from systemd's keyboard
+# database, as on Linux desktops. In stage0, so Android already finds them when it opens the keyboard. The 7320 Detachable is left as it
+# is (its keys work; dessert-volkeys.ko) unless FN_KEYS=force. FN_KEYS=0 turns it off everywhere.
+dessert_fn_keys() {
+  _fk=$G/installer/bin/dessert-pctool
+  case "${FN_KEYS:-1}" in
+    0) log "hook: Fn keys: database off (FN_KEYS=0)"; return 0 ;;
+    force) ;;
+    *) [ "$(cat "${SYSFS:-/sys}/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] && return 0 ;;
+  esac
+  [ -x "$_fk" ] && [ -f "$G/installer/hwdb/60-keyboard.hwdb" ] || { log "hook: Fn keys: dessert-pctool or its database is missing"; return 0; }
+  "$_fk" keymap "$G/installer/hwdb/60-keyboard.hwdb" 2>&1 | while read -r _fl; do log "hook: Fn keys: $_fl"; done
+}
+# In Android (log logs/boot-N/pctool.txt): airplane, Wi-Fi and Bluetooth keys switch Android's own setting (RADIO_KEYS=0: off), and
+# PANEL_POWER_SAVING=1 turns on amdgpu's panel power saving on battery.
+dessert_pctool_config() {
+  DESSERT_PCTOOL_START=
+  DESSERT_PCTOOL_SERVICE=
+  _pt=
+  [ "${RADIO_KEYS:-1}" = 0 ] || _pt="$_pt radio"
+  [ "${PANEL_POWER_SAVING:-0}" = 1 ] && _pt="$_pt panel"
+  [ -n "$_pt" ] || return 0
+  [ -x "$G/installer/bin/dessert-pctool" ] || { log "hook: radio keys: dessert/installer/bin/dessert-pctool is missing"; return 0; }
+  DESSERT_PCTOOL_START="    start dessert_pctool"
+  DESSERT_PCTOOL_SERVICE="service dessert_pctool /system/bin/sh -c \"exec /postinstall/dessert/installer/bin/dessert-pctool daemon /postinstall/dessert/optimize.sh$_pt > /postinstall/dessert/logs/boot-$N/pctool.txt 2>&1\"
+    user root
+    group root input
+    seclabel u:r:shell:s0
+    disabled"
+  log "hook: pctool:$_pt"
+}
+# --- end pctool ---
 
 # System updater (usb/sysupdate.sh, docs/system-update.md). Two optional parts of dessert.rc:
 #  - while an update is being tried (dessert/update/state says phase=trying): mark that Android was reached (stage0 then never rolls a new
@@ -1763,6 +1822,8 @@ fi
   DESSERT_ROTATION_OVERRIDE_PROP=
   DESSERT_VIRTUAL_LID_START=
   DESSERT_VIRTUAL_LID_SERVICE=
+  DESSERT_PCTOOL_START=
+  DESSERT_PCTOOL_SERVICE=
   DESSERT_CAMERA_CAPTURE_START=
   DESSERT_CAMERA_CAPTURE_SENSOR=${CAMERA_CAPTURE_SENSOR:-ov5675}
   if [ "${CAMERA_CAPTURE_PROBE:-0}" = 1 ] && [ "${FROM:-}" = stick ] &&
@@ -1830,6 +1891,8 @@ fi
   fi
   dessert_tablet_mode_config
   dessert_virtual_lid_config
+  dessert_fn_keys
+  dessert_pctool_config
   dessert_sysupdate_rc
   dessert_thermal_hal_select
   dessert_gps_select
@@ -2027,6 +2090,8 @@ $DESSERT_TABLET_MODE_SERVICE
 
 $DESSERT_VIRTUAL_LID_SERVICE
 
+$DESSERT_PCTOOL_SERVICE
+
 $DESSERT_SYSUPDATE_RC
 
 $DESSERT_APPS_RC
@@ -2099,6 +2164,7 @@ $DESSERT_PENLOG_START
 $DESSERT_POWERBTN_START
 $DESSERT_FLAGS_LATE
 $DESSERT_TABLET_MODE_START
+$DESSERT_PCTOOL_START
 $DESSERT_SYSUPDATE_START
 $DESSERT_APPS_START
     start dessert_gservices_ota
@@ -2528,6 +2594,7 @@ dessert_night_light_props() {
 }
 # --- end night light ---
 dessert_night_light_drop
+[ "${GPU_ARL:-0}" = 1 ] && DROP="$DROP|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.enable_color_pipeline="
 [ -n "$DEVICE_MODEL" ] && DROP="$DROP|^ro.product.model=|^ro.product.vendor.model=|^ro.product.marketname=|^ro.product.vendor.marketname="
 [ -n "$DEVICE_SERIAL" ] && DROP="$DROP|^ro.serialno=|^ro.boot.serialno="
 # Monitors (issue 105, a desktop with 2x DP + HDMI and no eDP): Google's drm_hwcomposer reads
@@ -2554,6 +2621,7 @@ esac
   echo "ro.surface_flinger.has_wide_color_display=false"
   echo "ro.surface_flinger.has_HDR_display=false"
   dessert_night_light_props
+  [ "${GPU_ARL:-0}" = 1 ] && printf '%s\n' ro.vendor.hwc.use_overlay_planes=true vendor.hwc.drm.use_overlay_planes=0 vendor.hwc.drm.enable_color_pipeline=false
   if [ "${DRMHWC_VERBOSE:-0}" != 1 ]; then
     echo "log.tag.drmhwc=WARN"
     echo "persist.log.tag.drmhwc=WARN"
@@ -2735,10 +2803,20 @@ dessert_kbd_backlight_owner() { # LED_DIR [SYSFS_ROOT]
 # Dell and ThinkPad firmware switches the light itself (Fn+F10, Fn+Space) and dims it when idle. Android is not told: it writes its own
 # level again at every key press or touch, so the light went off at once (Latitude 7400, 2026-12-18), and each write is a firmware
 # call. There the laptop keeps its light, as under Windows. The 7320 Detachable stays with Android, where it was tested.
+# Every other laptop: Android only with a light sensor that the selected sensor HAL gives it. Without one it writes 0 at each key press
+# (gbOS86 PR 175, issues 152, 156, 166: Vivobook X1502ZA, XPS 13 9365). A Chromebook's light (chromeos::) has no keys of its own in the
+# firmware, so it always stays with Android.
 dessert_kbd_light_owner() { # [SYSFS_ROOT]: laptop or android. KBD_LIGHT in dessert.cfg: auto (default) | laptop | android
   case ${KBD_LIGHT:-auto} in laptop|android) echo "$KBD_LIGHT"; return 0;; esac
   [ "$(cat "${1:-}/sys/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ] && { echo android; return 0; }
+  [ -e "${1:-}/sys/class/leds/chromeos::kbd_backlight" ] && { echo android; return 0; }
   for _kl in "${1:-}/sys/class/leds/dell::kbd_backlight" "${1:-}/sys/class/leds/tpacpi::kbd_backlight"; do
+    [ -e "$_kl" ] && { echo laptop; return 0; }
+  done
+  if [ "${DESSERT_SENSOR_HAL_SELECTED:-0}" = 1 ]; then
+    for _kl in "${1:-}"/sys/bus/iio/devices/*/name; do [ "$(cat "$_kl" 2>/dev/null)" = als ] && { echo android; return 0; }; done
+  fi
+  for _kl in "${1:-}"/sys/class/leds/*::kbd_backlight; do
     [ -e "$_kl" ] && { echo laptop; return 0; }
   done
   echo android
@@ -3457,8 +3535,8 @@ EOF
   [ "$_pr_kept$_pr_del" = 00 ] || log "hook: pstore: $_pr_del crash record(s) copied to pstore-prev and deleted from EFI NVRAM, $_pr_kept kept"
 fi
 # --- suspend watchdog (tested by tools/test_firmware_lockdown.sh) ---
-# The kernel has CONFIG_DPM_WATCHDOG (warning at 10 s, panic at 25 s) but not DPM_WATCHDOG_ENABLED, so it never fired. On, a
-# driver that hangs in suspend or resume gets a stack trace in dmesg at 10 s and a panic at 25 s; efi_pstore keeps the panic,
+# The kernel has CONFIG_DPM_WATCHDOG (warning at 60 s, panic at 120 s; 10/25 s up to kernel #90) but not DPM_WATCHDOG_ENABLED, so it never fired. On, a
+# driver that hangs in suspend or resume gets a stack trace in dmesg at 60 s and a panic at 120 s; efi_pstore keeps the panic,
 # and the next boot copies it to logs/boot-N/pstore-prev, which names the driver. Before, such a hang was a silent freeze
 # (boot 41, 2026-12-05, after a wake). With panic=0 the laptop still stays frozen after the panic: hold the power button.
 # Idea from CapivaOS (android_device_pc_x86_64 aa10d53). SUSPEND_WATCHDOG=0 in dessert.cfg = off.

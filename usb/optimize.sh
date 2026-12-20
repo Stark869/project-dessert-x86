@@ -197,6 +197,28 @@ dessert_touchpad_defaults() {
     echo "dessert-touchpad: defaults set:${_set:- none (already set)}" > "${KMSG:-/dev/kmsg}" 2>/dev/null
 }
 # --- end touchpad defaults ---
+# --- radio keys (tested by tools/test_pctool.sh) ---
+# A laptop's airplane, Wi-Fi and Bluetooth keys, from dessert-pctool (hook.sh, RADIO_KEYS): the switches Quick Settings uses, so Android's
+# state and the radios stay the same. From CapivaOS's wifi/pc-radios.sh (Apache-2.0).
+dessert_radio_on() { # wifi_on and bluetooth_on are 1, or 2 for on in airplane mode, while they are on
+    case "$(settings get global "$1" 2>/dev/null)" in 1|2) return 0 ;; esac
+    return 1
+}
+dessert_radio_key() { # rfkill | wlan | bluetooth | switch-off | switch-on (a radio slider)
+    [ "$(getprop sys.boot_completed)" = 1 ] || return 0
+    case "$1" in
+        rfkill) if [ "$(cmd connectivity airplane-mode)" = enabled ]; then cmd connectivity airplane-mode disable; else cmd connectivity airplane-mode enable; fi ;;
+        switch-off) cmd connectivity airplane-mode enable ;;
+        switch-on) cmd connectivity airplane-mode disable ;;
+        wlan) if dessert_radio_on wifi_on; then cmd wifi set-wifi-enabled disabled; else cmd wifi set-wifi-enabled enabled; fi ;;
+        bluetooth) if dessert_radio_on bluetooth_on; then cmd bluetooth_manager disable; else cmd bluetooth_manager enable; fi ;;
+    esac
+}
+# --- end radio keys ---
+if [ "$1" = radio ]; then
+    dessert_radio_key "$2"
+    exit 0
+fi
 if [ "$1" = touchpad ]; then
     dessert_touchpad_defaults
     exit 0

@@ -63,7 +63,8 @@ fi
 ! dessert_kbd_backlight_owner /sys/devices/none "$S" 2>/dev/null || fail "owner: succeeded without an LED"
 # Who drives the light: the firmware on Dell and ThinkPad, Android elsewhere and on the 7320 Detachable; KBD_LIGHT wins.
 own() { # LED product [KBD_LIGHT]
-  rm -rf "$T/k"; mkdir -p "$T/k/sys/class/leds" "$T/k/sys/class/dmi/id"; [ "$1" = - ] || mkdir "$T/k/sys/class/leds/$1"; echo "$2" > "$T/k/sys/class/dmi/id/product_name"
+  rm -rf "$T/k"; mkdir -p "$T/k/sys/bus/iio/devices/iio:device0"; echo "${ALS:-accel_3d}" > "$T/k/sys/bus/iio/devices/iio:device0/name"
+  mkdir -p "$T/k/sys/class/leds" "$T/k/sys/class/dmi/id"; [ "$1" = - ] || mkdir "$T/k/sys/class/leds/$1"; echo "$2" > "$T/k/sys/class/dmi/id/product_name"
   KBD_LIGHT=${3:-}; dessert_kbd_light_owner "$T/k"
 }
 chk() { [ "$(own "$1" "$2" "${4:-}")" = "$3" ] || fail "owner of '$1' on '$2' KBD_LIGHT='${4:-}': $(own "$1" "$2" "${4:-}"), wanted $3"; }
@@ -71,7 +72,13 @@ chk dell::kbd_backlight "Latitude 7400" laptop
 chk dell::kbd_backlight "Latitude 7320 Detachable" android
 chk dell::kbd_backlight "Latitude 7320 Detachable" laptop laptop
 chk tpacpi::kbd_backlight "20XW" laptop
-chk asus::kbd_backlight "UX" android
+chk asus::kbd_backlight "UX" laptop
+chk asus::kbd_backlight "UX" android android
+chk chromeos::kbd_backlight "Lillipup" android
+DESSERT_SENSOR_HAL_SELECTED=1; chk asus::kbd_backlight "UX" laptop                 # sensor HAL, but no light sensor
+ALS=als; chk asus::kbd_backlight "UX" android                                      # both: Android follows the room light
+chk dell::kbd_backlight "Latitude 7400" laptop
+DESSERT_SENSOR_HAL_SELECTED=0; chk asus::kbd_backlight "UX" laptop; unset ALS      # a light sensor Android cannot read
 chk - "HP Elite x2 1012 G2" android
 chk dell::kbd_backlight "Latitude 7400" android android
 chk dell::kbd_backlight "Latitude 7400" laptop auto
