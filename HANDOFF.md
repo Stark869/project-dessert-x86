@@ -2640,6 +2640,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *On hardware, look for:* the menu with a stick behind a dock; `no DESSERT stick after N polls ... still connecting` means a device never answered.
   - *First Dessert logs from this model:* MAX98390: `Instantiated 4 I2C devices` and four `HDA component bound`, so the speaker driver binds (no word yet on sound).
     Camera: `ov02c10 ... external clock 26000000 is not supported`, so no webcam; the samsung-galaxy-book-linux-fixes project has a 26 MHz fix. Not done.
+- 2026-12-20 **OV02C10 webcam sensor with a 26 MHz clock (Galaxy Book4 Pro 960XGK): the driver now accepts it. Compile-tested only, NOT on hardware, not in a kernel yet. No picture is expected from this alone.**
+  - *Log:* `ov02c10 i2c-OVTI02C1:00: error -EINVAL: external clock 26000000 is not supported`; the IPU6 itself starts (`Connected 1 cameras`, CSE authenticated).
+  - *Patch* (`kernel/ov02c10/`, from github.com/Andycodeman/samsung-galaxy-book-linux-fixes 8d8835e4973c, GPL-2.0): accepts 26 MHz. The PLLs are not re-timed (no datasheet), so the sensor runs
+    26/19.2 times as fast; the driver reports the real link frequency (541.7 MHz, which the IPU6 receiver is set up from) and pixel rate, and lengthens the frame (2 lanes: 3152 lines, was 2328) to
+    stay at 30 fps. With 19.2 MHz every value is as before. Left out: that project's module parameters, gain limits, flips and changed window registers.
+    They report that the sensor then probes on a Book3 Pro 940XFG.
+  - *Checks:* apply.sh twice gives the same file; builds with W=1 without a warning against the `dessert-ksrc` tree; checkpatch --strict clean.
+  - *Still needed for a picture:* the public camera pack (`build/ipu6hal-public`) has Intel's ipu6epmtl plugin and three OV02C10 tunings, but `ipu6-camera-bridge.sh` and `ipu6hal-camera.sh` know only
+    the 7320's two sensors, and the pack is not on sticks. Needed first: a boot with this kernel and its `camera.txt` (media graph, CSI port, lanes, which of the three modules it is).
+  - *On hardware, look for:* `ov02c10 ... external clock 26000000 Hz: link frequency 541666666, pixel rate ...` and `ov02c10` bound in camera.txt. `Frame sync error` from csi2 would mean the link is still wrong.
 - 2026-12-20 **Three fixes from gbOS86's open issues (host-tested, NOT on hardware).** All open gbOS86 issues were compared with Dessert; most fixable ones were already in.
   - *Wi-Fi slow after sleep (gbOS86 #163, BE201):* `usb/wifi_resume.sh`, service `dessert_wifi_resume`, logs/boot-N/wifi-resume.txt. With `iwlmld` only (Wi-Fi 7), it
     disconnects wlan0 once after a real suspend when the screen is on (wpa_supplicant reconnects) and keeps power saving off. Idea n0white 7ee1211. `WIFI_RESUME=1` = any
