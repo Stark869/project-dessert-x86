@@ -2809,3 +2809,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     build_lists, build_windows (with docker shims for fsck.fat/mcopy/mdir), cfg_editor (39 options: main gained one meanwhile).
   - *On hardware, look for:* camera-intel.txt `starting ov02c10 on channel camera0 with Intel config ipu6epmtl`, `bridge active:`,
     `libcamera plugin added`; then a picture in the Camera app. Risks: PSYS on Meteor Lake untried, Intel's module tuning chosen without EEPROM (first of three).
+- 2026-12-21 **Update 202612211248 published: webcam through Intel's public pack (PR #138), first for the Galaxy Book4 Pro OV02C10. Not on a laptop yet.**
+  Commit 59c711e. Against 202612211137: hook.sh, dessert.cfg.default, installer/ipu6hal/ipu6hal-camera.sh, the new installer/bin/ipu6-intel-camera.sh and
+  ipu6pub/ (root.tgz 0950488c…, README, two licences; staged as hard links in build/dessert-tree/dessert/ipu6pub). Delta 31 MB covers 202612211039,
+  202612211059 (the reporter's set) and 202612211137; full 820 MB. Live feed equal to the local one.
