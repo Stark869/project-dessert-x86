@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Project Dessert x86: update screen (preview)</title>
+<!-- Preview of the boot-time update screen: Gemini's layout (owner's idea, 2026-12-21) in the Dessert M3 dark palette
+     (website/static/site.css) with the cupcake from website/static/icon.svg. The real screen is drawn by a small
+     program in stage0; this file only shows how it should look. Progress here is simulated. -->
+<style>
+:root{--bg:#121614;--ink:#e6ece9;--mut:#9fb0aa;--accent:#a3d0be;--accent2:#bfecd9;--cherry:#e8838a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;align-items:center;justify-content:center;-webkit-font-smoothing:antialiased}
+.glow{position:fixed;border-radius:50%;pointer-events:none;filter:blur(110px)}
+.g1{width:640px;height:640px;top:-260px;left:50%;margin-left:-320px;background:radial-gradient(circle,rgba(163,208,190,.42),rgba(62,107,85,.12) 55%,transparent 75%);animation:f1 12s ease-in-out infinite}
+.g2{width:520px;height:520px;bottom:-280px;right:18%;background:radial-gradient(circle,rgba(232,131,138,.30),rgba(181,82,90,.08) 55%,transparent 75%);animation:f2 15s ease-in-out infinite}
+@keyframes f1{50%{transform:translate(2%,-3%) scale(1.06);opacity:.8}}
+@keyframes f2{50%{transform:translate(-3%,2%) scale(1.08);opacity:.75}}
+.vig{position:fixed;inset:0;background:radial-gradient(circle at center,transparent 30%,rgba(8,10,9,.75) 100%);pointer-events:none}
+.view{position:absolute;width:min(440px,88vw);display:flex;flex-direction:column;align-items:center;text-align:center;transition:opacity .7s,transform .7s}
+.hidden{opacity:0;transform:scale(.97)}
+.logo{width:96px;height:96px;margin-bottom:34px;animation:pulse 4.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{filter:drop-shadow(0 0 18px rgba(163,208,190,.25))}50%{filter:drop-shadow(0 0 28px rgba(232,131,138,.38))}}
+h1{font-size:28px;font-weight:500;letter-spacing:-.5px;margin:0}
+.sub{margin:8px 0 0;font-size:14px;color:var(--mut);display:flex;align-items:center;gap:8px}
+.spin{width:14px;height:14px;border-radius:50%;border:1.5px solid rgba(163,208,190,.25);border-top-color:var(--accent);animation:spin 1.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.track{width:100%;height:6px;margin-top:44px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.fill{position:relative;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#dcefe5,var(--accent) 55%,var(--cherry));box-shadow:0 0 16px rgba(163,208,190,.55);transition:width .25s ease-out;overflow:hidden}
+.fill::after{content:"";position:absolute;inset:0 auto 0 0;width:45%;background:linear-gradient(90deg,transparent,rgba(240,255,248,.55),transparent);animation:sh 2.2s ease-in-out infinite}
+@keyframes sh{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.row{width:100%;margin-top:14px;display:flex;justify-content:space-between;font-size:13px}
+#msg{color:var(--mut);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:16px;transition:opacity .3s}
+#pct{color:var(--accent2);font-variant-numeric:tabular-nums}
+.foot{margin-top:56px;font-size:11px;text-transform:uppercase;letter-spacing:.22em;color:rgba(255,255,255,.25)}
+.warn{margin-top:10px;font-size:12px;color:rgba(255,255,255,.4)}
+.check{width:80px;height:80px;margin-bottom:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1px solid rgba(163,208,190,.35);background:rgba(163,208,190,.1);box-shadow:0 0 40px rgba(163,208,190,.22)}
+.done p{color:var(--mut);font-size:14px;margin:10px 0 0}
+</style>
+</head>
+<body>
+<div class="glow g1"></div><div class="glow g2"></div><div class="vig"></div>
+
+<main class="view" id="upd">
+  <svg class="logo" viewBox="-60 -64 120 124" fill="none" stroke="#a3d0be" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-label="Project Dessert">
+    <path d="M-36 4 L36 4 L27 50 L-27 50 Z" fill="#1d2622"/>
+    <path d="M-17 6 L-13 48 M0 6 V48 M17 6 L13 48"/>
+    <path d="M-42 4 C-52 -12 -34 -26 -22 -20 C-22 -40 2 -46 10 -30 C22 -42 44 -30 36 -14 C50 -10 48 6 36 4 Z" fill="#2c4238"/>
+    <circle cx="6" cy="-44" r="9" fill="#e8838a" stroke="#b5525a" stroke-width="4"/>
+  </svg>
+  <h1>Project Dessert</h1>
+  <p class="sub"><span class="spin"></span><span>Installing update</span></p>
+  <div class="track"><div class="fill" id="bar"></div></div>
+  <div class="row"><span id="msg">Checking the signature</span><span id="pct">0%</span></div>
+  <p class="foot">Update 202612211200</p>
+  <p class="warn">Keep the laptop plugged in. It continues by itself.</p>
+</main>
+
+<section class="view done hidden" id="done">
+  <div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#e6ece9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+  <h1>Update installed</h1>
+  <p>Starting Project Dessert…</p>
+</section>
+
+<script>
+// Simulated: the real screen gets its step and percentage from sysupdate.sh.
+const steps=[[0,"Checking the signature"],[12,"Comparing files with the installed system"],[30,"Saving the previous system"],[45,"Switching files"],[80,"Updating the kernel"],[92,"Finishing up"]];
+let p=0;const bar=document.getElementById("bar"),pct=document.getElementById("pct"),msg=document.getElementById("msg");
+function tick(){p=Math.min(100,p+Math.random()*2.2+.6);bar.style.width=p+"%";pct.textContent=Math.round(p)+"%";
+ let t=steps.filter(s=>p>=s[0]).pop()[1];if(msg.textContent!==t)msg.textContent=t;
+ if(p<100)setTimeout(tick,110+Math.random()*240);
+ else setTimeout(()=>{upd.classList.add("hidden");done.classList.remove("hidden");setTimeout(()=>{p=0;done.classList.add("hidden");upd.classList.remove("hidden");tick()},4000)},500)}
+setTimeout(tick,400);
+</script>
+</body>
+</html>
