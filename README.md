@@ -175,6 +175,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | 🟡 | Screen reader from the first screen | TalkBack works in Android; the spoken boot menu and installer are built in, not yet confirmed on hardware |
 | 🟡 | Private Space and app cloning | Android's second-profile features, switched on |
 | 🟡 | Night Light, ARM-only games | Built in, not yet confirmed on hardware |
+| 🟡 | Game Bar | **Dessert Game Bar**: a bar over the app in front with temperature, CPU and RAM and a screenshot button, and keyboard and mouse keys mapped to touches in games (helper started at boot, `GAMEBAR=0` in `dessert.cfg` turns it off). Laptop test of touch and keys passed; the full app not yet confirmed |
 | 🟡 | Linux Terminal (Android's Linux VM) | Its startup hang is fixed; a full VM boot is not confirmed |
 | 🟡 | GPS from a built-in LTE modem | Dell DW5821e (USB) and PCIe M.2 modems (Intel 7560, MediaTek T700, Quectel/Foxconn): detected and started, not yet confirmed. No calls, SMS or mobile data |
 | 🧪 | MIPI cameras on other Intel laptops | Drivers for the common 11th-14th gen sensors and the Lunar/Panther Lake camera unit are in the kernel; each boot's `camera.txt` names the sensors. The [public Intel camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) is ready; the cameras still need wiring per laptop, so please send that log |
