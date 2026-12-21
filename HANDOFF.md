@@ -2850,3 +2850,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   preload (PR #144, merged by another session 17 min earlier and shipped with it). Kernel still #96. Not on a laptop yet.**
   Set ce168a96…, commit a3c06a5. Against 202612211508: `hook.sh`, `dessert.cfg.default`, new `appslab_gfx.sh` and `libdessert_noccs.so`. Delta covers
   202612211137, 202612211248 and 202612211508; full 874 MB. Live feed equal to the local one.
+- 2026-12-21 **HP Elite x2 1012 G2: the flashlight works from the Quick Settings tile** (report dessert86-60821991 of 16:11 UTC, boot-112, set 202612211551; Jayhits: "the flash
+  works in the quick settings but not in the camera"). rotation-tile.txt: `user 0/10: Flashlight tile enabled` + `added`; kmsg 4x `dessert-torch: on, level 6 (195.0 mA),
+  LED1, WLEDSTAT 0x03`. So LED1 is the right sink and the internal boost clock works. WLEDSTAT bit 1 (LEDWARN, meaning only summary-derived from the datasheet) is set
+  but no fault (LEDF/TSD/TO) and the LED lights: watch it, nothing done. Not known yet: whether it stays on past the 13 s watchdog.
+  - *SystemUI "crashed" on that first boot:* no exception; two ANRs (09:06:54 edge-swipe, 09:08:03 StatusBar, input timeouts, load average 9.5 then 40, iowait 34%),
+    then "crashed too many times" and a restart at 09:08:24, after which the tile worked. system_server was busy in AppsFilterUtils (package visibility recompute).
+    Our rotation_tile.sh changed the tile's component state and both users' sysui_qs_tiles at 09:06:45-46, inside that window, so it likely added to the load. One-time:
+    on later boots the state and lists are unchanged (pm enable of an enabled component is a no-op, the list is added once). If it shows on other first boots,
+    delay the flashlight part of rotation_tile.sh (e.g. run it 2 min after boot_completed).
+  - *Camera app flash:* not wired. Google's camera HAL on this model reports no flash unit; the flash in the camera app would need the HAL to drive white:torch.
