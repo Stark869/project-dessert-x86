@@ -1629,6 +1629,18 @@ dessert_apps_rc() {
 # /system/etc/init with a copy plus dessert.rc (a logcat service writing to this boot's log dir).
 # "vid:pid" (lower-case hex, as in Android's IDC file names) of every touchpad that is not on USB, from /proc/bus/input/devices.
 # INPUTS= is only for tests.
+# init's copy builtin refuses a source file that is group- or world-writable ("Skipping insecure file"), which every file on the
+# FAT DESSERT partition is: until 2026-12-21 no touchpad IDC, Surface IDC or keyboard-wake layout was ever installed (reports
+# bb527efb boot-10, 60821991 boot-111). dessert_init_write_rc FILE DEST prints an init "write DEST CONTENT" line instead. CONTENT
+# is unquoted: init's tokenizer turns \n into a newline, "\ " into a space and \t into a tab there; '$' is doubled because init
+# expands property references in builtin arguments, '"' is escaped so it does not open a quoted string. Comment and empty lines go.
+dessert_init_write_rc() {
+  printf '    write %s ' "$2"
+  sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]*$//' -e '/^$/d' "$1" |
+    sed -e 's/\\/\\\\/g' -e 's/\$/$$/g' -e 's/"/\\"/g' -e 's/ /\\ /g' -e 's/\t/\\t/g' |
+    awk '{ printf "%s\\n", $0 } END { printf "\n" }'
+}
+
 dessert_touchpads() {
   awk -v RS= -F'\n' '{
     bus = ""; v = ""; p = ""; name = ""
@@ -1818,7 +1830,7 @@ fi
       KLRC="    mkdir /data/system 0775 system system
     mkdir /data/system/devices 0775 system system
     mkdir /data/system/devices/keylayout 0775 system system
-    copy /postinstall/dessert/logs/boot-$N/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
+$(dessert_init_write_rc $L/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl)
     chown system system /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
     chmod 0644 /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl"
       log "hook: keyboard wake: a key of the built-in keyboard wakes Android from sleep (KEYBOARD_WAKE=${KEYBOARD_WAKE:-auto})"
@@ -1836,13 +1848,13 @@ fi
       IDCN=Vendor_${tp%:*}_Product_${tp#*:}.idc
       printf 'device.internal = 1\ntouch.deviceType = touchPad\ngestureProp.Drumroll_Suppression_Enable = 0\ngestureProp.Change_Timeout = 0.02\n' > $L/$IDCN \
         && IDCRC="$IDCRC
-    copy /postinstall/dessert/logs/boot-$N/$IDCN /data/system/devices/idc/$IDCN
+$(dessert_init_write_rc $L/$IDCN /data/system/devices/idc/$IDCN)
     chown system system /data/system/devices/idc/$IDCN
     chmod 0644 /data/system/devices/idc/$IDCN" && log "hook: touchpad $tp: IDC with Change_Timeout=0.02 queued"
     done
     if [ -f $G/surface/Vendor_045e_Product_0c9f.idc ]; then
       IDCRC="$IDCRC
-    copy /postinstall/dessert/surface/Vendor_045e_Product_0c9f.idc /data/system/devices/idc/Vendor_045e_Product_0c9f.idc
+$(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/devices/idc/Vendor_045e_Product_0c9f.idc)
     chown system system /data/system/devices/idc/Vendor_045e_Product_0c9f.idc
     chmod 0644 /data/system/devices/idc/Vendor_045e_Product_0c9f.idc" && log "hook: Surface precision touchpad IDC queued"
     fi
