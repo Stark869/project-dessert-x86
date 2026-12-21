@@ -2713,3 +2713,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-21 **Update 202612210947 published: mic level per sound chip (PR #126; the HP Elite x2 1012 G2 mic goes from -35 dB to +6 dB). Not on the tablet yet.**
   Set 9c81fa61…, commit 3300c97. Against 202612201953 only `audio/volmax.sh` changed (PR #123's install.sh is not part of the set). Delta 69 MB, covers 202612191519
   and later; full 845 MB. Wanted from the tablet: a report after a call or a voice recording; `stage0-dmesg.txt` should say `mic level Capture=80 (+6 dB)`.
+- 2026-12-21 **Camera pack (build/ipu6hal-pack) rebuilt for kernel #96** (`REBUILD_HAL=1 sh tools/ipu6hal/build_pack.sh`): PSYS stamped `6.18.21-dessert-whl #96`,
+  signed with the same key as #96's intel-ipu6 (sig_key 2F:5D:4A…). root.tgz a69cbb72…, intel-ipu6-psys.ko 24674d0d…. `tools/test_ipu6hal_shipped.sh` PASS (21 checks);
+  usb/installer/ipu6hal unchanged. Ready for the next image; not on hardware.
