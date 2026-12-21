@@ -2881,3 +2881,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - Chromebook userspace from the same fork: `dessert_fp_cros` (fingerprint/crosfp.h, a3dd69a; Google's crosfp HAL needs a Googlebook Trusty TA) picked when
     /dev/cros_fp exists and no USB reader (`FINGERPRINT_CROSFP=0` keeps Google's); tablet_mode.sh inhibits built-in I2C touchpads in tablet mode and,
     with TABLET_KEYBOARD=ime-inhibit (default on DMI vendor Google), the i8042 keyboard. Not on a Chromebook yet.
+- 2026-12-21 **Update 202612211753 published (kernel #98, 6.18.39).** Set 1ceb8c1c…, commit 4972500 (PR #149), delta 152 MB covering 1248/1508/1551, full 875 MB;
+  live feed = build/releases/202612211753 feed. Changed vs 1551: EFI/BOOTX64.EFI (b7f46d63… -> a78b7f60…), the module tree (now 6.18.39-dessert-whl),
+  kmod/*, hook.sh, tablet_mode.sh, dessert.cfg.default, dessert_fp_cros. Camera: ipu6hal-camera.sh takes kmod's psys (#98) before the installed pack's (#96),
+  and the pack's on a rollback to #96 (checked with the real stamps). run_tests on main: 113 pass, the 8 failures main had before (missing local payloads).
+  Not on hardware yet; rollback = republish the 1551 set.
