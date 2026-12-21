@@ -2823,3 +2823,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `sysui_qs_tiles` once (mark /data/local/tmp/.dessert_torch_tile). The rotation part is unchanged but no longer stops the script on tablets; ROTATION_TILE
   is passed as its 2nd argument. Test: tools/test_rotation_tile.sh (7 new checks). *On the tablet, look for:* rotation-tile.txt `user 10: Flashlight tile
   enabled` / `added`, then after a tap kmsg `dessert-torch: on, level 6 ...`.
+- 2026-12-21 **Update 202612211508 published: Flashlight tile enabled for every user and added to Quick Settings (PR #140). Kernel still #96. Not on a laptop yet.**
+  Set 1e1efc14…, commit 45d74e8. Against 202612211248 only `hook.sh` and `rotation_tile.sh` differ. Delta 29 MB covers 202612211059, 202612211137 and
+  202612211248 (from 1059 it also carries Toolbox 2.1 and the torch module); full 895 MB. Live feed equal to the local one.
+- 2026-12-21 **Kernel config: early console pinned (PR #141).** `DRM_FBDEV_EMULATION`, `FB_DEVICE`, `FRAMEBUFFER_CONSOLE` (+ `DRM_SIMPLEDRM`) are
+  REQUIRED in configure_whl.py, and build_kernel.sh now runs `configure_whl.py --check` after olddefconfig (the build stops if a REQUIRED option is lost).
+  #96's config passes; no kernel rebuilt.
