@@ -2886,3 +2886,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   kmod/*, hook.sh, tablet_mode.sh, dessert.cfg.default, dessert_fp_cros. Camera: ipu6hal-camera.sh takes kmod's psys (#98) before the installed pack's (#96),
   and the pack's on a rollback to #96 (checked with the real stamps). run_tests on main: 113 pass, the 8 failures main had before (missing local payloads).
   Not on hardware yet; rollback = republish the 1551 set.
+- 2026-12-21 **Kernel #100 = #98 + an x509_loader fix: no more "Problem parsing in-kernel X.509 certificate list" at boot** (a user saw it on #98; red on the
+  console, harmless). 6.18.39's certs/system_certificates.S pads the built-in module signing cert to 8 bytes (our key is 1324 bytes, so 4 zero bytes) and
+  module_cert_size counts them, so after loading the key the loader read the zeros as a second cert. upstream_fixes.py item 4 skips zero bytes (a cert
+  never starts with 0). #99 was the first link. Built in volume `dessert-ksrc99` = a copy of dessert-ksrc97 with the kernel-99 session's unmerged
+  CapivaOS 0009-0013 reverted (files checked identical to the tarball). Modules release `modules-k100` (r17) pinned in build.sh.
