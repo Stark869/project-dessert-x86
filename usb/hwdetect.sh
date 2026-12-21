@@ -171,6 +171,26 @@ dessert_volkeys_load() {
   fi
 }
 
+# HP Elite x2 1012 G2 flashlight (tested by tools/test_torch.sh; kernel/dessert_torch, HANDOFF.md 2026-12-21): the rear camera's flash LED
+# is on the WLED driver of its TPS68470, which Linux has no driver for. dessert-torch.ko drives it as HP's Windows driver does (torch
+# only, up to 195 mA) as LED "white:torch"; the Updater app's Flashlight tile in Quick Settings writes its brightness, so the file
+# is made writable for apps. Needs the PMIC bound by int3472-tps68470 (hwdetect pass above).
+dessert_torch_load() {
+  sys=${DESSERT_SYSFS_ROOT:-/sys}
+  [ "$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null)" = "HP" ] || return 0
+  [ "$(cat "$sys/class/dmi/id/product_name" 2>/dev/null)" = "HP Elite x2 1012 G2" ] || return 0
+  [ -f "$G/kmod/dessert-torch.ko" ] || { log "hwdetect: dessert-torch.ko missing, no flashlight"; return 0; }
+  if ! grep -q '^dessert_torch ' /proc/modules 2>/dev/null; then
+    if ${DESSERT_INSMOD:-insmod} "$G/kmod/dessert-torch.ko" 2>/dev/null; then
+      log "hwdetect: dessert-torch loaded (rear camera flash LED as white:torch)"
+    else
+      log "hwdetect: dessert-torch load FAILED: $(dmesg 2>/dev/null | grep -i 'dessert-torch' | tail -1)"
+      return 0
+    fi
+  fi
+  chmod 0666 "$sys/class/leds/white:torch/brightness" 2>/dev/null || log "hwdetect: white:torch brightness not found"
+}
+
 # Lid guard (tested by tools/test_lid_guard.sh; kernel/dessert_lid_guard, from OpenBook): on resume from s2idle the ACPI power
 # button reports KEY_WAKEUP whatever woke the laptop (EC, USB, a timer), and Android lights the panel with the lid shut ("screen
 # on in the bag"). dessert-lid-guard.ko drops that KEY_WAKEUP while a lid switch reports closed (or was closed at suspend);

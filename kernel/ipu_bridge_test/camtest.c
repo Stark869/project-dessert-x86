@@ -3,6 +3,7 @@
  * QEMU test only (run_hp1012_rear_qemu.py): an I2C bus for the ACPI device DSRT0001 with a fake TPS68470 (0x4d), a rear OV8858 (0x10), its lens
  * (0x0c) and a front OV5670 (0x36). The OV8858 answers only while the PMIC registers say it has every rail at the right voltage, its clock, and
  * reset and powerdown released, so the real drivers must do the whole power-up. silent=1: it never answers.
+ * run_torch_qemu.py: ledf=1 makes WLEDSTAT (0x29) report an LED fault (LEDF) while WLEDCTL (0x36) drives LED1; state counts WLEDCTL writes.
  */
 #include <linux/acpi.h>
 #include <linux/i2c.h>
@@ -10,10 +11,12 @@
 
 static bool silent;
 module_param(silent, bool, 0444);
+static bool ledf;
+module_param(ledf, bool, 0444);
 
 static struct i2c_adapter adap;
 static u8 pmic[256];
-static int answered, refused;
+static int answered, refused, wledctl_writes;
 
 static bool rear_powered(void)
 {
@@ -35,9 +38,11 @@ static int pmic_xfer(struct i2c_msg *m, int n)
 		else if (pmic[reg] != m[0].buf[1])
 			pr_info("camtest: pmic %02x=%02x\n", reg, m[0].buf[1]);
 		pmic[reg] = m[0].buf[1];
+		wledctl_writes += reg == 0x36;
 	}
 	if (n > 1)
-		m[1].buf[0] = reg == 0xff ? 0x21 : pmic[reg];
+		m[1].buf[0] = reg == 0xff ? 0x21 :
+			      reg == 0x29 && ledf && (pmic[0x36] & 0x0c) == 0x04 ? pmic[reg] | 0x20 : pmic[reg];
 	return n;
 }
 
@@ -79,8 +84,8 @@ static const struct i2c_algorithm algo = { .master_xfer = xfer, .functionality =
 
 static int state_get(char *buf, const struct kernel_param *kp)
 {
-	return sysfs_emit(buf, "answered=%d refused=%d powered=%d ana=%u core=%u sio=%u vcm=%u aux=%u/%u gpdo=%02x sgpo=%02x\n", answered, refused,
-			  rear_powered(), pmic[0x47], pmic[0x48], pmic[0x43], pmic[0x44], pmic[0x45], pmic[0x46], pmic[0x27], pmic[0x22]);
+	return sysfs_emit(buf, "answered=%d refused=%d powered=%d ana=%u core=%u sio=%u vcm=%u aux=%u/%u gpdo=%02x sgpo=%02x wledctl=%02x wledctl_writes=%d\n", answered, refused,
+			  rear_powered(), pmic[0x47], pmic[0x48], pmic[0x43], pmic[0x44], pmic[0x45], pmic[0x46], pmic[0x27], pmic[0x22], pmic[0x36], wledctl_writes);
 }
 static const struct kernel_param_ops state_ops = { .get = state_get };
 module_param_cb(state, &state_ops, NULL, 0444);
