@@ -2846,3 +2846,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   precision touchpad IDC and the keyboard-wake layout were never installed.** Seen in reports bb527efb (boot-10, #86, 06cb:cd97) and 60821991 (boot-111,
   #96). `hook.sh` now emits init `write DEST CONTENT` lines (`dessert_init_write_rc`, escapes for init's tokenizer and `$`); tools/test_init_write_rc.sh
   checks the round trip through a port of init's tokenizer, also with Google's Generic.kl and under busybox. Found via the HP Dragonfly Chromebook fork (`3ec7062`).
+- 2026-12-21 **Update 202612211551 published: touchpad IDCs and keyboard-wake layout installed with init `write` (PR #145) + the Apps Lab `INTEL_DEBUG=noccs`
+  preload (PR #144, merged by another session 17 min earlier and shipped with it). Kernel still #96. Not on a laptop yet.**
+  Set ce168a96…, commit a3c06a5. Against 202612211508: `hook.sh`, `dessert.cfg.default`, new `appslab_gfx.sh` and `libdessert_noccs.so`. Delta covers
+  202612211137, 202612211248 and 202612211508; full 874 MB. Live feed equal to the local one.
