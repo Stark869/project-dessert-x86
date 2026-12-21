@@ -2842,3 +2842,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   whether libguestrun maps the guest's /etc/ld.so.preload (Google's liblinuxd_sysvipc.so is in every guest program, via LD_PRELOAD or that
   file). appslab-gfx.txt logs the preload file before the change and, per guest program, its preloads and Mesa: `libdessert_noccs.so` in
   "preloads" = reached. 32-bit guest programs print a harmless "wrong ELF class" warning. Also: test_install_dirs now knows ipu6pub/.
+- 2026-12-21 **init's `copy` refuses every file on the FAT DESSERT partition ("Skipping insecure file"): touchpad IDCs (`TOUCHPAD_FLICK`), the Surface
+  precision touchpad IDC and the keyboard-wake layout were never installed.** Seen in reports bb527efb (boot-10, #86, 06cb:cd97) and 60821991 (boot-111,
+  #96). `hook.sh` now emits init `write DEST CONTENT` lines (`dessert_init_write_rc`, escapes for init's tokenizer and `$`); tools/test_init_write_rc.sh
+  checks the round trip through a port of init's tokenizer, also with Google's Generic.kl and under busybox. Found via the HP Dragonfly Chromebook fork (`3ec7062`).
