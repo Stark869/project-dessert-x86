@@ -53,6 +53,20 @@
             android:name=".CheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Quick Settings "Flashlight" (FlashlightTile): disabled here, enabled at boot only where the LED white:torch exists. Exported
+             with BIND_QUICK_SETTINGS_TILE: only SystemUI can bind it. -->
+        <service
+            android:name=".FlashlightTile"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_flashlight"
+            android:label="Flashlight"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
         <!-- exported: Android's BOOT_COMPLETED, and BOOT_CHECK from the Project Dessert x86 boot service (root). Any app sending BOOT_CHECK can at
              most cause one more update check. -->
         <receiver

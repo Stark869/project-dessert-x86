@@ -2749,4 +2749,32 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-21 **Update 202612211059 published: "Legacy boot screen" switch + graphical update screen (PR #132). Kernel still #96. Not on a laptop yet.**
   Set 6ea1132a…, commit d5272b0. Against 202612211039 only `sysupdate.sh`, `early_patch.sh`, `dessert.cfg.default` and the new
   `installer/bin/dessert-splash` differ. Delta 3 MB covers 202612201953, 202612210947 and 202612211039; full 867 MB. Live feed equal to the local one.
+- 2026-12-21 **HP Elite x2 1012 G2 flashlight: driver and Quick Settings tile built, QEMU-tested with a fake PMIC, NOT published and NOT on the tablet yet.**
+  - *HP's sequence* (`iactrllogic64.sys`, Drivers_RS3, read statically: `tps68470::TPS68470::TorchOn` at 0x14000d05c calls 0x14000f4d8 then
+    0x14000f67c; register names from TI's datasheet SLVSCJ1B 8.5): WLEDC1/WLEDC2 (0x34/0x35) = level, WLEDSTAT 0x29 = 0x01 (ENTMON), WLEDMAXRER/MAXAF/MAXF
+    (0x2C/0x2E/0x2F) = 0, WLEDMAXT 0x2D = 6 (torch cap 6 x 32.5 mA = 195 mA), WLEDCTL 0x36 = 0x40 | DISLED of the unused LED | 0x05 (EN, MODE torch),
+    then | 0x20 (START); a 5 s timer rewrites WLEDCTL (the chip's torch watchdog is 13 s); off = WLEDCTL 0. HP's intensity code is
+    min(pct,100)*100/1429+1, so never above 8 (and capped by WLEDMAXT anyway).
+  - *Config:* HP reads 6 flash bytes from CLDB+8 (GNVS C0W0-5) only when CLDB version (byte 0) is 1; this tablet's CLDB is `00 02 00 50`, so
+    Windows uses its built-in defaults (the values above, LED ids 1 and 3). Which sink (LED1/LED2) the flash is on is a request parameter in
+    HP's driver: we use LED1 (HP's first id); `led=0` falls back to LED2 once if WLEDSTAT reports LEDF; `led=2`, `led=3` (both) by hand.
+  - *Boost clock:* VWLEDCTL EN_PLL_CLK (reset 1) runs the boost from the PMIC PLL, which only runs while a camera streams. Windows never
+    touches 0x31; we switch the boost to the internal oscillator while the torch is on (`intclk=0` = HP's way). Unproven on hardware.
+  - *Pieces:* `kernel/dessert_torch/dessert-torch.c` (LED class `white:torch`, max 6; DMI HP Elite x2 1012 G2 + CLDB type 2 card 0x30/0x50,
+    else refused; logs `dessert-torch: on, level .. LED1, WLEDSTAT ..`), `tools/build_torch.sh` (in build_kmods.sh), `usb/kmod/dessert-torch.ko`
+    (#96, sig_key 2F:5D:4A…), `hwdetect.sh dessert_torch_load` (from hook.sh; chmod 0666 on the brightness file), Dessert Toolbox
+    `FlashlightTile` (Quick Settings "Flashlight", disabled in the manifest, enabled by BootReceiver where `/sys/class/leds/white:torch` exists;
+    Google's USB camera HAL reports no flash, so Android's own torch tile never shows). The tile needs a new Toolbox release (app key).
+  - *Tests:* `kernel/ipu_bridge_test/run_torch_qemu.py` (6 cases: both board designs, LED-fault fallback, both LEDs, unknown board and other
+    model refused without a WLED write; camtest.c got `ledf=1` and a WLEDCTL write count), `tools/test_torch.sh` (loader, wiring, manifest).
+    Run QEMU from the `dessert-qemu` image (no python3 there): a `qemu-system-x86_64` wrapper script on PATH that does `docker run … dessert-qemu`.
+  - *Trap:* `updater-app/build.sh --test-key` writes `usb/dessert86-updater.apk`, which is hard-linked into build/image-usb, build/dessert-tree and
+    build/gamebar-test-tree: a test build overwrote all four. Restored from the 202612211059 set (sha ec8bfdb3…, = build.sh's TOOLBOX_SHA).
+  - *On the tablet, look for:* stage0 `hwdetect: dessert-torch loaded`, kmsg `dessert-torch: white:torch on this PMIC's WLED`; after the tile:
+    `dessert-torch: on, level 6 (195.0 mA), LED1, WLEDSTAT 0x01` (0x21 = LED fault: try `led=0` or `led=2`). Ask whether the LED lights and whether it
+    stays on past 13 s.
+- 2026-12-21 **Update 202612211137 published: HP Elite x2 1012 G2 flashlight (PR #134) + Dessert Toolbox 2.1 with a Flashlight tile (PR #135). Kernel still #96. Not on a laptop yet.**
+  Set 6431744a…, commit 6359573. Against 202612211059 only `dessert86-updater.apk` (Toolbox 2.1, dessert-toolbox-r2), `hook.sh`, `hwdetect.sh`
+  and `kmod/kmod.kernel` differ, plus the new `kmod/dessert-torch.ko`. Delta 3.5 MB covers 202612210947, 202612211039 and 202612211059; full 867 MB.
+  Live feed equal to the local one. (The no-upload run before it left build/releases/202612211135, never published.)
 - 2026-12-21 **Dessert Game Bar laptop test (branch game-bar, Task 3 probe) passed on the 7320, NVMe boot 19, SDK 37.** Helper started as uid 2000 through KernelSU `su 2000` (context u:r:ksu:s0), app_process from the APK. Injected touches land exactly (583.2,401.0 asked and received, source touchscreen 4098), two fingers work. An accessibility service takes W from the focused app (`onKeyEvent`) and takes the mouse with `setMotionEventSources(MOUSE|MOUSE_RELATIVE)` (64-69 events, all with AXIS_RELATIVE_X, none reached the app). The pointer hides with both a `TYPE_NULL` and a transparent `PointerIcon` on a full-screen accessibility overlay that is made untouchable right after it gets the hover (CapivaOS's `setMousePointerVisible` does not exist in Google's framework). Killing the app with a finger down: the helper cancelled it (`cancelled 1 finger(s): true`) and served the restarted app. `setMouseScalingEnabled` gave no error. One "fingers up" check missed once in 6 (the last, 2 s timeout); cause unknown. Report read with Read-Dessert-Logs.ps1 (logcat.txt.01/.02).
