@@ -2724,3 +2724,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (it stays as an ordinary app once its stub is hidden); apps Play installed earlier are left to the user. Test `tools/test_oem_apps.sh`; cfg option count 35 → 37.
   *On hardware, look for:* stage0 `hook: hid /product/priv-app/MyAsusStub`, `logs/boot-N/oem-apps.txt` `com.asus.chromebook.myasus: uninstall ...: Success` once, then `not installed`.
   Same report, still open: keyboard light (Fn key, brightness, timeout) and the webcam (report boot-1 ran kernel #94; the 26 MHz OV02C10 fix is in #96); logs not read yet.
+- 2026-12-21 **Galaxy Book4 Pro 960XGK report boot-1 (kernel #94, built 2026-12-20 before #96 and before the pinned Toolbox): read.**
+  - *Webcam:* still `ov02c10 ... external clock 26000000 is not supported`: that build predates kernel #96 (merged 19:52 UTC, the boot ran 19:47). camera.txt: Meteor Lake
+    IPU6 (8086:7d19, ipu6epmtl), one sensor OVTI02C1, CSE authenticated, Intel tunings for ov02c10 exist. A build from today's main has #96 and the Toolbox; the next step
+    needs that boot's camera.txt (does ov02c10 bind at 26 MHz, CSI port/lanes). The camera bridge still knows only the 7320's sensors.
+  - *Keyboard light:* `samsung_galaxybook` is loaded and registers `samsung-galaxybook::kbd_backlight` (max 3; Fn+F9 is cycled inside the driver by its i8042 filter);
+    no light sensor, so KBD_LIGHT=auto gives it to the laptop and Android's controls (on/off, level, timeout) do nothing. InputReader opens that LED's max_brightness
+    for the Camera Lens Cover input device (same SAM0430:00 parent); that device is not a keyboard, so Android does not drive it.
+    Why not hand it to Android: AOSP KeyboardBacklightController starts in ambient mode (`mUseAmbientController = true`, `mAmbientBacklightValue = 0`) and, with no
+    ALS, writes 0 at every user activity until a backlight up/down key is pressed in that boot; Fn+F9 is swallowed by the driver, so Android never gets such a key.
+    Open: ask the reporter whether Fn+F9 cycles the light, and which controls they used. KBD_LIGHT=android is the Toolbox choice for Android's controls.
