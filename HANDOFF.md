@@ -2777,3 +2777,17 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Set 6431744a…, commit 6359573. Against 202612211059 only `dessert86-updater.apk` (Toolbox 2.1, dessert-toolbox-r2), `hook.sh`, `hwdetect.sh`
   and `kmod/kmod.kernel` differ, plus the new `kmod/dessert-torch.ko`. Delta 3.5 MB covers 202612210947, 202612211039 and 202612211059; full 867 MB.
   Live feed equal to the local one. (The no-upload run before it left build/releases/202612211135, never published.)
+- 2026-12-21 **Galaxy Book4 Pro 960XGK boot-6 (kernel #96, set 202612211059 self-built) and bug report 28528af3 (encrypted zip handed over by the owner;
+  it never reached the reports repo: a Toolbox bug report is a local file for a GitHub issue, not an automatic upload).**
+  - *Webcam:* the 26 MHz fix works on hardware: `ov02c10 ... external clock 26000000 Hz: link frequency 541666666, pixel rate 216666666, 3152 lines`, bound as
+    `ov02c10 3-0036`, facing front. No picture because nothing runs Intel's stack: the camera pack is not on self-built images, and `ipu6hal-camera.sh` /
+    `ipu6-camera-bridge.sh` know only the 7320's ov5675/ov8856 (no ov02c10 case, no ipu6epmtl path). The public pack (build/ipu6hal-public) has the ipu6epmtl
+    plugin and three OV02C10 tunings. Needed: an ov02c10 case (modes from ov02c10.c), the bridge for MTL, and a way for builders to get the public pack.
+  - *Keyboard light:* the reporter says Fn+F9 steps the levels (samsung-galaxybook's i8042 filter works). boot-6 still ran KBD_LIGHT=auto (the Toolbox change
+    needs a restart). Android mode would not help here: no ALS (Android writes 0 at each activity) and Fn+F9 never reaches Android. Advise Automatic.
+    The laptop's own light timeout is Samsung's Windows software; samsung-galaxybook exposes no timeout.
+  - *Apps Lab graphics:* Apps Lab (com.google.android.desktop.lion) is not a VM here: `libguestrun_loa` executes the rootfs in /data/user/10/.../files/rootfs
+    inside the app (untrusted_app), so the Linux apps' Mesa (26.1.6) drives the host i915 render node directly and the app hands frames to Android.
+    kmsg has no i915 error while it ran; the report has no logcat (DEBUG_LOGS=0). Suspect the buffer hand-off (modifier/CCS between Mesa on i915 and Google's
+    import path, written for xe). Asked the reporter for `INTEL_DEBUG=noccs <app>` (and `INTEL_DEBUG=notiling`) results and a DEBUG_LOGS=1 report.
+  - MyASUS: oem-apps.txt `not installed` (hidden from the first boot); the Toolbox is installed.
