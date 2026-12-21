@@ -2746,3 +2746,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   *Read on the laptop after turning it off and installing an update:* `boot screen: legacy text screen off` and
   `boot screen: progress screen started` in kmsg.log, `dessert-splash: WxH, scale S` in `logs/boot-N/splash.txt`. Unknowns: a few kernel
   lines printed before stage0 (loglevel 4, earlyprintk=efi) may still flash; a stage0 failure shell keeps the cursor hidden.
+- 2026-12-21 **Update 202612211059 published: "Legacy boot screen" switch + graphical update screen (PR #132). Kernel still #96. Not on a laptop yet.**
+  Set 6ea1132a…, commit d5272b0. Against 202612211039 only `sysupdate.sh`, `early_patch.sh`, `dessert.cfg.default` and the new
+  `installer/bin/dessert-splash` differ. Delta 3 MB covers 202612201953, 202612210947 and 202612211039; full 867 MB. Live feed equal to the local one.
