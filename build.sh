@@ -178,8 +178,8 @@ KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0b
 # The Dessert Toolbox app (updater-app/, signed with the project's key, so only the maintainer can build it): without it an install gets no
 # updates. A usb/dessert86-updater.apk built here (updater-app/build.sh) is used as it is; a new app version = a new dessert-toolbox-rN release
 # and these pins (tools/publish_system_update.sh warns when the app it publishes is not the pinned one).
-REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r1
-TOOLBOX_APK=dessert-toolbox-2.0-r1.apk;                         TOOLBOX_SHA=ec8bfdb30f8b1fb18e9997c119cec12feb0a12e334fd646bfad6e2870725dc1b
+REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r2
+TOOLBOX_APK=dessert-toolbox-2.1-r2.apk;                         TOOLBOX_SHA=b88d3bb8cbcf5b1cf7daead3f5f279dd23841f6ff8a8a95444cb87ae714b9d7e
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
