@@ -2909,3 +2909,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Check on hardware:* a laptop with an RTS5xxx reader suspends without `active wakeup source: mmc0`; a Ryzen 2-in-1 with SFH 1.1 rotates
     (accelerometer ~9.8 m/s² at rest); an ES8336 laptop has sound; `cat /proc/sys/vm/max_map_count` = 1048576.
   - The isa_emu_test QEMU scripts ran through a `qemu-system-x86_64` wrapper (docker run dessert-qemu with --device /dev/kvm and a `docker kill` watcher).
+- 2026-12-21 **Update 202612212021 published (kernel #102: CapivaOS card reader, ES8336 and AMD sensor hub fixes, vm.max_map_count; PR #153).** Set 11cab478…,
+  commit ce3171d, delta 152 MB covering 1551/1753/1847, full 875 MB; live feed sha256 a79aa36d… = build/releases/202612212021 feed; GitHub's sha256 of all four
+  files equals the local ones. Changed vs 1847: EFI/BOOTX64.EFI (#102), hook.sh, kmod stamps, dessert-build-id, rtsx_pci.ko, snd-soc-sof_es8336.ko, amd_sfh.ko.
+  build/dessert-tree/dessert/{modules,kmod} refreshed from usb/ (#102); build/ipu6hal-pack psys is #102. Not on hardware yet; rollback = republish the 1847 set.
