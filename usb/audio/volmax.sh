@@ -20,6 +20,12 @@
 # volume: hda_generic.c follower_pfxs), so it gets the smallest maximum of the output volumes; inputs mixed into the output
 # (Beep, Mic, Line, CD ... Playback Volume, usually 0x1f steps) are not followers and are left out.
 # Only ctl lines that still hold the template value 87 are changed, so machine-specific files are never touched.
+#
+# The mic level: the template's "Capture Volume" 39 is +12 dB on Realtek ADCs (Amp-In caps ofs=0x17, stepsize=0x02: 0 dB at step 23,
+# 0.75 dB per step). Other codecs count differently: the Conexant CX8200 of the HP Elite x2 1012 G2 (ofs=0x4a, nsteps=0x50, stepsize=0x03:
+# 0 dB at 74, 1 dB per step) got -35 dB from it, and a video call could not hear the tablet. HDA amps give 0 dB at step ofs and
+# (stepsize + 1) / 4 dB per step, so the same +12 dB is worked out from the amp of the ADC that owns the control, up to its maximum.
+# Again only a ctl that still holds the template's 39 is changed.
 C=$1; X=$2
 [ -f "$X" ] || { echo "volmax: no $X"; exit 1; }
 MAX=$(cat "$C"/codec#* 2>/dev/null | awk '
@@ -59,8 +65,34 @@ CHS=$(cat "$C"/codec#* 2>/dev/null | awk '
   /^    ControlAmp: chs=/ && n != "" { c = $0; sub(/.*chs=/, "", c); sub(/,.*/, "", c); c += 0
     if (!(n in seen)) { seen[n] = 1; print n "=" ((c == 3) ? 2 : 1) }; n = ""; next }
   { n = "" }')
-[ -n "$MAX$CHS" ] || { echo "volmax: no playback volume controls in $C/codec*; volumes left at 87"; exit 1; }
+# CAP = "value dB" for the template's mic level, or nothing (no such control, or an amp without steps).
+CAP=$(cat "$C"/codec#* 2>/dev/null | awk '
+  function hex(s,   i, c, v) { s = tolower(s); v = 0
+    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) return -1; v = v * 16 + c - 1 }
+    return v }
+  function cap(name, line) { if (!match(line, name "=0x[0-9a-fA-F]+")) return -1; return hex(substr(line, RSTART + length(name) + 3, RLENGTH - length(name) - 3)) }
+  # the caps follow every Control of the node: "has" = this node owns Capture Volume, "cur" = the ControlAmp line belongs to it
+  /^Codec:/ || /^Node 0x/ { has = 0; cur = 0; next }
+  /^  Control: name="Capture Volume", index=0,/ { has = 1; cur = 1; cofs = 0; next }
+  /^  Control: name=/ { cur = 0; next }
+  /^    ControlAmp:/ && cur { o = $0; if (sub(/.*ofs=/, "", o)) cofs = o + 0; next }
+  /^  Amp-In caps:/ && has && !done {
+    o = cap("ofs", $0); n = cap("nsteps", $0); st = cap("stepsize", $0)
+    if (o < 0 || n <= 0 || st < 0) next
+    db = (st + 1) / 4; v = o + int(12 / db + 0.5); if (v > n) v = n
+    if (v - cofs < 0) next
+    printf "%d %+g\n", v - cofs, (v - o) * db; done = 1 }')
+[ -n "$MAX$CHS$CAP" ] || { echo "volmax: no playback volume controls in $C/codec*; volumes left at 87"; exit 1; }
 cp "$X" "$X.vm"
+CAPMSG=
+if [ -n "$CAP" ]; then
+  CAPV=${CAP% *}; CAPMSG="; mic level Capture=$CAPV (${CAP#* } dB)"
+  awk -v v="$CAPV" '
+    index($0, "<ctl name=\"Capture Volume\" value=\"") && match($0, /value="39( 39)*"/) {
+      k = split(substr($0, RSTART + 7, RLENGTH - 8), a, " "); s = v; for (i = 2; i <= k; i++) s = s " " v
+      $0 = substr($0, 1, RSTART + 6) s substr($0, RSTART + RLENGTH - 1) }
+    { print }' "$X.vm" > "$X.vm2" && mv "$X.vm2" "$X.vm"
+fi
 echo "$MAX" | while IFS== read -r name v; do
   # <ctl name="NAME" value="87" /> or value="87 87": every number becomes v
   awk -v n="$name" -v v="$v" '
@@ -95,5 +127,5 @@ if [ -n "$CHS" ]; then
 fi
 LIST=$(echo "$MAX" | sort | sed 's/ Playback Volume//' | tr '\n' ' ' | sed 's/ $//'); LIST=${LIST:-none}
 CHMSG=; [ -n "$FIXED" ] && CHMSG="; values per channel: $FIXED"
-if cmp -s "$X" "$X.vm"; then rm -f "$X.vm"; echo "volmax: volume maxima $LIST; nothing to change"; exit 1; fi
-mv "$X.vm" "$X"; echo "volmax: volume maxima $LIST$CHMSG; set in ${X##*/}"; exit 0
+if cmp -s "$X" "$X.vm"; then rm -f "$X.vm"; echo "volmax: volume maxima $LIST$CAPMSG; nothing to change"; exit 1; fi
+mv "$X.vm" "$X"; echo "volmax: volume maxima $LIST$CHMSG$CAPMSG; set in ${X##*/}"; exit 0
