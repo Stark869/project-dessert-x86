@@ -2737,3 +2737,12 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-21 **Update 202612211039 published: MyASUS hidden on other brands, `PROMO_APPS` switch (PR #129). Kernel still #96. Not on a laptop yet.** Set c4efbfb7…,
   commit 66b105e. Against 202612210947 only `hook.sh`, `dessert.cfg.default` and the new `oem_apps.sh` differ. Delta 40 MB covers 202612201935, 202612201953 and
   202612210947; full 845 MB. Live feed equal to the local one. (A first try with `--seq` of the dry run was refused: the dry run's folder had that seq.)
+- 2026-12-21 **Toolbox switch "Legacy boot screen" and a graphical update screen (owner's idea from a Gemini mock-up; not on hardware yet).**
+  `LEGACY_BOOT_SCREEN` in dessert.cfg (Display group, default 1 = the text console as before). 0: `early_patch.sh` hides the console
+  cursor/text (stage0 already sets printk to 1, so the kernel prints nothing there), and `sysupdate.sh` runs `installer/bin/dessert-splash`
+  (static C, `tools/bootsplash/`, glyphs/cupcake rendered with cairo + DejaVu Sans at build time) on simpledrm's `/dev/fb0` while it
+  installs, undoes or refuses an update. Tested: test_splash.sh, test_system_update.sh (7 boot-screen cases), test_cfg_editor.sh (36
+  options), test_splash_qemu.py on kernel #96 (SeaBIOS + `vga=0x344` gives the same simple-framebuffer UEFI GOP gives the laptop).
+  *Read on the laptop after turning it off and installing an update:* `boot screen: legacy text screen off` and
+  `boot screen: progress screen started` in kmsg.log, `dessert-splash: WxH, scale S` in `logs/boot-N/splash.txt`. Unknowns: a few kernel
+  lines printed before stage0 (loglevel 4, earlyprintk=efi) may still flash; a stage0 failure shell keeps the cursor hidden.

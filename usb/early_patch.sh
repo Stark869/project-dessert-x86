@@ -47,6 +47,18 @@ dessert_sysupdate_stage0() {
   unset _sue _sur
   return 0
 }
+# "Legacy boot screen" off (LEGACY_BOOT_SCREEN=0, Toolbox > Settings > Boot options > Display): a black screen until Android's boot
+# animation. The kernel console already prints nothing here (stage0 sets printk to 1); this hides the cursor and stage0's text.
+# sysupdate.sh shows its progress screen (installer/bin/dessert-splash) when an update has work to do. A stage0 failure shell still
+# appears on tty1.
+dessert_quiet_console() {
+  [ "$$" = 1 ] && [ "${LEGACY_BOOT_SCREEN:-1}" = 0 ] || return 0
+  echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+  printf '\033[?25l\033[2J\033[H' > /dev/tty1 2>/dev/null
+  log "boot screen: legacy text screen off (LEGACY_BOOT_SCREEN=0)"
+  return 0
+}
+dessert_quiet_console
 dessert_sysupdate_stage0
 
 dessert_early_patch() {

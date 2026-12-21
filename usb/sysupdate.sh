@@ -51,7 +51,7 @@ LC_ALL=C; export LC_ALL
 
 su_say() { echo "sysupdate: $*" >&2; }
 su_log() { echo "sysupdate: $*" >&2; [ -w "$SU_KMSG" ] && echo "<6>dessert-sysupdate: $*" > "$SU_KMSG" 2>/dev/null; return 0; }
-su_tty() { su_log "$*"; [ -n "$SU_TEST" ] || { [ -c "$SU_TTY" ] && echo "  Project Dessert x86 update: $*" > "$SU_TTY" 2>/dev/null; }; return 0; }
+su_tty() { su_log "$*"; [ "$SU_SPLASH" = 1 ] || [ -n "$SU_TEST" ] || { [ -c "$SU_TTY" ] && echo "  Project Dessert x86 update: $*" > "$SU_TTY" 2>/dev/null; }; return 0; }
 su_die() { su_say "ERROR: $*"; su_cleanup_tmp; exit 1; }
 
 # ---------------------------------------------------------------------------------------------------------------- environment
@@ -70,7 +70,56 @@ su_tmp() {
   fi
 }
 su_cleanup_tmp() { [ -n "${W:-}" ] && rm -rf "$W"; W=; }
-trap 'su_cleanup_tmp' EXIT
+trap 'su_splash_stop; su_cleanup_tmp' EXIT
+
+# ---------------------------------------------------------------------------------------------------------------- boot screen
+# "Legacy boot screen" off (LEGACY_BOOT_SCREEN=0 in dessert.cfg, Toolbox > Settings > Boot options > Display): stage0 shows no text,
+# and while this installs, undoes or refuses an update installer/bin/dessert-splash (tools/bootsplash) draws a progress screen in
+# place of su_tty's lines. The splash only reads a status file: if it is missing or fails, the screen stays black and the update
+# goes on exactly as before. Its own output: logs/boot-N/splash.txt. Tests: SYSUPDATE_SPLASH_BIN (a fake splash) and
+# SYSUPDATE_SPLASH_RECORD (every status written is appended there); no hold in test mode.
+SU_SPLASH=0; SU_SPLASH_PID=; SU_SPLASH_HOLD=0; SU_SPLASH_TITLE=; SU_SPLASH_FOOTER=; SU_SPLASH_PCT=
+su_splash_init() { # G
+  [ "$(sed -n 's/^LEGACY_BOOT_SCREEN=//p' "$1/dessert.cfg" 2>/dev/null | tail -n 1)" = 0 ] && SU_SPLASH=1
+  su_splash_footer
+}
+su_splash_footer() { # "Update 202612211200" from update/staged.name (dessert86-update-<12-digit seq>-<id>)
+  _sn=$(cat "$U/staged.name" 2>/dev/null); _sn=${_sn#dessert86-update-}; _sn=${_sn%%-*}
+  case "$_sn" in *[!0-9]*|'') SU_SPLASH_FOOTER=;; *) SU_SPLASH_FOOTER="Update $(echo "$_sn" | sed 's/^0*//')";; esac
+  return 0
+}
+su_splash_start() {
+  [ -n "$SU_SPLASH_PID" ] && return 0
+  _sb=${SYSUPDATE_SPLASH_BIN:-$G/installer/bin/dessert-splash}
+  [ -f "$_sb" ] && [ -n "${W:-}" ] || { su_log "boot screen: $_sb is missing: nothing is shown"; SU_SPLASH=2; return 1; }
+  # a copy in RAM: the update may replace the file on DESSERTSYS while it runs
+  cp "$_sb" "$W/splash" && chmod 755 "$W/splash" || { SU_SPLASH=2; return 1; }
+  "$W/splash" run "$W/splash.status" >> "${L:-/dev/null}/splash.txt" 2>&1 &
+  SU_SPLASH_PID=$!
+  su_log "boot screen: progress screen started"
+}
+# su_splash MODE FROM TO TEXT [TITLE]: what the screen shows now (dessert_splash.c: progress creeps from FROM towards TO; done; error)
+su_splash() {
+  [ "$SU_SPLASH" = 1 ] || return 0
+  [ -n "${5:-}" ] && SU_SPLASH_TITLE=$5
+  [ "$1" = progress ] && [ "$2" = "$3" ] && [ "$2" = "$SU_SPLASH_PCT" ] && return 0   # unchanged: the file stays as it is
+  SU_SPLASH_PCT=$2
+  case "$1" in done) SU_SPLASH_HOLD=2;; error) SU_SPLASH_HOLD=8;; *) SU_SPLASH_HOLD=0;; esac
+  [ -n "${W:-}" ] || return 0
+  { echo "mode=$1"; echo "from=$2"; echo "to=$3"; echo "title=$SU_SPLASH_TITLE"; echo "footer=$SU_SPLASH_FOOTER"
+    printf 'text=%s\n' "$(printf '%s' "$4" | tr '\r\n' '  ' | cut -c1-380)"; } > "$W/splash.status.part" && mv -f "$W/splash.status.part" "$W/splash.status"
+  [ -n "${SYSUPDATE_SPLASH_RECORD:-}" ] && { cat "$W/splash.status"; echo ---; } >> "$SYSUPDATE_SPLASH_RECORD"
+  su_splash_start
+  return 0
+}
+# at exit: a result stays on screen for a moment (done 2 s, error 8 s), then the screen goes black again
+su_splash_stop() {
+  [ -n "$SU_SPLASH_PID" ] || return 0
+  [ -z "$SU_TEST" ] && [ "$SU_SPLASH_HOLD" -gt 0 ] 2>/dev/null && sleep "$SU_SPLASH_HOLD"
+  kill "$SU_SPLASH_PID" 2>/dev/null; wait "$SU_SPLASH_PID" 2>/dev/null
+  SU_SPLASH_PID=
+  return 0
+}
 
 su_size() { stat -c %s "$1" 2>/dev/null; }
 su_sha() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
@@ -547,6 +596,7 @@ su_prepare_kernel() { # writes BOOTX64.NEW (checked) when the set's kernel diffe
 
 su_activate() { # the bundle is in $ST
   su_tty "checking the system update in update.staging (about a minute) ..."
+  su_splash_footer; su_splash progress 0 40 "Checking the update" "Installing update"
   PUB=$G/sysupdate.pub
   SU_LOCAL=0; SU_KEEP=0
   if [ -f "$ST/local" ]; then su_verify_local "$ST" "$W/v" || return 1; SU_LOCAL=1   # made on the laptop from Google's update
@@ -554,6 +604,7 @@ su_activate() { # the bundle is in $ST
     SU_TRUST_STAGED=1 su_verify_bundle "$ST" "$PUB" "$W/v" || return 1; su_keep_google "$ST" "$W/v" || return 1; SU_LOCAL=1; SU_KEEP=1
   else SU_TRUST_STAGED=1 su_verify_bundle "$ST" "$PUB" "$W/v" || return 1; fi
   rm -rf "$U/p"; cp -r "$W/v/p" "$U/p"
+  su_splash progress 40 50 "Checking that it fits this laptop"
   NEWID=$SU_ID
   _nseq=$(su_mval "$U/p" seq); _nb=$(su_mval "$U/p" google_build); _nfp=$(su_mval "$U/p" google_fingerprint)
   OLDID=none; _oseq=0
@@ -573,6 +624,7 @@ su_activate() { # the bundle is in $ST
   [ "$_fp" = "$_nfp" ] || { SU_ERR="super.img is not Google build $_nb (its fingerprint: ${_fp:-unreadable})"; return 1; }
   rm -rf "$U/local.new"
   if [ "$SU_LOCAL" = 1 ]; then su_local_keepdata "$([ "$SU_KEEP" = 1 ] && echo keep || echo stage)" || { rm -rf "$U/local.new"; SU_ERR="cannot write update/local.new"; return 1; }; fi
+  su_splash progress 50 55 "Preparing the switch"
   su_prepare_kernel || return 1
   su_make_plan || { su_fail_cleanup; return 1; }
   # space for the small files' backup copies, the kernel backup and the new system.manifest
@@ -590,8 +642,10 @@ su_activate() { # the bundle is in $ST
   su_state_write "phase=switching" "set=$NEWID" "old=$OLDID" "seq=$_nseq" "google_old=$_ob" "google_new=$_nb" "kernel=${SU_KCHANGE:-0}" "tries=0" "boots=" "efi=${KREL:-}" "local=$SU_LOCAL"
   su_crashpoint
   su_tty "installing set seq $_nseq (Google build $_nb) ..."
+  _sn=$(grep -c '^[RADMK]' "$U/plan"); _si=0
   while read -r _op _p; do
-    case "$_op" in R|A|D|M|K) su_op_forward "$_op" "$_p" || { SU_ERR="switch step $_op $_p failed"; su_undo_plan; su_state_clear; return 1; };; esac
+    case "$_op" in R|A|D|M|K) _si=$((_si + 1)); su_splash progress $((55 + 40 * _si / (_sn + 1))) $((55 + 40 * _si / (_sn + 1))) "Installing files"
+      su_op_forward "$_op" "$_p" || { SU_ERR="switch step $_op $_p failed"; su_undo_plan; su_state_clear; return 1; };; esac
   done < "$U/plan"
   # folders of the set's top-level folders that are now empty, and stale update stamps (menu 1 must compare everything again)
   awk '$1 == "D" { print $2 }' "$U/plan" | while read -r _p; do _d=$(dirname "$_p"); [ "$_d" = . ] || (cd "$G" && rmdir -p "$_d" 2>/dev/null); done
@@ -602,6 +656,7 @@ su_activate() { # the bundle is in $ST
   rm -f "$U/boot-ok" "$U/android-started" "$U/rollback-request"
   su_status "installed set seq $_nseq (Google build $_nb$([ "$SU_KEEP" = 1 ] && echo ', kept: installed from Google' || { [ "$SU_LOCAL" = 1 ] && echo ', straight from Google'; }), commit $(su_mval "$U/p" commit)); trying it, rollback after ${MAXTRIES} failed boots"
   su_tty "installed. $([ "$SU_REBOOT" = 1 ] && echo 'New kernel: restarting now.' || echo 'Starting it now.')"
+  su_splash done 100 100 "$([ "$SU_REBOOT" = 1 ] && echo 'Restarting with the new kernel...' || echo 'Starting Project Dessert...')" "Update installed"
   return 0
 }
 su_state_clear() {
@@ -633,6 +688,7 @@ su_rollback() { # REASON
   [ -f "$U/data-checkpoint" ] && { echo restore > "$U/data-action.part" && mv -f "$U/data-action.part" "$U/data-action"; sync; }
   su_state_set phase rollingback
   su_tty "$1: going back to the previous system ..."
+  su_splash progress 0 90 "Going back to the previous system" "Undoing the update"
   su_undo_plan || su_log "rollback: some steps failed ($SU_ERR)"
   _name=$(cat "$U/staged.name" 2>/dev/null || echo "set-$(su_st seq)")
   if [ -d "$ST" ]; then su_reject "$ST" "rolled back: $1"
@@ -640,6 +696,9 @@ su_rollback() { # REASON
   su_state_clear
   su_status "rolled back to the previous set: $1"
   su_tty "previous system restored."
+  case "$1" in *asked*) _sw="You asked to go back, so the update was undone.";; *failed*) _sw="The update did not finish starting, so it was undone.";;
+    *) _sw="The update was undone.";; esac
+  su_splash done 100 100 "$_sw" "Previous system restored"
 }
 
 su_booted_ok() { # did one of the tried boots reach boot_completed?
@@ -675,6 +734,7 @@ su_trying() {
   if [ "$_tries" -ge "$MAXTRIES" ]; then
     if [ "$_go" != "$_gn" ] && [ -f "$U/android-started" ] && ! su_data_protected; then
       [ "$(su_st held)" = 1 ] || su_status "the new set failed to finish booting $_tries times. Not rolled back on its own: it has a new Google build and Android already ran it, so /data may be upgraded and the old build may not start with it. Use the stick's menu 1, or create dessert/update/rollback-request to go back anyway."
+      [ "$(su_st held)" = 1 ] || su_splash error 0 0 "It was kept because Android already ran it. To go back, use the stick's menu 1 or the Toolbox." "The update failed to start $_tries times"
       su_state_set held 1
       su_tty "the update failed to boot $_tries times; see dessert/update/status.txt (stick menu 1, or dessert/update/rollback-request)"
       return 0
@@ -710,14 +770,16 @@ cmd_boot() {
   SU_SELF=$0
   MAXTRIES=$(sed -n 's/^SYSUPDATE_ATTEMPTS=\([1-9][0-9]*\)$/\1/p' "$G/dessert.cfg" 2>/dev/null | tail -n 1); MAXTRIES=${MAXTRIES:-3}
   [ "$(sed -n 's/^SYSUPDATE=//p' "$G/dessert.cfg" 2>/dev/null | tail -n 1)" = 0 ] && [ ! -f "$U/state" ] && { su_log "SYSUPDATE=0 in dessert.cfg: not looking at update.inbox"; exit 0; }
-  mkdir -p "$U"; su_tmp
+  mkdir -p "$U"; su_tmp; su_splash_init "$G"
   _ph=$(su_st phase)
   [ -z "$_ph" ] && [ -f "$U/plan" ] && _ph=switching   # the journal without its state file: undo it to be safe
   case "$_ph" in
     switching)
       su_tty "the last update was interrupted while switching: undoing it"
+      su_splash progress 0 90 "Undoing an interrupted update" "Repairing the system"
       su_undo_plan; [ -d "$ST" ] && su_reject "$ST" "interrupted while switching (power cut?): undone, copy the bundle again"
-      su_state_clear; su_status "an update was interrupted while switching files; it was undone (the previous set is in place)";;
+      su_state_clear; su_status "an update was interrupted while switching files; it was undone (the previous set is in place)"
+      su_splash done 100 100 "The last update was interrupted, so it was undone." "Previous system restored";;
     rollingback) su_rollback "finishing an interrupted rollback";;
     committing) su_commit;;
     trying) su_trying;;
@@ -741,6 +803,7 @@ cmd_boot() {
     exit 0
   fi
   su_tty "update refused: $SU_ERR"
+  su_splash error 0 0 "$SU_ERR. It was put aside; the system is unchanged." "Update not installed"
   su_status "update refused: $SU_ERR"
   rm -f "$U/plan.part"
   su_fail_cleanup

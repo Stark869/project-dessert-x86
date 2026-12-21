@@ -376,6 +376,18 @@ stage0's variables. Kernels built after 2026-11-20 also have a 4-line fallback i
 
 Any refusal leaves everything as it was and boots the current system.
 
+**What the screen shows.** By default (Toolbox > Settings > Boot options > Display > **Legacy boot screen** on, `LEGACY_BOOT_SCREEN=1`)
+the engine prints its steps as text lines on the console, as it always did. With the switch off (`LEGACY_BOOT_SCREEN=0`), `early_patch.sh`
+hides the console's cursor and text, so a start is black until Android's boot animation, and while the engine installs, undoes or
+refuses an update it runs `installer/bin/dessert-splash` (source `tools/bootsplash/`, built by `tools/build_splash.sh`): a full-screen
+progress screen on the framebuffer simpledrm gives stage0 (the owner's Gemini design in the Dessert dark palette,
+`docs/bootscreen-preview.html`). The engine writes the step and a percentage to a status file in its temporary folder (checking 0-40 %,
+fit 40-50 %, preparing 50-55 %, one step per journal line 55-95 %, then "Update installed" for 2 s; a refusal shows the reason for 8 s;
+a rollback or an undone switch shows its own steps and result). The splash runs from a copy in RAM, only reads that file, and is stopped
+when the engine exits; if it is missing or fails, the screen stays black and the update runs exactly as before. Its output:
+`logs/boot-N/splash.txt`. Tests: `tools/test_splash.sh`, the "boot screen" cases of `tools/test_system_update.sh`,
+`tools/test_splash_qemu.py` (a real kernel's simpledrm in QEMU).
+
 ### Power cuts, tries, commit and rollback
 
 * **Power cut while switching:** the next start finds `phase=switching` (or a journal without a state file) and undoes the journal,

@@ -166,6 +166,27 @@ check "rollback restores the old set exactly" "[ \"\$(snap)\" = \"\$S1\" ]"
 check "rollback leaves a reason in update.rejected" "grep -rq 'rolled back' '$G/update.rejected'"
 check "SYSUPDATE_ATTEMPTS=1 rolls back after one failed boot" "install_set '$B1' && echo SYSUPDATE_ATTEMPTS=1 >> '$G/dessert.cfg' && inbox '$B2' && boot >/dev/null && [ \$(boot) = 0 ] && [ ! -f '$G/update/state' ] && cmp -s '$B1/files/hook.sh' '$G/hook.sh'"
 
+# --- "Legacy boot screen" off (LEGACY_BOOT_SCREEN=0): the progress screen (installer/bin/dessert-splash, faked here) gets each step
+printf '#!/bin/sh\necho "run $$ $*" >> "%s"\nexec sleep 600\n' "$T/splash.rec" > "$T/fakesplash"
+export SYSUPDATE_SPLASH_BIN="$T/fakesplash" SYSUPDATE_SPLASH_RECORD="$T/splash.st"
+splash_reset() { rm -f "$T/splash.rec" "$T/splash.st"; }
+splash_gone() { _p=$(awk '{ print $2; exit }' "$T/splash.rec" 2>/dev/null); [ -n "$_p" ] && ! kill -0 "$_p" 2>/dev/null; }
+install_set "$B1"; inbox "$B2"; splash_reset
+check "boot screen on (default): no progress screen, the update installs" "[ \$(boot) = 0 ] && [ ! -e '$T/splash.rec' ] && [ ! -e '$T/splash.st' ] && cmp -s '$T/s2/usb/hook.sh' '$G/hook.sh'"
+install_set "$B1"; echo LEGACY_BOOT_SCREEN=0 >> "$G/dessert.cfg"; inbox "$B2"; splash_reset
+check "boot screen off: the update installs (exit 0) with the progress screen" "[ \$(boot) = 0 ] && grep -q '^run .* run ' '$T/splash.rec' && cmp -s '$T/s2/usb/hook.sh' '$G/hook.sh'"
+check "boot screen off: steps in order, ending with done" "grep '^text=' '$T/splash.st' | uniq | tr '\n' '|' | grep -q '^text=Checking the update|text=Checking that it fits this laptop|text=Preparing the switch|text=Installing files|text=Starting Project Dessert...|\$' && grep '^mode=' '$T/splash.st' | tail -n 1 | grep -qx mode=done"
+check "boot screen off: the bar only goes forward, and names the update" "grep '^from=' '$T/splash.st' | cut -d= -f2 | sort -n -c && grep -qx 'footer=Update 200' '$T/splash.st'"
+check "boot screen off: the splash is stopped when the engine ends" "splash_gone"
+splash_reset; boot >/dev/null; boot >/dev/null; boot >/dev/null
+check "boot screen off: a rollback shows its own steps and result" "grep -q 'text=Going back to the previous system' '$T/splash.st' && grep -q 'title=Previous system restored' '$T/splash.st' && grep -q 'text=The update did not finish starting' '$T/splash.st' && splash_gone"
+install_set "$B1"; echo LEGACY_BOOT_SCREEN=0 >> "$G/dessert.cfg"; rm -rf "$T/xs"; mkdir -p "$T/xs"; cp -r "$B2" "$T/xs/"; X=$T/xs/$(basename "$B2"); echo tampered >> "$X/files/hook.sh"; inbox "$X"; splash_reset
+check "boot screen off: a refused update shows why" "[ \$(boot) = 0 ] && grep -q 'mode=error' '$T/splash.st' && grep -q 'title=Update not installed' '$T/splash.st' && grep -q 'text=hash mismatch' '$T/splash.st' && splash_gone"
+install_set "$B1"; echo LEGACY_BOOT_SCREEN=0 >> "$G/dessert.cfg"; inbox "$B2"; splash_reset
+SYSUPDATE_SPLASH_BIN=$T/missing-splash
+check "boot screen off, no splash binary: the update still installs" "[ \$(boot) = 0 ] && cmp -s '$T/s2/usb/hook.sh' '$G/hook.sh' && [ ! -e '$T/splash.rec' ]"
+unset SYSUPDATE_SPLASH_BIN SYSUPDATE_SPLASH_RECORD
+
 # --- refusals: nothing changes, the bundle goes to update.rejected
 refused() { # NAME BUNDLE: installs v1, puts BUNDLE in the inbox, one boot
   install_set "$B1"; _s=$(snap); inbox "$2"
