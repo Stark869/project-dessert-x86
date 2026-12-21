@@ -8,7 +8,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${1:-$ROOT/usb/kmod/dessert-volkeys.ko}
 tar -C "$ROOT/kernel/dessert_volkeys" -cf - dessert-volkeys.c |
-docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
+docker run --rm -i --network none -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild sh -c '
 	set -e
 	rm -rf /build/volkeys && mkdir -p /build/volkeys && cd /build/volkeys && tar xf -
 	echo "obj-m := dessert-volkeys.o" > Kbuild
@@ -19,7 +19,7 @@ docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
 	$C/bin/llvm-strip --strip-debug out.ko
 	/build/out/scripts/sign-file sha1 /build/out/certs/signing_key.pem /build/out/certs/signing_key.x509 out.ko
 '
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/volkeys/out.ko > "$OUT.tmp"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/volkeys/out.ko > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 modinfo "$OUT" | grep -E '^(vermagic|depends|sig_key):' || true
 sha256sum "$OUT"

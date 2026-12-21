@@ -216,7 +216,11 @@ AStatus *AStatus_newOk(void); void AStatus_delete(AStatus *);
 #define GOODIX_LOGI LOGI
 #define GOODIX_LOGW LOGW
 #define GOODIX_LOGE LOGE
-#ifdef DESSERT_FP_SYNAPTICS
+#if defined(DESSERT_FP_CROSFP)
+#include "crosfp.h"	/* ChromeOS fingerprint MCU at /dev/cros_fp (Chromebooks): the same functions over EC host commands */
+#define DESSERT_FP_VID(d) 0x18d1
+#define DESSERT_FP_PRIMARY_PRESENT(d) 1	/* goodix_open() reports a missing /dev/cros_fp */
+#elif defined(DESSERT_FP_SYNAPTICS)
 #include "synaptics.h"	/* Synaptics Prometheus 06cb:00c4: same functions, its own protocol */
 #define DESSERT_FP_VID(d) SYNA_VID
 #define DESSERT_FP_PRIMARY_PRESENT(d) (goodix_find(d) == 0)

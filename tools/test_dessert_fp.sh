@@ -206,5 +206,36 @@ awk '
   && ok "Latitude camera diagnostic image keeps Goodix HAL enabled" \
   || bad "camera image disables Goodix HAL"
 
+# ChromeOS fingerprint MCU (no USB reader): dessert_fp_cros takes the same service, with /dev/cros_fp made system's
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -o "$W/crosfp_sim_test" "$ROOT/fingerprint/crosfp_sim_test.c"
+"$W/crosfp_sim_test" | grep -q '^CROSFP_SIM_TEST_PASS$' \
+  && ok "simulated ChromeOS FPMCU: seed, enroll, match, template update, delete, MCU reboot, cancel" \
+  || bad "CrosFP simulated-MCU tests"
+mkdir -p "$W/cros_fp_sys"
+: > "$W/dessert/dessert_fp_cros"; chmod +x "$W/dessert/dessert_fp_cros"
+printf '0000\n' > "$W/usb/1-1/idProduct"
+RC=$(DESSERT_CROS_FP_SYS="$W/cros_fp_sys" run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp_cros' &&
+  printf '%s\n' "$RC" | grep -q '^ *chown system system /dev/cros_fp$' &&
+  printf '%s\n' "$RC" | grep -q '^ *chmod 0660 /dev/cros_fp$' &&
+  printf '%s\n' "$RC" | grep -q 'interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default' &&
+  printf '%s\n' "$RC" | grep -q 'start dessert_fp' \
+  && ok "ChromeOS FPMCU: dessert_fp_cros service with /dev/cros_fp permissions" || bad "CrosFP service selection"
+RC=$(DESSERT_CROS_FP_SYS="$W/cros_fp_sys" FINGERPRINT_CROSFP=0 run_service default)
+[ -z "$RC" ] && ok "FINGERPRINT_CROSFP=0 leaves Google's CrosFP HAL" || bad "FINGERPRINT_CROSFP=0 still starts a HAL"
+RC=$(DESSERT_CROS_FP_SYS="$W/cros_fp_sys" run_service 0)
+[ -z "$RC" ] && ok "FINGERPRINT=0 also disables the CrosFP HAL" || bad "FINGERPRINT=0 starts the CrosFP HAL"
+rm -f "$W/dessert/dessert_fp_cros"
+RC=$(DESSERT_CROS_FP_SYS="$W/cros_fp_sys" run_service default)
+[ -z "$RC" ] && ok "missing dessert_fp_cros does not start a service" || bad "service without dessert_fp_cros"
+printf '27c6\n' > "$W/usb/1-1/idVendor"; printf '6384\n' > "$W/usb/1-1/idProduct"
+: > "$W/dessert/dessert_fp"; chmod +x "$W/dessert/dessert_fp"	# moved away by the missing-binary check above
+: > "$W/dessert/dessert_fp_cros"; chmod +x "$W/dessert/dessert_fp_cros"
+RC=$(DESSERT_CROS_FP_SYS="$W/cros_fp_sys" run_service default)
+printf '%s\n' "$RC" | grep -q '^service dessert_fp /postinstall/dessert/dessert_fp ' &&
+  ! printf '%s\n' "$RC" | grep -q 'cros_fp' \
+  && ok "a USB reader wins over a ChromeOS FPMCU" || { bad "USB/CrosFP precedence"; printf "%s\n" "$RC" | head -3 >&2; }
+rm -f "$W/dessert/dessert_fp_cros"
+
 [ "$fail" = 0 ] && echo DESSERT_FP_TEST_PASS
 exit "$fail"

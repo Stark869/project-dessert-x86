@@ -2860,3 +2860,24 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     on later boots the state and lists are unchanged (pm enable of an enabled component is a no-op, the list is added once). If it shows on other first boots,
     delay the flashlight part of rotation_tile.sh (e.g. run it 2 min after boot_completed).
   - *Camera app flash:* not wired. Google's camera HAL on this model reports no flash unit; the flash in the camera app would need the HAL to drive white:torch.
+- 2026-12-21 **Kernel #98 = AOSP android17-6.18 head `88a193e1` (6.18.39, was `3938c8d9`/6.18.21) + all our patch sets + the ChromeOS EC options.** (#97 was this build's
+  first link; finishing the stage0 initramfs relinked it.) Source `kernel-common-88a193e1512a.tar.gz` (268 MB, sha256 5c402e38…), built in its own volume
+  `dessert-ksrc97` with the same clang r584948b (Google's branch now names r596125; not needed). 6,279 commits, ~630 for laptop hardware (docs/ports-study-2026-12-21.md).
+  - Patch changes: only `kernel/surface/apply.sh` (6.18.39 renamed the MEI ids to `PCI_DEVICE_ID_INTEL_MEI_*` / `PCI_DEVICE_DATA`). All other sets applied as they are.
+  - Config: `CROS_EC_SPI`, `MFD_CROS_EC_DEV`, `CROS_EC_SYSFS`, `KEYBOARD_CROS_EC`, `INPUT_MATRIXKMAP`, `CROS_USBPD_NOTIFY`, `CROS_EC_TYPEC`, `INTEL_SCU_PLATFORM` (m),
+    from the HP Dragonfly Chromebook fork (`91168c0`): fingerprint MCU (/dev/cros_fp), cros_ec_keyb tablet switch, Type-C DP alt mode. `configure_whl.py --check`: none missed.
+  - Every kernel tool (build_kmods, build_torch/volkeys/lid_guard/v4l2loopback/ipu6_psys, dessert_wwan, qemu-gpu, isa_emu builds) now honours
+    `DESSERT_KERNEL_VOLUME`: before, they always used `dessert-ksrc` and silently built #98's out-of-tree modules against #96.
+  - 15 out-of-tree modules rebuilt and CRC-checked (kmod.kernel), modules release `modules-k98` (r16, 635 modules, sha256 ef6fbd12…) pinned in build.sh.
+  - QEMU: ISA (Skylake, Haswell), KernelSU, microcode, lid guard, volume keys, pctool, screen reader PASS; power wakeup 4 of 5 (the failing run's log was lost:
+    its check only looks for the KERNEL_CLEAN marker, so possibly a cut-off run, unconfirmed); `tools/qemu_boot_test.py` (whole system, staged tree =
+    build/dessert-tree/dessert + #98 kernel/modules/kmod + this branch's usb/): QEMU_BOOT_TEST_PASS, boot_completed in 111 s (as #96), PATCH-STATUS 5/0.
+  - Config #96 -> #98: no option lost (only ARCH_SUPPORTS_PROPELLER_CLANG, a toolchain capability); new: the ChromeOS options + ARCH_HAS_PTSHARE_TLB_INVALIDATION.
+  - Camera host tests on the #98 payloads PASS: ipu6hal_shipped, camera_payload_guard, camera_kernel_config, kernel_payloads, ipu6_camera_bridge,
+    camera_sensor_detect, hook_camera_service, libcamera_dessert(+ev_hook), ipu6_module_load, ipu6_public_pack, ipu6_intel_camera, webcam_front,
+    ipu6_loopback, ipu6_gpu, camera_media_graph, ipu3_acpi_dump, ipu3_power_log, camera_debug, ipu6_raw_render, torch. camera_capture_integration fails as on main.
+  - Running the isa_emu_test QEMU scripts: they need positional args (KERNEL, microcode also VMLINUX); a qemu wrapper through dessert-qemu must not use
+    `docker run -i` (hangs on the tests' inherited stdin) and its watcher must close its stdio and treat a zombie wrapper as gone.
+  - Chromebook userspace from the same fork: `dessert_fp_cros` (fingerprint/crosfp.h, a3dd69a; Google's crosfp HAL needs a Googlebook Trusty TA) picked when
+    /dev/cros_fp exists and no USB reader (`FINGERPRINT_CROSFP=0` keeps Google's); tablet_mode.sh inhibits built-in I2C touchpads in tablet mode and,
+    with TABLET_KEYBOARD=ime-inhibit (default on DMI vendor Google), the i8042 keyboard. Not on a Chromebook yet.

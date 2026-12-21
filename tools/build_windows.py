@@ -416,7 +416,7 @@ def stage_tree(usb, args, super_img, super_layout):
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
               'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'appslab_gfx.sh', 'libdessert_noccs.so', 'system_flags.sh', 'camera_debug.sh',
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
-              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c',
+              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c', 'dessert_fp_cros',
               'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
               'phonehub-tool.jar', 'ror_clear.sh', 'Setup-Boot-Menu.bat', 'Restart-to-Dessert86.bat', 'Install-rEFInd-Theme.bat',
               'dessert_thermal_hal']:

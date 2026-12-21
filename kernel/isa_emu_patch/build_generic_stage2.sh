@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kernel #31 stage 2 (dessert-kbuild, -v dessert-ksrc:/build): from the full module tree made by build_generic.sh, make
+# Kernel #31 stage 2 (dessert-kbuild, -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build): from the full module tree made by build_generic.sh, make
 #   /build/modroot_ini   only the modules the stage0 initramfs already carried (/build/ini_modules.txt), depmod'ed
 # Host side afterwards:  docker cp the tree to usb/modroot, usb/make_initramfs.py usb/modroot usb/stage0.cpio,
 # put it at /build/out/dessert_stage0.cpio and run build.sh again so it is embedded (see tools/build_kernel31.sh).

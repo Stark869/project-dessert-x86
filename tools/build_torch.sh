@@ -8,7 +8,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${1:-$ROOT/usb/kmod/dessert-torch.ko}
 tar -C "$ROOT/kernel/dessert_torch" -cf - dessert-torch.c |
-docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
+docker run --rm -i --network none -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild sh -c '
 	set -e
 	rm -rf /build/torch && mkdir -p /build/torch && cd /build/torch && tar xf -
 	echo "obj-m := dessert-torch.o" > Kbuild
@@ -19,7 +19,7 @@ docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
 	$C/bin/llvm-strip --strip-debug out.ko
 	/build/out/scripts/sign-file sha1 /build/out/certs/signing_key.pem /build/out/certs/signing_key.x509 out.ko
 '
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/torch/out.ko > "$OUT.tmp"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/torch/out.ko > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 modinfo "$OUT" | grep -E '^(vermagic|depends|sig_key):' || true
 sha256sum "$OUT"
