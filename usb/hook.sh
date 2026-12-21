@@ -160,6 +160,7 @@ if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules 
   dessert_hwdetect 15
   dessert_volkeys_load
   dessert_lid_guard_load
+  dessert_torch_load
   dessert_wwan_load
   # zram (Android's mmd_setup aborts without it, see "zram setup failed" in crash.txt) must be loadable: when it is not in the
   # initramfs the early modprobe above fails, and the module tree from the stick is mounted only now.
