@@ -2699,3 +2699,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   "a local build"). `publish_system_update.sh` notes when the published app is not the pinned one: **a new app version needs a new dessert-toolbox-rN release and pins**, or
   new images start with the old app (it then updates itself through the feed). Tested: test_build_windows 44 ok (app on the stick; build stops without it), test_build_lists,
   both real downloads match the pin, the image script refuses. Installs made without the app need a reinstall from a new stick.
+- 2026-12-21 **HP Elite x2 1012 G2: mic far too quiet in a video call, even with a headset (Jayhits); cause found in report boot-94 and fixed, host-tested, NOT
+  published and NOT on the laptop yet.** The tablet's Conexant CX8200 (`14f12008`, subsystem `103c:82ca`; runs on `snd_hda_codec_generic`, the Conexant module is
+  not loaded and Linux has no quirk for this model) got our template's `Capture Volume` 39. That is +12 dB on Realtek ADCs (0 dB at step 0x17, 0.75 dB per step),
+  but on this ADC (node 0x14: 0 dB at 0x4a, 1 dB per step, 0x50 steps) it is -35 dB. dras applied it (audio_route warned only about `Dmic0 Capture Switch`).
+  `usb/audio/volmax.sh` now works out +12 dB on each codec's own scale, up to its maximum (here 80 = +6 dB) and only where the template's 39 is still there,
+  for both the PCH and the generated card configs; Realtek stays at 39. Logged in stage0-dmesg.txt: `volmax: ... mic level Capture=80 (+6 dB)`.
+  Test: tools/test_audio_config.sh (7 new checks; also under busybox 1.37). Not done: mic boost (`Internal Mic Boost Volume`) is still left at its start value.
+- 2026-12-21 **HP Elite x2 1012 G2 flashlight (Jayhits asked): the LED exists, nothing drives it yet.** HP lists the rear camera as 8 MP with flash. The flash
+  hangs off the rear camera's TPS68470 (CLDB `00 02 00 50`: CRD-G2 board). HP's `iactrllogic64.sys` (SP95479) has `tps68470::...::FlashOn/TorchOn/SetTorchIntensity`;
+  our kernel has no TPS68470 LED driver (only the clock, regulator and GPIO ones). Needed: the LED output and current from HP's driver (a wrong current can
+  damage the LED), a small LED driver, and our own Quick Settings tile, because Google's USB camera HAL has no flash and Android shows no torch without one.
