@@ -2710,3 +2710,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   hangs off the rear camera's TPS68470 (CLDB `00 02 00 50`: CRD-G2 board). HP's `iactrllogic64.sys` (SP95479) has `tps68470::...::FlashOn/TorchOn/SetTorchIntensity`;
   our kernel has no TPS68470 LED driver (only the clock, regulator and GPIO ones). Needed: the LED output and current from HP's driver (a wrong current can
   damage the LED), a small LED driver, and our own Quick Settings tile, because Google's USB camera HAL has no flash and Android shows no torch without one.
+- 2026-12-21 **Update 202612210947 published: mic level per sound chip (PR #126; the HP Elite x2 1012 G2 mic goes from -35 dB to +6 dB). Not on the tablet yet.**
+  Set 9c81fa61…, commit 3300c97. Against 202612201953 only `audio/volmax.sh` changed (PR #123's install.sh is not part of the set). Delta 69 MB, covers 202612191519
+  and later; full 845 MB. Wanted from the tablet: a report after a call or a voice recording; `stage0-dmesg.txt` should say `mic level Capture=80 (+6 dB)`.
