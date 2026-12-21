@@ -1,0 +1,64 @@
+#!/bin/sh
+# Host test for usb/appslab_gfx.sh (APPSLAB_NOCCS) and usb/libdessert_noccs.so: the library goes into the Apps Lab guest's
+# /etc/ld.so.preload on Intel only, once, next to Google's own preload; 0 / no Intel takes it out again; guest programs are logged.
+#   tools/test_appslab_gfx.sh
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail() { echo "test_appslab_gfx: FAIL: $*" >&2; exit 1; }
+S=$ROOT/usb/appslab_gfx.sh; LIB=$ROOT/usb/libdessert_noccs.so
+GLIB=/usr/local/lib/x86_64-linux-gnu/libdessert_noccs.so
+sh -n "$S"
+[ -s "$LIB" ] || fail "usb/libdessert_noccs.so missing (tools/appslab_noccs/build.sh)"
+
+# The library itself: sets INTEL_DEBUG=noccs, keeps a value the program already has.
+cat > "$T/p.c" <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) { const char *v = getenv("INTEL_DEBUG"); puts(v ? v : "-"); return 0; }
+EOF
+if command -v gcc >/dev/null 2>&1; then
+  gcc -o "$T/p" "$T/p.c"
+  [ "$(env -u INTEL_DEBUG LD_PRELOAD="$LIB" "$T/p")" = noccs ] || fail "library does not set INTEL_DEBUG=noccs"
+  [ "$(INTEL_DEBUG=perf LD_PRELOAD="$LIB" "$T/p")" = perf ] || fail "library overrides INTEL_DEBUG"
+fi
+
+PKG=com.google.android.desktop.lion
+R=$T/data/10/$PKG/files/rootfs
+mkdir -p "$R/etc" "$R/usr/lib/x86_64-linux-gnu" "$T/data/0/$PKG/files" "$T/sys/sys/class/drm/card1/device" "$T/proc/4242"
+: > "$R/usr/lib/x86_64-linux-gnu/libc.so.6"; echo penguin > "$R/etc/hostname"
+echo /usr/lib/x86_64-linux-gnu/liblinuxd_sysvipc.so > "$R/etc/ld.so.preload"
+echo 0x8086 > "$T/sys/sys/class/drm/card1/device/vendor"
+printf '7f00 r-xp 0 fe:00 1 /data/user/10/%s/files/rootfs/usr/lib/x86_64-linux-gnu/liblinuxd_sysvipc.so\n7f01 r-xp 0 fe:00 2 /data/user/10/%s/files/rootfs%s\n7f02 r-xp 0 fe:00 3 /data/user/10/%s/files/rootfs/usr/lib/x86_64-linux-gnu/libgallium-26.1.6.so\n' \
+  $PKG $PKG $GLIB $PKG > "$T/proc/4242/maps"
+echo vlc > "$T/proc/4242/comm"; printf 'HOME=/home/user\0LD_PRELOAD=liblinuxd_sysvipc.so\0' > "$T/proc/4242/environ"
+mkdir -p "$T/proc/1"; echo 'x /system/bin/init' > "$T/proc/1/maps"; echo init > "$T/proc/1/comm"
+run() { DESSERT_APPSLAB_DATA=$T/data DESSERT_SYSFS_ROOT=$T/sys DESSERT_PROC=$T/proc DESSERT_APPSLAB_ONCE=1 sh "$S" "$T/log" "$1" "$LIB"; }
+
+run auto
+cmp -s "$LIB" "$R$GLIB" || fail "library not copied into the guest"
+[ "$(grep -c . "$R/etc/ld.so.preload")" = 2 ] && grep -qx "$GLIB" "$R/etc/ld.so.preload" && grep -qx '.*liblinuxd_sysvipc.so' "$R/etc/ld.so.preload" \
+  || fail "ld.so.preload: $(cat "$R/etc/ld.so.preload")"
+grep -q 'guest vlc (pid 4242): preloads \[libdessert_noccs.so liblinuxd_sysvipc.so\] env \[LD_PRELOAD=liblinuxd_sysvipc.so\] Mesa loaded yes' "$T/log" \
+  || fail "probe line: $(grep guest "$T/log")"
+grep -q 'guest init' "$T/log" && fail "logged a non-guest process"
+[ ! -e "$T/data/0/$PKG/files/rootfs" ] || fail "made a rootfs for a user without one"
+
+run ''; [ "$(grep -c . "$R/etc/ld.so.preload")" = 2 ] || fail "second run added the line again"
+[ "$(grep -c 'added to ld.so.preload' "$T/log")" = 1 ] || fail "second run logged a change"
+
+run 0
+[ "$(cat "$R/etc/ld.so.preload")" = /usr/lib/x86_64-linux-gnu/liblinuxd_sysvipc.so ] || fail "0 left: $(cat "$R/etc/ld.so.preload")"
+[ ! -e "$R$GLIB" ] || fail "0 left the library"
+
+rm "$R/etc/ld.so.preload"; run auto
+[ "$(cat "$R/etc/ld.so.preload")" = "$GLIB" ] || fail "no Google preload: file not created"
+echo 0x1002 > "$T/sys/sys/class/drm/card1/device/vendor"; run auto
+[ ! -e "$R/etc/ld.so.preload" ] && [ ! -e "$R$GLIB" ] || fail "AMD GPU: not taken out"
+grep -q 'Intel GPU: 0, noccs wanted: 0' "$T/log" || fail "AMD not logged"
+
+grep -q '^service dessert_appslab_gfx .*appslab_gfx.sh .*appslab-gfx.txt .\$APPSLAB_NOCCS. /postinstall/dessert/libdessert_noccs.so' "$ROOT/usb/hook.sh" \
+  || fail "hook.sh service"
+grep -q '^    start dessert_appslab_gfx$' "$ROOT/usb/hook.sh" || fail "hook.sh does not start it"
+grep -q '^FILES=.* appslab_gfx.sh libdessert_noccs.so' "$ROOT/usb/install.sh" || fail "install.sh FILES"
+echo APPSLAB_GFX_TEST_PASS

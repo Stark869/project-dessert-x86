@@ -2829,3 +2829,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-21 **Kernel config: early console pinned (PR #141).** `DRM_FBDEV_EMULATION`, `FB_DEVICE`, `FRAMEBUFFER_CONSOLE` (+ `DRM_SIMPLEDRM`) are
   REQUIRED in configure_whl.py, and build_kernel.sh now runs `configure_whl.py --check` after olddefconfig (the build stops if a REQUIRED option is lost).
   #96's config passes; no kernel rebuilt.
+- 2026-12-21 **Galaxy Book4 Pro boot-8 (update 202612211248): the webcam works.** camera-intel.txt: platform ipu6epmtl, ov02c10 3-0036 front,
+  Intel config ipu6epmtl, bridge active on start 1, plugin added, provider stable. camera-intel-feeder.txt: steady 29.8-30.1 fps over 4,138 frames,
+  exposure 32 ms, ISO 1141, WB R 1.92 B 1.65; idle stops after 3 s without a client. crash.txt empty. Reporter: natural colours, right orientation.
+  Apps Lab: `INTEL_DEBUG=noccs` fixes the drawing for apps installed from Apps Lab (VLC, GIMP); Naver Whale's state is unclear (14:03 correction).
+- 2026-12-21 **Apps Lab graphics fix on Intel (APPSLAB_NOCCS, default on with an Intel GPU). Host-tested only, not on hardware, not in an update.**
+  Mesa (iris/anv) has no driconf option for CCS; it reads INTEL_DEBUG with getenv once, at driver start (intel_debug.c). Apps Lab starts apps
+  with no login shell, systemd or PAM (boot-8 kmsg: libguestrun_loa execs ld-linux, then vlc/whale directly), so /etc/environment or profile.d
+  would not reach them. usb/appslab_gfx.sh (service dessert_appslab_gfx, every minute) copies usb/libdessert_noccs.so (constructor:
+  setenv INTEL_DEBUG=noccs unless set; source tools/appslab_noccs/) to the guest's /usr/local/lib/x86_64-linux-gnu/ and lists it in the guest's
+  /etc/ld.so.preload, owner and SELinux label copied from the guest's libc; 0 or a non-Intel GPU takes both out. Unknown until a laptop runs it:
+  whether libguestrun maps the guest's /etc/ld.so.preload (Google's liblinuxd_sysvipc.so is in every guest program, via LD_PRELOAD or that
+  file). appslab-gfx.txt logs the preload file before the change and, per guest program, its preloads and Mesa: `libdessert_noccs.so` in
+  "preloads" = reached. 32-bit guest programs print a harmless "wrong ELF class" warning. Also: test_install_dirs now knows ipu6pub/.
