@@ -2229,6 +2229,7 @@ $DESSERT_CAMDEBUG_START
     start dessert_wifi_resume
     start dessert_rotation_tile
     start dessert_oem_apps
+    start dessert_appslab_gfx
     start dessert_iptsd
     $SURFACESTART
     $CAMSTART
@@ -2446,6 +2447,15 @@ service dessert_wifi_resume /system/bin/sh /postinstall/dessert/wifi_resume.sh /
 # Quick Settings fixes (usb/rotation_tile.sh): no accelerometer = the Auto-rotate tile out, once per user (ROTATION_TILE=1 keeps it);
 # the flashlight LED white:torch = the Dessert Toolbox's Flashlight tile enabled for every user and added once.
 service dessert_rotation_tile /system/bin/sh -c "sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt '$ROTATION_TILE'"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Apps Lab graphics on Intel (APPSLAB_NOCCS, usb/appslab_gfx.sh): INTEL_DEBUG=noccs for the Linux apps through the guest's
+# /etc/ld.so.preload; keeps checking every minute (Apps Lab installs or resets its rootfs later). Log: appslab-gfx.txt.
+service dessert_appslab_gfx /system/bin/sh -c "sh /postinstall/dessert/appslab_gfx.sh /postinstall/dessert/logs/boot-$N/appslab-gfx.txt '$APPSLAB_NOCCS' /postinstall/dessert/libdessert_noccs.so"
     user root
     group root
     seclabel u:r:shell:s0
