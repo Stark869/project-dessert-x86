@@ -109,6 +109,9 @@ More options (`--auto`, `--looper`, `--dry-run`) are in the [technical reference
 Open **[Rufus](https://rufus.ie)**, pick the stick and the `.img`. When Rufus asks, choose **DD image mode**. balenaEtcher or
 `dd` work too. Writing erases the stick.
 
+Using Windows? Run [`Repair-Stick.bat`](tools/Repair-Stick.bat) as administrator once the image is written. Windows can otherwise
+"repair" the stick's partition table so that it no longer starts. It also fixes a stick this already happened to; your files stay.
+
 ### Step 3: boot it
 
 Plug in the stick and open the boot menu while the laptop starts (**F12** on Dell and Lenovo, **F9** on HP, **Esc** or **F10**

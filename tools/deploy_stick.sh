@@ -28,7 +28,7 @@ put() {  # put SRC DST(relative to dessert/): copy when different (DRY=1: only l
 }
 
 put_all() {
-for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh system_flags.sh camera_debug.sh gamebar_prep.sh; do put "$U/$f" "$f"; done
+for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh system_flags.sh camera_debug.sh gamebar_prep.sh; do put "$U/$f" "$f"; done
 # the tagged dessert.cfg for the Updater app's boot options (the stick's own dessert.cfg is the user's and is never replaced)
 put "$U/dessert.cfg" dessert.cfg.default
 for d in patched audio installer kmod ksu a11y surface thermal camera display apps modem device; do

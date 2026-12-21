@@ -127,10 +127,18 @@ say "=============================================================="
 
 # Everything this needs must be on the stick before anything is touched.
 STICKDISK=$(basename $(readlink -f /sys/class/block/${DEV##*/}/..))
+# Only the stick's own partitions: a label lookup over every disk found the laptop's DESSERT_EFI on a stick without a GPT (MBR), and an Update
+# then copied the laptop's own kernel back instead of the stick's (QEMU, 2026-12-20). GPT type first, then the MBR type ef, then the FAT
+# label EFI or DESSERT_EFI on the stick, then its first partition.
 EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
-[ -b "$EFIPART" ] || EFIPART=$(findfs LABEL=EFI 2>/dev/null)
+[ -b "$EFIPART" ] || EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'tolower($0) ~ /type= *ef($|[ ,])/ {print $1; exit}')
+if [ ! -b "$EFIPART" ]; then
+  for _sp in $(ls /sys/class/block/$STICKDISK | grep "^${STICKDISK}p\?[0-9][0-9]*$"); do
+    case "$(tool blkid -o value -s LABEL /dev/$_sp 2>/dev/null)" in EFI|DESSERT_EFI) EFIPART=/dev/$_sp; break;; esac
+  done
+fi
 [ -b "$EFIPART" ] || EFIPART=/dev/$(ls /sys/class/block/$STICKDISK | grep -m1 "^${STICKDISK}p\?1$")
+echo "stick EFI partition: $EFIPART (stick $STICKDISK)" >> $L/install.log
 mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null \
   || die "cannot mount the stick's EFI partition ($EFIPART)"
 KERNEL=""
@@ -145,7 +153,7 @@ done
 # Cache the kernel in RAM and unmount the EFI partition so it does not keep the target disk busy
 mkdir -p /tmp && cp "$KERNEL" /tmp/BOOTX64.EFI && KERNEL=/tmp/BOOTX64.EFI
 umount /mnt/stickefi 2>/dev/null || true
-FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh system_flags.sh camera_debug.sh gamebar_prep.sh"
+FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh system_flags.sh camera_debug.sh gamebar_prep.sh"
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
 [ -f "$G/dessert_fp_syna" ] && FILES="$FILES dessert_fp_syna"
 [ -f "$G/dessert_fp_533c" ] && FILES="$FILES dessert_fp_533c"

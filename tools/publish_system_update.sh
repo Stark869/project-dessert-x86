@@ -116,6 +116,11 @@ _last=$(tail -n 1 "$T/bases" | cut -d' ' -f1)
 tail -n "$NBASES" "$T/bases" > "$T/use"; [ "$NBASES" = 0 ] && : > "$T/use"
 
 # ------------------------------------------------------------------------------------------------ build
+# Image builders download the pinned Toolbox app (build.sh TOOLBOX_SHA): a newer app published only in updates leaves fresh installs behind.
+_tb=$(sed -n 's/.*TOOLBOX_SHA=\([0-9a-f]\{64\}\).*/\1/p' "$ROOT/build.sh" | head -n 1)
+if [ -s "$TREE/dessert86-updater.apk" ] && [ -n "$_tb" ] && [ "$(sha "$TREE/dessert86-updater.apk")" != "$_tb" ]; then
+  echo "note: the Dessert Toolbox in $TREE is not the one build.sh pins (TOOLBOX_SHA): publish it as a new dessert-toolbox-rN release and update the pin, or new images get the old app" >&2
+fi
 say "building the set (seq $SEQ, $( [ -n "$SRCDIR" ] && echo "source $SRCDIR" || echo "commit $COMMIT"))"
 REL=$OUT/$SEQ
 [ -e "$REL" ] && die "$REL exists (a release with this seq was already made here)"

@@ -127,6 +127,12 @@ asks for the stick.
 `updater-app/build.sh --test-key` signs with a throwaway key; a release build signs with `~/.config/dessert86/updater-app.p12`
 (made on the first build; back it up, and Android only updates the app with the same key). The result is `usb/dessert86-updater.apk`;
 on the stick it is in `install.sh`'s FILES, and `hook.sh` installs it with `pm` at boot when it changed. The APK is not committed.
+**Images get the app from a release.** `usb/dessert86-updater.apk` is not in git, so `build.sh` and `build.cmd` download the pinned
+copy (`REL_TOOLBOX`/`TOOLBOX_APK`/`TOOLBOX_SHA` in `build.sh`, release `dessert-toolbox-rN`) when it is missing, and every image builder
+stops without it: an install without the app never gets an update. After changing the app, attach the new APK to a new
+`dessert-toolbox-rN` release and update the three pins; `tools/publish_system_update.sh` prints a note when the app it publishes is not
+the pinned one.
+
 The app's default update source is this checkout's GitHub `origin` (or `REPO=OWNER/NAME updater-app/build.sh`); Settings can change it.
 
 ## The app
@@ -369,6 +375,18 @@ stage0's variables. Kernels built after 2026-11-20 also have a 4-line fallback i
    this start continues with the new set and counts as try 1.
 
 Any refusal leaves everything as it was and boots the current system.
+
+**What the screen shows.** By default (Toolbox > Settings > Boot options > Display > **Legacy boot screen** on, `LEGACY_BOOT_SCREEN=1`)
+the engine prints its steps as text lines on the console, as it always did. With the switch off (`LEGACY_BOOT_SCREEN=0`), `early_patch.sh`
+hides the console's cursor and text, so a start is black until Android's boot animation, and while the engine installs, undoes or
+refuses an update it runs `installer/bin/dessert-splash` (source `tools/bootsplash/`, built by `tools/build_splash.sh`): a full-screen
+progress screen on the framebuffer simpledrm gives stage0 (the owner's Gemini design in the Dessert dark palette,
+`docs/bootscreen-preview.html`). The engine writes the step and a percentage to a status file in its temporary folder (checking 0-40 %,
+fit 40-50 %, preparing 50-55 %, one step per journal line 55-95 %, then "Update installed" for 2 s; a refusal shows the reason for 8 s;
+a rollback or an undone switch shows its own steps and result). The splash runs from a copy in RAM, only reads that file, and is stopped
+when the engine exits; if it is missing or fails, the screen stays black and the update runs exactly as before. Its output:
+`logs/boot-N/splash.txt`. Tests: `tools/test_splash.sh`, the "boot screen" cases of `tools/test_system_update.sh`,
+`tools/test_splash_qemu.py` (a real kernel's simpledrm in QEMU).
 
 ### Power cuts, tries, commit and rollback
 

@@ -161,8 +161,8 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k94   # r14 = usb/modules of kernel #94 (6.18.21-dessert-whl)
-MODS=dessert86-modules-6.18.21-dessert-whl-r14.tar.xz;            MODS_SHA=47125b20b506dc91f5aee57c4e52e8f7acc10d03532dda2f3a028ffa67ddb586
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k96   # r15 = usb/modules of kernel #96 (6.18.21-dessert-whl)
+MODS=dessert86-modules-6.18.21-dessert-whl-r15.tar.xz;            MODS_SHA=920659657474157f9ede095b5c3e6d9fa69d277abc0eeb29d48fab2a3fd7f78b
 # Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
 # the earlier upstream file (sha256 unchanged).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
@@ -175,6 +175,11 @@ CAM_FW_SHA=70cbe88d075dc03938a94a897912409c5fdd56dc987b3db2a9a2a867bb2f5f99
 REL_KSU=https://github.com/tiann/KernelSU/releases/download/v3.3.2
 KSU_APK=KernelSU_v3.3.2_32767-release.apk;                  KSU_APK_SHA=6ec8cf9be90b88328e9298702b43be42c1d12f8843c34dddf8de6bee38115790
 KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0bd2db4b49dcc376bfed343f1a0116d047a8ec621ee782f5a5651c1
+# The Dessert Toolbox app (updater-app/, signed with the project's key, so only the maintainer can build it): without it an install gets no
+# updates. A usb/dessert86-updater.apk built here (updater-app/build.sh) is used as it is; a new app version = a new dessert-toolbox-rN release
+# and these pins (tools/publish_system_update.sh warns when the app it publishes is not the pinned one).
+REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r1
+TOOLBOX_APK=dessert-toolbox-2.0-r1.apk;                         TOOLBOX_SHA=ec8bfdb30f8b1fb18e9997c119cec12feb0a12e334fd646bfad6e2870725dc1b
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
@@ -249,6 +254,7 @@ have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
+[ -s usb/dessert86-updater.apk ] || NEED="$NEED\n  - $TOOLBOX_APK (the Dessert Toolbox app, 0.4 MB, from this project's GitHub release)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
   printf 'This will download:%b\n' "$NEED"
 fi
@@ -325,6 +331,10 @@ if ! have_ksu; then
   fetch "$REL_KSU/$KSUD" "usb/ksu/ksud" "$KSUD_SHA"
   chmod 755 usb/ksu/ksud
 else say "    KernelSU manager + ksud: present"; fi
+if [ ! -s usb/dessert86-updater.apk ]; then
+  fetch "$REL_TOOLBOX/$TOOLBOX_APK" usb/dessert86-updater.apk "$TOOLBOX_SHA"
+elif [ "$(sha usb/dessert86-updater.apk)" = "$TOOLBOX_SHA" ]; then say "    Dessert Toolbox app: present"
+else say "    Dessert Toolbox app: present (a local build, not the pinned $TOOLBOX_APK)"; fi
 if [ ! -f usb/firmware/intel/ipu/ipu6_fw.bin ]; then
   fetch "$CAM_FW_URL" usb/firmware/intel/ipu/ipu6_fw.bin "$CAM_FW_SHA"
 else say "    IPU6 camera firmware: present"; fi

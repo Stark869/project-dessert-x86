@@ -60,7 +60,8 @@ def build_sh_pins():
     for m in re.finditer(r'(?m)(?:^|;)\s*([A-Z_]+)=([^\s;#]+)', src):
         v.setdefault(m.group(1), m.group(2))
     need = ['REL', 'MODS', 'MODS_SHA', 'REL_FW', 'FW', 'FW_SHA', 'REL_KSU', 'KSU_APK', 'KSU_APK_SHA', 'KSUD', 'KSUD_SHA',
-            'REL_SWR', 'SWR', 'SWR_SHA', 'REL_RADV', 'RADV', 'RADV_SHA', 'CAM_FW_URL', 'CAM_FW_SHA']
+            'REL_SWR', 'SWR', 'SWR_SHA', 'REL_RADV', 'RADV', 'RADV_SHA', 'CAM_FW_URL', 'CAM_FW_SHA',
+            'REL_TOOLBOX', 'TOOLBOX_APK', 'TOOLBOX_SHA']
     missing = [k for k in need if k not in v]
     if missing:
         die('could not read %s from build.sh' % ', '.join(missing))
@@ -411,9 +412,9 @@ def stage_tree(usb, args, super_img, super_layout):
         return out
 
     efi = os.path.join(usb, 'out', 'BOOTX64.EFI')
-    G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(super_layout)}
+    G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(data=text_lf(super_layout))}  # an older Windows build left CRLF in it
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
-              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'system_flags.sh', 'camera_debug.sh', 'gamebar_prep.sh',
+              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'system_flags.sh', 'camera_debug.sh', 'gamebar_prep.sh',
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
               'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c',
               'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
@@ -422,6 +423,9 @@ def stage_tree(usb, args, super_img, super_layout):
         p = os.path.join(usb, f)
         if os.path.isfile(p):
             G[f] = src(p)
+    # Without the Dessert Toolbox the install never gets an update (main() downloads it; make_dessert86_image.sh refuses the same way)
+    if 'dessert86-updater.apk' not in G or not os.path.getsize(os.path.join(usb, 'dessert86-updater.apk')):
+        die('missing %s: the Dessert Toolbox app (run build.cmd again to download it)' % os.path.join(usb, 'dessert86-updater.apk'))
     cfg_default = G['dessert.cfg']
     G['dessert.cfg.default'] = cfg_default  # the tagged dessert.cfg as shipped, for the Updater app's boot options
     for d in ['firmware', 'patched', 'audio', 'installer', 'kmod', 'modules', 'surface', 'ksu', 'thermal', 'display', 'modem',
@@ -631,6 +635,8 @@ def main():
     have_radv = os.path.isfile(radv_so) and b'DESSERT_RADV_GFX_QUEUES=2' in open(radv_so, 'rb').read()
     have_ksu = os.path.isfile(os.path.join(usb, 'ksu', 'manager.apk')) and os.path.isfile(os.path.join(usb, 'ksu', 'ksud'))
     have_fw = os.path.isfile(os.path.join(usb, 'firmware', 'intel', 'vsc', 'ivsc_fw.bin'))
+    toolbox = os.path.join(usb, 'dessert86-updater.apk')
+    have_toolbox = os.path.isfile(toolbox) and os.path.getsize(toolbox) > 0
 
     need = []
     if not have_parts:
@@ -649,6 +655,8 @@ def main():
         need.append("%s (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)" % pins['RADV'])
     if not have_ksu:
         need.append('%s + %s (19 MB, from the KernelSU release on GitHub)' % (pins['KSU_APK'], pins['KSUD']))
+    if not have_toolbox:
+        need.append("%s (the Dessert Toolbox app, 0.4 MB, from this project's GitHub release)" % pins['TOOLBOX_APK'])
     if need:
         print('This will download:\n' + '\n'.join('  - ' + n for n in need))
     else:
@@ -744,6 +752,10 @@ def main():
         fetch('%s/%s' % (pins['REL_KSU'], pins['KSUD']), os.path.join(usb, 'ksu', 'ksud'), pins['KSUD_SHA'])
     else:
         print('    KernelSU manager + ksud: present')
+    if not have_toolbox:
+        fetch('%s/%s' % (pins['REL_TOOLBOX'], pins['TOOLBOX_APK']), toolbox, pins['TOOLBOX_SHA'])
+    else:
+        print('    Dessert Toolbox app: present' + ('' if sha256(toolbox) == pins['TOOLBOX_SHA'] else ' (a local build, not the pinned %s)' % pins['TOOLBOX_APK']))
 
     cam_fw = os.path.join(usb, 'firmware', 'intel', 'ipu', 'ipu6_fw.bin')
     if not os.path.isfile(cam_fw):

@@ -1260,6 +1260,47 @@ else
   log "hook: SKIP_SETUP=0, Google's SetupWizard runs"
 fi
 
+# Maker and promotional apps (tested by tools/test_oem_apps.sh). Google's image is the ASUS Googlebook's: it carries the MyASUS and
+# ASUS repair stubs (product/priv-app/MyAsusStub, AsusRepairGetInfoStub), which Play then updates to the full apps, and the Play Auto
+# Install marker (product/app/Preloads_*, package android.autoinstalls.config.google.desktop) that makes Play install promoted apps
+# after setup (Galaxy Book4 Pro report, 2026-12-21: MyASUS does nothing on a Samsung). ASUS_APPS in dessert.cfg: auto (default) =
+# only on an ASUS laptop, 1 = always, 0 = never. PROMO_APPS: 1 (default, Google's behaviour) | 0 = no automatic app installs after setup.
+# Hidden folders get an empty directory bound over them, as the SetupWizard above. A MyASUS that Play had already updated stays in
+# /data as an ordinary app: dessert_oem_apps uninstalls it at boot_completed (oem_apps.sh). Apps Play already installed stay.
+dessert_oem_app_dirs() { # NEW_ROOT: prints "dir package" for each image app folder to hide
+  _oa=${ASUS_APPS:-auto}
+  if [ "$_oa" = auto ]; then
+    case "$(dessert_dmi sys_vendor)" in ASUSTeK*|ASUS*) _oa=1 ;; *) _oa=0 ;; esac
+  fi
+  if [ "$_oa" = 0 ]; then
+    for _od in "$1"/product/priv-app/MyAsusStub* "$1"/system_ext/priv-app/MyAsusStub*; do
+      [ -d "$_od" ] && echo "$_od com.asus.chromebook.myasus"
+    done
+    for _od in "$1"/product/priv-app/AsusRepairGetInfoStub* "$1"/system_ext/priv-app/AsusRepairGetInfoStub*; do
+      [ -d "$_od" ] && echo "$_od com.asus.chromebook.repairgetinfo"
+    done
+  fi
+  if [ "${PROMO_APPS:-1}" = 0 ]; then
+    for _od in "$1"/product/app/Preloads_* "$1"/system_ext/app/Preloads_*; do
+      [ -d "$_od" ] && echo "$_od android.autoinstalls.config.google.desktop"
+    done
+  fi
+  return 0
+}
+DESSERT_OEM_PKGS=
+mkdir -p /tmp/empty_oem
+dessert_oem_app_dirs /new > /tmp/dessert_oem_dirs
+while read -r _od _op; do
+  [ -n "$_od" ] || continue
+  if mount --bind /tmp/empty_oem "$_od"; then
+    log "hook: hid ${_od#/new} ($_op; ASUS_APPS=${ASUS_APPS:-auto} PROMO_APPS=${PROMO_APPS:-1})"
+    DESSERT_OEM_PKGS="$DESSERT_OEM_PKGS $_op"
+  else
+    log "hook: could not hide ${_od#/new}"
+  fi
+done < /tmp/dessert_oem_dirs
+DESSERT_OEM_PKGS=${DESSERT_OEM_PKGS# }
+
 # BLOCK_OTA in dessert.cfg (default 1): the OTA payload hosts resolve to nothing. A system update can never be installed here (no A/B
 # partitions), and the SetupWizard's "System update" step otherwise loops on the download (issue 24). The check-in host
 # (android.googleapis.com) is not touched, so sign-in and Play Services keep working. Bionic reads /system/etc/hosts, so a copy with
@@ -2207,6 +2248,9 @@ $DESSERT_CAMDEBUG_START
     start dessert_devname
     start dessert_talkback
     start dessert_refresh
+    start dessert_wifi_resume
+    start dessert_rotation_tile
+    start dessert_oem_apps
     start dessert_iptsd
     $SURFACESTART
     $CAMSTART
@@ -2399,6 +2443,30 @@ service dessert_sleep_guard /system/bin/sh /postinstall/dessert/surface/sleep-gu
 
 # 120 Hz built-in panels: "Smooth display" on once per /data (usb/display_refresh.sh, logs/boot-N/refresh.txt). PEAK_REFRESH=0 skips it.
 service dessert_refresh /system/bin/sh -c "[ '$PEAK_REFRESH' = 0 ] && exit 0; sh /postinstall/dessert/display_refresh.sh /postinstall/dessert/logs/boot-$N/refresh.txt"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Wi-Fi slow after sleep with Intel's Wi-Fi 7 driver: reconnect once after a resume (usb/wifi_resume.sh, logs/boot-N/wifi-resume.txt).
+service dessert_wifi_resume /system/bin/sh /postinstall/dessert/wifi_resume.sh /postinstall/dessert/logs/boot-$N/wifi-resume.txt ${WIFI_RESUME:-auto}
+    user root
+    group root net_admin
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# No accelerometer: take the Auto-rotate tile out of Quick Settings, once per user (usb/rotation_tile.sh). ROTATION_TILE=1 keeps it.
+service dessert_rotation_tile /system/bin/sh -c "[ '$ROTATION_TILE' = 1 ] && exit 0; sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Maker apps hidden above (ASUS_APPS): uninstall the copy Play had already put in /data (usb/oem_apps.sh). No package: nothing to do.
+service dessert_oem_apps /system/bin/sh /postinstall/dessert/oem_apps.sh /postinstall/dessert/logs/boot-$N/oem-apps.txt $DESSERT_OEM_PKGS
     user root
     group root
     seclabel u:r:shell:s0

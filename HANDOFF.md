@@ -2617,4 +2617,136 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Changelog posted in Discord #changelogs. The camera pack for images (build/ipu6hal-pack) is NOT rebuilt for #94: do that before the next image.
   - `build/dessert-tree` got #94's modules and kmod (rsync from the build worktree).
   - *Read on the next 7320 boot:* `Linux version ... #94`, `microcode:` lines, `ACPI: button: screen left off after resume` after a night asleep, logs/boot-N/pctool.txt.
+- 2026-12-20 **Images built on Windows did not start: `super.layout` had CRLF line ends (Samsung Galaxy Book4 Pro 960XGK, Discord report). Fixed, host-tested, NOT yet confirmed by the reporter.**
+  The installed system rebooted after ~13 s on every start: `dmctl system_a = super[2048 +2221608] rc=234` for all partitions, then vold `could not find logical partition
+  system_a` (`reboot,vold-failed`).
+  - *Cause:* `make_super.py` wrote the layout in text mode, which is CRLF in Python on Windows. The mounts use only the start sector and worked; `dmctl` got the size as `2221608\r`.
+    Google's own dmctl (from system_a.img, in a container) returns 234 with the `\r` and accepts the size without it. The reporter's log, read later, shows `+2221608\x0d`.
+  - *Fix:* `make_super.py` always writes LF; `build_windows.py` converts an older layout left in `build/` or `dist/`; stage0 drops a trailing `\r`. stage0 is in the kernel's
+    initramfs, so that last part only counts from the next kernel build (#94 does not have it).
+  - *Workaround for an installed system:* convert `dessert/super.layout` on DESSERTSYS to LF, or rebuild the image with this fix and install again.
+  - *Lesson:* `rc=234` is dmctl's own -EINVAL for an argument it cannot read. A log line hides a `\r`; look with `od -c`.
+  - *Tests:* new `tools/test_super_layout.sh`; `test_build_windows.sh` now starts from a CRLF layout.
+  - *Same report:* with DESSERTSYS installed, starting the stick skips the menu: next entry.
+- 2026-12-20 **A slow USB stick was missed when Dessert is installed, so the menu never came (Galaxy Book4 Pro with a dock, boot-8). stage0 changed, host- and QEMU-tested;
+  NOT in a kernel yet (stage0 is in the initramfs: needs the next kernel build) and NOT on hardware.**
+  - *Log:* `usb 3-2.1.2: new high-speed USB device` at 3.24 s; stage0 `USB settled (32 devices, no DESSERT stick) after 3000 ms` at 5.16 s; the device (SMI USB DISK) answered at 6.09 s, its disk
+    came at 7.20 s with `Media removed`. It is probably the Dessert stick (only in boot-8), but its label is never logged, and whether the media became readable is not known.
+  - *Cause:* `usb_settled` counts /sys/bus/usb/devices, where a device appears only after it has answered.
+  - *Fix:* `usb_pending` reads dmesg for devices announced but not identified; while there is one, USB is not settled. If one takes 1 s or more, the limit is 48 polls (12 s) instead of 24.
+    `usb_unready`: a USB disk without media gets 2 s more to become readable, 5 s after a slow device.
+  - *Cost:* none on a normal start (QEMU: 1750 ms before and after). An empty USB card reader adds under 1 s; a device that never answers and that the kernel does not give up on, about 10 s.
+  - *Tests:* `tools/test_slow_stick.sh` replays boot-8's timeline (the old loop misses the stick). QEMU with kernel #94 and the new /init: no stick, stick (menu), and an announced device that never answers (12 s).
+  - *On hardware, look for:* the menu with a stick behind a dock; `no DESSERT stick after N polls ... still connecting` means a device never answered.
+  - *First Dessert logs from this model:* MAX98390: `Instantiated 4 I2C devices` and four `HDA component bound`, so the speaker driver binds (no word yet on sound).
+    Camera: `ov02c10 ... external clock 26000000 is not supported`, so no webcam; the samsung-galaxy-book-linux-fixes project has a 26 MHz fix. Not done.
+- 2026-12-20 **OV02C10 webcam sensor with a 26 MHz clock (Galaxy Book4 Pro 960XGK): the driver now accepts it. Compile-tested only, NOT on hardware, not in a kernel yet. No picture is expected from this alone.**
+  - *Log:* `ov02c10 i2c-OVTI02C1:00: error -EINVAL: external clock 26000000 is not supported`; the IPU6 itself starts (`Connected 1 cameras`, CSE authenticated).
+  - *Patch* (`kernel/ov02c10/`, from github.com/Andycodeman/samsung-galaxy-book-linux-fixes 8d8835e4973c, GPL-2.0): accepts 26 MHz. The PLLs are not re-timed (no datasheet), so the sensor runs
+    26/19.2 times as fast; the driver reports the real link frequency (541.7 MHz, which the IPU6 receiver is set up from) and pixel rate, and lengthens the frame (2 lanes: 3152 lines, was 2328) to
+    stay at 30 fps. With 19.2 MHz every value is as before. Left out: that project's module parameters, gain limits, flips and changed window registers.
+    They report that the sensor then probes on a Book3 Pro 940XFG.
+  - *Checks:* apply.sh twice gives the same file; builds with W=1 without a warning against the `dessert-ksrc` tree; checkpatch --strict clean.
+  - *Still needed for a picture:* the public camera pack (`build/ipu6hal-public`) has Intel's ipu6epmtl plugin and three OV02C10 tunings, but `ipu6-camera-bridge.sh` and `ipu6hal-camera.sh` know only
+    the 7320's two sensors, and the pack is not on sticks. Needed first: a boot with this kernel and its `camera.txt` (media graph, CSI port, lanes, which of the three modules it is).
+  - *On hardware, look for:* `ov02c10 ... external clock 26000000 Hz: link frequency 541666666, pixel rate ...` and `ov02c10` bound in camera.txt. `Frame sync error` from csi2 would mean the link is still wrong.
+- 2026-12-20 **Three fixes from gbOS86's open issues (host-tested, NOT on hardware).** All open gbOS86 issues were compared with Dessert; most fixable ones were already in.
+  - *Wi-Fi slow after sleep (gbOS86 #163, BE201):* `usb/wifi_resume.sh`, service `dessert_wifi_resume`, logs/boot-N/wifi-resume.txt. With `iwlmld` only (Wi-Fi 7), it
+    disconnects wlan0 once after a real suspend when the screen is on (wpa_supplicant reconnects) and keeps power saving off. Idea n0white 7ee1211. `WIFI_RESUME=1` = any
+    driver (ThinkPad T480 report), 0 = never. The 7320 (AX201, `iwlmvm`) is not affected: its log should say "not needed".
+  - *Auto-rotate tile without a sensor (gbOS86 #80):* `usb/rotation_tile.sh`, logs/boot-N/rotation-tile.txt. SystemUI's phone tile list has `rotation`; the 7320's saved lists do
+    not. Removed once per user from `sysui_qs_tiles`, not on chassis 30-32 or with an accelerometer. `ROTATION_TILE=1` keeps it. Settings' search entry is still there.
+  - *Stick dead after Windows "repaired" its GPT (gbOS86 #144):* `tools/Repair-Stick.bat` writes the table again for the stick's real size. Tested on image files with Windows
+    PowerShell (tools/test_repair_stick.py), NOT on a real stick. stage0 cannot recover by itself yet: it would need the partitions read from sector 2, in a new kernel.
+- 2026-12-20 **Update 202612201935 published: Wi-Fi after sleep (Intel Wi-Fi 7) and the Auto-rotate tile. Kernel still #94. Not on a laptop yet.** Set 52266387…, commit c282e83 (PR #112). Full 845 MB,
+  delta 69 MB covering 202612191519, 202612191540 and 202612201024. Against 202612201024 only hook.sh, dessert.cfg.default and the new wifi_resume.sh and rotation_tile.sh differ. Feed live; GitHub's sha256 of
+  all four files equals the local ones. NOT in it, because they need a new kernel: the slow-stick wait in stage0 (PR #114) and the 26 MHz OV02C10 webcam (PR #115).
+  - *Read on the next 7320 boot:* wifi-resume.txt should say "not needed", rotation-tile.txt "tablet or convertible: tile kept".
+- 2026-12-20 **Kernel #96 = #94 + slow-stick wait and CRLF safety net in stage0 (PRs #113, #114) + OV02C10 at 26 MHz (PR #115). QEMU-tested, NOT on hardware.** Config identical to #94; of 631 modules only
+  `ov02c10.ko` differs. BOOTX64.EFI sha256 b7f46d63…, signed, `modules-k96` (r15) pinned in build.sh. #95 was this build's first link, before the initramfs.
+  - *Passed:* ISA (Skylake, Haswell), KernelSU, hwdetect, microcode, Secure Boot, screen reader, lid guard, volume keys, power wakeup, pctool, slow_stick, super_layout, boot_tuning, payloads, and
+    `tools/qemu_boot_test.py`: the whole system to Google's first-setup screen in 111 s from a DESSERTSYS disk.
+  - *`run_installer_sata.py` and `run_installer_dualboot.py` cannot pass with any kernel (#94 fails the same way):* their fake stick has no `stick_fat.sh`, which install.sh now requires ("INSTALL FAILED:
+    missing dessert/stick_fat.sh"), and it then waits for Enter until the timeout. install.sh also prints only to /dev/tty1, so the serial console the tests read stays empty. Not fixed. `run_installer_emmc.py` not run.
+  - `qemu_boot_test.py`: renews `dessert-build-id` in its own copy after adding the virtual GPU modules; the image builder's payload check refused the image.
+  - *Running these tests through a docker wrapper:* they SIGKILL QEMU, which docker does not pass on, so the VM stays. The wrapper needs a watcher that does `docker kill`.
+  - Camera pack (build/ipu6hal-pack) NOT rebuilt for #96: do that before the next image.
+- 2026-12-20 **Update 202612201953 published: kernel #96 (PR #119). Not on a laptop yet.** Set 3cca434a…, commit 0779167. Full 845 MB, delta 68 MB covering 202612191540, 202612201024 and 202612201935.
+  Against 202612201935 only the kernel, two kmod stamps, `dessert-build-id` and `ov02c10.ko` differ. Feed live and equal to the local one; GitHub's sha256 of all four files equals the local ones.
+  `build/dessert-tree` has #96's modules and kmod.
+  - *Read on the next 7320 boot:* `Linux version ... #96`, and `USB settled (... no DESSERT stick) after N ms` (about 2 s, as before).
+  - *Galaxy Book4 Pro 960XGK:* the menu with the stick behind the dock, and the `ov02c10 ... external clock 26000000 Hz` line.
+- 2026-12-20 **Installer QEMU tests repaired (`run_installer_sata.py` PASS 30 checks, `run_installer_dualboot.py` PASS 36, with kernel #96, about 2 min each).** They had failed with any kernel.
+  - *Why they broke:* install.sh now requires ~15 more stick files (`stick_fat.sh` first: "INSTALL FAILED: missing dessert/stick_fat.sh"); it talks only on /dev/tty1 (the tests read the serial port);
+    it now offers a disk menu, with the stick itself in it, where it used to refuse two disks; DESSERTSYS is 12 GiB; dual-boot needs 21 GB.
+  - *Now:* the shared `kernel/isa_emu_test/installer_qemu.py` builds the stick from install.sh's own `FILES=`/`DIRS=` lines (a new required file needs no test change), points the stick
+    copy's `TTY=` at /dev/ttyS0, answers the disk menu, quits QEMU from its console (Ctrl-A x) so the images are unlocked before the next boot, and uses KVM when it can.
+    `ignore_loglevel` shows stage0's log for the boots without the stick. New checks: the stick's newer kernel is installed by an update; the menu lists NVMe first; choice 2 picks the second disk.
+  - *Found:* with an **MBR** stick, an update copies the laptop's own kernel back, not the stick's. install.sh finds the stick's EFI partition by GPT type, then by `LABEL=DESSERT_EFI`, which is
+    the laptop's. Every image the project makes is GPT, so this only hits hand-made MBR sticks; not changed. The test stick is now GPT, laid out like `make_dessert86_image.sh`'s.
+  - `run_installer_emmc.py` cannot run with Debian's QEMU 10.0 (`emmc` is not creatable from the command line): it prints ISA_EMU_INSTALLER_EMMC_SKIPPED and exits 77. Not run.
+  - Tests need `usb/modules` (ignored by git: link it from `build/dessert-tree/dessert/modules` in a worktree). Run with a qemu wrapper: see the kernel #96 entry above.
+- 2026-12-20 **install.sh: an Update from a hand-made MBR stick now installs the stick's kernel (it reinstalled the laptop's own). QEMU-tested, NOT on hardware.**
+  The stick's EFI partition is now looked for only on the stick: GPT type, then the MBR type `ef`, then a FAT label `EFI`/`DESSERT_EFI` on one of its partitions, then its first
+  partition. Before, the fallbacks were `findfs LABEL=DESSERT_EFI` / `LABEL=EFI` over every disk, which found the laptop's DESSERT_EFI. install.log now names the partition it used.
+  Project images are GPT and were never affected. New SATA test case 3b (MBR stick, FAT32 type `c`): fails with the old install.sh, passes now; run_installer_sata 32 checks,
+  run_installer_dualboot 36, the eight host installer tests and `sh -n` pass. install.sh lives on sticks only: it reaches users with a newly made stick, not through an app update.
+- 2026-12-20 **Images built by anyone but the maintainer had no Dessert Toolbox (so no updates, ever). Fixed: builders download a pinned copy.**
+  `usb/dessert86-updater.apk` is gitignored and only `updater-app/build.sh` (the maintainer's key) makes it; `build.sh` never fetched it and `build_windows.py`, `install.sh`
+  and `hook.sh` all skip it quietly. Seen on the Galaxy Book4 Pro report: no `hook: sysupdate: updater app service queued` in either boot. Now: release `dessert-toolbox-r1`
+  (Toolbox 2.0, the APK in update 202612201953, sha256 ec8bfdb3…, signer cert 7649b843…), pinned in `build.sh` (`REL_TOOLBOX`, `TOOLBOX_APK`, `TOOLBOX_SHA`, read by
+  `build_windows.py` too); both download it when missing, and `build_windows.py` and `make_dessert86_image.sh` stop without it. A local build is used as it is (reported as
+  "a local build"). `publish_system_update.sh` notes when the published app is not the pinned one: **a new app version needs a new dessert-toolbox-rN release and pins**, or
+  new images start with the old app (it then updates itself through the feed). Tested: test_build_windows 44 ok (app on the stick; build stops without it), test_build_lists,
+  both real downloads match the pin, the image script refuses. Installs made without the app need a reinstall from a new stick.
+- 2026-12-21 **HP Elite x2 1012 G2: mic far too quiet in a video call, even with a headset (Jayhits); cause found in report boot-94 and fixed, host-tested, NOT
+  published and NOT on the laptop yet.** The tablet's Conexant CX8200 (`14f12008`, subsystem `103c:82ca`; runs on `snd_hda_codec_generic`, the Conexant module is
+  not loaded and Linux has no quirk for this model) got our template's `Capture Volume` 39. That is +12 dB on Realtek ADCs (0 dB at step 0x17, 0.75 dB per step),
+  but on this ADC (node 0x14: 0 dB at 0x4a, 1 dB per step, 0x50 steps) it is -35 dB. dras applied it (audio_route warned only about `Dmic0 Capture Switch`).
+  `usb/audio/volmax.sh` now works out +12 dB on each codec's own scale, up to its maximum (here 80 = +6 dB) and only where the template's 39 is still there,
+  for both the PCH and the generated card configs; Realtek stays at 39. Logged in stage0-dmesg.txt: `volmax: ... mic level Capture=80 (+6 dB)`.
+  Test: tools/test_audio_config.sh (7 new checks; also under busybox 1.37). Not done: mic boost (`Internal Mic Boost Volume`) is still left at its start value.
+- 2026-12-21 **HP Elite x2 1012 G2 flashlight (Jayhits asked): the LED exists, nothing drives it yet.** HP lists the rear camera as 8 MP with flash. The flash
+  hangs off the rear camera's TPS68470 (CLDB `00 02 00 50`: CRD-G2 board). HP's `iactrllogic64.sys` (SP95479) has `tps68470::...::FlashOn/TorchOn/SetTorchIntensity`;
+  our kernel has no TPS68470 LED driver (only the clock, regulator and GPIO ones). Needed: the LED output and current from HP's driver (a wrong current can
+  damage the LED), a small LED driver, and our own Quick Settings tile, because Google's USB camera HAL has no flash and Android shows no torch without one.
+- 2026-12-21 **Update 202612210947 published: mic level per sound chip (PR #126; the HP Elite x2 1012 G2 mic goes from -35 dB to +6 dB). Not on the tablet yet.**
+  Set 9c81fa61…, commit 3300c97. Against 202612201953 only `audio/volmax.sh` changed (PR #123's install.sh is not part of the set). Delta 69 MB, covers 202612191519
+  and later; full 845 MB. Wanted from the tablet: a report after a call or a voice recording; `stage0-dmesg.txt` should say `mic level Capture=80 (+6 dB)`.
+- 2026-12-21 **Camera pack (build/ipu6hal-pack) rebuilt for kernel #96** (`REBUILD_HAL=1 sh tools/ipu6hal/build_pack.sh`): PSYS stamped `6.18.21-dessert-whl #96`,
+  signed with the same key as #96's intel-ipu6 (sig_key 2F:5D:4A…). root.tgz a69cbb72…, intel-ipu6-psys.ko 24674d0d…. `tools/test_ipu6hal_shipped.sh` PASS (21 checks);
+  usb/installer/ipu6hal unchanged. Ready for the next image; not on hardware.
+- 2026-12-21 **MyASUS on other brands and promoted apps after setup (Galaxy Book4 Pro 960XGK report): now optional. Host-tested, NOT on hardware, not in an update yet.**
+  Google's image (ASUS Googlebook) carries `product/priv-app/MyAsusStub` (com.asus.chromebook.myasus), `AsusRepairGetInfoStub` and the Play Auto Install marker
+  `product/app/Preloads_v1.0_20260327_RC00` (android.autoinstalls.config.google.desktop, no code: Play installs the promoted apps after setup because it is there).
+  hook.sh `dessert_oem_app_dirs` binds an empty dir over them: `ASUS_APPS` auto (default: ASUS stubs only on DMI vendor ASUS*) | 1 | 0, `PROMO_APPS` 1 (default, Google's) | 0.
+  Both are Toolbox options (Device). New `usb/oem_apps.sh` (service dessert_oem_apps, boot_completed) uninstalls a MyASUS that Play had already updated into /data
+  (it stays as an ordinary app once its stub is hidden); apps Play installed earlier are left to the user. Test `tools/test_oem_apps.sh`; cfg option count 35 → 37.
+  *On hardware, look for:* stage0 `hook: hid /product/priv-app/MyAsusStub`, `logs/boot-N/oem-apps.txt` `com.asus.chromebook.myasus: uninstall ...: Success` once, then `not installed`.
+  Same report, still open: keyboard light (Fn key, brightness, timeout) and the webcam (report boot-1 ran kernel #94; the 26 MHz OV02C10 fix is in #96); logs not read yet.
+- 2026-12-21 **Galaxy Book4 Pro 960XGK report boot-1 (kernel #94, built 2026-12-20 before #96 and before the pinned Toolbox): read.**
+  - *Webcam:* still `ov02c10 ... external clock 26000000 is not supported`: that build predates kernel #96 (merged 19:52 UTC, the boot ran 19:47). camera.txt: Meteor Lake
+    IPU6 (8086:7d19, ipu6epmtl), one sensor OVTI02C1, CSE authenticated, Intel tunings for ov02c10 exist. A build from today's main has #96 and the Toolbox; the next step
+    needs that boot's camera.txt (does ov02c10 bind at 26 MHz, CSI port/lanes). The camera bridge still knows only the 7320's sensors.
+  - *Keyboard light:* `samsung_galaxybook` is loaded and registers `samsung-galaxybook::kbd_backlight` (max 3; Fn+F9 is cycled inside the driver by its i8042 filter);
+    no light sensor, so KBD_LIGHT=auto gives it to the laptop and Android's controls (on/off, level, timeout) do nothing. InputReader opens that LED's max_brightness
+    for the Camera Lens Cover input device (same SAM0430:00 parent); that device is not a keyboard, so Android does not drive it.
+    Why not hand it to Android: AOSP KeyboardBacklightController starts in ambient mode (`mUseAmbientController = true`, `mAmbientBacklightValue = 0`) and, with no
+    ALS, writes 0 at every user activity until a backlight up/down key is pressed in that boot; Fn+F9 is swallowed by the driver, so Android never gets such a key.
+    Open: ask the reporter whether Fn+F9 cycles the light, and which controls they used. KBD_LIGHT=android is the Toolbox choice for Android's controls.
+- 2026-12-21 **Update 202612211039 published: MyASUS hidden on other brands, `PROMO_APPS` switch (PR #129). Kernel still #96. Not on a laptop yet.** Set c4efbfb7…,
+  commit 66b105e. Against 202612210947 only `hook.sh`, `dessert.cfg.default` and the new `oem_apps.sh` differ. Delta 40 MB covers 202612201935, 202612201953 and
+  202612210947; full 845 MB. Live feed equal to the local one. (A first try with `--seq` of the dry run was refused: the dry run's folder had that seq.)
+- 2026-12-21 **Toolbox switch "Legacy boot screen" and a graphical update screen (owner's idea from a Gemini mock-up; not on hardware yet).**
+  `LEGACY_BOOT_SCREEN` in dessert.cfg (Display group, default 1 = the text console as before). 0: `early_patch.sh` hides the console
+  cursor/text (stage0 already sets printk to 1, so the kernel prints nothing there), and `sysupdate.sh` runs `installer/bin/dessert-splash`
+  (static C, `tools/bootsplash/`, glyphs/cupcake rendered with cairo + DejaVu Sans at build time) on simpledrm's `/dev/fb0` while it
+  installs, undoes or refuses an update. Tested: test_splash.sh, test_system_update.sh (7 boot-screen cases), test_cfg_editor.sh (36
+  options), test_splash_qemu.py on kernel #96 (SeaBIOS + `vga=0x344` gives the same simple-framebuffer UEFI GOP gives the laptop).
+  *Read on the laptop after turning it off and installing an update:* `boot screen: legacy text screen off` and
+  `boot screen: progress screen started` in kmsg.log, `dessert-splash: WxH, scale S` in `logs/boot-N/splash.txt`. Unknowns: a few kernel
+  lines printed before stage0 (loglevel 4, earlyprintk=efi) may still flash; a stage0 failure shell keeps the cursor hidden.
+- 2026-12-21 **Update 202612211059 published: "Legacy boot screen" switch + graphical update screen (PR #132). Kernel still #96. Not on a laptop yet.**
+  Set 6ea1132a…, commit d5272b0. Against 202612211039 only `sysupdate.sh`, `early_patch.sh`, `dessert.cfg.default` and the new
+  `installer/bin/dessert-splash` differ. Delta 3 MB covers 202612201953, 202612210947 and 202612211039; full 867 MB. Live feed equal to the local one.
 - 2026-12-21 **Dessert Game Bar laptop test (branch game-bar, Task 3 probe) passed on the 7320, NVMe boot 19, SDK 37.** Helper started as uid 2000 through KernelSU `su 2000` (context u:r:ksu:s0), app_process from the APK. Injected touches land exactly (583.2,401.0 asked and received, source touchscreen 4098), two fingers work. An accessibility service takes W from the focused app (`onKeyEvent`) and takes the mouse with `setMotionEventSources(MOUSE|MOUSE_RELATIVE)` (64-69 events, all with AXIS_RELATIVE_X, none reached the app). The pointer hides with both a `TYPE_NULL` and a transparent `PointerIcon` on a full-screen accessibility overlay that is made untouchable right after it gets the hover (CapivaOS's `setMousePointerVisible` does not exist in Google's framework). Killing the app with a finger down: the helper cancelled it (`cancelled 1 finger(s): true`) and served the restarted app. `setMouseScalingEnabled` gave no error. One "fingers up" check missed once in 6 (the last, 2 s timeout); cause unknown. Report read with Read-Dessert-Logs.ps1 (logcat.txt.01/.02).

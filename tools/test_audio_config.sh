@@ -546,6 +546,43 @@ rm -f "$SPD/dsp.ini"; r=$(dessert_speaker_dsp loud "$ROOT/usb/audio" "$SPD" "$LA
 r=$(dessert_speaker_dsp balanced "$ROOT/usb/audio" "$SPD" "HP EliteBook 840"); [ ! -e "$SPD/dsp.ini" ] && case "$r" in *"none for this laptop"*) true ;; *) false ;; esac && ok "a profile on a laptop without profiles: nothing" || bad "no profiles: $r"
 grep -q 'SPMSG=$(dessert_speaker_dsp "${SPEAKER_PROFILE:-auto}" $G/audio /tmp/dessert-audio/$AC ' "$ROOT/usb/hook.sh" && ok "hook.sh: speaker profile into the generated card dir" || bad "hook.sh: speaker profile call"
 
+# ---- mic level: volmax.sh sets "Capture Volume" to +12 dB on each codec's own scale --------------------------------------
+# The template's 39 is +12 dB on Realtek ADCs (0 dB at step 0x17, 0.75 dB steps). The Conexant CX8200 of the HP Elite x2 1012 G2 (14f12008,
+# report boot-94) has 0 dB at 0x4a in 1 dB steps, so 39 was -35 dB there ("she couldn't hear me"); its maximum is +6 dB.
+vmcard() { # vmcard NAME "amp-in caps of the ADC" [ctl ofs]: a codec file with a Speaker output and a Capture Volume on ADC 0x14
+  mkdir -p "$W/vm-$1"; cat > "$W/vm-$1/codec#0" <<EOF
+Codec: Test $1
+Address: 0
+Node 0x02 [Audio Output] wcaps 0x41d: Stereo Amp-Out
+  Control: name="Speaker Playback Volume", index=0, device=0
+    ControlAmp: chs=3, dir=Out, idx=0, ofs=0
+  Amp-Out caps: ofs=0x57, nsteps=0x57, stepsize=0x02, mute=0
+Node 0x14 [Audio Input] wcaps 0x100d1b: Stereo Amp-In R/L
+  Control: name="Capture Volume", index=0, device=0
+    ControlAmp: chs=3, dir=In, idx=0, ofs=${3:-0}
+  Control: name="Capture Switch", index=0, device=0
+    ControlAmp: chs=3, dir=In, idx=0, ofs=0
+  Amp-In caps: $2
+  Amp-In vals:  [0x4a 0x4a] [0x4a 0x4a] [0x4a 0x4a]
+EOF
+  cp "$TPL/mixer_paths.xml" "$W/vm-$1/mixer_paths.xml"; sh "$ROOT/usb/audio/volmax.sh" "$W/vm-$1" "$W/vm-$1/mixer_paths.xml" > "$W/vm-$1/msg"; }
+vmcard cx8200 "ofs=0x4a, nsteps=0x50, stepsize=0x03, mute=1"
+chk "mic level: Conexant CX8200 at its maximum +6 dB (80), not -35 dB" "$W/vm-cx8200/mixer_paths.xml" '<ctl name="Capture Volume" value="80 80" />'
+chk "mic level: logged" "$W/vm-cx8200/msg" 'mic level Capture=80 (+6 dB)'
+vmcard alc "ofs=0x17, nsteps=0x3f, stepsize=0x02, mute=1"
+chk "mic level: Realtek ADC keeps 39 (+12 dB)" "$W/vm-alc/mixer_paths.xml" '<ctl name="Capture Volume" value="39 39" />'
+vmcard fine "ofs=0x20, nsteps=0x7f, stepsize=0x01, mute=1"
+chk "mic level: 0.5 dB steps, 0 dB at 0x20: 32 + 24" "$W/vm-fine/mixer_paths.xml" '<ctl name="Capture Volume" value="56 56" />'
+vmcard ctlofs "ofs=0x4a, nsteps=0x50, stepsize=0x03, mute=1" 10
+chk "mic level: the control's own offset is taken off (80 - 10)" "$W/vm-ctlofs/mixer_paths.xml" '<ctl name="Capture Volume" value="70 70" />'
+vmcard nodb "ofs=0x00, nsteps=0x00, stepsize=0x00, mute=1"
+chk "mic level: an amp without steps leaves the template value" "$W/vm-nodb/mixer_paths.xml" '<ctl name="Capture Volume" value="39 39" />'
+cp "$W/vm-cx8200/codec#0" "$W/vm-own.codec"; mkdir -p "$W/vm-own"; cp "$W/vm-own.codec" "$W/vm-own/codec#0"
+sed 's/name="Capture Volume" value="39 39"/name="Capture Volume" value="50 50"/' "$TPL/mixer_paths.xml" > "$W/vm-own/mixer_paths.xml"
+sh "$ROOT/usb/audio/volmax.sh" "$W/vm-own" "$W/vm-own/mixer_paths.xml" > /dev/null
+chk "mic level: a value other than the template's 39 is left alone" "$W/vm-own/mixer_paths.xml" '<ctl name="Capture Volume" value="50 50" />'
+wellformed "$W/vm-cx8200/mixer_paths.xml"
+
 echo "$n checks, $fail failed"
 [ $fail = 0 ] && echo AUDIO_CONFIG_TEST_PASS
 exit $fail
