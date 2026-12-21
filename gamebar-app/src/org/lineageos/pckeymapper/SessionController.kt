@@ -13,7 +13,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import org.dessert86.gamebar.BarSettingsStore
+import org.dessert86.gamebar.bar.BarController
+import org.dessert86.gamebar.core.FrontApp
+import org.dessert86.gamebar.core.isMappingAllowed
 import org.dessert86.gamebar.helper.HelperClient
+import org.dessert86.gamebar.helper.HelperState
 import org.lineageos.pckeymapper.core.Hotkey
 import org.lineageos.pckeymapper.core.KeyCodes
 import org.lineageos.pckeymapper.core.KeyMapEngine
@@ -29,13 +34,23 @@ import org.lineageos.pckeymapper.core.WindowSize
  */
 class SessionController(private val service: KeyMapperService) {
     private val port = HelperClient.get(service)
+    private val barSettings = BarSettingsStore.get(service)
+    private val bar = BarController(
+        service, barSettings, port,
+        object : BarController.KeysActions {
+            override fun toggleKeys() = toggleKeysFromBar()
+            override fun openEditor() = openEditorFromBar()
+        },
+    ) { askAndRefresh() }
+    private var lastWindow: GameWindow? = null
+    private var lastFront: FrontApp? = null
     private val store = KeyMapperStore.get(service)
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val tracker = GameWindowTracker(port)
     private val windowStack = WindowStack(service)
     private val injector = TouchInjector(port)
-    private val pointer = PointerControl(port)
+    private val pointer = PointerControl(port, PointerHider(service) { syncInput() })
     private val hint = HintOverlay(service)
     private val labels = BindingLabels(service)
     private val labelsOverlay = LabelsOverlay(service, labels)
@@ -103,7 +118,7 @@ class SessionController(private val service: KeyMapperService) {
         releaseInput()
         port.addListener(helperListener)
         scope.launch {
-            combine(store.profiles, store.settings) { _, _ -> Unit }.collect { refresh() }
+            combine(store.profiles, store.settings, barSettings.settings) { _, _, _ -> Unit }.collect { refresh() }
         }
         askAndRefresh()
     }
@@ -111,6 +126,7 @@ class SessionController(private val service: KeyMapperService) {
     fun stop() {
         isStopped = true
         port.removeListener(helperListener)
+        bar.stop()
         handler.removeCallbacksAndMessages(null)
         closeEditorWindow()
         stopGame()
@@ -146,17 +162,21 @@ class SessionController(private val service: KeyMapperService) {
     /** Asks the helper which window has the focus, then brings everything in line with the answer. */
     private fun askAndRefresh() = port.refreshFocus { if (!isStopped) refresh() }
 
-    private fun isPollNeeded() = game != null || editor != null || pendingEditor != null ||
+    private fun isPollNeeded() = game != null || editor != null || pendingEditor != null || barSettings.settings.value.isOn ||
         store.profiles.value.values.any { it.isEnabled }
 
     private fun refresh() {
         windowStack.invalidate()
-        val window = tracker.findFocused()
+        val window = tracker.findFocused() ?: bar.fallbackWindow()
+        val front = bar.frontOf(window)
+        lastWindow = window
+        lastFront = front
         openPendingEditor(window)
         syncEditor(window)
-        syncGame(window)
+        syncGame(window, front)
         syncInput()
         syncLabels()
+        syncBar()
         handler.removeCallbacks(pollRunnable)
         if (isPollNeeded()) handler.postDelayed(pollRunnable, POLL_MS)
     }
@@ -176,8 +196,10 @@ class SessionController(private val service: KeyMapperService) {
         open.updateWindow(window)
     }
 
-    private fun syncGame(window: GameWindow?) {
-        val profile = window?.let { store.findProfile(it.packageName) }?.takeIf { it.isEnabled }
+    /** Keys become touches only with the helper there, for a game the bar is meant for, with its profile on. */
+    private fun syncGame(window: GameWindow?, front: FrontApp?) {
+        val isAllowed = port.state.value == HelperState.CONNECTED && isMappingAllowed(front, barSettings.settings.value)
+        val profile = window?.let { store.findProfile(it.packageName) }?.takeIf { it.isEnabled && isAllowed }
         if (window == null || profile == null || editor != null) return stopGame()
         val current = game
         val isSameGame = current != null && current.window.packageName == window.packageName && current.profile == profile
@@ -209,6 +231,31 @@ class SessionController(private val service: KeyMapperService) {
         syncInput()
         syncLabels()
         updateHint()
+        syncBar()
+    }
+
+    /** The bar's keys button: pauses or resumes the mapping, or turns the game's profile back on. */
+    private fun toggleKeysFromBar() {
+        if (game != null) return togglePause()
+        val profile = lastWindow?.let { store.findProfile(it.packageName) } ?: return
+        store.saveProfile(profile.copy(isEnabled = !profile.isEnabled))
+    }
+
+    private fun openEditorFromBar() {
+        val window = lastWindow ?: return
+        if (editor == null) openEditor(window)
+    }
+
+    private fun syncBar() {
+        val window = lastWindow
+        val mapping = BarController.Mapping(
+            hasProfile = window?.let { store.findProfile(it.packageName) } != null,
+            isRunning = game != null,
+            isPaused = game?.isPaused == true,
+            isAiming = pointer.isCaptured,
+            isEditorOpen = editor != null,
+        )
+        bar.update(window, lastFront, mapping)
     }
 
     private fun toggleEditor(window: GameWindow) {
@@ -222,6 +269,7 @@ class SessionController(private val service: KeyMapperService) {
         editorPackage = window.packageName
         editor = EditorOverlay(service, window, profile, labels, ::saveFromEditor, ::closeEditor).also { it.show() }
         syncInput()
+        syncBar()
     }
 
     private fun saveFromEditor(profile: Profile) {
@@ -239,6 +287,7 @@ class SessionController(private val service: KeyMapperService) {
         editor = null
         editorPackage = null
         syncInput()
+        syncBar()
     }
 
     private fun findLabel(packageName: String): String = runCatching {
@@ -266,6 +315,7 @@ class SessionController(private val service: KeyMapperService) {
         if (wantsCapture == pointer.isCaptured) return
         if (wantsCapture) startCapture(current) else pointer.restore()
         updateHint()
+        syncBar()
     }
 
     private fun startCapture(current: ActiveGame?) {
@@ -297,7 +347,7 @@ class SessionController(private val service: KeyMapperService) {
      * editor waits for one).
      */
     private fun syncMouseConsumed() {
-        val aim = if (pointer.isCaptured) InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_MOUSE_RELATIVE else 0
+        val aim = if (pointer.isReady) InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_MOUSE_RELATIVE else 0
         val mouse = if (isTouchingWithMouse() || isFollowingPointer()) InputDevice.SOURCE_MOUSE else 0
         val pad = if (isReadingPadAxes()) InputDevice.SOURCE_JOYSTICK else 0
         applyMotionSources(aim or mouse or pad)

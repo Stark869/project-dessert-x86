@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bar_screenshot">Screenshot</string>
+    <string name="bar_keys_on">Game keys on. Click to pause</string>
+    <string name="bar_keys_off">Game keys off. Click to turn on</string>
+    <string name="bar_edit">Edit game keys</string>
+    <string name="bar_fold">Fold the bar</string>
+    <string name="bar_unfold">Unfold the bar</string>
+    <string name="bar_move">Drag to move the bar</string>
+    <string name="bar_needs_helper">Game keys need the Dessert helper, which starts with Project Dessert x86.</string>
+</resources>

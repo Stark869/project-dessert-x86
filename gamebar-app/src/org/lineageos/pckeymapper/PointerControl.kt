@@ -8,10 +8,13 @@ import org.dessert86.gamebar.helper.PrivilegedPort
  * [restore] runs whenever the aim ends, and [reset] puts the display back when the service starts or stops,
  * whatever this object remembers.
  */
-class PointerControl(private val port: PrivilegedPort) {
+class PointerControl(private val port: PrivilegedPort, private val hider: PointerHider? = null) {
     private var capturedDisplay: Int? = null
 
     val isCaptured: Boolean get() = capturedDisplay != null
+
+    /** Captured, and the pointer already hidden: the service may take the mouse now. */
+    val isReady: Boolean get() = isCaptured && (hider?.isReady ?: true)
 
     /** Asking again for the same display changes nothing. */
     fun capture(displayId: Int) {
@@ -33,5 +36,8 @@ class PointerControl(private val port: PrivilegedPort) {
         apply(displayId, isCaptured = false)
     }
 
-    private fun apply(displayId: Int, isCaptured: Boolean) = port.setMouseScaling(!isCaptured, displayId)
+    private fun apply(displayId: Int, isCaptured: Boolean) {
+        port.setMouseScaling(!isCaptured, displayId)
+        if (isCaptured) hider?.hide() else hider?.show()
+    }
 }
