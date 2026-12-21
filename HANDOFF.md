@@ -2773,3 +2773,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *On the tablet, look for:* stage0 `hwdetect: dessert-torch loaded`, kmsg `dessert-torch: white:torch on this PMIC's WLED`; after the tile:
     `dessert-torch: on, level 6 (195.0 mA), LED1, WLEDSTAT 0x01` (0x21 = LED fault: try `led=0` or `led=2`). Ask whether the LED lights and whether it
     stays on past 13 s.
+- 2026-12-21 **Update 202612211137 published: HP Elite x2 1012 G2 flashlight (PR #134) + Dessert Toolbox 2.1 with a Flashlight tile (PR #135). Kernel still #96. Not on a laptop yet.**
+  Set 6431744a…, commit 6359573. Against 202612211059 only `dessert86-updater.apk` (Toolbox 2.1, dessert-toolbox-r2), `hook.sh`, `hwdetect.sh`
+  and `kmod/kmod.kernel` differ, plus the new `kmod/dessert-torch.ko`. Delta 3.5 MB covers 202612210947, 202612211039 and 202612211059; full 867 MB.
+  Live feed equal to the local one. (The no-upload run before it left build/releases/202612211135, never published.)
