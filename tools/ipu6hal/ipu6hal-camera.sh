@@ -30,8 +30,12 @@ SELF=$(dirname "$0")
 R=/data/local/tmp/ipu6root
 SENSOR=ov5675 ROT=0 IDLE=0 OUT=
 
+# Intel's config folder in the root: ipu6 (Tiger Lake, the 7320 pack's Windows tuning) unless the launcher names the platform
+# (IPU6HAL_PLATFORM=ipu6ep|ipu6epmtl from installer/bin/ipu6-intel-camera.sh, with Intel's public pack).
+CFGDIR=${IPU6HAL_PLATFORM:-ipu6}
+case "$CFGDIR" in ipu6|ipu6ep|ipu6epmtl) ;; *) echo "ipu6hal: unknown platform $CFGDIR; using ipu6"; CFGDIR=ipu6 ;; esac
 feeder() {
-    LD_LIBRARY_PATH=/usr/lib/ipu6 CAMERA_CFG_PATH=/etc/camera/ipu6/ chroot "$R" /usr/bin/ipu6hal_feeder "$@"
+    LD_LIBRARY_PATH=/usr/lib/ipu6 CAMERA_CFG_PATH=/etc/camera/$CFGDIR/ chroot "$R" /usr/bin/ipu6hal_feeder "$@"
 }
 
 ready() { grep -q " $R/proc " /proc/mounts; }
@@ -147,13 +151,16 @@ done
 case "$SENSOR" in
     ov5675) W=1920 H=1080 OPTS="--preview 1920x1080,1920x1440 --active 2592x1944" STILL=2560x1920:video ;;
     ov8856) W=1920 H=1440 OPTS="--af continuous --preview 1920x1440 --active 3280x2464" STILL=3264x2448+448x336:pipe ;;
+    # Galaxy Book4 Pro and other Alder/Raptor/Meteor Lake laptops (Intel's public pack): 2 MP fixed focus, 1928x1092 raw;
+    # Intel's ov02c10-uf config has one 1920x1080 NV12 output and no still pipe (stills are scaled from the preview).
+    ov02c10) W=1920 H=1080 OPTS="--preview 1920x1080 --active 1928x1092" STILL= ;;
     *) echo "ipu6hal: unknown sensor $SENSOR"; exit 1 ;;
 esac
 [ -n "$OUT" ] || { echo "ipu6hal: needs an output channel:<id> (CAMERA_LIBCAMERA)"; exit 1; }
 # dessert.cfg CAMERA_INTEL_ENHANCE_FRONT / _REAR="CONTRAST,SATURATION" (each -128..127, 0 = the
 # tuning's own): the ISP's manual contrast and saturation. Empty: Intel's tuning as it is.
 CFG=${DESSERT_CFG:-/postinstall/dessert/dessert.cfg}
-case "$SENSOR" in ov5675) KEY=CAMERA_INTEL_ENHANCE_FRONT ;; *) KEY=CAMERA_INTEL_ENHANCE_REAR ;; esac
+case "$SENSOR" in ov5675|ov02c10) KEY=CAMERA_INTEL_ENHANCE_FRONT ;; *) KEY=CAMERA_INTEL_ENHANCE_REAR ;; esac
 ENH=$(sed -n "s/^$KEY=//p" "$CFG" 2>/dev/null | tail -n 1 | tr -d '\r"')
 case "$ENH" in
     '') ;;
@@ -165,7 +172,7 @@ esac
 # --lowlight): none at ISO_LO and below, EXTRA at ISO_HI and above. Intel's tuning fades colour as the gain rises;
 # the front, which gets far less light, looked washed out indoors at night (ISO 688, chroma 3.2 vs 8.5-9 in
 # daylight; HANDOFF 2026-12-01). Default: front 150,800,50, rear none. 0 or off: none.
-case "$SENSOR" in ov5675) LKEY=CAMERA_INTEL_LOWLIGHT_FRONT LDEF=150,800,50 ;; *) LKEY=CAMERA_INTEL_LOWLIGHT_REAR LDEF= ;; esac
+case "$SENSOR" in ov5675) LKEY=CAMERA_INTEL_LOWLIGHT_FRONT LDEF=150,800,50 ;; ov02c10) LKEY=CAMERA_INTEL_LOWLIGHT_FRONT LDEF= ;; *) LKEY=CAMERA_INTEL_LOWLIGHT_REAR LDEF= ;; esac
 LL=$(sed -n "s/^$LKEY=//p" "$CFG" 2>/dev/null | tail -n 1 | tr -d '\r"')
 case "$LL" in
     '') LL=$LDEF ;;
@@ -176,7 +183,7 @@ esac
 [ -n "$LL" ] && OPTS="$OPTS --lowlight $LL"
 case "$(sed -n 's/^CAMERA_INTEL_STILL=//p' "$CFG" 2>/dev/null | tail -n 1 | tr -d '\r"')" in
     0|off|no) echo "ipu6hal: CAMERA_INTEL_STILL=0: no still output" ;;
-    *) OPTS="$OPTS --still $STILL" ;;
+    *) [ -n "$STILL" ] && OPTS="$OPTS --still $STILL" ;;
 esac
 # CAMERA_REAR_ROTATION=180 (the launcher's --rotate): the feeder turns the picture in its copy.
 case "$ROT" in
@@ -187,6 +194,6 @@ esac
 # closes the camera this many seconds after the client leaves.
 case "$IDLE" in ''|0|*[!0-9]*) IDLE=3 ;; esac
 prepare || exit 1
-echo "ipu6hal: $SENSOR ${W}x${H} on channel $OUT (idle stop $IDLE s)"
-LD_LIBRARY_PATH=/usr/lib/ipu6 CAMERA_CFG_PATH=/etc/camera/ipu6/ \
+echo "ipu6hal: $SENSOR ${W}x${H} on channel $OUT (idle stop $IDLE s, Intel config $CFGDIR)"
+LD_LIBRARY_PATH=/usr/lib/ipu6 CAMERA_CFG_PATH=/etc/camera/$CFGDIR/ \
     exec chroot "$R" /usr/bin/ipu6hal_feeder --idle-stop "$IDLE" $OPTS "$SENSOR" "$W" "$H" "$OUT"

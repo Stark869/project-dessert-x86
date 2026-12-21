@@ -1797,6 +1797,13 @@ fi
     AUTOROTATESTART="start dessert_autorotate"
   fi
   case "$CAMSTART$AUTOROTATESTART" in *start*) TABLETDIAGSTART="start dessert_tabletdiag" ;; esac
+  # MIPI cameras through Intel's public IPU6 pack (installer/bin/ipu6-intel-camera.sh; first: Galaxy Book4 Pro OV02C10): queued
+  # when the pack is on the stick; the script itself checks the platform, the sensor and CAMERA_INTEL_PUBLIC, and skips the 7320.
+  if [ -s "$G/ipu6pub/root.tgz" ] && [ -f "$G/installer/bin/ipu6-intel-camera.sh" ] && [ "${CAMERA_INTEL_PUBLIC:-auto}" != 0 ]; then
+    INTELCAMSTART="start dessert_intelcam"
+  else
+    INTELCAMSTART="# dessert: no Intel public camera pack (ipu6pub/) or CAMERA_INTEL_PUBLIC=0"
+  fi
   # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
   # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
   DESSERT_IPTS_IDC_START=
@@ -2213,6 +2220,7 @@ $DESSERT_APPS_START
 $DESSERT_PHONEHUB_START
 $DESSERT_SENSOR_TRIAL_START
     start dessert_cameradiag
+    $INTELCAMSTART
 $DESSERT_CAMERA_CAPTURE_START
 $DESSERT_CAMDEBUG_START
     start dessert_devname
@@ -2376,6 +2384,14 @@ service dessert_surface_laptop1_touch_idc /system/bin/sh -c "mkdir -p /data/syst
 
 # Surface Laptop 7 IPU7 webcam bridge daemon
 service dessert_camera /system/bin/sh /postinstall/dessert/surface/surface-camera.sh $N
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Intel IPU6 MIPI cameras through Intel's public pack, every IPU6 laptop but the 7320 (installer/bin/ipu6-intel-camera.sh)
+service dessert_intelcam /system/bin/sh /postinstall/dessert/installer/bin/ipu6-intel-camera.sh $N
     user root
     group root
     seclabel u:r:shell:s0

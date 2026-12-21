@@ -180,6 +180,11 @@ KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0b
 # and these pins (tools/publish_system_update.sh warns when the app it publishes is not the pinned one).
 REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r2
 TOOLBOX_APK=dessert-toolbox-2.1-r2.apk;                         TOOLBOX_SHA=b88d3bb8cbcf5b1cf7daead3f5f279dd23841f6ff8a8a95444cb87ae714b9d7e
+# Intel's public IPU6 camera pack (tools/ipu6hal/build_public_pack.sh: Intel's HAL, libraries and tuning from Intel's public repositories,
+# redistributable): usb/ipu6pub/ gets its root.tgz and licences, for MIPI cameras on IPU6 laptops other than the 7320
+# (installer/bin/ipu6-intel-camera.sh). Optional: without it those cameras stay off.
+REL_CAMPACK=https://github.com/Stark869/project-dessert-x86/releases/download/camera-pack-7ccab62-30e8766
+CAMPACK=dessert-ipu6-camera-pack-7ccab62-30e8766.tar;           CAMPACK_SHA=25167d73927f877bfa871663fd7f6021f092df9aec5332552ea333a59d4fc97a
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
@@ -254,6 +259,7 @@ have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
+[ -s usb/ipu6pub/root.tgz ] || NEED="$NEED\n  - $CAMPACK (Intel's public IPU6 camera pack, 30 MB, from this project's GitHub release)"
 [ -s usb/dessert86-updater.apk ] || NEED="$NEED\n  - $TOOLBOX_APK (the Dessert Toolbox app, 0.4 MB, from this project's GitHub release)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
   printf 'This will download:%b\n' "$NEED"
@@ -335,6 +341,12 @@ if [ ! -s usb/dessert86-updater.apk ]; then
   fetch "$REL_TOOLBOX/$TOOLBOX_APK" usb/dessert86-updater.apk "$TOOLBOX_SHA"
 elif [ "$(sha usb/dessert86-updater.apk)" = "$TOOLBOX_SHA" ]; then say "    Dessert Toolbox app: present"
 else say "    Dessert Toolbox app: present (a local build, not the pinned $TOOLBOX_APK)"; fi
+if [ ! -s usb/ipu6pub/root.tgz ]; then
+  if ( fetch "$REL_CAMPACK/$CAMPACK" "build/dl/$CAMPACK" "$CAMPACK_SHA" ) && mkdir -p usb/ipu6pub &&
+     tar -xf "build/dl/$CAMPACK" -C usb/ipu6pub root.tgz README.txt LICENSE.ipu6-camera-bins LICENSE.ipu6-camera-hal; then
+    say "    Intel public camera pack: unpacked to usb/ipu6pub"
+  else rm -rf usb/ipu6pub; printf '\nWARNING: no Intel public camera pack in this image; MIPI cameras on IPU6 laptops other than the 7320 stay off.\n'; fi
+else say "    Intel public camera pack: present"; fi
 if [ ! -f usb/firmware/intel/ipu/ipu6_fw.bin ]; then
   fetch "$CAM_FW_URL" usb/firmware/intel/ipu/ipu6_fw.bin "$CAM_FW_SHA"
 else say "    IPU6 camera firmware: present"; fi

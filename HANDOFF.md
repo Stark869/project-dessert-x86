@@ -2791,3 +2791,21 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     kmsg has no i915 error while it ran; the report has no logcat (DEBUG_LOGS=0). Suspect the buffer hand-off (modifier/CCS between Mesa on i915 and Google's
     import path, written for xe). Asked the reporter for `INTEL_DEBUG=noccs <app>` (and `INTEL_DEBUG=notiling`) results and a DEBUG_LOGS=1 report.
   - MyASUS: oem-apps.txt `not installed` (hidden from the first boot); the Toolbox is installed.
+- 2026-12-21 **Webcam on IPU6 laptops other than the 7320 through Intel's public pack (first: Galaxy Book4 Pro 960XGK, OV02C10 front on CSI port 4,
+  Meteor Lake). Host-tested only, NOT on hardware, not in an update yet.**
+  - *New* `usb/installer/bin/ipu6-intel-camera.sh` (service `dessert_intelcam`, boot_completed, queued by hook.sh when `ipu6pub/root.tgz` is on the stick):
+    skips the 7320/Surface and `CAMERA_INTEL_PUBLIC=0`; takes hwdetect.sh's `dessert_ipu6_platform` / `dessert_camera_sensors` (the camera.txt code) and
+    starts the first bound sensor with Intel tuning that `ipu6hal-camera.sh` has sizes for (only ov02c10 so far) on channel camera0 (front) or camera1
+    (rear), with `IPU6HAL_PLATFORM` = Intel's config folder; after the feeder's `bridge active:` it bind-mounts our `dessert_ipu6.so` into Google's libcamera
+    pipeline folder and restarts `vendor.camera-provider-2-7-legacy-wrapper` (removed again on a crash loop); up to 5 feeder starts. Logs
+    `camera-intel.txt`, `camera-intel-feeder.txt`.
+  - `ipu6hal-camera.sh` (both copies): `ov02c10` = 1920x1080 NV12 preview, active 1928x1092, no still pipe (Intel's ov02c10-uf has one output);
+    config folder `/etc/camera/$IPU6HAL_PLATFORM/` (default ipu6, the 7320 is unchanged); `--still` only when a still size exists.
+  - *Pack delivery:* release `camera-pack-7ccab62-30e8766` (public, made 2026-12-15) pinned in build.sh (`REL_CAMPACK`, `CAMPACK`, `CAMPACK_SHA`, read
+    by build_windows.py too); both unpack root.tgz + README + licences to `usb/ipu6pub/` (gitignored; optional, a warning without it).
+    install.sh carries `ipu6pub/`, so update sets include it when the publisher's tree has it (build/dessert-tree/dessert/ipu6pub, hard links, staged).
+  - Plugin: publishes the camera only when its channel listens (no change needed), but its model string still says "OV5678 (Dessert IPU6)".
+  - Tests: `tools/test_ipu6_intel_camera.sh` (fake 960XGK sysfs), ipu6hal_shipped, camera_sensor_detect, ipu6_camera_bridge, ipu6_public_pack,
+    build_lists, build_windows (with docker shims for fsck.fat/mcopy/mdir), cfg_editor (39 options: main gained one meanwhile).
+  - *On hardware, look for:* camera-intel.txt `starting ov02c10 on channel camera0 with Intel config ipu6epmtl`, `bridge active:`,
+    `libcamera plugin added`; then a picture in the Camera app. Risks: PSYS on Meteor Lake untried, Intel's module tuning chosen without EEPROM (first of three).
