@@ -2813,3 +2813,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Commit 59c711e. Against 202612211137: hook.sh, dessert.cfg.default, installer/ipu6hal/ipu6hal-camera.sh, the new installer/bin/ipu6-intel-camera.sh and
   ipu6pub/ (root.tgz 0950488c…, README, two licences; staged as hard links in build/dessert-tree/dessert/ipu6pub). Delta 31 MB covers 202612211039,
   202612211059 (the reporter's set) and 202612211137; full 820 MB. Live feed equal to the local one.
+- 2026-12-21 **HP Elite x2 1012 G2 flashlight, report dessert86-60821991 (boot-111, set 202612211248, Jayhits DM): driver fine, tile never ran. Fixed, host-tested, NOT published.**
+  kmsg: `dessert-torch: white:torch on this PMIC's WLED, up to 195.0 mA, WLEDSTAT 0x00` and `hwdetect: dessert-torch loaded`; Toolbox 2.1 (b88d3bb8…) installed.
+  But no `dessert-torch: on` line and no audit line of the app touching white:torch: the TileService never ran. Component state is per user; the app's
+  BootReceiver ran on the BOOT_CHECK broadcast for user 0 only, while the desktop is user 10, and nothing put the tile in Quick Settings. Jayhits tried
+  a Play flashlight app ("Light": "No flashlight found"), which uses Android's camera torch and can never see this LED.
+  Now `usb/rotation_tile.sh` (service dessert_rotation_tile, root, boot_completed) also does: where `/sys/class/leds/white:torch` exists, `pm enable --user U
+  org.dessert86.updater/.FlashlightTile` for every user on every start, and puts `custom(org.dessert86.updater/.FlashlightTile)` first in each user's
+  `sysui_qs_tiles` once (mark /data/local/tmp/.dessert_torch_tile). The rotation part is unchanged but no longer stops the script on tablets; ROTATION_TILE
+  is passed as its 2nd argument. Test: tools/test_rotation_tile.sh (7 new checks). *On the tablet, look for:* rotation-tile.txt `user 10: Flashlight tile
+  enabled` / `added`, then after a tap kmsg `dessert-torch: on, level 6 ...`.

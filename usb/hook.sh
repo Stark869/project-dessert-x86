@@ -2443,8 +2443,9 @@ service dessert_wifi_resume /system/bin/sh /postinstall/dessert/wifi_resume.sh /
     oneshot
     disabled
 
-# No accelerometer: take the Auto-rotate tile out of Quick Settings, once per user (usb/rotation_tile.sh). ROTATION_TILE=1 keeps it.
-service dessert_rotation_tile /system/bin/sh -c "[ '$ROTATION_TILE' = 1 ] && exit 0; sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt"
+# Quick Settings fixes (usb/rotation_tile.sh): no accelerometer = the Auto-rotate tile out, once per user (ROTATION_TILE=1 keeps it);
+# the flashlight LED white:torch = the Dessert Toolbox's Flashlight tile enabled for every user and added once.
+service dessert_rotation_tile /system/bin/sh -c "sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt '$ROTATION_TILE'"
     user root
     group root
     seclabel u:r:shell:s0
