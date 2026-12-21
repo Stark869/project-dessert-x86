@@ -7,6 +7,7 @@
 #   dessert_pstore_release      EFI pstore records deleted once copied
 #   dessert_suspend_watchdog    the kernel's suspend/resume watchdog switched on (SUSPEND_WATCHDOG)
 #   dessert_cad_off             Ctrl+Alt+Del no longer resets the machine at once (CAD_REBOOT)
+#   dessert_max_map_count       vm.max_map_count raised for heavy games, never lowered
 # plus the check_tpm_clear wiring. Each function is pulled out of hook.sh, so what is tested is what boots.
 #   sh tools/test_firmware_lockdown.sh        Prints FIRMWARE_LOCKDOWN_TEST_PASS.
 set -u
@@ -135,6 +136,15 @@ C=$T/ctrl-alt-del; echo 1 > "$C"
 grep -q 'dessert_cad_off /proc/sys/kernel/ctrl-alt-del "${CAD_REBOOT:-0}"' "$HOOK" && ok "ctrl-alt-del: hook.sh calls it on the real sysctl" || bad "ctrl-alt-del call missing"
 grep -q 'dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}"' "$HOOK" \
   && ok "hook.sh calls it on pm.dpm_watchdog_enabled" || bad "hook.sh call changed"
+
+# ---------------------------------------------------------------- max map count
+block "max map count" "end max map count"
+M=$T/max_map_count; echo 65530 > "$M"
+[ "$(dessert_max_map_count "$M" 1048576)" = 1048576 ] && ok "max_map_count: raised to 1048576" || bad "max_map_count not raised: $(cat "$M")"
+echo 2097152 > "$M"
+[ "$(dessert_max_map_count "$M" 1048576)" = 2097152 ] && ok "max_map_count: a higher value is kept" || bad "max_map_count lowered"
+[ "$(dessert_max_map_count "$T/nope" 1048576)" = missing ] && ok "max_map_count: no sysctl file -> 'missing'" || bad "max_map_count missing file"
+grep -q 'dessert_max_map_count /proc/sys/vm/max_map_count 1048576' "$HOOK" && ok "max_map_count: hook.sh calls it on the real sysctl" || bad "max_map_count call missing"
 
 # ---------------------------------------------------------------- check_tpm_clear
 grep -q '^  rm -f /tmp/sysinit/check_tpm_clear.rc' "$HOOK" && ok "check_tpm_clear.rc removed from the system init copy" || bad "check_tpm_clear still starts"

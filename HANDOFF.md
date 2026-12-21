@@ -2895,3 +2895,17 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   full 875 MB; live feed = build/releases/202612211847 feed. Changed vs 1753: EFI/BOOTX64.EFI (-> 4cf88c72…), kmod.kernel, intel-ipu6-psys.ko.kernel and the
   module tree's dessert-build-id (the .ko files are byte-identical). QEMU boot: PASS in 111 s, kmsg shows the key loaded and no X.509 error. The
   kernel-99 session (CapivaOS 0009-0013) rebases on this and takes #101+ / r18+.
+- 2026-12-21 **Kernel #102 = #100 + CapivaOS card reader, ES8336 and AMD sensor hub fixes; vm.max_map_count 1048576 in hook.sh. QEMU-tested, NOT on hardware.**
+  From CapivaOS lineage-next 94deb3af (docs: their changelogs 20261220-1618 and 20261221-0838), as `kernel/capiva` 0009-0013 (theirs 0068, 0070, 0072,
+  0073, 0077): Realtek PCIe card reader no longer aborts suspend ("PM: active wakeup source: mmc0", linux-next 2c9cc657e182); sof_es8336 (Jasper/Gemini
+  Lake) comes up without the iDisp codec, releases its headphone GPIO, GPIO table terminator (linux-next 74232ebbee5a); amd_sfh SFH 1.1 accelerometer
+  divided by 10, not 100 (it read ~0.1 g at rest, so Android dropped every sample; confirmed by CapivaOS on a Legion Go only). Their 0071 (card name freed
+  with the machine device) is not needed: 6.18 keeps `topology_shortname` as an array in the card. hook.sh `dessert_max_map_count` raises, never lowers,
+  vm.max_map_count (CapivaOS 2a18c47: games abort with "internal map failure" at 65530); tested in tools/test_firmware_lockdown.sh.
+  - Built in `dessert-ksrc97` (has 0009-0013 and upstream_fixes item 4). #101 was the first link. BOOTX64.EFI sha256 df091c8b…, signed. 635 modules, same
+    list as #98. Modules release `modules-k102` (r18, sha256 77feeb6d…) pinned in build.sh.
+  - QEMU: ISA, KernelSU, microcode, lid guard, volume keys PASS; `tools/qemu_boot_test.py` QEMU_BOOT_TEST_PASS, boot_completed in 110 s, no X.509 error,
+    stage0 `hook: vm.max_map_count: 1048576` (not checked whether Android's init keeps it later).
+  - *Check on hardware:* a laptop with an RTS5xxx reader suspends without `active wakeup source: mmc0`; a Ryzen 2-in-1 with SFH 1.1 rotates
+    (accelerometer ~9.8 m/s² at rest); an ES8336 laptop has sound; `cat /proc/sys/vm/max_map_count` = 1048576.
+  - The isa_emu_test QEMU scripts ran through a `qemu-system-x86_64` wrapper (docker run dessert-qemu with --device /dev/kvm and a `docker kill` watcher).

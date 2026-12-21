@@ -3691,6 +3691,19 @@ dessert_cad_off() {
 }
 # --- end ctrl-alt-del ---
 log "hook: Ctrl+Alt+Del instant reboot: $(dessert_cad_off /proc/sys/kernel/ctrl-alt-del "${CAD_REBOOT:-0}") (0 = off)"
+# --- max map count (tested by tools/test_firmware_lockdown.sh) ---
+# Heavy games (Mesa + Scudo) abort with "internal map failure" at the kernel's default of 65530 memory maps (CapivaOS 2a18c47,
+# their #465). Fedora and SteamOS use 1048576; it only matters to a process that needs that many maps. Only ever raised, never
+# lowered. $1 = the sysctl file, $2 = the wanted value. Prints the value afterwards, or "missing".
+dessert_max_map_count() {
+  [ -e "$1" ] || { echo missing; return 0; }
+  _mm=$(cat "$1" 2>/dev/null)
+  case "$_mm" in ''|*[!0-9]*) _mm=0;; esac
+  [ "$_mm" -lt "$2" ] && echo "$2" > "$1" 2>/dev/null
+  cat "$1" 2>/dev/null
+}
+# --- end max map count ---
+log "hook: vm.max_map_count: $(dessert_max_map_count /proc/sys/vm/max_map_count 1048576)"
 # --- firmware lockdown (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: Googlebooks update their own firmware from Android without asking. fwupd starts at every boot ("on boot": the fwupd-binder
 # daemon plus fwupd_blocking_update) with the public LVFS remote enabled and ApprovalRequired=false: on a PC it can match and flash
