@@ -1377,8 +1377,11 @@ dessert_tablet_mode_config() {
     log "hook: tablet mode helper missing ($G/tablet_mode.sh)"
     return 0
   fi
-  case "${TABLET_KEYBOARD:-ime}" in
-    ime|unbind|0) _tm_kbd=${TABLET_KEYBOARD:-ime} ;;
+  # Chromebooks (DMI sys_vendor Google): the folded-back keyboard is the EC's i8042 one, still typing; ime-inhibit also mutes it.
+  _tm_kdef=ime
+  [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = Google ] && _tm_kdef=ime-inhibit
+  case "${TABLET_KEYBOARD:-$_tm_kdef}" in
+    ime|ime-inhibit|unbind|0) _tm_kbd=${TABLET_KEYBOARD:-$_tm_kdef} ;;
     *) log "hook: TABLET_KEYBOARD=$TABLET_KEYBOARD unknown, using ime"; _tm_kbd=ime ;;
   esac
   # Default: detach the PS/2 touchpad only on a machine that is a convertible by DMI (or the Latitude). A plain notebook found
@@ -1965,6 +1968,23 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
     # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
     FPBIN=dessert_fp
     case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; esac
+    # ChromeOS fingerprint MCU (Chromebooks: cros_ec_spi + cros_ec_dev give /dev/cros_fp, kernel #98): Google's crosfp HAL needs
+    # a Googlebook's Trusty FingerGuard TA and finds no sensor, so dessert_fp_cros (fingerprint/crosfp.h, from the HP Dragonfly
+    # Chromebook fork) takes IFingerprint/default. Run-time MCU commands only, no firmware update. A USB sensor wins;
+    # FINGERPRINT_CROSFP=0 leaves Google's HAL in place.
+    DESSERT_FP_DEVPERM=
+    if [ -z "$FPDEV" ] && [ "${FINGERPRINT_CROSFP:-1}" != 0 ] &&
+       { [ -c /dev/cros_fp ] || [ -e "${DESSERT_CROS_FP_SYS:-/sys/class/chromeos/cros_fp}" ]; }; then
+      if [ -x "$G/dessert_fp_cros" ]; then
+        FPBIN=dessert_fp_cros; FPDEV="ChromeOS FPMCU /dev/cros_fp"
+        # no ueventd rule for it in this image (Google's FPMCU is on USB): root 0600 otherwise
+        DESSERT_FP_DEVPERM="
+    chown system system /dev/cros_fp
+    chmod 0660 /dev/cros_fp"
+      else
+        log "hook: fingerprint: /dev/cros_fp present but dessert_fp_cros missing; CrosFP left as-is"
+      fi
+    fi
     if [ -x "$G/$FPBIN" ]; then
       if [ -n "$FPDEV" ]; then
         # --no-dessert-install lets a live boot delete old-style (DSRT-<id>-...) sensor templates of earlier
@@ -1994,7 +2014,8 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
             fi
             ;;
         esac
-        FPRC="# Experimental match-on-chip fingerprint HAL for the exact USB sensor $FPDEV.
+        DESSERT_FP_WHAT="the exact USB sensor $FPDEV"; [ -n "$DESSERT_FP_DEVPERM" ] && DESSERT_FP_WHAT="the $FPDEV"
+        FPRC="# Experimental match-on-chip fingerprint HAL for $DESSERT_FP_WHAT.
 service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG
     class hal
     user system
@@ -2003,7 +2024,7 @@ service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG
     interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default
     disabled
     oneshot
-on post-fs-data
+on post-fs-data$DESSERT_FP_DEVPERM
     mkdir /data/vendor/crosfp 0770 system system
     mkdir /data/vendor/crosfp/dessert_fp 0770 system system
     start dessert_fp"

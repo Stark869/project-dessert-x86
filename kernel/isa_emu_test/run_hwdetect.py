@@ -5,7 +5,8 @@ import pathlib, subprocess, sys, tempfile
 repo = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(repo / 'lapis/qemu'))
 from cpio_tree import pack
-module_root = repo / 'usb/modules/lib/modules/6.18.21-dessert-whl'
+# the one release in usb/modules (6.18.21-dessert-whl through kernel #96, 6.18.39-dessert-whl from #98)
+module_root = next((d.parent for d in (repo / 'usb/modules/lib/modules').glob('*/modules.dep')), repo / 'usb/modules/lib/modules/none')
 sensor_modules = ('kernel/drivers/hid/hid-sensor-hub.ko',
                   'kernel/drivers/iio/common/hid-sensors/hid-sensor-iio-common.ko',
                   'kernel/drivers/iio/common/hid-sensors/hid-sensor-trigger.ko',

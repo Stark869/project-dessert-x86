@@ -230,6 +230,11 @@ _m('SND_AMD_ACP_CONFIG', 'SND_SOC_AMD_RENOIR', 'SND_SOC_AMD_RENOIR_MACH', 'SND_S
 # ChromeOS hardware (converted Chromebooks, MrChromebox firmware): the menu is an on/off option; 'm' was refused, so all of it was off.
 _y('CHROME_PLATFORMS')
 _m('CROS_EC', 'CROS_EC_LPC', 'CHROMEOS_LAPTOP', 'CROS_KBD_LED_BACKLIGHT', 'CHROMEOS_TBMC', 'CROS_EC_CHARDEV', 'HID_GOOGLE_HAMMER')
+# Chromebooks on stock firmware (kernel #97, from jprorikon/gbos-x86-dragonfly-chromebook 91168c0): the fingerprint MCU on SPI
+# (/dev/cros_fp through cros_ec_chardev), the tablet-mode switch and keyboard of cros_ec_keyb, EC sysfs, Type-C DP alt mode (EC PD
+# events and ports, SCU IPC for the PMC mux).
+_m('CROS_EC_SPI', 'MFD_CROS_EC_DEV', 'CROS_EC_SYSFS', 'KEYBOARD_CROS_EC', 'INPUT_MATRIXKMAP', 'CROS_USBPD_NOTIFY', 'CROS_EC_TYPEC',
+   'INTEL_SCU_PLATFORM')
 # 1. Webcam sensors and lens motors of 11th-14th gen laptops (ACPI ids INT3474, OVTIDB10, INT3537, SONY319A, ...). Driver only:
 #    Android still needs the camera bridge/libcamera setup per sensor.
 _m('VIDEO_OV01A10', 'VIDEO_OV02C10', 'VIDEO_OV02E10', 'VIDEO_OV2740', 'VIDEO_OV13B10', 'VIDEO_OV08X40', 'VIDEO_OV5670',

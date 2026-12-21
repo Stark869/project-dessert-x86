@@ -25,7 +25,7 @@ PSYS=drivers/media/pci/intel/ipu6/psys
 [ -f "$SRC/$PSYS/ipu6-psys.c" ] || { echo "no $SRC/$PSYS (clone intel/ipu6-drivers there)" >&2; exit 1; }
 
 tar -C "$SRC" -cf - "$PSYS" include/uapi/linux/ipu-psys.h |
-docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
+docker run --rm -i --network none -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild sh -c '
 	set -e
 	rm -rf /build/psys && mkdir -p /build/psys/inc/uapi/linux && cd /build/psys && tar xf -
 	cp include/uapi/linux/ipu-psys.h inc/uapi/linux/
@@ -43,8 +43,8 @@ docker run --rm -i --network none -v dessert-ksrc:/build dessert-kbuild sh -c '
 	echo "$(cat /build/out/include/config/kernel.release) #$(cat /build/out/.version)" > /build/psys/kernel
 	echo "kernel: $(cat /build/psys/kernel)" >&2
 '
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/psys/out.ko > "$OUT.tmp"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/psys/out.ko > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/psys/kernel > "$OUT.kernel"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/psys/kernel > "$OUT.kernel"
 modinfo "$OUT" | grep -E '^(vermagic|depends|alias|sig_key):'
 sha256sum "$OUT"

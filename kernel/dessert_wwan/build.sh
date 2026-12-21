@@ -3,7 +3,7 @@
 #   cdc-wdm (USB_WDM), qmi_wwan, cdc_mbim, usbserial (+generic, bus), usb_wwan, option, qcserial
 # built as external modules against the configured tree (dessert-ksrc /build/out: its Module.symvers has usbnet and cdc_ncm),
 # signed with the tree's module key. Their .config stays as it is, so vmlinux and every other module are unchanged.
-# Run:  docker run --rm -v dessert-ksrc:/build -v <repo>/kernel:/k -v <repo>/usb:/u dessert-kbuild sh /k/dessert_wwan/build.sh
+# Run:  docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v <repo>/kernel:/k -v <repo>/usb:/u dessert-kbuild sh /k/dessert_wwan/build.sh
 # Output: usb/kmod/wwan/*.ko (loaded by hwdetect.sh dessert_wwan_load where a known modem is plugged in).
 set -e
 C=/build/inputs/clang-r584948b   # the clang kernel 70 was built with (r584948b in /proc/version)

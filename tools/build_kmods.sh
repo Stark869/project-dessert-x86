@@ -20,7 +20,7 @@ if [ "${1:-}" != --check ]; then
   sh "$ROOT/tools/build_v4l2loopback.sh" > /dev/null || die "v4l2loopback.ko did not build"
   sh "$ROOT/tools/build_lid_guard.sh" > /dev/null || die "dessert-lid-guard.ko did not build"
   sh "$ROOT/tools/build_torch.sh" > /dev/null || die "dessert-torch.ko did not build"
-  docker run --rm -v dessert-ksrc:/build -v "$ROOT/kernel":/k -v "$ROOT/usb":/u dessert-kbuild sh /k/dessert_wwan/build.sh \
+  docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$ROOT/kernel":/k -v "$ROOT/usb":/u dessert-kbuild sh /k/dessert_wwan/build.sh \
     > "$T/wwan.log" 2>&1 && grep -q WWAN_BUILD_DONE "$T/wwan.log" || { cat "$T/wwan.log" >&2; die "the wwan modules did not build"; }
   docker run --rm -v "$ROOT/usb":/u dessert-kbuild chown -R "$(id -u):$(id -g)" /u/kmod/wwan
   IPU6_DRIVERS=${IPU6_DRIVERS:-$ROOT/build/intel/ipu6-drivers}
@@ -32,8 +32,8 @@ if [ "${1:-}" != --check ]; then
 fi
 
 # The kernel this volume built, and its exports.
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/out/Module.symvers > "$T/symvers" || die "no Module.symvers in the volume"
-docker run --rm -v dessert-ksrc:/build dessert-kbuild cat /build/out/arch/x86/boot/bzImage > "$T/bz" || die "no bzImage in the volume"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/out/Module.symvers > "$T/symvers" || die "no Module.symvers in the volume"
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build dessert-kbuild cat /build/out/arch/x86/boot/bzImage > "$T/bz" || die "no bzImage in the volume"
 # usb/out/BOOTX64.EFI may be signed for Secure Boot (tools/secureboot/sign_kernel.sh): compare it without the signature.
 cmp -s "$T/bz" "$ROOT/usb/out/BOOTX64.EFI" \
   || [ "$(python3 -I "$ROOT/tools/secureboot/pe_unsigned.py" "$T/bz" | cut -d' ' -f1)" = "$(python3 -I "$ROOT/tools/secureboot/pe_unsigned.py" "$ROOT/usb/out/BOOTX64.EFI" | cut -d' ' -f1)" ] \
