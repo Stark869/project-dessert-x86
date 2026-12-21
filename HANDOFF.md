@@ -2891,3 +2891,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   module_cert_size counts them, so after loading the key the loader read the zeros as a second cert. upstream_fixes.py item 4 skips zero bytes (a cert
   never starts with 0). #99 was the first link. Built in volume `dessert-ksrc99` = a copy of dessert-ksrc97 with the kernel-99 session's unmerged
   CapivaOS 0009-0013 reverted (files checked identical to the tarball). Modules release `modules-k100` (r17) pinned in build.sh.
+- 2026-12-21 **Update 202612211847 published (kernel #100, X.509 message fix, PR #151).** Set d51524bb…, commit 5c32c04, delta 152 MB covering 1508/1551/1753,
+  full 875 MB; live feed = build/releases/202612211847 feed. Changed vs 1753: EFI/BOOTX64.EFI (-> 4cf88c72…), kmod.kernel, intel-ipu6-psys.ko.kernel and the
+  module tree's dessert-build-id (the .ko files are byte-identical). QEMU boot: PASS in 111 s, kmsg shows the key loaded and no X.509 error. The
+  kernel-99 session (CapivaOS 0009-0013) rebases on this and takes #101+ / r18+.
