@@ -15,7 +15,11 @@ without touching that file.
    convertibles that rely on the lazy path.
 3. intel-dspcfg: with the AVS driver on (kernel #80, for the digital mics of Skylake/Kaby Lake laptops) the DSP table also
    hands Raptor Lake-M (8086:51ce) and Fatcat Lake HDA to AVS unconditionally, taking those laptops off SOF, which works on
-   them. Dessert enables AVS only for Skylake/Kaby Lake (and Apollo Lake Chromebooks): those two entries are removed."""
+   them. Dessert enables AVS only for Skylake/Kaby Lake (and Apollo Lake Chromebooks): those two entries are removed.
+4. x509_loader (changes the kernel image): 6.18.39 pads the built-in module signing cert to 8 bytes (certs/system_certificates.S,
+   ".balign 8 /* hack to pad in case of short serial number */") and module_cert_size includes the padding, so after loading
+   the key x509_load_certificate_list() reads the zero bytes as a second certificate and prints "Problem parsing in-kernel X.509
+   certificate list" at every boot (kernel #98; the key itself loads). A certificate never starts with 0: skip zero padding."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -62,3 +66,12 @@ edit(DSP,
      '\t{\n\t\t.flags = FLAG_SST,\n\t\t.device = PCI_DEVICE_ID_INTEL_HDA_FCL,\n\t},\n#else',
      '\t/* dessert: no AVS for Raptor Lake-M / Fatcat Lake: they stay on SOF */\n#else',
      'intel-dspcfg: AVS only for Skylake/Kaby Lake/Apollo Lake')
+
+X509 = 'crypto/asymmetric_keys/x509_loader.c'
+edit(X509,
+     '\twhile (p < end) {\n\t\t/* Each cert begins with an ASN.1 SEQUENCE tag and must be more\n',
+     '\twhile (p < end) {\n'
+     '\t\t/* dessert: skip the zero padding certs/system_certificates.S puts after the module cert */\n'
+     '\t\tif (*p == 0) {\n\t\t\tp++;\n\t\t\tcontinue;\n\t\t}\n'
+     '\t\t/* Each cert begins with an ASN.1 SEQUENCE tag and must be more\n',
+     'x509_loader: skip the module cert padding')
