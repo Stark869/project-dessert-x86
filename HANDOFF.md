@@ -2716,3 +2716,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-21 **Camera pack (build/ipu6hal-pack) rebuilt for kernel #96** (`REBUILD_HAL=1 sh tools/ipu6hal/build_pack.sh`): PSYS stamped `6.18.21-dessert-whl #96`,
   signed with the same key as #96's intel-ipu6 (sig_key 2F:5D:4A…). root.tgz a69cbb72…, intel-ipu6-psys.ko 24674d0d…. `tools/test_ipu6hal_shipped.sh` PASS (21 checks);
   usb/installer/ipu6hal unchanged. Ready for the next image; not on hardware.
+- 2026-12-21 **MyASUS on other brands and promoted apps after setup (Galaxy Book4 Pro 960XGK report): now optional. Host-tested, NOT on hardware, not in an update yet.**
+  Google's image (ASUS Googlebook) carries `product/priv-app/MyAsusStub` (com.asus.chromebook.myasus), `AsusRepairGetInfoStub` and the Play Auto Install marker
+  `product/app/Preloads_v1.0_20260327_RC00` (android.autoinstalls.config.google.desktop, no code: Play installs the promoted apps after setup because it is there).
+  hook.sh `dessert_oem_app_dirs` binds an empty dir over them: `ASUS_APPS` auto (default: ASUS stubs only on DMI vendor ASUS*) | 1 | 0, `PROMO_APPS` 1 (default, Google's) | 0.
+  Both are Toolbox options (Device). New `usb/oem_apps.sh` (service dessert_oem_apps, boot_completed) uninstalls a MyASUS that Play had already updated into /data
+  (it stays as an ordinary app once its stub is hidden); apps Play installed earlier are left to the user. Test `tools/test_oem_apps.sh`; cfg option count 35 → 37.
+  *On hardware, look for:* stage0 `hook: hid /product/priv-app/MyAsusStub`, `logs/boot-N/oem-apps.txt` `com.asus.chromebook.myasus: uninstall ...: Success` once, then `not installed`.
+  Same report, still open: keyboard light (Fn key, brightness, timeout) and the webcam (report boot-1 ran kernel #94; the 26 MHz OV02C10 fix is in #96); logs not read yet.
