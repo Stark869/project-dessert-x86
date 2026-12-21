@@ -14,6 +14,10 @@ OVERRIDES = {
     'LOCALVERSION': '"-dessert-whl"', 'LOCALVERSION_AUTO': 'n',
     # Gen9.5 graphics: xe.ko only supports Gen12+, so build i915.
     'DRM_I915': 'm', 'DRM_SIMPLEDRM': 'y', 'SYSFB_SIMPLEFB': 'y',
+    # The early console: /dev/fb0 on simpledrm and the text console on it. The stick's boot menu, the installer, the stage0
+    # failure shell and the update screen (installer/bin/dessert-splash, LEGACY_BOOT_SCREEN=0) all draw there. On by default
+    # in #96; pinned so a config change can never drop them silently.
+    'DRM_FBDEV_EMULATION': 'y', 'FB_DEVICE': 'y', 'FRAMEBUFFER_CONSOLE': 'y',
     # Let rebuilt modules use any export (GBRUNCH found the trimmed list too small).
     'TRIM_UNUSED_KSYMS': 'n', 'MODULE_SIG_PROTECT': 'n', 'MODULE_SIG_PROTECT_LIST': '""',
     # No Rust toolchain is pinned here, so use the C binder like GBRUNCH.
@@ -280,7 +284,7 @@ _m('SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SND_SOC_INTEL_AVS_MACH_H
    'SND_SOC_INTEL_AVS_MACH_RT5514', 'SND_SOC_INTEL_AVS_MACH_RT5663', 'SND_SOC_INTEL_AVS_MACH_RT5682', 'SND_SOC_INTEL_AVS_MACH_SSM4567',
    'SND_SOC_INTEL_AVS_MACH_ES8336')
 
-REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BINDER_IPC', 'BLK_DEV_NVME',
+REQUIRED = ['DRM_I915', 'DRM_SIMPLEDRM', 'DRM_FBDEV_EMULATION', 'FB_DEVICE', 'FRAMEBUFFER_CONSOLE', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BINDER_IPC', 'BLK_DEV_NVME',
             'KSU', 'VMD', 'IPU_BRIDGE', 'VIDEO_INTEL_IPU6', 'VIDEO_OV5675', 'VIDEO_OV8856', 'VIDEO_DW9714',
             'INTEL_SKL_INT3472', 'GPIO_TPS68470', 'REGULATOR_TPS68470', 'COMMON_CLK_TPS68470',
             'SND_SOC_AMD_RENOIR_MACH', 'SND_SOC_AMD_YC_MACH', 'SND_SOC_AMD_PS', 'SND_SOC_AMD_PS_MACH',

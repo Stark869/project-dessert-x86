@@ -116,6 +116,8 @@ cat /tmp/olddefconfig.err >&2
 # A request the kernel refuses ("symbol value 'm' invalid for X": an on/off option asked for as a module) silently leaves X off:
 # Broadcom PCIe/USB Wi-Fi and the whole ChromeOS menu were off that way until kernel #78. Stop instead.
 if grep -q "invalid for" /tmp/olddefconfig.err; then echo "ERROR: configure_whl.py asks for values the kernel refuses (above)" >&2; exit 1; fi
+# olddefconfig also drops an option whose dependency went away, silently: stop when a REQUIRED one (the early console, i915, KSU...) is lost.
+python3 /host/kernel/configure_whl.py --check /build/out/.config || { echo "ERROR: a REQUIRED option of configure_whl.py did not survive olddefconfig (above)" >&2; exit 1; }
 
 # 3. the kernel and the modules
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage modules
