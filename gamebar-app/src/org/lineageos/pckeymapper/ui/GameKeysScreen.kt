@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PauseCircle
@@ -104,15 +105,14 @@ private val SETTINGS_COLUMN_WIDTH = 400.dp
 private val GAME_CARD_MIN_WIDTH = 320.dp
 
 @Composable
-fun KeyMapperScreen(
+fun GameKeysScreen(
     store: KeyMapperStore,
     labels: BindingLabels,
-    isServiceOn: Boolean,
     findGames: () -> List<GameChoice>,
-    onServiceChange: (Boolean) -> Unit,
     onEdit: (Profile) -> Unit,
     onExport: (String) -> Unit,
     onImport: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val profiles by store.profiles.collectAsState()
     val settings by store.settings.collectAsState()
@@ -125,7 +125,7 @@ fun KeyMapperScreen(
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
         val isWide = maxWidth >= TWO_COLUMN_WIDTH
         Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxSize().verticalScroll(rememberScrollState()).padding(PAGE_PADDING)) {
-            PageHeader(Icons.Filled.SportsEsports, stringResource(R.string.app_name), stringResource(R.string.page_subtitle)) {
+            BackHeader(stringResource(R.string.game_keys_title), onBack) {
                 OutlinedButton(onClick = onImport) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -142,7 +142,7 @@ fun KeyMapperScreen(
                     if (isWide) Modifier.width(SETTINGS_COLUMN_WIDTH) else Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    ServiceHero(isServiceOn, onServiceChange)
+                    BanWarning()
                     ShortcutsSection(
                         settings,
                         labels,
@@ -176,37 +176,14 @@ private val HOTKEY_SETTERS: Map<HotkeySlot, (KeymapperSettings, Hotkey) -> Keyma
     HotkeySlot.PAUSE to { s, h -> s.copy(pauseHotkey = h) },
 )
 
-/** The service switch, large: a tonal card that lights up while mapping is on. */
+/** Shown above everything on this page: the risk is the player's, and they should know it before setting up a game. */
 @Composable
-private fun ServiceHero(isOn: Boolean, onChange: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val container by animateColorAsState(if (isOn) colors.primaryContainer else colors.surface, label = "serviceContainer")
-    val content by animateColorAsState(if (isOn) colors.onPrimaryContainer else colors.onSurface, label = "serviceContent")
-    Surface(
-        onClick = { onChange(!isOn) },
-        modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = container,
-        contentColor = content,
-    ) {
-        Column(Modifier.padding(24.dp).animateContentSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(
-                    if (isOn) Icons.Filled.SportsEsports else Icons.Outlined.SportsEsports,
-                    size = 64.dp,
-                    shape = RoundedCornerShape(20.dp),
-                    container = if (isOn) colors.primary else colors.secondaryContainer,
-                    content = if (isOn) colors.onPrimary else colors.onSecondaryContainer,
-                )
-                Spacer(Modifier.weight(1f))
-                Switch(checked = isOn, onCheckedChange = onChange)
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(stringResource(R.string.service_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            AnimatedContent(if (isOn) R.string.service_on else R.string.service_off, label = "serviceSummary") { summary ->
-                Text(stringResource(summary), style = MaterialTheme.typography.bodyLarge, color = content.copy(alpha = 0.85f))
-            }
+private fun BanWarning() {
+    Surface(Modifier.fillMaxWidth(), shape = PanelShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Info, contentDescription = null)
+            Spacer(Modifier.width(16.dp))
+            Text(stringResource(R.string.ban_warning), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

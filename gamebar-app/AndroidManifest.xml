@@ -27,20 +27,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Temporary: the laptop test (plan, Task 3). -->
-        <activity
-            android:name="org.dessert86.gamebar.ProbeActivity"
-            android:exported="true"
-            android:label="Game Bar test"
-            android:launchMode="singleTask"
-            android:configChanges="density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
-            android:theme="@android:style/Theme.DeviceDefault.DayNight">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <!-- Keys and the mouse come through here: the service consumes the mapped keys and, while aiming,
              the mouse, so the game only sees the touches the app injects. -->
         <service

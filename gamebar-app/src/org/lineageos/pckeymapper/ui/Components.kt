@@ -1,5 +1,6 @@
 package org.lineageos.pckeymapper.ui
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -313,5 +314,28 @@ fun KeyCap(text: String) {
 fun KeyCaps(shortcut: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         shortcut.split(" + ").forEach { KeyCap(it) }
+    }
+}
+
+/** The top of an inner page: back, then its title. */
+@Composable
+fun BackHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            Icon(
+                androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = androidx.compose.ui.res.stringResource(org.lineageos.pckeymapper.R.string.back),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }

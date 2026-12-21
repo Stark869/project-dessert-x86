@@ -17,9 +17,6 @@ class HelperServer(private val calls: SystemCalls, private val ownApk: String) {
     private val guard = FingerGuard()
     private var isScalingOff = false
 
-    // The laptop test (ProbeActivity) looks at its own window.
-    private val ignored = if (System.getProperty("gamebar.probe") != null) IGNORED - APP else IGNORED
-
     fun run() {
         val socket = LocalServerSocket(HelperProtocol.SOCKET)
         Log.i(HelperMain.TAG, "listening, protocol ${HelperProtocol.VERSION}")
@@ -55,7 +52,7 @@ class HelperServer(private val calls: SystemCalls, private val ownApk: String) {
     private fun handle(request: Request, uid: Int): Reply? {
         when (request) {
             is Request.Hello -> return Reply.Welcome(HelperProtocol.VERSION)
-            is Request.QueryFocus -> return Reply.Focus(calls.findFocused(ignored))
+            is Request.QueryFocus -> return Reply.Focus(calls.findFocused(IGNORED))
             is Request.Touch -> { guard.onTouch(request); if (!calls.inject(request)) Log.w(HelperMain.TAG, "touch refused") }
             is Request.ForwardMouse -> calls.forwardMouse(request.event)
             is Request.MouseScaling -> { isScalingOff = !request.enabled; calls.setMouseScaling(request.enabled, request.displayId) }

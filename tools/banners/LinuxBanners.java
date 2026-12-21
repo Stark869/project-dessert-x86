@@ -7,7 +7,7 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 /**
- * Draws the banners of the two Linux apps in the style of the Updater's (updater-app/res/drawable-nodpi/dessert_header.jpg):
+ * Draws the banners of the two Linux apps and Dessert Game Bar in the style of the Updater's (updater-app/res/drawable-nodpi/dessert_header.jpg):
  * a cream canvas, pastel blobs with line-art icons in a darker shade of the blob's colour, sparkles and dots, and
  * "Project Dessert" with a lowercase subtitle in the middle. 1344x756 like the Updater's; the apps crop it to a wide strip
  * (aspect 3.8 or 2.3, centre crop), so the text and the side tiles sit in the middle band.
@@ -75,6 +75,25 @@ public class LinuxBanners {
                 new Tile(330, 650, 150, -5, "teal", "cupcake2"), new Tile(565, 648, 140, 5, "peach", "chat"),
                 new Tile(790, 655, 145, -4, "lav", "donut"), new Tile(1000, 650, 150, 5, "mint", "picture"),
                 new Tile(1232, 652, 150, -6, "pink", "icecream")));
+        // Dessert Game Bar: a pastel teal ground, every tile in a teal, mint or sea-green shade so the icons belong to it.
+        palette(0xD9EEEA, 0x0F2A28,
+                0xC4E6DC, 0x2F6B5A,    // mint
+                0xB5DDDA, 0x2A6663,    // teal
+                0xC2DFE6, 0x2F6474,    // sea blue
+                0xCFE8D2, 0x3E6E48,    // sage
+                0xB9E2D0, 0x2E6650,    // seafoam
+                0xA9D3CD, 0x1F504B);   // deep teal
+        draw(new File(out, "gamebar_header.png"), "game bar", bold, reg, List.of(
+                new Tile(118, 128, 165, -6, "mint", "keyboard"), new Tile(325, 118, 150, 5, "pink", "donut"),
+                new Tile(560, 112, 140, -4, "teal", "sparkchip"), new Tile(782, 122, 150, 6, "peach", "cake"),
+                new Tile(1000, 112, 150, -5, "lav", "picture"), new Tile(1215, 130, 165, 4, "mint", "lollipop"),
+                new Tile(430, 258, 105, 10, "deep", "candy"), new Tile(915, 250, 100, -8, "teal", "gear"),
+                new Tile(112, 330, 160, 5, "lav", "window"), new Tile(1225, 335, 160, -5, "peach", "cupcake"),
+                new Tile(158, 495, 150, -7, "teal", "icecream"), new Tile(1112, 500, 150, 6, "deep", "keyboardsmall"),
+                new Tile(452, 540, 105, -6, "mint", "sparkchip"), new Tile(105, 645, 150, 4, "pink", "macaron"),
+                new Tile(330, 650, 150, -5, "lav", "keyboard"), new Tile(565, 648, 140, 5, "peach", "popsicle"),
+                new Tile(790, 655, 145, -4, "mint", "picture"), new Tile(1000, 650, 150, 5, "teal", "cupcake2"),
+                new Tile(1232, 652, 150, -6, "pink", "donut")));
     }
 
     static void draw(File f, String sub, Font bold, Font reg, List<Tile> tiles) throws Exception {
