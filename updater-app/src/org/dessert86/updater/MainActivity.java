@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import org.dessert86.updater.core.ErrorReports;
 import org.dessert86.updater.core.Feed;
 import org.dessert86.updater.core.SysInfo;
 import org.dessert86.updater.core.Util;
@@ -47,7 +48,9 @@ public class MainActivity extends Activity {
     private TextView laptopView, integrityView, integrityBadge, folderView, folderSummaryView;
     private TextView googleTitle, googleDetail, googleStatus, googleWatch, reportStatus, actionDesc;
     private android.widget.EditText reportText;
-    private Button reportButton, reportIssueButton, reportShareButton;
+    private Button reportSendButton, reportSaveButton, reportCopyButton, reportIssueButton, reportShareButton;
+    private Report.Prepared reportPrepared;   // encrypted but not sent yet, made from reportPreparedText
+    private String reportPreparedText, reportSentId;
     private String reportIssueUrl;
     private Report.Made reportMade;
     private Button googleCheckButton, googleInstallButton;
@@ -290,7 +293,9 @@ public class MainActivity extends Activity {
         reportCard.addView(reportTitle);
         reportCard.addView(M3.bodySmall(this, "Describe what goes wrong and when. The report holds your text, this laptop's model and specs, "
                 + "and the logs of this start and the one before (serial numbers, network names and accounts removed). It is "
-                + "encrypted so only the Project Dessert x86 maintainer can read it, then you attach it to a GitHub issue."));
+                + "encrypted so only the Project Dessert x86 maintainer can read it. Send report uploads it straight to them; only the laptop "
+                + "model, the update number, the Googlebook OS build and the report's id can be read on the way. Save as file makes a file "
+                + "you can attach to a GitHub issue or share."));
         reportText = new android.widget.EditText(this);
         reportText.setHint("What happens, what you expected, and since when");
         reportText.setMinLines(4);
@@ -318,7 +323,13 @@ public class MainActivity extends Activity {
         reportCard.addView(reportStatus);
         ViewGroup reportActions = M3.buttonRow(this);
         reportActions.setPadding(0, M3.dp(this, 8), 0, 0);
-        reportButton = M3.filledButton(this, "Generate report", v -> generateReport());
+        reportSendButton = M3.filledButton(this, "Send report", v -> sendReport());
+        reportSaveButton = M3.tonalButton(this, "Save as file", v -> saveReport());
+        reportCopyButton = M3.tonalButton(this, "Copy report id", v -> {
+            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+            if (cm != null && reportSentId != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Report id", reportSentId));
+        });
+        reportCopyButton.setVisibility(View.GONE);
         reportIssueButton = M3.tonalButton(this, "Open GitHub issue", v -> {
             if (reportIssueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(reportIssueUrl)));
         });
@@ -327,7 +338,9 @@ public class MainActivity extends Activity {
             if (reportMade != null && reportMade.uri != null) startActivity(Report.shareIntent(reportMade));
         });
         reportShareButton.setVisibility(View.GONE);
-        reportActions.addView(reportButton);
+        reportActions.addView(reportSendButton);
+        reportActions.addView(reportSaveButton);
+        reportActions.addView(reportCopyButton);
         reportActions.addView(reportIssueButton);
         reportActions.addView(reportShareButton);
         reportCard.addView(reportActions);
@@ -489,7 +502,7 @@ public class MainActivity extends Activity {
                 && !UpdateService.State.done ? View.VISIBLE : View.GONE);
         googleDirectButton.setVisibility(!run && direct != null && !UpdateService.State.done ? View.VISIBLE : View.GONE);
         M3.setButtonEnabled(googleDirectButton, !busy);
-        for (Button b : new Button[] {checkButton, googleCheckButton, auditButton, deepButton, pickButton, cancelButton, reportButton})
+        for (Button b : new Button[] {checkButton, googleCheckButton, auditButton, deepButton, pickButton, cancelButton, reportSendButton, reportSaveButton})
             M3.setButtonEnabled(b, !busy && !run);
         // the update is being confirmed in this start (sysupdate.sh boot-ok, a minute after boot_completed): look again until it is
         if (decision != null && decision.kind == Updater.Kind.FINISHING && !busy && System.currentTimeMillis() - finishingSince > 15000) {
@@ -973,20 +986,81 @@ public class MainActivity extends Activity {
     }
 
     // -------------------------------------------------------------------------------- Bug report
-    private void generateReport() {
-        if (busy) return;
-        final String text = reportText.getText().toString().trim();
-        if (text.length() < 10) {
-            reportStatus.setTextColor(M3Theme.error(this));
-            reportStatus.setText("Describe the problem first (a sentence or two).");
-            return;
-        }
+    /** The description, or null (with a message) when it is too short to be useful. */
+    private String reportDescription() {
+        String text = reportText.getText().toString().trim();
+        if (text.length() >= 10) return text;
+        reportStatus.setTextColor(M3Theme.error(this));
+        reportStatus.setText("Describe the problem first (a sentence or two).");
+        return null;
+    }
+
+    private void reportStarts(String message) {
         busy = true;
         reportIssueButton.setVisibility(View.GONE);
         reportShareButton.setVisibility(View.GONE);
+        reportCopyButton.setVisibility(View.GONE);
         reportBar.setVisibility(View.VISIBLE);
         reportStatus.setTextColor(M3Theme.onSurfaceVariant(this));
-        reportStatus.setText("Collecting the logs (up to a minute) ...");
+        reportStatus.setText(message);
+    }
+
+    private void reportEnds(boolean ok, String message) {
+        reportBar.setVisibility(View.GONE);
+        reportStatus.setTextColor(ok ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
+        reportStatus.setText(message);
+    }
+
+    /** One tap: collect, encrypt, send. After a failure the same encrypted report is sent again, unless the text changed. */
+    private void sendReport() {
+        if (busy) return;
+        final String text = reportDescription();
+        if (text == null) return;
+        final Report.Prepared again = reportPrepared != null && text.equals(reportPreparedText) && reportPrepared.enc.isFile() ? reportPrepared : null;
+        reportStarts(again != null ? "Sending the report ..." : "Collecting the logs (up to a minute) ...");
+        new Thread(() -> {
+            String msg;
+            int status = 0;
+            Report.Prepared p = again;
+            try {
+                if (p == null) {
+                    Updater.Info i = Updater.info(this);
+                    info = i;
+                    p = Report.prepare(this, i, text, body -> ui.post(() -> reportStatus.setText(body)));
+                    ui.post(() -> reportStatus.setText("Sending the report ..."));
+                }
+                status = Report.send(this, p);
+                msg = status == 200 ? "Sent. Your report is " + p.id + ". Mention it if you also ask on Discord or GitHub."
+                        : "Not sent. " + ErrorReports.sendFailure(status);
+            } catch (Exception e) {
+                msg = "Not sent. " + e.getMessage();
+            } finally {
+                busy = false;
+            }
+            final String m = msg;
+            final boolean sent = status == 200;
+            final String id = p == null ? null : p.id;
+            final Report.Prepared kept = p != null && ErrorReports.outcome(status) == ErrorReports.Outcome.RETRY ? p : null;   // refused for good: no Try again
+            ui.post(() -> {
+                reportEnds(sent, m);
+                reportPrepared = kept;
+                reportPreparedText = text;
+                reportSendButton.setText(kept == null ? "Send report" : "Try again");
+                if (sent) {
+                    reportSentId = id;
+                    reportCopyButton.setVisibility(View.VISIBLE);
+                    reportText.setText("");
+                }
+            });
+        }).start();
+    }
+
+    /** The old way: an encrypted zip in Downloads, for a GitHub issue or the share sheet. */
+    private void saveReport() {
+        if (busy) return;
+        final String text = reportDescription();
+        if (text == null) return;
+        reportStarts("Collecting the logs (up to a minute) ...");
         new Thread(() -> {
             String msg;
             boolean ok = false;
@@ -1009,9 +1083,7 @@ public class MainActivity extends Activity {
             final boolean succeeded = ok;
             final Report.Made md = made;
             ui.post(() -> {
-                reportBar.setVisibility(View.GONE);
-                reportStatus.setTextColor(succeeded ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
-                reportStatus.setText(m);
+                reportEnds(succeeded, m);
                 if (md != null && md.issueUrl != null) {
                     reportIssueUrl = md.issueUrl;
                     reportIssueButton.setVisibility(View.VISIBLE);
