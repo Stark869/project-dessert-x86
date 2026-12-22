@@ -1,0 +1,2 @@
+cd /p; B="plat_sepolicy.cil genfs_202604.cil map_plat.cil system_ext_sepolicy.cil map_ext.cil product_sepolicy.cil plat_pub_versioned.cil vendor_sepolicy.cil"
+secilc -m -M true -G -c 30 -o /dev/null -f /dev/null $B 2>&1 | grep -c "neverallow check failed"; secilc -m -M true -G -c 30 -o /dev/null -f /dev/null $B dessert.cil > /tmp/n 2>&1; grep -c "neverallow check failed" /tmp/n; grep -E "^ *(<root>|\(allow)|allow at dessert" /tmp/n | grep "(allow" | sort | uniq -c | sort -rn | cut -c1-150 | head -70
