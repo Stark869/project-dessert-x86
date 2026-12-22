@@ -2969,6 +2969,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (`tools/test_appcast_xposed.sh`, in run_tests.sh); dex holds only `org.dessert86.appcastbridge.*` (Xposed API stubs kept out). The owner's own phone is stock,
   so this is for rooted-phone users; real check needs a rooted phone + a Dessert laptop (no App Cast path in QEMU). Not shipped in the image/updates; distribute as a
   separate APK download.
+- 2026-12-22 **App Cast module published: GitHub release `appcast-xposed-v1.0` (--latest=false) + Discord #kernelsu-and-addons post.** APK `dessert-appcast-xposed-v1.0.apk`
+  (12753 B, sha256 d9eb724f01d29e65b5dd9dd61501675c2afea690db0c7bad170079bc0c14fa77), signed release key `~/.config/dessert86/appcast-xposed.p12` (cert CN=Dessert App Cast,
+  sha256 9dbb581d…, pass in `~/.config/dessert86/appcast-xposed.pass`, both outside the repo — back them up; a lost key means users reinstall). Download verified by re-fetch.
+  Not in the update feed. Still unverified on hardware.
 - 2026-12-22 **Why no laptop's error report ever arrived: the relay took update numbers of at most 9 digits; real ones have 12 (YYYYMMDDHHMM).** Every report from an
   installed laptop got HTTP 400 "bad X-Dessert-Seq", which AutoReport treats as final (dropped, not retried), since 2026-12-17. The tests and the smoke test used short
   numbers. Fixed in worker.js (1 to 12 digits, test with a real number), deployed 11:22 as version 69de6e99. A report made by the app's own classes (ReportCrypto,
