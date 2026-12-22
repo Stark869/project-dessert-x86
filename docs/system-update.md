@@ -181,6 +181,8 @@ Design: `docs/superpowers/specs/2026-12-22-one-tap-report-upload-design.md`.
   file; readable are the fixed title "Problem report", a random signature, the update number, the Google build, the laptop model and the report id.
 * The card then shows the report id (**Copy report id**). If the relay cannot be reached or is busy, **Try again** sends the same encrypted file while
   the text is unchanged. Nothing is retried in the background.
+* After a successful send a **Report sent** dialog says so (until it is closed) and the text field is emptied. The work and its result belong to the app
+  (`ReportJob`), not to the window, so a rotation, a new window size or a theme change keeps the text and still shows the result.
 * **Save as file** writes `Download/Dessert86/dessert86-report-....zip` for a GitHub issue or the share sheet.
 * Each report gets its own issue, label `manual`, in the private repository; `sh tools/fetch_reports.sh` lists, downloads and opens them.
 * The relay must know the kind `manual` (deployed `worker.js` from 2026-12-22 or later) **before** an app with Send report is published. An older relay

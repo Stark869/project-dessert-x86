@@ -3016,3 +3016,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
 - 2026-12-22 **Secure Boot confirmed on a real laptop (the maintainer's, their report; model and image not noted).** The guide now gives the key's path: `EFI/BOOT/DESSERT_MOK.cer` on the stick's `EFI` partition. It also said
   the key is at the top of that partition: not on images from make_dessert86_image.sh, which stages that copy but only writes the `EFI` folder (`mcopy ... $S/efi/EFI`); checked on the 22 December image. Builder not changed.
+- 2026-12-22 **"Send report" looked broken on a real laptop although every report arrived (HP Elite x2 1012 G2, Toolbox 2.2, reports dessert86-60821991).** The user saw the text vanish at each Send and tried again; both
+  reports are in the private repository. Cause: after a successful send the app emptied the field and said "Sent" only in one small line under it. Second fault, found in the code and reproduced in QEMU: the
+  field had a new generated id in every window and the job lived in MainActivity, so a rebuilt window (rotation, new size, dark theme) lost the text and the answer, a failed send's error too.
+  Fixed in Toolbox 2.2.1: `ReportJob` (app-wide state), a fixed id for the field, a "Report sent" dialog that comes back until it is closed. Tested in QEMU with a fake relay in the test build only (plain send, rebuilt
+  while sending and with the dialog open, failed send + Try again, Save as file). Not on a laptop yet.
+- 2026-12-22 **Hardware: Send report works from inside the app over a real network** (three laptops so far: 82QD, 960XGK, HP Elite x2 1012 G2), which was untested when 2.2 was published.
+- 2026-12-22 **Hardware: Secure Boot on an HP Elite x2 1012 G2 (user report, 22 December image).** In HP's setup only "Enable MS UEFI CA key" was needed (it wants a BIOS administrator password first), not "Import Custom Secure
+  Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
