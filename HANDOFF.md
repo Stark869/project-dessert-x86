@@ -3014,3 +3014,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   awk (no functions or arrays — the guest's sh awk is limited; cross-checked with mawk) and is host-tested in tools/test_appslab_gfx.sh (system/user/root
   installs, existing keys preserved, user's own INTEL_DEBUG untouched, no override made where flatpak isn't installed). **Whether flatpak then honours it
   (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
+- 2026-12-22 **Secure Boot confirmed on a real laptop (the maintainer's, their report; model and image not noted).** The guide now gives the key's path: `EFI/BOOT/DESSERT_MOK.cer` on the stick's `EFI` partition. It also said
+  the key is at the top of that partition: not on images from make_dessert86_image.sh, which stages that copy but only writes the `EFI` folder (`mcopy ... $S/efi/EFI`); checked on the 22 December image. Builder not changed.
