@@ -15,7 +15,7 @@ const FIELDS = {
   sig: ['X-Dessert-Sig', /^[0-9a-f]{12}$/],
   kind: ['X-Dessert-Kind', /^(app|native|kernel|boot|manual)$/],
   title: ['X-Dessert-Title', /^[A-Za-z0-9._:$<>() /+-]{1,120}$/],
-  seq: ['X-Dessert-Seq', /^[0-9]{1,9}$/],
+  seq: ['X-Dessert-Seq', /^[0-9]{1,12}$/],   // an update's number, YYYYMMDDHHMM (publish_system_update.sh: at most 12 digits)
   google: ['X-Dessert-Google', /^[A-Za-z0-9._-]{0,40}$/],
   model: ['X-Dessert-Model', /^[A-Za-z0-9 ._()-]{0,60}$/],
   report: ['X-Dessert-Report', /^dessert86-[0-9a-f]{8}$/],
