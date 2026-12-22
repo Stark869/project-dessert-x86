@@ -4,6 +4,8 @@
 # every app drew garbage until it ran with INTEL_DEBUG=noccs (2026-12-21). Mesa reads that variable only from the environment, and Apps
 # Lab starts apps without a login shell, so this puts libdessert_noccs.so (sets INTEL_DEBUG=noccs unless already set) into the guest's
 # /etc/ld.so.preload, for each user whose Apps Lab has a rootfs; Apps Lab may install or reset it later, so it checks again every minute.
+# Flatpak apps run in their own sandbox the preload does not reach, so it also writes INTEL_DEBUG=noccs into the [Environment] group of
+# each flatpak installation's global override (overrides/global), keeping every other key and an INTEL_DEBUG the user set.
 # APPSLAB_NOCCS=0 (or no Intel GPU) takes it out again. It also logs, once per kind of program, what the guest programs see (preloads,
 # INTEL_DEBUG), to confirm the library reaches them, and programs that stay stopped.
 # Usage: appslab_gfx.sh LOG MODE LIB  (MODE auto|0; LIB = libdessert_noccs.so on the stick). Tested by tools/test_appslab_gfx.sh.
@@ -57,6 +59,58 @@ apply() { # ROOTFS
   fi
 }
 
+# Flatpak reads environment overrides only from its override files, so put INTEL_DEBUG=noccs into the [Environment] group of each
+# installation's global override. fp_add keeps every other key and an INTEL_DEBUG the user already set; fp_del removes only our
+# "INTEL_DEBUG=noccs" line, and drops an [Environment] group it empties. Both read FILE (may be /dev/null) and write the result to stdout.
+# Simple awk only (no functions or arrays): the guest's /system/bin/sh awk is limited. Flatpak writes keys as "key=value", so match that.
+fp_add() {
+  awk '
+    /^\[/ { if (ingrp && !have) print "INTEL_DEBUG=noccs"; ingrp = ($0 == "[Environment]"); if (ingrp) seen = 1; print; next }
+    { if (ingrp && $0 ~ /^INTEL_DEBUG=/) have = 1; print }
+    END { if (ingrp && !have) print "INTEL_DEBUG=noccs"; else if (!seen) { print "[Environment]"; print "INTEL_DEBUG=noccs" } }
+  ' "$1"
+}
+fp_del() {
+  awk '
+    /^\[/ {
+      if (env) { if (keys) printf "%s", buf; env = 0; buf = ""; keys = 0 }
+      if ($0 == "[Environment]") { env = 1; buf = $0 "\n"; next }
+      print; next
+    }
+    {
+      if (env) {
+        if ($0 == "INTEL_DEBUG=noccs") next
+        buf = buf $0 "\n"; if ($0 ~ /=/ && $0 !~ /^#/ && $0 != "") keys++
+        next
+      }
+      print
+    }
+    END { if (env && keys) printf "%s", buf }
+  ' "$1"
+}
+
+flatpak_env() { # ROOTFS: set/take out INTEL_DEBUG=noccs in every flatpak installation already present under it
+  for _b in "$1/var/lib/flatpak" "$1"/home/*/.local/share/flatpak "$1/root/.local/share/flatpak"; do
+    [ -d "$_b" ] || continue
+    _g=$_b/overrides/global; _src=$_g; [ -f "$_g" ] || _src=/dev/null
+    if [ $want = 1 ]; then
+      mkdir -p "$_b/overrides" || { echo "$1: flatpak overrides dir failed ($_b)"; continue; }
+      like "$_b/overrides" "$_b"
+      fp_add "$_src" > "$_g.new" || { echo "$1: flatpak override failed ($_g)"; rm -f "$_g.new"; continue; }
+      if ! cmp -s "$_g" "$_g.new" 2>/dev/null; then
+        mv -f "$_g.new" "$_g" && chmod 644 "$_g" && like "$_g" "$_b" && echo "$1: flatpak override set ($_g)"
+      else rm -f "$_g.new"; fi
+    else
+      [ -f "$_g" ] || continue
+      fp_del "$_g" > "$_g.new" || { rm -f "$_g.new"; continue; }
+      if ! cmp -s "$_g" "$_g.new"; then
+        if [ -s "$_g.new" ]; then mv -f "$_g.new" "$_g" && chmod 644 "$_g"; else rm -f "$_g" "$_g.new"; fi
+        echo "$1: flatpak override removed ($_g)"
+      else rm -f "$_g.new"; fi
+    fi
+  done
+}
+
 # Log what the guest programs see, each kind once: which preloads they carry and the INTEL_DEBUG they started with. Programs with Mesa
 # loaded have their own room (40), so the guest's daemons (20) cannot use it up (Galaxy Book4 Pro boot-12: no line for Whale's GPU
 # process or GIMP). A kind = name + Chromium process type + Mesa. Of the command line only graphics switches are logged (no files, URLs).
@@ -99,6 +153,7 @@ while :; do
   for r in "$DATA"/*/$PKG/files/rootfs; do
     [ -d "$r/etc" ] && [ -d "$r/usr/lib" ] || continue
     apply "$r"
+    flatpak_env "$r"
   done
   [ $want = 1 ] && probe
   PASS=$((PASS + 1)); [ $PASS = "$PASSES" ] && break
