@@ -3003,3 +3003,21 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - Tested in QEMU, off and on: start, restart after a clean shutdown and after a power cut, KernelSU root for the manager and refusal for another app, Toolbox request and answer, app install/uninstall, screen lock password,
     Settings/Chrome/Play/FoldLink open, same services. Fallback after a real failed start: next start came up without blocking.
   - Before shipping: a full kernel build with its modules, a laptop trial, and a try together with encryption (PR #169).
+- 2026-12-22 **Hardware (Galaxy Book4 Pro 960XGK, report dessert86-28528af3): the Apps Lab noccs fix reached Naver Whale but it still drew garbage — a constructor setenv is not enough.** Meteor Lake
+  (Core Ultra 5 125H), kernel #104, set 202612221146. appslab-gfx.txt showed whale's GPU process (Mesa loaded) carrying libdessert_noccs.so yet `env []`. That column reads /proc/PID/environ
+  (the exec-time env), which `setenv` never rewrites, so it is **not** proof the fix failed — but the app did draw wrong. Cause: Chromium apps rebuild their own environ after our constructor
+  runs, wiping INTEL_DEBUG=noccs before Mesa's GPU process reads it (processes that showed `env [INTEL_DEBUG=noccs]` had only inherited it through exec from the shell wrapper).
+  - **Fix: libdessert_noccs.so now also interposes getenv()** — being in ld.so.preload it wins process-wide, and when nothing in the live environ sets INTEL_DEBUG it returns "noccs" (a real value,
+    even empty, is kept; every other variable passes through). Host-reproduced the env-wipe case and the fix (tools/test_appslab_gfx.sh, new `wipe` program). Still GLIBC_2.2.5-only; build.sh now
+    also checks getenv is exported and nothing needs a newer glibc. **Not on a laptop yet** — needs a release and a new Whale report to confirm.
+  - **Not covered — Flatpak (Bottles, Bazaar draw wrong too):** those run in their own bwrap sandbox/runtime where the guest's /etc/ld.so.preload and our library are not present, so neither the env
+    var nor the interposer reaches them. Needs a `flatpak override --env=INTEL_DEBUG=noccs` (global override file in the guest), a separate change — still open.
+  - **Bottles 32-bit hang still open:** rundll32.exe …Wow64Install stays in state "t" (stopped) during first-bottle setup; no crash, no new logcat (DEBUG_LOGS off). appslab_gfx.sh already logs such
+    stopped guest processes (tracer, wchan, syscall) — need a boot with the hang reproduced while that probe runs.
+- 2026-12-22 **Flatpak coverage for APPSLAB_NOCCS (follow-up to the getenv fix): appslab_gfx.sh now also writes the override.** The preload cannot
+  reach inside a flatpak sandbox, so for each flatpak installation present in the guest (system `var/lib/flatpak`, and each `home/*/.local/share/flatpak`
+  and `root/.local/share/flatpak`) it puts `INTEL_DEBUG=noccs` into the [Environment] group of `overrides/global`, keeping every other key and an
+  INTEL_DEBUG the user set; APPSLAB_NOCCS=0 / no Intel takes only our line back out and drops an [Environment] it empties. The merge/remove is simple
+  awk (no functions or arrays — the guest's sh awk is limited; cross-checked with mawk) and is host-tested in tools/test_appslab_gfx.sh (system/user/root
+  installs, existing keys preserved, user's own INTEL_DEBUG untouched, no override made where flatpak isn't installed). **Whether flatpak then honours it
+  (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
