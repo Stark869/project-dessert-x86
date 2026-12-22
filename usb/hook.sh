@@ -662,19 +662,33 @@ dessert_mask_vendor_modules || true
 dessert_configure_boot_debug() {
   DESSERT_LOGCAT_START=
   DESSERT_DEBUG_DIAGNOSTIC_START=
+  DESSERT_GFXDIAG_START=
   DESSERT_DRM_DEBUG_STOP=
   # Tags left out of the logcat files (filterspecs, so logd and the crash buffer still have them): pixel-thermal logs every sensor
   # read at INFO (10,085 lines, 13% of boot 19's logcat), and keystore2 logs the same RKP/TEE failures (no Trusty here) at ERROR
   # (940 lines). LOGCAT_FULL=1 in dessert.cfg keeps both.
   DESSERT_LOGCAT_FILTER=' pixel-thermal:W keystore2:F'
   [ "${LOGCAT_FULL:-0}" = 1 ] && DESSERT_LOGCAT_FILTER=
-  if [ "${DEBUG_LOGS:-0}" = 1 ]; then
+  # The full logcat is wanted by the advanced debug stick and by the graphics switch (so drm_hwcomposer / SurfaceFlinger land in it).
+  if [ "${DEBUG_LOGS:-0}" = 1 ] || [ "${GFX_DEBUG:-0}" = 1 ]; then
     DESSERT_LOGCAT_START='    start dessert_logcat
     start dessert_logcat_boot'
+  fi
+  if [ "${DEBUG_LOGS:-0}" = 1 ]; then
     DESSERT_DEBUG_DIAGNOSTIC_START='    start dessert_audiodiag
     start dessert_displaydiag
     start dessert_aidiag'
     DESSERT_DRM_DEBUG_STOP='    write /sys/module/drm/parameters/debug 0'
+  fi
+  # Graphics debugging (GFX_DEBUG=1, the Toolbox's "Graphics debugging" switch): the GPU frequency-ramp sampler (gfxdiag.sh ->
+  # gfx-freq.txt) and, when DEBUG_LOGS has not already queued it, the display diagnostic (display.txt). It also keeps
+  # drm_hwcomposer's per-frame log at the vendor level (DRMHWC_VERBOSE below), so the i915 fallback shows. For a sluggish first
+  # few seconds and animation artefacts on Intel graphics (issues #125, #162).
+  if [ "${GFX_DEBUG:-0}" = 1 ]; then
+    DESSERT_GFXDIAG_START='    start dessert_gfxdiag'
+    [ "${DEBUG_LOGS:-0}" = 1 ] || DESSERT_GFXDIAG_START="    start dessert_displaydiag
+$DESSERT_GFXDIAG_START"
+    DRMHWC_VERBOSE=1
   fi
 }
 
@@ -2272,6 +2286,7 @@ $DESSERT_CAMDEBUG_START
     $TABLETDIAGSTART
     start dessert_wmsize
 $DESSERT_DEBUG_DIAGNOSTIC_START
+$DESSERT_GFXDIAG_START
     start dessert_ksu
 
 # update_engine runs normally to satisfy GMS binder without crashing
@@ -2399,6 +2414,15 @@ service dessert_displaydiag /system/bin/sh -c "sleep 70; ( mount -t debugfs debu
     group root graphics
     seclabel u:r:shell:s0
     oneshot
+
+# GPU warm-up / frequency diagnostics (started only when GFX_DEBUG=1, see dessert_configure_boot_debug): usb/gfxdiag.sh samples the
+# Intel GPU frequency for a short window after boot and after each wake, into logs/boot-$N/gfx-freq.txt (issues #125, #162).
+service dessert_gfxdiag /system/bin/sh /postinstall/dessert/gfxdiag.sh /postinstall/dessert/logs/boot-$N/gfx-freq.txt
+    user root
+    group root graphics
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
 
 # Touchpad gestures on the Surface Laptop 7: iptsd (a fork) turns the touchpad's raw frames into a multitouch uinput device.
 # The script exits at once without surface/iptsd on the stick and when the machine has no such touchpad; oneshot so init does not restart it.
