@@ -199,7 +199,7 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480 and Surface Laptop 7, where Wi-Fi needs a toggle after sleep) | Toggle Wi-Fi, or shut down instead |
 | 🛡️ | **Secure Boot on "Secured-core" laptops** that don't trust Microsoft's third-party certificate refuse the startup shim | Allow the "Microsoft UEFI CA" (3rd-party) in the firmware, or turn Secure Boot off |
 | 🔐 | **Features that need Google's security chip:** keys tied to the screen lock, Google's on-device AI (Magic Pointer, AICore) | Not fixable on non-Google laptops |
-| 🛡️ | **Not a secure device.** SELinux is permissive and the security services are software stand-ins | Don't keep sensitive data on it |
+| 🛡️ | **Not a secure device.** Your data on the disk is not encrypted, SELinux is permissive and the security services are software stand-ins, because Google's versions need its own security chip. Someone who has the laptop can read the files | Don't keep sensitive data on it: no banking, no work secrets, no only copy of anything |
 | 💾 | **Holding the power button can corrupt the system partition** (FAT has no journal) | Shut down from Android's power menu |
 | 🪟 | **Windows' blue startup menu can't start Project Dessert** (error 0xc000007b) | Use the rEFInd menu from `Setup-Boot-Menu.bat` |
 | ⛔ | **CPUs without AVX2** (most Celeron, Pentium and Atom chips such as the N3350; 2nd/3rd gen Core) can't run Google's OS | Not fixable; the stick stops with a message |
