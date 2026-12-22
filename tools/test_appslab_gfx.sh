@@ -11,16 +11,27 @@ GLIB=/usr/local/lib/x86_64-linux-gnu/libdessert_noccs.so
 sh -n "$S"
 [ -s "$LIB" ] || fail "usb/libdessert_noccs.so missing (tools/appslab_noccs/build.sh)"
 
-# The library itself: sets INTEL_DEBUG=noccs, keeps a value the program already has.
+# The library itself: sets INTEL_DEBUG=noccs, keeps a value the program already has, passes other variables through.
 cat > "$T/p.c" <<'EOF'
 #include <stdio.h>
 #include <stdlib.h>
 int main(void) { const char *v = getenv("INTEL_DEBUG"); puts(v ? v : "-"); return 0; }
 EOF
+# Mimics Chromium (Naver Whale): wipe environ after startup, THEN read INTEL_DEBUG the way Mesa does. A constructor-only setenv is
+# gone by now; the getenv interposer must still answer noccs (report dessert86-28528af3).
+cat > "$T/wipe.c" <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+extern char **environ;
+int main(void) { environ = NULL; const char *v = getenv("INTEL_DEBUG"); puts(v ? v : "-"); return 0; }
+EOF
 if command -v gcc >/dev/null 2>&1; then
-  gcc -o "$T/p" "$T/p.c"
+  gcc -o "$T/p" "$T/p.c"; gcc -o "$T/wipe" "$T/wipe.c"
   [ "$(env -u INTEL_DEBUG LD_PRELOAD="$LIB" "$T/p")" = noccs ] || fail "library does not set INTEL_DEBUG=noccs"
   [ "$(INTEL_DEBUG=perf LD_PRELOAD="$LIB" "$T/p")" = perf ] || fail "library overrides INTEL_DEBUG"
+  [ -z "$(INTEL_DEBUG= LD_PRELOAD="$LIB" "$T/p")" ] || fail "library overrides an empty INTEL_DEBUG"
+  [ "$(env -u INTEL_DEBUG LD_PRELOAD="$LIB" "$T/wipe")" = noccs ] || fail "library loses noccs when the program rebuilds its environ"
+  [ "$(INTEL_DEBUG=perf LD_PRELOAD="$LIB" "$T/wipe")" = noccs ] || fail "interposer should still answer noccs after an environ wipe"
 fi
 
 PKG=com.google.android.desktop.lion
