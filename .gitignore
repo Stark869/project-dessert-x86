@@ -104,3 +104,5 @@ ov5678_lsc.txt
 /usb/ipu6pub/
 /thermal/out/
 /modem/out/
+# wrangler's cache (Cloudflare account details)
+.wrangler/
