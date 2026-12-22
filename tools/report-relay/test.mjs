@@ -199,3 +199,9 @@ test('manual report: any title of its own is refused (the text must stay encrypt
   assert.equal((await handle(req({ ...MANUAL, 'X-Dessert-Title': 'my mail is broken' }), env(), gh, NOW)).status, 400);
   assert.equal(s.calls.length, 0);
 });
+test('real update numbers (YYYYMMDDHHMM, 12 digits) are accepted, automatic and manual', async () => {
+  const { gh } = github(); const e = env(); const seq = { 'X-Dessert-Seq': '202612220931' };
+  assert.equal((await handle(req(seq), e, gh, NOW)).status, 200);
+  assert.equal((await handle(req({ ...MANUAL, ...seq }), e, gh, NOW)).status, 200);
+  assert.equal((await handle(req({ 'X-Dessert-Seq': '2026122209310' }), e, gh, NOW)).status, 400);
+});
