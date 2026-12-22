@@ -2957,3 +2957,15 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-22 **Report relay with kind `manual` deployed** (10:02, version 22839736; the one before, for `wrangler rollback`, is 99c71125). Checked live without
   filing anything: a manual report with another title and a body that is not a report are refused by the new rules, `app` answers as before. No real report has gone
   through it yet. The live address kept answering with the old version for some seconds after the deploy: wait before judging. The next app build can have Send report.
+- 2026-12-22 **App Cast LSPosed module `appcast-xposed/` (phone-side; implements approach 2 of the 2026-12-03 attestation design). NOT tested on hardware.**
+  The App Cast wall is on the **phone**: system_server verifies the laptop's peer-device attestation in the CDM secure channel
+  (`com.android.server.companion.securechannel.AttestationVerifier` → AVF `AttestationVerificationPeerDeviceVerifier`) and rejects the laptop's
+  software-rooted chain (`result 4`). That is AOSP framework, not a GMS flag, so no laptop-side or GMS change reaches it. This module, installed on a
+  user's own **rooted** phone (LSPosed, scope = system framework), neutralises those verify methods so the channel comes up. Version-robust: matches the
+  verifier classes by name, hooks every "verify" method, and coerces the result by return type (clears a thrown rejection / returns 1 / true); logs what it
+  hooked and each accepted peer. Scope is only the companion peer-device check — not the phone's own attestation, Play Integrity, keystore or lock screen;
+  no Google keys/binaries. Honest limit: accepts any companion peer at that hook point (logged). Built offline like updater-app
+  (`appcast-xposed/build.sh [--test-key]` → `build/appcast-xposed/appcast-dessert.apk`, gitignored; release key `$DESSERT86_APPCAST_KEYSTORE`). Logic host-tested
+  (`tools/test_appcast_xposed.sh`, in run_tests.sh); dex holds only `org.dessert86.appcastbridge.*` (Xposed API stubs kept out). The owner's own phone is stock,
+  so this is for rooted-phone users; real check needs a rooted phone + a Dessert laptop (no App Cast path in QEMU). Not shipped in the image/updates; distribute as a
+  separate APK download.
