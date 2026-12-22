@@ -2989,3 +2989,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Issue 162 ("static" in animations, same laptop):* the video shows Android's own tap ripple (a ring of sparkles spreading from each click), not a graphics fault. The title also mentions images; no example yet.
   - *Issue 161 (messages at start):* harmless. ACPI AE_ALREADY_EXISTS (the BIOS describes its USB ports twice), kvm_amd on an Intel CPU, `mknod: /dev/mapper/control: File exists`
     (stage0_init.sh:34, the node is already there). The last two could be silenced in the next kernel build.
+- 2026-12-22 **Hardware (issues 125, 162): the IdeaPad 1 15IAU7 is i5-1235U with Iris Xe on i915, not xe.** Report dessert86-98cc1a74 (kernel #104, DEBUG_LOGS=0, so no logcat/display.txt):
+  `xe` refuses device 4628 ("not officially supported") and i915 drives alderlake_p; Bluetooth is Intel AX201 (ibt-0040-2120, fw 151-5.24) and comes up clean. The mouse "sluggish for the first ~30 s
+  after reaching the lock screen, on reboot and on lid-wake, Wi-Fi on or off" matches a GPU warm-up, not Bluetooth: GuC SLPC is enabled, so the GPU starts at RPn and ramps, and on the i915
+  drm_hwcomposer fallback the first animations are heavy. Unconfirmed — the standard report has no per-app graphics log. The user's own guess was "the display/graphics first activating".
+  - **Added a "Graphics debugging" switch (GFX_DEBUG, usb/gfxdiag.sh) to collect it.** On: samples the GPU frequency ramp (cur/act/min/max) for ~45 s after boot and each wake into
+    logs/boot-N/gfx-freq.txt, starts the display diagnostic (display.txt), keeps the full logcat, and leaves drm_hwcomposer at the vendor level (DRMHWC_VERBOSE) so the fallback shows. Off by default;
+    mirrors APPCAST_DEBUG/CAMERA_DEBUG. Host-tested only (tools/test_gfxdiag.sh); needs a release and a report from the laptop to confirm the cause before any fix.
