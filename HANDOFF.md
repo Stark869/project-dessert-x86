@@ -2989,3 +2989,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Issue 162 ("static" in animations, same laptop):* the video shows Android's own tap ripple (a ring of sparkles spreading from each click), not a graphics fault. The title also mentions images; no example yet.
   - *Issue 161 (messages at start):* harmless. ACPI AE_ALREADY_EXISTS (the BIOS describes its USB ports twice), kvm_amd on an Intel CPU, `mknod: /dev/mapper/control: File exists`
     (stage0_init.sh:34, the node is already there). The last two could be silenced in the next kernel build.
+- 2026-12-22 **File encryption on `/data` (beta, optional, off by default, new installs only): Android's own FBE works here. QEMU only, NOT on a laptop yet** (`docs/data-encryption.md`). The installer
+  asks after the disk is confirmed; `ENCRYPT` makes DESSERT_DATA with ext4's `encrypt` feature, and `usb/data_encryption.sh` (hook.sh, stage0) then only sets `ro.crypto.state/type` at `early-init`. vold,
+  the software KeyMint and soft_gk do the rest. No kernel change. An install without the feature bit gets nothing, not even a log line.
+  - *Tested in QEMU, kernel of the current update, Google build 17068098:* a secret's text and name are nowhere on the disk (the same search finds both on a normal install); locked after a restart and after a wrong
+    password, open with the right one; a newer security patch level (vold upgrades its keys, two starts); an update tried on dm-bow and committed; one rolled back after a power cut (system, `/data` and keys go
+    back, password still opens); shutdown. The real installer, clean and dual-boot, each with and without encryption (`run_installer_*.py [--encrypt]`).
+  - *Trap: an older Google build can't start on an encrypted `/data` that a newer one has run on* (init: `enablefilecrypto_failed`, restarts for ever): keys upgraded to a newer patch level don't work on an older
+    one. Dessert's rollback undoes `/data`, so it is safe; an old stick's Update is not. The files are not damaged: a current stick's Update opens them again (tested).
+  - *Trap: no `stable_inodes`:* resize2fs then refuses to shrink DESSERT_DATA, which Update needs to grow DESSERTSYS.
+  - *Trap: five lists decide what ships* (install.sh, make_dessert86_image.sh, deploy_stick.sh, install_dualboot.sh, build_windows.py). The first emulator run "worked" with the file missing: Android simply ran
+    unencrypted. `data_checkpoint.sh` was missing from four of them too: a fresh install got it only with its first update, so a rollback of that first update could not undo `/data`. Both are in all five now.
+  - *Trap (test):* `svc` in a root shell here can be BusyBox's: use `/system/bin/svc`.
+  - *Found, not changed:* `hook.sh` calls `dessert_keyboard_wake_wanted` about 1000 lines before it defines it ("not found" at every start), so KEYBOARD_WAKE's key layout is never applied.
