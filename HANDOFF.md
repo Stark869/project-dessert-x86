@@ -3024,3 +3024,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-22 **Hardware: Send report works from inside the app over a real network** (three laptops so far: 82QD, 960XGK, HP Elite x2 1012 G2), which was untested when 2.2 was published.
 - 2026-12-22 **Hardware: Secure Boot on an HP Elite x2 1012 G2 (user report, 22 December image).** In HP's setup only "Enable MS UEFI CA key" was needed (it wants a BIOS administrator password first), not "Import Custom Secure
   Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
+- 2026-12-22 **Update 202612222114 published** (commit 4de7fb1, kernel #104, Google build 17068098): the Apps Lab noccs fix for apps that reset their environment and for Flatpak, the GFX_DEBUG switch, Toolbox 2.2.1
+  (dessert-toolbox-r4). qemu_boot_test.py PASS on this tree. The graphics fixes are not tried on a laptop; the 22 December image still has Toolbox 2.2 and gets this as an update.
