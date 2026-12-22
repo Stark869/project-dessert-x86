@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed shows this as the module's default scope: the system framework (system_server). -->
+    <string-array name="xposedscope">
+        <item>android</item>
+    </string-array>
+</resources>
