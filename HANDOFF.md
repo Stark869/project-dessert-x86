@@ -2982,3 +2982,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   through the card: the empty-text check, collecting and encrypting (3.8 MB for one boot), the no-network message and Try again work. NOT yet on a laptop, and a send from inside the
   app over a real network is not tested.
   - *Trap:* `pm grant` in install-app reaches user 0 only: the desktop user (10) still gets the notification question at the first start of the app.
+- 2026-12-22 **Update 202612221146 published: Dessert Toolbox 2.2 with Send report (beta).** Set 8ddcbad9…, commit f9c2ac3. Against 202612220931 only `dessert86-updater.apk` differs. Delta 43 MB covers
+  1847, 2021 and 0931; full 875 MB. Live feed = build/releases/202612221146 and the delta downloaded again matches by sha256. Not on a laptop yet. Changelog in Discord #changelogs.
+- 2026-12-22 **Hardware: kernel #104's Bluetooth fix works on an Intel 9560 (IdeaPad 1 15IAU7, issue 125): Bluetooth turns on, the mouse works.** Still open there: the mouse is very sluggish for about
+  2 minutes after a start and after waking from lid close. Cause unknown, no logs yet.
+  - *Issue 162 ("static" in animations, same laptop):* the video shows Android's own tap ripple (a ring of sparkles spreading from each click), not a graphics fault. The title also mentions images; no example yet.
+  - *Issue 161 (messages at start):* harmless. ACPI AE_ALREADY_EXISTS (the BIOS describes its USB ports twice), kvm_amd on an Intel CPU, `mknod: /dev/mapper/control: File exists`
+    (stage0_init.sh:34, the node is already there). The last two could be silenced in the next kernel build.
