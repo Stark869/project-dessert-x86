@@ -2942,4 +2942,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     switches (never files or URLs), and `STOPPED guest NAME: traced by ..., wchan ..., syscall ...` for a program still stopped a minute later.
   - *Next report, look for:* `guest whale ... type gpu-process` with and without GIMP first, and the `STOPPED guest rundll32.exe` line.
 - 2026-12-22 **App Cast and Phone Hub switches in Toolbox** (Boot options > Device; owner): `HIDE_APPCAST` (default hidden) and `DISABLE_PHONEHUB` are tagged options, both
-  shown the positive way round (on = 0). Reason: a planned LSPosed module may make App Cast usable for rooted users. Only dessert.cfg changed, no new app. Not in an update yet.
+  shown the positive way round (on = 0). Reason: a planned LSPosed module may make App Cast usable for rooted users. Only dessert.cfg changed, no new app. In update 202612220931.
+- 2026-12-22 **Update 202612220931 published (kernel #104: Bluetooth on Intel 9560/WCN6855, Barrot dongles; App Cast hidden, two Toolbox switches; PRs #155, #156,
+  #157).** Set 2ad7aa43…, commit d20201e, delta 43 MB covering 1753/1847/2021, full 875 MB; the three uploaded files downloaded again match by sha256, live feed =
+  build/releases/202612220931. This exact tree passed tools/qemu_boot_test.py (88 s, PATCH-STATUS 5/0). The Bluetooth fixes are NOT tested on hardware.
+  Changelog in Discord #changelogs; a plain-language guide to every Toolbox option (8 messages) in #guides: update it when an option is added or its default changes.
