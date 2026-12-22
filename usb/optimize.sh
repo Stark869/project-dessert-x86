@@ -5,7 +5,7 @@
 #   optimize.sh cpu MODE      only dessert_cpu_power MODE (dessert.rc runs "cpu balanced" at boot_completed)
 #   optimize.sh touchpad      only dessert_touchpad_defaults (dessert.rc, when user 10's storage is unlocked)
 #   optimize.sh battery-apps  only dessert_battery_apps (tests)
-#   optimize.sh oem-appcast   only dessert_oem_and_appcast (tests)
+#   optimize.sh appcast       only dessert_appcast (tests)
 
 # --- battery state of Chrome and the Google app (tested by tools/test_battery_apps.sh) ---
 # gbOS86 issue 147: Settings shows both as "Unrestricted" on a fresh install. Neither is on Google's sysconfig power-save
@@ -233,48 +233,51 @@ if [ "$1" = mode ]; then
     dessert_power_mode "$2"
     exit 0
 fi
-# --- non-ASUS OEM bloat & non-working App Cast entries (tested by tools/test_oem_appcast.sh) ---
-# Google's lapis image targets an ASUS Googlebook, so MyASUS and AsusRepairGetInfoStub appear on every non-ASUS laptop.
+# --- non-working App Cast entries (tested by tools/test_appcast_hide.sh) ---
 # App Cast ("Cast your phone's apps") cannot pass CDM hardware attestation on non-Google hardware (HANDOFF.md 2026-12-03),
 # so hide its taskbar/launcher entries by default (HIDE_APPCAST=0 keeps them) while leaving com.google.ambient.streaming
 # enabled for Phone Hub notifications and phone status. DISABLE_PHONEHUB=1 disables com.google.ambient.streaming altogether.
-DESSERT_ASUS_BLOAT="com.asus.chromebook.myasus com.asus.chromebook.repairgetinfo"
+# (The ASUS apps are hidden by hook.sh, ASUS_APPS.)
 DESSERT_APPCAST_COMPONENTS="
 com.google.ambient.streaming/.multidevicesync.appcast.receiver.launcher.RemoteAppsLauncherActivity
 com.google.ambient.streaming/.multidevicesync.appcast.receiver.launcher.AppCastTrampolineActivity
 com.google.ambient.streaming/.multidevicesync.appcast.receiver.RemoteAppListActivity
 "
-dessert_oem_and_appcast() {
-    _dv=${DMI_VENDOR:-$(cat "${DMI_VENDOR_FILE:-/sys/class/dmi/id/sys_vendor}" 2>/dev/null)}
-    if [ -n "$_dv" ]; then
-        case "$_dv" in
-            *[Aa][Ss][Uu][Ss]*) ;;
-            *)
-                for _op in $DESSERT_ASUS_BLOAT; do
-                    am force-stop "$_op" 2>/dev/null
-                    pm disable-user --user 0 "$_op" 2>/dev/null
-                    pm disable-user --user 10 "$_op" 2>/dev/null
-                done
-                ;;
-        esac
-    fi
+dessert_appcast() {
+    # pm's disabled state stays in /data, so each switch leaves a marker: turning it off again undoes only what was disabled here.
+    _om=${APPCAST_MARKS:-/data/local/tmp/dessert-appcast}
     if [ "$(getprop ro.dessert.disable_phonehub)" = 1 ]; then
+        mkdir -p "$_om" && : > "$_om/phonehub-disabled"
         am force-stop com.google.ambient.streaming 2>/dev/null
         pm disable-user --user 0 com.google.ambient.streaming 2>/dev/null
         pm disable-user --user 10 com.google.ambient.streaming 2>/dev/null
-    elif [ "$(getprop ro.dessert.hide_appcast)" != 0 ]; then
+        return 0
+    fi
+    if [ -f "$_om/phonehub-disabled" ]; then
+        pm enable --user 0 com.google.ambient.streaming 2>/dev/null
+        pm enable --user 10 com.google.ambient.streaming 2>/dev/null && rm -f "$_om/phonehub-disabled"
+    fi
+    if [ "$(getprop ro.dessert.hide_appcast)" != 0 ]; then
+        mkdir -p "$_om" && : > "$_om/appcast-hidden"
         for _ac in $DESSERT_APPCAST_COMPONENTS; do
             pm disable --user 10 "$_ac" 2>/dev/null
         done
+    elif [ -f "$_om/appcast-hidden" ]; then
+        _ok=1
+        for _ac in $DESSERT_APPCAST_COMPONENTS; do
+            pm enable --user 10 "$_ac" 2>/dev/null || _ok=0
+        done
+        [ "$_ok" = 1 ] && rm -f "$_om/appcast-hidden"
     fi
+    return 0
 }
 
 if [ "$1" = battery-apps ]; then
     dessert_battery_apps
     exit 0
 fi
-if [ "$1" = oem-appcast ]; then
-    dessert_oem_and_appcast
+if [ "$1" = appcast ]; then
+    dessert_appcast
     exit 0
 fi
 if [ "$1" = cpu ]; then
@@ -388,7 +391,7 @@ setprop persist.sys.max_cached_processes 64
 setprop ro.sys.fw.bg_apps_limit 64
 setprop sys.use_fifo_ui 1
 
-dessert_oem_and_appcast
+dessert_appcast
 if [ "$(getprop ro.dessert.disable_phonehub)" != 1 ]; then
     pm grant --user 10 com.google.ambient.streaming android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 fi

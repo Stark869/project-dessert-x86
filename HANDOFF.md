@@ -2913,3 +2913,18 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   commit ce3171d, delta 152 MB covering 1551/1753/1847, full 875 MB; live feed sha256 a79aa36d… = build/releases/202612212021 feed; GitHub's sha256 of all four
   files equals the local ones. Changed vs 1847: EFI/BOOTX64.EFI (#102), hook.sh, kmod stamps, dessert-build-id, rtsx_pci.ko, snd-soc-sof_es8336.ko, amd_sfh.ko.
   build/dessert-tree/dessert/{modules,kmod} refreshed from usb/ (#102); build/ipu6hal-pack psys is #102. Not on hardware yet; rollback = republish the 1847 set.
+- 2026-12-22 **Kernel #104 = #102 + two Bluetooth fixes (`kernel/isa_emu_patch/bt_fixes.py`). QEMU-tested, NOT on hardware.** Issue 125 (Lenovo IdeaPad 1 15IAU7,
+  update 202612201953: Bluetooth never turns on). The report's zip was never attached; the cause comes from the same reporter's log on CapivaOS #464:
+  Intel 9560 (8087:0aaa, ibt-0040-2120.sfi) lists LE Read Buffer Size v2, answers `UNKNOWN_HCI_COMMAND(0x01) opcode:LE_READ_BUFFER_SIZE_V2(0x2060)`, and gd
+  aborts: `controller_impl.cc:463 le_read_buffer_size_v2_handler: Complete view is invalid`. Theirs is fixed in the Bluetooth stack; Google's is closed, so
+  bluetooth.ko clears that bit in the supported-commands reply on the HCI user channel when the controller has no LE ISO (Linux's own rule; from
+  sherazp995 e4abf61, tested there on a WCN6855). Second fix: Barrot dongles (33fa:*) never autosuspend (CapivaOS #459).
+  - Built in `dessert-ksrc97` (#103 was the first link). Only bluetooth.ko and btusb.ko differ from #102. BOOTX64.EFI sha256 c31e1df9…, signed. Modules release
+    `modules-k104` (r19, sha256 8f05821a…) pinned in build.sh. The camera pack in ~/project-dessert-x86/build still has #102's PSYS stamp.
+  - Tests: tools/test_bt_fixes.sh (the filter compiled and run on made-up replies), ISA (Skylake, Haswell), KernelSU, microcode, lid guard, volume keys PASS;
+    tools/qemu_boot_test.py QEMU_BOOT_TEST_PASS (#104). QEMU has no Bluetooth controller, so Google's stack was not exercised.
+  - *Check on hardware:* Bluetooth turns on on a 9560 laptop; kmsg shows `hiding LE Read Buffer Size v2 from the user channel (no LE ISO support)`.
+- 2026-12-22 **Merged PR #118 (tools/make_berberis17.py) and PR #122 (App Cast entries hidden, DISABLE_PHONEHUB), both by ArtemPozharov.** #118's test uses a made-up
+  ext4 image; the real 2.1 GB emulator image was not downloaded here. #122 corrected after the merge: `pm disable` stays in /data, so HIDE_APPCAST=0 and
+  DISABLE_PHONEHUB=0 did not undo it (now markers in /data/local/tmp/dessert-appcast); its MyASUS part duplicated ASUS_APPS and overrode ASUS_APPS=1 on other
+  makers' laptops, removed. Issue 117: Houdini on AMD (0x00010002) stays open. Study: docs/ports-study-2026-12-22.md.

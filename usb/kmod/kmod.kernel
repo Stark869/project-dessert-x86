@@ -1,7 +1,7 @@
-6.18.39-dessert-whl #102
+6.18.39-dessert-whl #104
 8a914491da8c2d7d6dfc2ed0a977d5f2100a65964b8fd80dc795c9e3a02ee59e  kmod/btintel.ko
 a84f35fc737da54adf69579d7e54e3ca6ef6fe85e62b6458342469853a1c3942  kmod/btrtl.ko
-89e960dafbc135e26497a2a1d35c445b657aacae95b4b5db2764d7cc644c1efa  kmod/btusb.ko
+d0ddb8e535e48bd27e756ef74089806b564e3350fe82ec3f7a81d8af735ffba5  kmod/btusb.ko
 6113cde260a928d64e6967bdfdf8889930c31be5cdc247af9321c7b41bf7a24b  kmod/dessert-lid-guard.ko
 ac42b111c5c7585ca39bd2974baec7518dd97431578675c7eed56f33a25a7434  kmod/dessert-torch.ko
 78786f6328eeba3562e392874ee8c9b55388e6cd7eb34e28abfd689d8ed6d168  kmod/dessert-volkeys.ko
