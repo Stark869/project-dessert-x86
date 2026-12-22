@@ -97,6 +97,40 @@ grep -qE 'private|secret' "$T/log2" && fail "logged private command line parts"
   || fail "stopped program: $(grep STOPPED "$T/log2")"
 grep -q 'STOPPED guest blip' "$T/log2" && fail "logged a program stopped only for a moment"
 
+# Flatpak overrides: INTEL_DEBUG=noccs goes into the [Environment] group of each installation's global override, keeping every other
+# key and a user's own INTEL_DEBUG; 0 takes only our line back out, dropping an [Environment] it empties. (Whether flatpak then honours
+# the override is not tested here — these check the file we write.) grp() prints the group our noccs line ended up in.
+grp() { awk '/^\[/{g=$0} $0=="INTEL_DEBUG=noccs"{print g; exit}' "$1"; }
+echo 0x8086 > "$T/sys/sys/class/drm/card1/device/vendor"
+FR=$T/data/11/$PKG/files/rootfs
+mkdir -p "$FR/etc" "$FR/usr/lib" "$FR/var/lib/flatpak/overrides" "$FR/root/.local/share/flatpak/overrides" \
+  "$FR/home/pat/.local/share/flatpak" "$FR/home/kim/.local/share/flatpak/overrides" "$FR/home/noflat"
+SG=$FR/var/lib/flatpak/overrides/global          # system install, [Environment] last
+printf '[Context]\nshared=network\n\n[Environment]\nFOO=bar\n' > "$SG"
+RG=$FR/root/.local/share/flatpak/overrides/global # [Environment] first, another group after
+printf '[Environment]\nBAR=1\n\n[Context]\nx=y\n' > "$RG"
+PG=$FR/home/pat/.local/share/flatpak/overrides/global  # no override yet
+KG=$FR/home/kim/.local/share/flatpak/overrides/global  # user set INTEL_DEBUG themselves
+printf '[Environment]\nINTEL_DEBUG=perf\n' > "$KG"
+
+run auto
+[ "$(grp "$SG")" = '[Environment]' ] && grep -qx 'FOO=bar' "$SG" && grep -qx 'shared=network' "$SG" || fail "flatpak system: $(cat "$SG")"
+[ "$(grep -c '^\[Environment\]$' "$SG")" = 1 ] || fail "flatpak: duplicate [Environment] in $SG"
+[ "$(grp "$RG")" = '[Environment]' ] && grep -qx 'BAR=1' "$RG" && grep -qx 'x=y' "$RG" || fail "flatpak root: $(cat "$RG")"
+[ "$(grp "$PG")" = '[Environment]' ] || fail "flatpak user install not covered: $(cat "$PG" 2>&1)"
+[ ! -e "$FR/home/noflat/.local/share/flatpak/overrides/global" ] || fail "flatpak: made an override where none installed"
+[ "$(cat "$KG")" = "$(printf '[Environment]\nINTEL_DEBUG=perf')" ] || fail "flatpak changed a user's INTEL_DEBUG: $(cat "$KG")"
+
+: > "$T/log"; run auto; grep -q 'flatpak override set' "$T/log" && fail "flatpak: second run changed it again"
+
+run 0
+grep -q INTEL_DEBUG "$SG" && fail "flatpak system: noccs not removed: $(cat "$SG")"
+grep -qx 'FOO=bar' "$SG" && grep -q '^\[Environment\]$' "$SG" || fail "flatpak system: removal dropped keys: $(cat "$SG")"
+grep -q INTEL_DEBUG "$RG" && fail "flatpak root: noccs not removed: $(cat "$RG")"
+grep -qx 'BAR=1' "$RG" || fail "flatpak root: removal dropped keys: $(cat "$RG")"
+[ ! -e "$PG" ] || fail "flatpak user: emptied override not removed: $(cat "$PG")"
+[ "$(cat "$KG")" = "$(printf '[Environment]\nINTEL_DEBUG=perf')" ] || fail "flatpak: 0 touched a user's INTEL_DEBUG: $(cat "$KG")"
+
 grep -q '^service dessert_appslab_gfx .*appslab_gfx.sh .*appslab-gfx.txt .\$APPSLAB_NOCCS. /postinstall/dessert/libdessert_noccs.so' "$ROOT/usb/hook.sh" \
   || fail "hook.sh service"
 grep -q '^    start dessert_appslab_gfx$' "$ROOT/usb/hook.sh" || fail "hook.sh does not start it"

@@ -3007,3 +3007,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     var nor the interposer reaches them. Needs a `flatpak override --env=INTEL_DEBUG=noccs` (global override file in the guest), a separate change — still open.
   - **Bottles 32-bit hang still open:** rundll32.exe …Wow64Install stays in state "t" (stopped) during first-bottle setup; no crash, no new logcat (DEBUG_LOGS off). appslab_gfx.sh already logs such
     stopped guest processes (tracer, wchan, syscall) — need a boot with the hang reproduced while that probe runs.
+- 2026-12-22 **Flatpak coverage for APPSLAB_NOCCS (follow-up to the getenv fix): appslab_gfx.sh now also writes the override.** The preload cannot
+  reach inside a flatpak sandbox, so for each flatpak installation present in the guest (system `var/lib/flatpak`, and each `home/*/.local/share/flatpak`
+  and `root/.local/share/flatpak`) it puts `INTEL_DEBUG=noccs` into the [Environment] group of `overrides/global`, keeping every other key and an
+  INTEL_DEBUG the user set; APPSLAB_NOCCS=0 / no Intel takes only our line back out and drops an [Environment] it empties. The merge/remove is simple
+  awk (no functions or arrays — the guest's sh awk is limited; cross-checked with mawk) and is host-tested in tools/test_appslab_gfx.sh (system/user/root
+  installs, existing keys preserved, user's own INTEL_DEBUG untouched, no override made where flatpak isn't installed). **Whether flatpak then honours it
+  (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
