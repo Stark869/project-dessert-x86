@@ -3009,3 +3009,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     unencrypted. `data_checkpoint.sh` was missing from four of them too: a fresh install got it only with its first update, so a rollback of that first update could not undo `/data`. Both are in all five now.
   - *Trap (test):* `svc` in a root shell here can be BusyBox's: use `/system/bin/svc`.
   - *Found, not changed:* `hook.sh` calls `dessert_keyboard_wake_wanted` about 1000 lines before it defines it ("not found" at every start), so KEYBOARD_WAKE's key layout is never applied.
+- 2026-12-22 **Test image with the encryption question: `dist/Dessert86-20261222-encryption.img`** (standard, from branch android-fbe with main fde0a3a merged, kernel #104, same `usb/` payloads as the image before it, which the
+  owner had deleted). In QEMU the image itself was started as a USB stick and installed by keyboard with ENCRYPT; the installed system started encrypted, was locked after a restart and opened with the password. Started with
+  `-kernel`, so not through shim/UEFI. For the first try on a real laptop; not published.
