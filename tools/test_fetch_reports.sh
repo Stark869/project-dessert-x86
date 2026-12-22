@@ -12,7 +12,7 @@ cat > "$T/gh" <<'GH'
 #!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
-  "issue list") echo '#3 [boot] boot did not finish (7eb8ef19ff33) (2 comments)';;
+  "issue list") case "$*" in *"--label manual"*) echo '#4 [manual] Problem report from Latitude 7320 (dessert86-0123abcd) (0 comments)'; exit 0;; esac; echo '#3 [boot] boot did not finish (7eb8ef19ff33) (2 comments)';;
   "release list") printf 'reports-2026-12\nsysupdate-feed\n';;
   "release view") [ "$3" = reports-2026-12 ] && printf 'dessert86-0123abcd-20261215103000.enc\ndessert86-0123abcd-20261215110000.enc\n';;
   "release download")
@@ -31,6 +31,7 @@ F() { sh "$ROOT/tools/fetch_reports.sh" --repo Stark869/dessert-reports --key "$
 F > "$T/run1" 2>&1; r1=$?
 check "fetch: exits 0" "[ $r1 = 0 ]"
 check "fetch: lists open issues" "grep -q '#3 \[boot\] boot did not finish' '$T/run1' && grep -q 'issue list -R Stark869/dessert-reports --label auto --state open' '$T/gh.log'"
+check "fetch: lists reports sent by users first" "grep -n -A1 'reports from users' '$T/run1' | grep -q '#4 \[manual\]'"
 check "fetch: only reports-* releases are read" "! grep -q 'view sysupdate-feed' '$T/gh.log'"
 check "fetch: downloads only new assets" "[ -f '$T/out/enc/dessert86-0123abcd-20261215103000.enc' ] && [ -f '$T/out/enc/dessert86-0123abcd-20261215110000.enc' ]"
 check "fetch: opens each new one and prints REPORT.md" "grep -qx '$T/out/open/dessert86-0123abcd-20261215103000/REPORT.md' '$T/run1' && grep -qx '$T/out/open/dessert86-0123abcd-20261215110000/REPORT.md' '$T/run1'"

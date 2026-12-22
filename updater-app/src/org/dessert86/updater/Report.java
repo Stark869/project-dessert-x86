@@ -6,6 +6,8 @@ import android.content.Context;
 import android.net.Uri;
 import android.provider.MediaStore;
 
+import org.dessert86.updater.core.ErrorReports;
+import org.dessert86.updater.core.Http;
 import org.dessert86.updater.core.ReportCrypto;
 
 import java.io.File;
@@ -21,7 +23,7 @@ import java.util.zip.ZipOutputStream;
 /**
  * The Bug report card (docs/bug-report-plan.md): the root service collects and redacts the logs (sysupdate.sh report), this class
  * encrypts the result for the maintainer (dessert/report.pub) and saves it as Download/Dessert86/dessert86-report-....zip, ready to attach to
- * a GitHub issue. The unencrypted .tar.gz never leaves the app's private folder and is deleted afterwards.
+ * a GitHub issue ("Save as file"), or sends it to the relay ("Send report": prepare, send). The unencrypted .tar.gz never leaves the app's private folder and is deleted afterwards.
  */
 final class Report {
     private Report() {}
@@ -78,6 +80,66 @@ final class Report {
         k.id = m.getOrDefault("id", "dessert86-unknown");
         k.baseName = file.substring(0, file.length() - ".tar.gz".length());
         return k;
+    }
+
+    /** A report encrypted and ready for the relay ("Send report"); kept so that Try again sends the same file. */
+    static final class Prepared {
+        File enc;
+        String id, url;
+        String[] headers;
+    }
+
+    /** Collects and encrypts a report for the relay. Shares AutoReport's lock: both use the root service's one report folder. */
+    static Prepared prepare(Context c, Updater.Info info, String description, Root.Listener l) throws Exception {
+        if (!info.hasReportKey()) throw new Exception("This system has no report key (dessert/report.pub), so reports cannot be encrypted. "
+                + "Update Project Dessert x86 first.");
+        Map<String, String> extra = new java.util.HashMap<>();
+        extra.put("init", "1");
+        Root.Result r = Root.call(c, "errors", extra, null);
+        if (!r.ok) throw new Exception(r.body);
+        ErrorReports.Scan scan = ErrorReports.parse(r.body);
+        Prepared p = new Prepared();
+        p.url = ErrorReports.relayUrl(scan.reportUrl, BuildInfo.DEFAULT_REPORT_URL);
+        if (p.url == null) throw new Exception("This system has no report server. Use Save as file.");
+        p.enc = new File(c.getFilesDir(), "manual-report.enc");
+        synchronized (AutoReport.class) {
+            for (int boots = 2; ; boots = 1) {
+                Collected k = collect(c, description, boots, 0, l);
+                if (l != null) l.running("Encrypting the report ...");
+                try (InputStream in = new FileInputStream(k.tgz); OutputStream o = new FileOutputStream(p.enc)) {
+                    ReportCrypto.encrypt(in, o, info.reportPub);
+                } finally {
+                    k.tgz.delete();
+                }
+                p.id = k.id;
+                int fit = ErrorReports.bootsFor(p.enc.length(), boots);
+                if (fit == 0) break;
+                p.enc.delete();
+                if (fit < 0) throw new Exception(ErrorReports.sendFailure(413));
+            }
+        }
+        byte[] rnd = new byte[6];
+        new java.security.SecureRandom().nextBytes(rnd);
+        p.headers = ErrorReports.headers(ErrorReports.manual(rnd), info.seq, Long.toString(info.googleBuild), scan.model, p.id);
+        return p;
+    }
+
+    /** Sends it. The answer is the relay's HTTP status (200: arrived, the file is deleted; -1: no answer). */
+    static int send(Context c, Prepared p) throws java.io.IOException {
+        byte[] body = java.nio.file.Files.readAllBytes(p.enc.toPath());
+        String[] h = java.util.Arrays.copyOf(p.headers, p.headers.length + 2);
+        h[h.length - 2] = "Content-Type";
+        h[h.length - 1] = "application/octet-stream";
+        try {
+            int issue = ErrorReports.issueOf(new String(Http.post(p.url, body, 4096, h), StandardCharsets.UTF_8));
+            Prefs.addReportHistory(c, issue > 0 ? "sent (#" + issue + ")" : "sent", "Problem report " + p.id);
+            p.enc.delete();
+            return 200;
+        } catch (Http.StatusException e) {
+            return e.code;
+        } catch (java.io.IOException e) {
+            return -1;
+        }
     }
 
     static Made make(Context c, Updater.Info info, String description, Root.Listener l) throws Exception {

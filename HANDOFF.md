@@ -2943,3 +2943,10 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Next report, look for:* `guest whale ... type gpu-process` with and without GIMP first, and the `STOPPED guest rundll32.exe` line.
 - 2026-12-22 **App Cast and Phone Hub switches in Toolbox** (Boot options > Device; owner): `HIDE_APPCAST` (default hidden) and `DISABLE_PHONEHUB` are tagged options, both
   shown the positive way round (on = 0). Reason: a planned LSPosed module may make App Cast usable for rooted users. Only dessert.cfg changed, no new app. Not in an update yet.
+- 2026-12-22 **Dessert Toolbox: "Send report" uploads a problem report in one tap (relay kind `manual`). Host-tested; the relay is NOT deployed, the app is NOT in
+  an update and has not run on a laptop.** Why: project issue 125 came without its zip.
+  - App: Send report / Try again / Copy report id / Save as file (the old zip flow). `Report.prepare` + `Report.send`; `ErrorReports.manual`, `sendFailure`.
+  - Relay: a manual report gets its own issue (label `manual`, no `auto`/`sig-` label); any title but "Problem report" is refused. `fetch_reports.sh` lists them first.
+  - *Order:* `npx wrangler deploy` in tools/report-relay first, then rebuild the Toolbox (release key) and publish.
+  - *Found on the way:* on 2026-12-22 dessert-reports held only the smoke test of 2026-12-17: no laptop's automatic report has arrived yet. Not known why
+    (nobody said yes, no errors, or a fault). The first Send report from a laptop also tests that path (same address, key and relay).

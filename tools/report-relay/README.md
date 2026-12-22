@@ -1,12 +1,13 @@
 # Error report relay
 
-A Cloudflare Worker that receives the automatic error reports sent by Dessert Toolbox and files them in a private GitHub repository. The design is in `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.
+A Cloudflare Worker that receives the error reports sent by Dessert Toolbox (automatic ones, and those a user sends with **Send report**) and files them in a private GitHub repository. The design is in `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.
 
 - **What arrives:** the encrypted report (only the maintainer's `report-private.pem` opens it) and seven clear headers: signature, kind, title, update number, Google build, laptop model and report id.
 - **What it does:**
   - Keeps the file as a release asset (release `reports-YYYY-MM`), only the first 5 per signature and update.
   - Opens one issue per signature, with labels `auto`, `kind-…` and `sig-…`. Later reports of the same error add a comment.
   - Reopens a closed issue only for a newer update.
+  - A user's report (kind `manual`) always gets its own issue, label `manual`. Its title is fixed; the user's text is only in the encrypted file.
 - **Limits:** 5 reports per IP per hour, 200 per day overall, counted in one Durable Object (`RelayLimiter`) so parallel uploads cannot slip past. Bodies over 8 MiB are refused, and so is anything that isn't a report.
 - **Free plan:** it fits Cloudflare's free plan (Workers and KV).
 

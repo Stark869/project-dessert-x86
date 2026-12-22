@@ -1,6 +1,6 @@
 #!/bin/sh
 # fetch_reports.sh: the maintainer's side of the automatic error reports (tools/report-relay, docs/system-update.md). Lists the open
-# automatic issues in the private reports repository, downloads the encrypted reports not fetched before and opens each one.
+# issues (reports users sent, then automatic ones) in the private reports repository, downloads the encrypted reports not fetched before and opens each one.
 #   sh tools/fetch_reports.sh [--repo OWNER/NAME] [--key report-private.pem] [--out DIR]
 # Defaults: REPO from tools/report-relay/wrangler.toml, the key ~/.config/gbos86/lab-key/report/report-private.pem (the private half
 # of usb/report.pub), out build/reports (enc/ the downloads, open/<name>/ the opened reports). Needs gh, logged in with access to it.
@@ -16,6 +16,10 @@ OPEN_REPORT=${OPEN_REPORT:-"sh $ROOT/tools/open_report.sh"}
 [ -f "$KEY" ] || { echo "fetch_reports: no report key at $KEY (--key report-private.pem)" >&2; exit 1; }
 echo "$REPO" | grep -qE '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || { echo "fetch_reports: bad repo '$REPO'" >&2; exit 1; }
 mkdir -p "$OUT/enc" "$OUT/open"
+
+echo "== open reports from users in $REPO"
+$GH issue list -R "$REPO" --label manual --state open --limit 100 \
+  --json number,title,comments --jq '.[] | "#\(.number) \(.title) (\(.comments | length) comments)"'
 
 echo "== open automatic issues in $REPO"
 $GH issue list -R "$REPO" --label auto --state open --limit 100 \

@@ -1,4 +1,5 @@
-// The automatic error reports' relay (docs/superpowers/specs/2026-12-15-auto-error-reports-design.md), a Cloudflare Worker.
+// The error reports' relay (docs/superpowers/specs/2026-12-15-auto-error-reports-design.md), a Cloudflare Worker. Kind `manual` is a
+// report a user sent with "Send report" (2026-12-22-one-tap-report-upload-design.md): each has a random signature, so its own issue.
 // Dessert Toolbox POSTs an encrypted report (only the maintainer's key opens it) with a few clear X-Dessert-* headers. The relay
 // checks it, keeps the file as a release asset in the private reports repository and opens or comments on one issue per signature.
 // The only secret, GITHUB_TOKEN (fine-grained: that repository only, Contents + Issues read/write), is a Worker secret, never here.
@@ -12,13 +13,16 @@ const PER_DAY = 200;
 const FILES_PER_SIG_SEQ = 5;
 const FIELDS = {
   sig: ['X-Dessert-Sig', /^[0-9a-f]{12}$/],
-  kind: ['X-Dessert-Kind', /^(app|native|kernel|boot)$/],
+  kind: ['X-Dessert-Kind', /^(app|native|kernel|boot|manual)$/],
   title: ['X-Dessert-Title', /^[A-Za-z0-9._:$<>() /+-]{1,120}$/],
   seq: ['X-Dessert-Seq', /^[0-9]{1,9}$/],
   google: ['X-Dessert-Google', /^[A-Za-z0-9._-]{0,40}$/],
   model: ['X-Dessert-Model', /^[A-Za-z0-9 ._()-]{0,60}$/],
   report: ['X-Dessert-Report', /^dessert86-[0-9a-f]{8}$/],
 };
+
+// A manual report's title is fixed: what the user wrote is only in the encrypted file.
+const MANUAL_TITLE = 'Problem report';
 
 const answer = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
 const pad = (n) => String(n).padStart(2, '0');
@@ -62,6 +66,8 @@ export async function handle(request, env, gh, now = Date.now()) {
     if (v === null || !re.test(v)) return answer(400, { error: `bad ${h}` });
     f[k] = v;
   }
+  const manual = f.kind === 'manual';
+  if (manual && f.title !== MANUAL_TITLE) return answer(400, { error: 'bad X-Dessert-Title' });
   const declared = parseInt(request.headers.get('Content-Length') || '0', 10);
   if (declared > MAX_BYTES) return answer(413, { error: 'too big' });
   const buf = new Uint8Array(await request.arrayBuffer());
@@ -91,7 +97,7 @@ export async function handle(request, env, gh, now = Date.now()) {
       let rel = await gh('GET', `${api}/releases/tags/reports-${month}`);
       if (rel.status === 404) {
         rel = { json: await call('POST', `${api}/releases`, { tag_name: `reports-${month}`, name: `Error reports ${month}`, prerelease: true,
-          body: 'Encrypted automatic error reports. Open them with tools/fetch_reports.sh (needs the report key).' }) };
+          body: 'Encrypted error reports. Open them with tools/fetch_reports.sh (needs the report key).' }) };
       } else if (rel.status >= 300) throw new GitHubError(`release: ${rel.status} ${JSON.stringify(rel.json).slice(0, 300)}`);
       const stamp = `${day}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
       const asset = await call('POST', `https://uploads.github.com/repos/${env.REPO}/releases/${rel.json.id}/assets?name=${f.report}-${stamp}.enc`,
@@ -102,9 +108,9 @@ export async function handle(request, env, gh, now = Date.now()) {
       `- Laptop: ${f.model || 'unknown'}`, `- Report: ${f.report}`, `- File: ${file}`].join('\n');
     if (!st.issue) {
       const issue = await call('POST', `${api}/issues`, {
-        title: `[${f.kind}] ${f.title} (${f.sig})`,
-        labels: ['auto', `kind-${f.kind}`, `sig-${f.sig}`],
-        body: `Automatic error report from Dessert Toolbox.\n\n${facts}\n\nOpen the files with \`tools/fetch_reports.sh\` (needs the report key).`,
+        title: manual ? `[manual] ${f.title} from ${f.model || 'unknown laptop'} (${f.report})` : `[${f.kind}] ${f.title} (${f.sig})`,
+        labels: manual ? ['manual'] : ['auto', `kind-${f.kind}`, `sig-${f.sig}`],
+        body: `${manual ? 'Problem report sent by a user from Dessert Toolbox.' : 'Automatic error report from Dessert Toolbox.'}\n\n${facts}\n\nOpen the files with \`tools/fetch_reports.sh\` (needs the report key).`,
       });
       st.issue = issue.number;
     } else {
