@@ -57,6 +57,35 @@ echo 0x1002 > "$T/sys/sys/class/drm/card1/device/vendor"; run auto
 [ ! -e "$R/etc/ld.so.preload" ] && [ ! -e "$R$GLIB" ] || fail "AMD GPU: not taken out"
 grep -q 'Intel GPU: 0, noccs wanted: 0' "$T/log" || fail "AMD not logged"
 
+# The probe on a busy guest (Galaxy Book4 Pro boot-12): 25 daemons must not use up the room for a graphics program; a Chromium's GPU
+# process is a line of its own; of the command line only the graphics switches are logged; a program stopped by a tracer (a hung
+# 32-bit Wine process) is logged with its tracer when it is still stopped one pass later, one that only stops for a moment is not.
+P=$T/proc2; GUEST=/data/user/10/$PKG/files/rootfs
+prog() { # PID COMM STATE TRACER CMDLINE-FORMAT [LIB]
+  mkdir -p "$P/$1"; echo "$2" > "$P/$1/comm"; printf 'X=1\0' > "$P/$1/environ"; printf "$5" > "$P/$1/cmdline"
+  printf 'Name:\t%s\nState:\t%s (x)\nTracerPid:\t%s\n' "$2" "$3" "$4" > "$P/$1/status"
+  printf '7f00 r-xp 0 fe:00 1 %s/usr/lib/x86_64-linux-gnu/%s\n' "$GUEST" "${6:-libc.so.6}" > "$P/$1/maps"
+}
+i=100; while [ $i -lt 125 ]; do prog $i "daemon$i" S 0 "daemon$i\\0"; i=$((i + 1)); done
+prog 300 whale S 0 'whale\0https://private.example/\0'
+prog 301 whale S 0 'whale\0--type=gpu-process\0--ozone-platform=x11\0--user-data-dir=/home/secret\0' libgallium-26.1.6.so
+prog 302 gimp S 0 'gimp\0/home/secret.xcf\0' libgallium-26.1.6.so
+prog 400 rundll32.exe t 401 'rundll32.exe\0'; echo ptrace_stop > "$P/400/wchan"; echo '243 0x1 0x2 0x7b000000 0x7bc01234' > "$P/400/syscall"
+prog 401 wineserver S 0 'wineserver\0'
+prog 402 blip t 401 'blip\0'
+echo 0x8086 > "$T/sys/sys/class/drm/card1/device/vendor"
+( sleep 1; prog 402 blip S 0 'blip\0' ) &
+DESSERT_APPSLAB_DATA=$T/data DESSERT_SYSFS_ROOT=$T/sys DESSERT_PROC=$P DESSERT_APPSLAB_PASSES=3 DESSERT_APPSLAB_SLEEP=2 timeout 30 sh "$S" "$T/log2" auto "$LIB" \
+  || fail "probe run"
+wait
+grep -q 'guest whale (pid 301): .*Mesa loaded yes type gpu-process flags \[--ozone-platform=x11\]' "$T/log2" || fail "GPU process: $(grep whale "$T/log2")"
+grep -q 'guest gimp (pid 302): .*Mesa loaded yes' "$T/log2" || fail "graphics program lost behind the daemons"
+[ "$(grep -c 'guest daemon' "$T/log2")" -le 20 ] || fail "too many other programs logged"
+grep -qE 'private|secret' "$T/log2" && fail "logged private command line parts"
+[ "$(grep -c 'STOPPED guest rundll32.exe (pid 400): traced by wineserver (pid 401), wchan ptrace_stop, syscall 243 ' "$T/log2")" = 1 ] \
+  || fail "stopped program: $(grep STOPPED "$T/log2")"
+grep -q 'STOPPED guest blip' "$T/log2" && fail "logged a program stopped only for a moment"
+
 grep -q '^service dessert_appslab_gfx .*appslab_gfx.sh .*appslab-gfx.txt .\$APPSLAB_NOCCS. /postinstall/dessert/libdessert_noccs.so' "$ROOT/usb/hook.sh" \
   || fail "hook.sh service"
 grep -q '^    start dessert_appslab_gfx$' "$ROOT/usb/hook.sh" || fail "hook.sh does not start it"

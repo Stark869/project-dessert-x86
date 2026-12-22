@@ -2913,3 +2913,16 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   commit ce3171d, delta 152 MB covering 1551/1753/1847, full 875 MB; live feed sha256 a79aa36d… = build/releases/202612212021 feed; GitHub's sha256 of all four
   files equals the local ones. Changed vs 1847: EFI/BOOTX64.EFI (#102), hook.sh, kmod stamps, dessert-build-id, rtsx_pci.ko, snd-soc-sof_es8336.ko, amd_sfh.ko.
   build/dessert-tree/dessert/{modules,kmod} refreshed from usb/ (#102); build/ipu6hal-pack psys is #102. Not on hardware yet; rollback = republish the 1847 set.
+- 2026-12-22 **Galaxy Book4 Pro 960XGK boot-12 (update 202612211551, kernel #96): VLC and GIMP draw correctly with the automatic `noccs`; Whale and Bottles
+  open, causes NOT known. The appslab-gfx.txt probe was too weak to tell and is fixed (host-tested, not in an update).**
+  - *noccs preload:* reaches the guest (answers the open question of 2026-12-21): no ld.so.preload before, every logged program has libdessert_noccs.so mapped.
+  - *Whale* (a .deb opened in Files): still draws wrong, but not when GIMP was opened first (reporter). Its launcher and helpers have the library and
+    INTEL_DEBUG=noccs, so a missing preload is unlikely. Its GPU process and GIMP were never logged: the probe logged each name once and stopped at 20 names,
+    all used by daemons and Whale's helpers. In this boot GIMP started (~663 s) after Whale (~298 s), so there is no GIMP-first run in it to compare.
+  - *Bottles* (flatpak, soda-11.0-10): a new bottle hangs at `rundll32.exe setupapi,InstallHinfSection Wow64Install`, state `t` (stopped by a tracer), both times
+    (512 s, 730 s). It is the first 32-bit program of a new prefix; the 64-bit ones before it (wineboot, services, explorer, plugplay) ran. The kernel is not
+    missing 32-bit support (#102 has IA32_EMULATION, COMPAT_32, MODIFY_LDT_SYSCALL). Not known: who traces it (Google's libguestrun or wineserver) and the system
+    call it is in. Apps Lab comes from Play, not in the images, so it cannot be run here. The d7vk error left nothing in the logs.
+  - *Fix (probe):* `usb/appslab_gfx.sh` gives programs with Mesa their own room (40), logs a Chromium's process types apart, DISPLAY/WAYLAND_DISPLAY and the graphics
+    switches (never files or URLs), and `STOPPED guest NAME: traced by ..., wchan ..., syscall ...` for a program still stopped a minute later.
+  - *Next report, look for:* `guest whale ... type gpu-process` with and without GIMP first, and the `STOPPED guest rundll32.exe` line.
