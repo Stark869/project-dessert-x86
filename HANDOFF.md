@@ -3145,3 +3145,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     cutting it off with `timeout` prints four false FAIL lines, because its cleanup removes the folder it is still using.
   - *Final tests on the merged code (QEMU):* `qemu_selinux_test.py` on: PASS. Off: two runs, each check passed in at least one; the first failed only the two camera checks (the test used a domain that exists only with blocking on; fixed), the second only
     on the `com.google.android.as` crash above. `qemu_ntfs_test.py` with blocking on: PASS; a run before it failed one app write because Android's low-memory killer stopped the storage provider at that moment (another test was running on the PC).
+- 2026-12-24 **Game Bar with SELinux blocking on:** `selinux_enforce.sh` gives org.dessert86.gamebar the domain `dessert_app` (it is signed with Toolbox's certificate), as an ordinary app may not connect to its helper, which runs as `dessert`.
+  `tools/qemu_gamebar_test.py` tests both together: helper, bar, and a held key that puts a finger on the screen, over two starts. Never tried on a laptop with blocking on.
