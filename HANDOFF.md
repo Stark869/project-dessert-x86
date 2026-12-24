@@ -3106,3 +3106,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     A missing refusal is no proof while `audit_lost` grows.
   - ***Blocking is off since 14:25:*** the Updater installed 202612241100, whose kernel #104 has no switch. Test images must not take the public update; the next one needs a kernel #106 or newer again.
   - *Not ours:* the Goodix sensor did not answer after sleep (d0:00, -110), known from boots 45 and 47 without blocking. `isolated_app` setattr is refused by Google's own policy.
+  - ***Private update instead of a new image*** (owner's request, not published): set 202612241525, a delta of 8 files from 202612241100: kernel #106, its three stamps, `hook.sh`, `selinux_enforce.sh`/`.cil` with the camera and GPS rules, `dessert.cfg.default`.
+    Copied into DESSERTSYS `dessert\update.inbox` from Windows. The first start after it is the update's trial, with blocking off; the second one has blocking on. `ipu6hal/` must stay out of such a set: the next public set would delete it.
+  - *Emulator:* all checks passed over two starts except the two new camera ones, whose test program could not print from the camera's domain (`camchan.c`, fixed; to be run again).
