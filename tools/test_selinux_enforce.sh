@@ -23,12 +23,13 @@ reset; run 0; off "option off"; [ ! -s "$T/log" ] || fail "option off logs somet
 reset; run ''; off "option unset"
 reset; rm "$T/param"; run 1; echo 0 > "$T/param"; off "a kernel without the switch"
 reset; rm "$G/selinux_enforce.cil"; run 1; off "rules missing"
+reset; FROM=stick run 1; off "running from the stick"
 reset; echo phase=trying > "$G/update/state"; run 1; off "an update being tried"
 reset; run 1 1; off "the policy does not compile"
 for b in precompiled_sepolicy plat_seapp_contexts plat_mac_permissions.xml; do
   reset; BADMOUNT=$b run 1; ! grep -rq "dessert_app\|seinfo value" "$A/system/etc/selinux/plat_seapp_contexts" "$A/system/etc/selinux/plat_mac_permissions.xml" || fail "$b: half done"; off "$b cannot be replaced"
 done
-reset; run 1; [ "$(cat "$T/param")" = 1 ] || fail "on: not turned on"; grep -q 'u:r:dessert:s0' "$A/system/etc/init/dessert.rc" || fail "on: label"
+reset; FROM=nvme run 1; [ "$(cat "$T/param")" = 1 ] || fail "on: not turned on"; grep -q 'u:r:dessert:s0' "$A/system/etc/init/dessert.rc" || fail "on: label"
 grep -q 'seinfo=dessert isPrivApp=false name=org.dessert86.updater domain=dessert_app' "$A/system/etc/selinux/plat_seapp_contexts" || fail "on: Toolbox domain"; grep -q "^trying .* 7$" "$G/selinux.state" || fail "on: state"; pass "on: everything in place"
 again() { cp "$G/selinux.state" "$T/st"; cp -r "$G/logs" "$T/l"; reset; cp "$T/st" "$G/selinux.state"; rm -rf "$G/logs"; mv "$T/l" "$G/logs"; }
 mkdir -p "$G/logs/boot-7"; echo 1 > "$G/logs/boot-7/boot-completed"; again; N=8; run 1; [ "$(cat "$T/param")" = 1 ] || fail "after a good start: off"; pass "after a finished start: on again"

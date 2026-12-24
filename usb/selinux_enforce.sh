@@ -32,6 +32,8 @@ dessert_selinux_enforce() { # $1 = Android root
   _st=$G/selinux.state; _p=${DESSERT_ENFORCE_PARAM:-/sys/module/kernel/parameters/dessert_selinux_enforce}
   if [ "${SELINUX_ENFORCE:-0}" != 1 ]; then [ ! -f "$_st" ] || rm -f "$_st"; return 0; fi
   if [ ! -w "$_p" ]; then log "hook: selinux: blocking NOT on: this kernel cannot turn it on"; return 0; fi
+  # Running from the stick: /data is in memory and its folders have no labels, so apps would be refused their own files.
+  if [ "${FROM:-nvme}" != nvme ]; then log "hook: selinux: blocking NOT on: not an installed system"; return 0; fi
   if [ ! -f "$G/selinux_enforce.cil" ]; then log "hook: selinux: blocking NOT on: selinux_enforce.cil missing"; return 0; fi
   if [ -f "$G/update/state" ]; then log "hook: selinux: blocking NOT on for this start: an update is being tried"; return 0; fi
   _key=$(dessert_selinux_key "$1"); read -r _s _k _n 2>/dev/null < "$_st" || _s=
