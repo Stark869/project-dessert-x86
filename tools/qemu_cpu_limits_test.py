@@ -28,14 +28,15 @@ def main():
     a = ap.parse_args()
     q.W, q.NAME = os.path.join(q.ROOT, 'build', 'qemu-cpu'), 'dessert-qemu-cpu'
     os.makedirs(q.W, exist_ok=True)
-    img = a.image
-    if not img:
-        ko = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '-v', os.environ.get('DESSERT_KERNEL_VOLUME', 'dessert-ksrc') + ':/build', 'dessert-kbuild', 'sh', '-ec', BUILD],
-                            check=True, stdout=subprocess.PIPE).stdout
-        open(os.path.join(a.usb, 'test_power.ko'), 'wb').write(ko)
-        img = e.build(a.usb, True, 'CPU_MAX_BATTERY=50 CPU_TURBO_BATTERY=off CPU_EPP_BATTERY=power')
+    ko = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '-v', os.environ.get('DESSERT_KERNEL_VOLUME', 'dessert-ksrc') + ':/build', 'dessert-kbuild', 'sh', '-ec', BUILD],
+                        check=True, stdout=subprocess.PIPE).stdout
+    open(os.path.join(q.W, 'test_power.ko'), 'wb').write(ko)
+    img = a.image or e.build(a.usb, True, 'CPU_MAX_BATTERY=50 CPU_TURBO_BATTERY=off CPU_EPP_BATTERY=power')
     disk = os.path.join(q.W, 'run.img')
     q.run(['cp', '--sparse=always', img, disk])
+    # straight into the image: the image builder copies only the files it knows
+    q.run(['docker', 'run', '--rm', '--network', 'none', '-e', 'MTOOLS_SKIP_CHECK=1', '-v', q.W + ':/q', 'dessert-mtools', 'mcopy', '-o', '-i',
+           '/q/run.img@@%d' % q.gpt(disk)['DESSERTSYS'], '/q/test_power.ko', '::/dessert/'])
     shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
 
     g = e.Guest(disk, 1, a.timeout)
