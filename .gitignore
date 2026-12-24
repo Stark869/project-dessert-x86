@@ -29,9 +29,7 @@
 #   usb/firmware/         Intel Wi-Fi/Bluetooth firmware (linux-firmware) + regulatory.db
 /usb/out/*
 !/usb/out/BOOTX64.EFI
-# Surface Laptop 7 helper binaries, built by tools/build_surface_tools.sh (not committed)
-/usb/surface/iptsd
-/usb/surface/iptsd-check-device
+# Surface Laptop 7 helper binaries, built by tools/build_surface_tools.sh (not committed; its iptsd and iptsd-check-device are)
 /usb/surface/surface-webcam
 /usb/audio/tinymix
 /usb/modroot/
@@ -100,5 +98,9 @@ ov5678_lsc.txt
 /usb/dessert_thermal_hal
 # Intel camera HAL pack (tools/ipu6hal/build_pack.sh): proprietary, image-only, never committed or put in an update set
 /usb/ipu6hal/
+# Intel's public IPU6 camera pack, downloaded by build.sh (release camera-pack-*)
+/usb/ipu6pub/
 /thermal/out/
 /modem/out/
+# wrangler's cache (Cloudflare account details)
+.wrangler/

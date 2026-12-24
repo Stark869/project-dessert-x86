@@ -2778,3 +2778,314 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   and `kmod/kmod.kernel` differ, plus the new `kmod/dessert-torch.ko`. Delta 3.5 MB covers 202612210947, 202612211039 and 202612211059; full 867 MB.
   Live feed equal to the local one. (The no-upload run before it left build/releases/202612211135, never published.)
 - 2026-12-21 **Dessert Game Bar laptop test (branch game-bar, Task 3 probe) passed on the 7320, NVMe boot 19, SDK 37.** Helper started as uid 2000 through KernelSU `su 2000` (context u:r:ksu:s0), app_process from the APK. Injected touches land exactly (583.2,401.0 asked and received, source touchscreen 4098), two fingers work. An accessibility service takes W from the focused app (`onKeyEvent`) and takes the mouse with `setMotionEventSources(MOUSE|MOUSE_RELATIVE)` (64-69 events, all with AXIS_RELATIVE_X, none reached the app). The pointer hides with both a `TYPE_NULL` and a transparent `PointerIcon` on a full-screen accessibility overlay that is made untouchable right after it gets the hover (CapivaOS's `setMousePointerVisible` does not exist in Google's framework). Killing the app with a finger down: the helper cancelled it (`cancelled 1 finger(s): true`) and served the restarted app. `setMouseScalingEnabled` gave no error. One "fingers up" check missed once in 6 (the last, 2 s timeout); cause unknown. Report read with Read-Dessert-Logs.ps1 (logcat.txt.01/.02).
+- 2026-12-21 **Galaxy Book4 Pro 960XGK boot-6 (kernel #96, set 202612211059 self-built) and bug report 28528af3 (encrypted zip handed over by the owner;
+  it never reached the reports repo: a Toolbox bug report is a local file for a GitHub issue, not an automatic upload).**
+  - *Webcam:* the 26 MHz fix works on hardware: `ov02c10 ... external clock 26000000 Hz: link frequency 541666666, pixel rate 216666666, 3152 lines`, bound as
+    `ov02c10 3-0036`, facing front. No picture because nothing runs Intel's stack: the camera pack is not on self-built images, and `ipu6hal-camera.sh` /
+    `ipu6-camera-bridge.sh` know only the 7320's ov5675/ov8856 (no ov02c10 case, no ipu6epmtl path). The public pack (build/ipu6hal-public) has the ipu6epmtl
+    plugin and three OV02C10 tunings. Needed: an ov02c10 case (modes from ov02c10.c), the bridge for MTL, and a way for builders to get the public pack.
+  - *Keyboard light:* the reporter says Fn+F9 steps the levels (samsung-galaxybook's i8042 filter works). boot-6 still ran KBD_LIGHT=auto (the Toolbox change
+    needs a restart). Android mode would not help here: no ALS (Android writes 0 at each activity) and Fn+F9 never reaches Android. Advise Automatic.
+    The laptop's own light timeout is Samsung's Windows software; samsung-galaxybook exposes no timeout.
+  - *Apps Lab graphics:* Apps Lab (com.google.android.desktop.lion) is not a VM here: `libguestrun_loa` executes the rootfs in /data/user/10/.../files/rootfs
+    inside the app (untrusted_app), so the Linux apps' Mesa (26.1.6) drives the host i915 render node directly and the app hands frames to Android.
+    kmsg has no i915 error while it ran; the report has no logcat (DEBUG_LOGS=0). Suspect the buffer hand-off (modifier/CCS between Mesa on i915 and Google's
+    import path, written for xe). Asked the reporter for `INTEL_DEBUG=noccs <app>` (and `INTEL_DEBUG=notiling`) results and a DEBUG_LOGS=1 report.
+  - MyASUS: oem-apps.txt `not installed` (hidden from the first boot); the Toolbox is installed.
+- 2026-12-21 **Webcam on IPU6 laptops other than the 7320 through Intel's public pack (first: Galaxy Book4 Pro 960XGK, OV02C10 front on CSI port 4,
+  Meteor Lake). Host-tested only, NOT on hardware, not in an update yet.**
+  - *New* `usb/installer/bin/ipu6-intel-camera.sh` (service `dessert_intelcam`, boot_completed, queued by hook.sh when `ipu6pub/root.tgz` is on the stick):
+    skips the 7320/Surface and `CAMERA_INTEL_PUBLIC=0`; takes hwdetect.sh's `dessert_ipu6_platform` / `dessert_camera_sensors` (the camera.txt code) and
+    starts the first bound sensor with Intel tuning that `ipu6hal-camera.sh` has sizes for (only ov02c10 so far) on channel camera0 (front) or camera1
+    (rear), with `IPU6HAL_PLATFORM` = Intel's config folder; after the feeder's `bridge active:` it bind-mounts our `dessert_ipu6.so` into Google's libcamera
+    pipeline folder and restarts `vendor.camera-provider-2-7-legacy-wrapper` (removed again on a crash loop); up to 5 feeder starts. Logs
+    `camera-intel.txt`, `camera-intel-feeder.txt`.
+  - `ipu6hal-camera.sh` (both copies): `ov02c10` = 1920x1080 NV12 preview, active 1928x1092, no still pipe (Intel's ov02c10-uf has one output);
+    config folder `/etc/camera/$IPU6HAL_PLATFORM/` (default ipu6, the 7320 is unchanged); `--still` only when a still size exists.
+  - *Pack delivery:* release `camera-pack-7ccab62-30e8766` (public, made 2026-12-15) pinned in build.sh (`REL_CAMPACK`, `CAMPACK`, `CAMPACK_SHA`, read
+    by build_windows.py too); both unpack root.tgz + README + licences to `usb/ipu6pub/` (gitignored; optional, a warning without it).
+    install.sh carries `ipu6pub/`, so update sets include it when the publisher's tree has it (build/dessert-tree/dessert/ipu6pub, hard links, staged).
+  - Plugin: publishes the camera only when its channel listens (no change needed), but its model string still says "OV5678 (Dessert IPU6)".
+  - Tests: `tools/test_ipu6_intel_camera.sh` (fake 960XGK sysfs), ipu6hal_shipped, camera_sensor_detect, ipu6_camera_bridge, ipu6_public_pack,
+    build_lists, build_windows (with docker shims for fsck.fat/mcopy/mdir), cfg_editor (39 options: main gained one meanwhile).
+  - *On hardware, look for:* camera-intel.txt `starting ov02c10 on channel camera0 with Intel config ipu6epmtl`, `bridge active:`,
+    `libcamera plugin added`; then a picture in the Camera app. Risks: PSYS on Meteor Lake untried, Intel's module tuning chosen without EEPROM (first of three).
+- 2026-12-21 **Update 202612211248 published: webcam through Intel's public pack (PR #138), first for the Galaxy Book4 Pro OV02C10. Not on a laptop yet.**
+  Commit 59c711e. Against 202612211137: hook.sh, dessert.cfg.default, installer/ipu6hal/ipu6hal-camera.sh, the new installer/bin/ipu6-intel-camera.sh and
+  ipu6pub/ (root.tgz 0950488c…, README, two licences; staged as hard links in build/dessert-tree/dessert/ipu6pub). Delta 31 MB covers 202612211039,
+  202612211059 (the reporter's set) and 202612211137; full 820 MB. Live feed equal to the local one.
+- 2026-12-21 **HP Elite x2 1012 G2 flashlight, report dessert86-60821991 (boot-111, set 202612211248, Jayhits DM): driver fine, tile never ran. Fixed, host-tested, NOT published.**
+  kmsg: `dessert-torch: white:torch on this PMIC's WLED, up to 195.0 mA, WLEDSTAT 0x00` and `hwdetect: dessert-torch loaded`; Toolbox 2.1 (b88d3bb8…) installed.
+  But no `dessert-torch: on` line and no audit line of the app touching white:torch: the TileService never ran. Component state is per user; the app's
+  BootReceiver ran on the BOOT_CHECK broadcast for user 0 only, while the desktop is user 10, and nothing put the tile in Quick Settings. Jayhits tried
+  a Play flashlight app ("Light": "No flashlight found"), which uses Android's camera torch and can never see this LED.
+  Now `usb/rotation_tile.sh` (service dessert_rotation_tile, root, boot_completed) also does: where `/sys/class/leds/white:torch` exists, `pm enable --user U
+  org.dessert86.updater/.FlashlightTile` for every user on every start, and puts `custom(org.dessert86.updater/.FlashlightTile)` first in each user's
+  `sysui_qs_tiles` once (mark /data/local/tmp/.dessert_torch_tile). The rotation part is unchanged but no longer stops the script on tablets; ROTATION_TILE
+  is passed as its 2nd argument. Test: tools/test_rotation_tile.sh (7 new checks). *On the tablet, look for:* rotation-tile.txt `user 10: Flashlight tile
+  enabled` / `added`, then after a tap kmsg `dessert-torch: on, level 6 ...`.
+- 2026-12-21 **Update 202612211508 published: Flashlight tile enabled for every user and added to Quick Settings (PR #140). Kernel still #96. Not on a laptop yet.**
+  Set 1e1efc14…, commit 45d74e8. Against 202612211248 only `hook.sh` and `rotation_tile.sh` differ. Delta 29 MB covers 202612211059, 202612211137 and
+  202612211248 (from 1059 it also carries Toolbox 2.1 and the torch module); full 895 MB. Live feed equal to the local one.
+- 2026-12-21 **Kernel config: early console pinned (PR #141).** `DRM_FBDEV_EMULATION`, `FB_DEVICE`, `FRAMEBUFFER_CONSOLE` (+ `DRM_SIMPLEDRM`) are
+  REQUIRED in configure_whl.py, and build_kernel.sh now runs `configure_whl.py --check` after olddefconfig (the build stops if a REQUIRED option is lost).
+  #96's config passes; no kernel rebuilt.
+- 2026-12-21 **Galaxy Book4 Pro boot-8 (update 202612211248): the webcam works.** camera-intel.txt: platform ipu6epmtl, ov02c10 3-0036 front,
+  Intel config ipu6epmtl, bridge active on start 1, plugin added, provider stable. camera-intel-feeder.txt: steady 29.8-30.1 fps over 4,138 frames,
+  exposure 32 ms, ISO 1141, WB R 1.92 B 1.65; idle stops after 3 s without a client. crash.txt empty. Reporter: natural colours, right orientation.
+  Apps Lab: `INTEL_DEBUG=noccs` fixes the drawing for apps installed from Apps Lab (VLC, GIMP); Naver Whale's state is unclear (14:03 correction).
+- 2026-12-21 **Apps Lab graphics fix on Intel (APPSLAB_NOCCS, default on with an Intel GPU). Host-tested only, not on hardware, not in an update.**
+  Mesa (iris/anv) has no driconf option for CCS; it reads INTEL_DEBUG with getenv once, at driver start (intel_debug.c). Apps Lab starts apps
+  with no login shell, systemd or PAM (boot-8 kmsg: libguestrun_loa execs ld-linux, then vlc/whale directly), so /etc/environment or profile.d
+  would not reach them. usb/appslab_gfx.sh (service dessert_appslab_gfx, every minute) copies usb/libdessert_noccs.so (constructor:
+  setenv INTEL_DEBUG=noccs unless set; source tools/appslab_noccs/) to the guest's /usr/local/lib/x86_64-linux-gnu/ and lists it in the guest's
+  /etc/ld.so.preload, owner and SELinux label copied from the guest's libc; 0 or a non-Intel GPU takes both out. Unknown until a laptop runs it:
+  whether libguestrun maps the guest's /etc/ld.so.preload (Google's liblinuxd_sysvipc.so is in every guest program, via LD_PRELOAD or that
+  file). appslab-gfx.txt logs the preload file before the change and, per guest program, its preloads and Mesa: `libdessert_noccs.so` in
+  "preloads" = reached. 32-bit guest programs print a harmless "wrong ELF class" warning. Also: test_install_dirs now knows ipu6pub/.
+- 2026-12-21 **init's `copy` refuses every file on the FAT DESSERT partition ("Skipping insecure file"): touchpad IDCs (`TOUCHPAD_FLICK`), the Surface
+  precision touchpad IDC and the keyboard-wake layout were never installed.** Seen in reports bb527efb (boot-10, #86, 06cb:cd97) and 60821991 (boot-111,
+  #96). `hook.sh` now emits init `write DEST CONTENT` lines (`dessert_init_write_rc`, escapes for init's tokenizer and `$`); tools/test_init_write_rc.sh
+  checks the round trip through a port of init's tokenizer, also with Google's Generic.kl and under busybox. Found via the HP Dragonfly Chromebook fork (`3ec7062`).
+- 2026-12-21 **Update 202612211551 published: touchpad IDCs and keyboard-wake layout installed with init `write` (PR #145) + the Apps Lab `INTEL_DEBUG=noccs`
+  preload (PR #144, merged by another session 17 min earlier and shipped with it). Kernel still #96. Not on a laptop yet.**
+  Set ce168a96…, commit a3c06a5. Against 202612211508: `hook.sh`, `dessert.cfg.default`, new `appslab_gfx.sh` and `libdessert_noccs.so`. Delta covers
+  202612211137, 202612211248 and 202612211508; full 874 MB. Live feed equal to the local one.
+- 2026-12-21 **HP Elite x2 1012 G2: the flashlight works from the Quick Settings tile** (report dessert86-60821991 of 16:11 UTC, boot-112, set 202612211551; Jayhits: "the flash
+  works in the quick settings but not in the camera"). rotation-tile.txt: `user 0/10: Flashlight tile enabled` + `added`; kmsg 4x `dessert-torch: on, level 6 (195.0 mA),
+  LED1, WLEDSTAT 0x03`. So LED1 is the right sink and the internal boost clock works. WLEDSTAT bit 1 (LEDWARN, meaning only summary-derived from the datasheet) is set
+  but no fault (LEDF/TSD/TO) and the LED lights: watch it, nothing done. Not known yet: whether it stays on past the 13 s watchdog.
+  - *SystemUI "crashed" on that first boot:* no exception; two ANRs (09:06:54 edge-swipe, 09:08:03 StatusBar, input timeouts, load average 9.5 then 40, iowait 34%),
+    then "crashed too many times" and a restart at 09:08:24, after which the tile worked. system_server was busy in AppsFilterUtils (package visibility recompute).
+    Our rotation_tile.sh changed the tile's component state and both users' sysui_qs_tiles at 09:06:45-46, inside that window, so it likely added to the load. One-time:
+    on later boots the state and lists are unchanged (pm enable of an enabled component is a no-op, the list is added once). If it shows on other first boots,
+    delay the flashlight part of rotation_tile.sh (e.g. run it 2 min after boot_completed).
+  - *Camera app flash:* not wired. Google's camera HAL on this model reports no flash unit; the flash in the camera app would need the HAL to drive white:torch.
+- 2026-12-21 **Kernel #98 = AOSP android17-6.18 head `88a193e1` (6.18.39, was `3938c8d9`/6.18.21) + all our patch sets + the ChromeOS EC options.** (#97 was this build's
+  first link; finishing the stage0 initramfs relinked it.) Source `kernel-common-88a193e1512a.tar.gz` (268 MB, sha256 5c402e38…), built in its own volume
+  `dessert-ksrc97` with the same clang r584948b (Google's branch now names r596125; not needed). 6,279 commits, ~630 for laptop hardware (docs/ports-study-2026-12-21.md).
+  - Patch changes: only `kernel/surface/apply.sh` (6.18.39 renamed the MEI ids to `PCI_DEVICE_ID_INTEL_MEI_*` / `PCI_DEVICE_DATA`). All other sets applied as they are.
+  - Config: `CROS_EC_SPI`, `MFD_CROS_EC_DEV`, `CROS_EC_SYSFS`, `KEYBOARD_CROS_EC`, `INPUT_MATRIXKMAP`, `CROS_USBPD_NOTIFY`, `CROS_EC_TYPEC`, `INTEL_SCU_PLATFORM` (m),
+    from the HP Dragonfly Chromebook fork (`91168c0`): fingerprint MCU (/dev/cros_fp), cros_ec_keyb tablet switch, Type-C DP alt mode. `configure_whl.py --check`: none missed.
+  - Every kernel tool (build_kmods, build_torch/volkeys/lid_guard/v4l2loopback/ipu6_psys, dessert_wwan, qemu-gpu, isa_emu builds) now honours
+    `DESSERT_KERNEL_VOLUME`: before, they always used `dessert-ksrc` and silently built #98's out-of-tree modules against #96.
+  - 15 out-of-tree modules rebuilt and CRC-checked (kmod.kernel), modules release `modules-k98` (r16, 635 modules, sha256 ef6fbd12…) pinned in build.sh.
+  - QEMU: ISA (Skylake, Haswell), KernelSU, microcode, lid guard, volume keys, pctool, screen reader PASS; power wakeup 4 of 5 (the failing run's log was lost:
+    its check only looks for the KERNEL_CLEAN marker, so possibly a cut-off run, unconfirmed); `tools/qemu_boot_test.py` (whole system, staged tree =
+    build/dessert-tree/dessert + #98 kernel/modules/kmod + this branch's usb/): QEMU_BOOT_TEST_PASS, boot_completed in 111 s (as #96), PATCH-STATUS 5/0.
+  - Config #96 -> #98: no option lost (only ARCH_SUPPORTS_PROPELLER_CLANG, a toolchain capability); new: the ChromeOS options + ARCH_HAS_PTSHARE_TLB_INVALIDATION.
+  - Camera host tests on the #98 payloads PASS: ipu6hal_shipped, camera_payload_guard, camera_kernel_config, kernel_payloads, ipu6_camera_bridge,
+    camera_sensor_detect, hook_camera_service, libcamera_dessert(+ev_hook), ipu6_module_load, ipu6_public_pack, ipu6_intel_camera, webcam_front,
+    ipu6_loopback, ipu6_gpu, camera_media_graph, ipu3_acpi_dump, ipu3_power_log, camera_debug, ipu6_raw_render, torch. camera_capture_integration fails as on main.
+  - Running the isa_emu_test QEMU scripts: they need positional args (KERNEL, microcode also VMLINUX); a qemu wrapper through dessert-qemu must not use
+    `docker run -i` (hangs on the tests' inherited stdin) and its watcher must close its stdio and treat a zombie wrapper as gone.
+  - Chromebook userspace from the same fork: `dessert_fp_cros` (fingerprint/crosfp.h, a3dd69a; Google's crosfp HAL needs a Googlebook Trusty TA) picked when
+    /dev/cros_fp exists and no USB reader (`FINGERPRINT_CROSFP=0` keeps Google's); tablet_mode.sh inhibits built-in I2C touchpads in tablet mode and,
+    with TABLET_KEYBOARD=ime-inhibit (default on DMI vendor Google), the i8042 keyboard. Not on a Chromebook yet.
+- 2026-12-21 **Update 202612211753 published (kernel #98, 6.18.39).** Set 1ceb8c1c…, commit 4972500 (PR #149), delta 152 MB covering 1248/1508/1551, full 875 MB;
+  live feed = build/releases/202612211753 feed. Changed vs 1551: EFI/BOOTX64.EFI (b7f46d63… -> a78b7f60…), the module tree (now 6.18.39-dessert-whl),
+  kmod/*, hook.sh, tablet_mode.sh, dessert.cfg.default, dessert_fp_cros. Camera: ipu6hal-camera.sh takes kmod's psys (#98) before the installed pack's (#96),
+  and the pack's on a rollback to #96 (checked with the real stamps). run_tests on main: 113 pass, the 8 failures main had before (missing local payloads).
+  Not on hardware yet; rollback = republish the 1551 set.
+- 2026-12-21 **Kernel #100 = #98 + an x509_loader fix: no more "Problem parsing in-kernel X.509 certificate list" at boot** (a user saw it on #98; red on the
+  console, harmless). 6.18.39's certs/system_certificates.S pads the built-in module signing cert to 8 bytes (our key is 1324 bytes, so 4 zero bytes) and
+  module_cert_size counts them, so after loading the key the loader read the zeros as a second cert. upstream_fixes.py item 4 skips zero bytes (a cert
+  never starts with 0). #99 was the first link. Built in volume `dessert-ksrc99` = a copy of dessert-ksrc97 with the kernel-99 session's unmerged
+  CapivaOS 0009-0013 reverted (files checked identical to the tarball). Modules release `modules-k100` (r17) pinned in build.sh.
+- 2026-12-21 **Update 202612211847 published (kernel #100, X.509 message fix, PR #151).** Set d51524bb…, commit 5c32c04, delta 152 MB covering 1508/1551/1753,
+  full 875 MB; live feed = build/releases/202612211847 feed. Changed vs 1753: EFI/BOOTX64.EFI (-> 4cf88c72…), kmod.kernel, intel-ipu6-psys.ko.kernel and the
+  module tree's dessert-build-id (the .ko files are byte-identical). QEMU boot: PASS in 111 s, kmsg shows the key loaded and no X.509 error. The
+  kernel-99 session (CapivaOS 0009-0013) rebases on this and takes #101+ / r18+.
+- 2026-12-21 **Kernel #102 = #100 + CapivaOS card reader, ES8336 and AMD sensor hub fixes; vm.max_map_count 1048576 in hook.sh. QEMU-tested, NOT on hardware.**
+  From CapivaOS lineage-next 94deb3af (docs: their changelogs 20261220-1618 and 20261221-0838), as `kernel/capiva` 0009-0013 (theirs 0068, 0070, 0072,
+  0073, 0077): Realtek PCIe card reader no longer aborts suspend ("PM: active wakeup source: mmc0", linux-next 2c9cc657e182); sof_es8336 (Jasper/Gemini
+  Lake) comes up without the iDisp codec, releases its headphone GPIO, GPIO table terminator (linux-next 74232ebbee5a); amd_sfh SFH 1.1 accelerometer
+  divided by 10, not 100 (it read ~0.1 g at rest, so Android dropped every sample; confirmed by CapivaOS on a Legion Go only). Their 0071 (card name freed
+  with the machine device) is not needed: 6.18 keeps `topology_shortname` as an array in the card. hook.sh `dessert_max_map_count` raises, never lowers,
+  vm.max_map_count (CapivaOS 2a18c47: games abort with "internal map failure" at 65530); tested in tools/test_firmware_lockdown.sh.
+  - Built in `dessert-ksrc97` (has 0009-0013 and upstream_fixes item 4). #101 was the first link. BOOTX64.EFI sha256 df091c8b…, signed. 635 modules, same
+    list as #98. Modules release `modules-k102` (r18, sha256 77feeb6d…) pinned in build.sh.
+  - QEMU: ISA, KernelSU, microcode, lid guard, volume keys PASS; `tools/qemu_boot_test.py` QEMU_BOOT_TEST_PASS, boot_completed in 110 s, no X.509 error,
+    stage0 `hook: vm.max_map_count: 1048576` (not checked whether Android's init keeps it later).
+  - *Check on hardware:* a laptop with an RTS5xxx reader suspends without `active wakeup source: mmc0`; a Ryzen 2-in-1 with SFH 1.1 rotates
+    (accelerometer ~9.8 m/s² at rest); an ES8336 laptop has sound; `cat /proc/sys/vm/max_map_count` = 1048576.
+  - The isa_emu_test QEMU scripts ran through a `qemu-system-x86_64` wrapper (docker run dessert-qemu with --device /dev/kvm and a `docker kill` watcher).
+- 2026-12-21 **Update 202612212021 published (kernel #102: CapivaOS card reader, ES8336 and AMD sensor hub fixes, vm.max_map_count; PR #153).** Set 11cab478…,
+  commit ce3171d, delta 152 MB covering 1551/1753/1847, full 875 MB; live feed sha256 a79aa36d… = build/releases/202612212021 feed; GitHub's sha256 of all four
+  files equals the local ones. Changed vs 1847: EFI/BOOTX64.EFI (#102), hook.sh, kmod stamps, dessert-build-id, rtsx_pci.ko, snd-soc-sof_es8336.ko, amd_sfh.ko.
+  build/dessert-tree/dessert/{modules,kmod} refreshed from usb/ (#102); build/ipu6hal-pack psys is #102. Not on hardware yet; rollback = republish the 1847 set.
+- 2026-12-22 **Kernel #104 = #102 + two Bluetooth fixes (`kernel/isa_emu_patch/bt_fixes.py`). QEMU-tested, NOT on hardware.** Issue 125 (Lenovo IdeaPad 1 15IAU7,
+  update 202612201953: Bluetooth never turns on). The report's zip was never attached; the cause comes from the same reporter's log on CapivaOS #464:
+  Intel 9560 (8087:0aaa, ibt-0040-2120.sfi) lists LE Read Buffer Size v2, answers `UNKNOWN_HCI_COMMAND(0x01) opcode:LE_READ_BUFFER_SIZE_V2(0x2060)`, and gd
+  aborts: `controller_impl.cc:463 le_read_buffer_size_v2_handler: Complete view is invalid`. Theirs is fixed in the Bluetooth stack; Google's is closed, so
+  bluetooth.ko clears that bit in the supported-commands reply on the HCI user channel when the controller has no LE ISO (Linux's own rule; from
+  sherazp995 e4abf61, tested there on a WCN6855). Second fix: Barrot dongles (33fa:*) never autosuspend (CapivaOS #459).
+  - Built in `dessert-ksrc97` (#103 was the first link). Only bluetooth.ko and btusb.ko differ from #102. BOOTX64.EFI sha256 c31e1df9…, signed. Modules release
+    `modules-k104` (r19, sha256 8f05821a…) pinned in build.sh. The camera pack in ~/project-dessert-x86/build has #104's PSYS module.
+  - Tests: tools/test_bt_fixes.sh (the filter compiled and run on made-up replies), ISA (Skylake, Haswell), KernelSU, microcode, lid guard, volume keys PASS;
+    tools/qemu_boot_test.py QEMU_BOOT_TEST_PASS (#104). QEMU has no Bluetooth controller, so Google's stack was not exercised.
+  - *Check on hardware:* Bluetooth turns on on a 9560 laptop; kmsg shows `hiding LE Read Buffer Size v2 from the user channel (no LE ISO support)`.
+- 2026-12-22 **Merged PR #118 (tools/make_berberis17.py) and PR #122 (App Cast entries hidden, DISABLE_PHONEHUB), both by ArtemPozharov.** #118's test uses a made-up
+  ext4 image; the real 2.1 GB emulator image was not downloaded here. #122 corrected after the merge: `pm disable` stays in /data, so HIDE_APPCAST=0 and
+  DISABLE_PHONEHUB=0 did not undo it (now markers in /data/local/tmp/dessert-appcast); its MyASUS part duplicated ASUS_APPS and overrode ASUS_APPS=1 on other
+  makers' laptops, removed. Issue 117: Houdini on AMD (0x00010002) stays open. Study: docs/ports-study-2026-12-22.md.
+- 2026-12-22 **Galaxy Book4 Pro 960XGK boot-12 (update 202612211551, kernel #96): VLC and GIMP draw correctly with the automatic `noccs`; Whale and Bottles
+  open, causes NOT known. The appslab-gfx.txt probe was too weak to tell and is fixed (host-tested, not in an update).**
+  - *noccs preload:* reaches the guest (answers the open question of 2026-12-21): no ld.so.preload before, every logged program has libdessert_noccs.so mapped.
+  - *Whale* (a .deb opened in Files): still draws wrong, but not when GIMP was opened first (reporter). Its launcher and helpers have the library and
+    INTEL_DEBUG=noccs, so a missing preload is unlikely. Its GPU process and GIMP were never logged: the probe logged each name once and stopped at 20 names,
+    all used by daemons and Whale's helpers. In this boot GIMP started (~663 s) after Whale (~298 s), so there is no GIMP-first run in it to compare.
+  - *Bottles* (flatpak, soda-11.0-10): a new bottle hangs at `rundll32.exe setupapi,InstallHinfSection Wow64Install`, state `t` (stopped by a tracer), both times
+    (512 s, 730 s). It is the first 32-bit program of a new prefix; the 64-bit ones before it (wineboot, services, explorer, plugplay) ran. The kernel is not
+    missing 32-bit support (#102 has IA32_EMULATION, COMPAT_32, MODIFY_LDT_SYSCALL). Not known: who traces it (Google's libguestrun or wineserver) and the system
+    call it is in. Apps Lab comes from Play, not in the images, so it cannot be run here. The d7vk error left nothing in the logs.
+  - *Fix (probe):* `usb/appslab_gfx.sh` gives programs with Mesa their own room (40), logs a Chromium's process types apart, DISPLAY/WAYLAND_DISPLAY and the graphics
+    switches (never files or URLs), and `STOPPED guest NAME: traced by ..., wchan ..., syscall ...` for a program still stopped a minute later.
+  - *Next report, look for:* `guest whale ... type gpu-process` with and without GIMP first, and the `STOPPED guest rundll32.exe` line.
+- 2026-12-22 **App Cast and Phone Hub switches in Toolbox** (Boot options > Device; owner): `HIDE_APPCAST` (default hidden) and `DISABLE_PHONEHUB` are tagged options, both
+  shown the positive way round (on = 0). Reason: a planned LSPosed module may make App Cast usable for rooted users. Only dessert.cfg changed, no new app. In update 202612220931.
+- 2026-12-22 **Update 202612220931 published (kernel #104: Bluetooth on Intel 9560/WCN6855, Barrot dongles; App Cast hidden, two Toolbox switches; PRs #155, #156,
+  #157).** Set 2ad7aa43…, commit d20201e, delta 43 MB covering 1753/1847/2021, full 875 MB; the three uploaded files downloaded again match by sha256, live feed =
+  build/releases/202612220931. This exact tree passed tools/qemu_boot_test.py (88 s, PATCH-STATUS 5/0). The Bluetooth fixes are NOT tested on hardware.
+  Changelog in Discord #changelogs; a plain-language guide to every Toolbox option (8 messages) in #guides: update it when an option is added or its default changes.
+- 2026-12-22 **Dessert Toolbox: "Send report" uploads a problem report in one tap (relay kind `manual`). Host-tested; relay deployed the same day (below), the app is NOT in
+  an update and has not run on a laptop.** Why: project issue 125 came without its zip.
+  - App: Send report / Try again / Copy report id / Save as file (the old zip flow). `Report.prepare` + `Report.send`; `ErrorReports.manual`, `sendFailure`.
+  - Relay: a manual report gets its own issue (label `manual`, no `auto`/`sig-` label); any title but "Problem report" is refused. `fetch_reports.sh` lists them first.
+  - *Order:* `npx wrangler deploy` in tools/report-relay first, then rebuild the Toolbox (release key) and publish.
+  - *Found on the way:* on 2026-12-22 dessert-reports held only the smoke test of 2026-12-17: no laptop's automatic report has arrived yet. Not known why
+    (nobody said yes, no errors, or a fault). The first Send report from a laptop also tests that path (same address, key and relay).
+- 2026-12-22 **Report relay with kind `manual` deployed** (10:02, version 22839736; the one before, for `wrangler rollback`, is 99c71125). Checked live without
+  filing anything: a manual report with another title and a body that is not a report are refused by the new rules, `app` answers as before. No real report has gone
+  through it yet. The live address kept answering with the old version for some seconds after the deploy: wait before judging. The next app build can have Send report.
+- 2026-12-22 **App Cast LSPosed module `appcast-xposed/` (phone-side; implements approach 2 of the 2026-12-03 attestation design). NOT tested on hardware.**
+  The App Cast wall is on the **phone**: system_server verifies the laptop's peer-device attestation in the CDM secure channel
+  (`com.android.server.companion.securechannel.AttestationVerifier` → AVF `AttestationVerificationPeerDeviceVerifier`) and rejects the laptop's
+  software-rooted chain (`result 4`). That is AOSP framework, not a GMS flag, so no laptop-side or GMS change reaches it. This module, installed on a
+  user's own **rooted** phone (LSPosed, scope = system framework), neutralises those verify methods so the channel comes up. Version-robust: matches the
+  verifier classes by name, hooks every "verify" method, and coerces the result by return type (clears a thrown rejection / returns 1 / true); logs what it
+  hooked and each accepted peer. Scope is only the companion peer-device check — not the phone's own attestation, Play Integrity, keystore or lock screen;
+  no Google keys/binaries. Honest limit: accepts any companion peer at that hook point (logged). Built offline like updater-app
+  (`appcast-xposed/build.sh [--test-key]` → `build/appcast-xposed/appcast-dessert.apk`, gitignored; release key `$DESSERT86_APPCAST_KEYSTORE`). Logic host-tested
+  (`tools/test_appcast_xposed.sh`, in run_tests.sh); dex holds only `org.dessert86.appcastbridge.*` (Xposed API stubs kept out). The owner's own phone is stock,
+  so this is for rooted-phone users; real check needs a rooted phone + a Dessert laptop (no App Cast path in QEMU). Not shipped in the image/updates; distribute as a
+  separate APK download.
+- 2026-12-22 **App Cast module published: GitHub release `appcast-xposed-v1.0` (--latest=false) + Discord #kernelsu-and-addons post.** APK `dessert-appcast-xposed-v1.0.apk`
+  (12753 B, sha256 d9eb724f01d29e65b5dd9dd61501675c2afea690db0c7bad170079bc0c14fa77), signed release key `~/.config/dessert86/appcast-xposed.p12` (cert CN=Dessert App Cast,
+  sha256 9dbb581d…, pass in `~/.config/dessert86/appcast-xposed.pass`, both outside the repo — back them up; a lost key means users reinstall). Download verified by re-fetch.
+  Not in the update feed. Still unverified on hardware.
+- 2026-12-22 **Why no laptop's error report ever arrived: the relay took update numbers of at most 9 digits; real ones have 12 (YYYYMMDDHHMM).** Every report from an
+  installed laptop got HTTP 400 "bad X-Dessert-Seq", which AutoReport treats as final (dropped, not retried), since 2026-12-17. The tests and the smoke test used short
+  numbers. Fixed in worker.js (1 to 12 digits, test with a real number), deployed 11:22 as version 69de6e99. A report made by the app's own classes (ReportCrypto,
+  ErrorReports.headers, Http.post) then became private issue 2, and fetch_reports.sh opened it. *Lesson:* test the live path with real values. Errors already
+  dropped are not sent again.
+- 2026-12-22 **Dessert Toolbox 2.2 (versionCode 4, dessert-toolbox-r3): Send report, called beta in the changelog.** In QEMU (qemu_boot_test.py PASS, kernel #104) a test-only script tapped
+  through the card: the empty-text check, collecting and encrypting (3.8 MB for one boot), the no-network message and Try again work. NOT yet on a laptop, and a send from inside the
+  app over a real network is not tested.
+  - *Trap:* `pm grant` in install-app reaches user 0 only: the desktop user (10) still gets the notification question at the first start of the app.
+- 2026-12-22 **Update 202612221146 published: Dessert Toolbox 2.2 with Send report (beta).** Set 8ddcbad9…, commit f9c2ac3. Against 202612220931 only `dessert86-updater.apk` differs. Delta 43 MB covers
+  1847, 2021 and 0931; full 875 MB. Live feed = build/releases/202612221146 and the delta downloaded again matches by sha256. Not on a laptop yet. Changelog in Discord #changelogs.
+- 2026-12-22 **Hardware: kernel #104's Bluetooth fix works on an Intel 9560 (IdeaPad 1 15IAU7, issue 125): Bluetooth turns on, the mouse works.** Still open there: the mouse is very sluggish for about
+  2 minutes after a start and after waking from lid close. Cause unknown, no logs yet.
+  - *Issue 162 ("static" in animations, same laptop):* the video shows Android's own tap ripple (a ring of sparkles spreading from each click), not a graphics fault. The title also mentions images; no example yet.
+  - *Issue 161 (messages at start):* harmless. ACPI AE_ALREADY_EXISTS (the BIOS describes its USB ports twice), kvm_amd on an Intel CPU, `mknod: /dev/mapper/control: File exists`
+    (stage0_init.sh:34, the node is already there). The last two could be silenced in the next kernel build.
+- 2026-12-22 **Hardware (issues 125, 162): the IdeaPad 1 15IAU7 is i5-1235U with Iris Xe on i915, not xe.** Report dessert86-98cc1a74 (kernel #104, DEBUG_LOGS=0, so no logcat/display.txt):
+  `xe` refuses device 4628 ("not officially supported") and i915 drives alderlake_p; Bluetooth is Intel AX201 (ibt-0040-2120, fw 151-5.24) and comes up clean. The mouse "sluggish for the first ~30 s
+  after reaching the lock screen, on reboot and on lid-wake, Wi-Fi on or off" matches a GPU warm-up, not Bluetooth: GuC SLPC is enabled, so the GPU starts at RPn and ramps, and on the i915
+  drm_hwcomposer fallback the first animations are heavy. Unconfirmed — the standard report has no per-app graphics log. The user's own guess was "the display/graphics first activating".
+  - **Added a "Graphics debugging" switch (GFX_DEBUG, usb/gfxdiag.sh) to collect it.** On: samples the GPU frequency ramp (cur/act/min/max) for ~45 s after boot and each wake into
+    logs/boot-N/gfx-freq.txt, starts the display diagnostic (display.txt), keeps the full logcat, and leaves drm_hwcomposer at the vendor level (DRMHWC_VERBOSE) so the fallback shows. Off by default;
+    mirrors APPCAST_DEBUG/CAMERA_DEBUG. Host-tested only (tools/test_gfxdiag.sh); needs a release and a report from the laptop to confirm the cause before any fix.
+- 2026-12-22 **File encryption on `/data` (beta, optional, off by default, new installs only): Android's own FBE works here. QEMU only, NOT on a laptop yet** (`docs/data-encryption.md`). The installer
+  asks after the disk is confirmed; `ENCRYPT` makes DESSERT_DATA with ext4's `encrypt` feature, and `usb/data_encryption.sh` (hook.sh, stage0) then only sets `ro.crypto.state/type` at `early-init`. vold,
+  the software KeyMint and soft_gk do the rest. No kernel change. An install without the feature bit gets nothing, not even a log line.
+  - *Tested in QEMU, kernel of the current update, Google build 17068098:* a secret's text and name are nowhere on the disk (the same search finds both on a normal install); locked after a restart and after a wrong
+    password, open with the right one; a newer security patch level (vold upgrades its keys, two starts); an update tried on dm-bow and committed; one rolled back after a power cut (system, `/data` and keys go
+    back, password still opens); shutdown. The real installer, clean and dual-boot, each with and without encryption (`run_installer_*.py [--encrypt]`).
+  - *Trap: an older Google build can't start on an encrypted `/data` that a newer one has run on* (init: `enablefilecrypto_failed`, restarts for ever): keys upgraded to a newer patch level don't work on an older
+    one. Dessert's rollback undoes `/data`, so it is safe; an old stick's Update is not. The files are not damaged: a current stick's Update opens them again (tested).
+  - *Trap: no `stable_inodes`:* resize2fs then refuses to shrink DESSERT_DATA, which Update needs to grow DESSERTSYS.
+  - *Trap: five lists decide what ships* (install.sh, make_dessert86_image.sh, deploy_stick.sh, install_dualboot.sh, build_windows.py). The first emulator run "worked" with the file missing: Android simply ran
+    unencrypted. `data_checkpoint.sh` was missing from four of them too: a fresh install got it only with its first update, so a rollback of that first update could not undo `/data`. Both are in all five now.
+  - *Trap (test):* `svc` in a root shell here can be BusyBox's: use `/system/bin/svc`.
+  - *Found, not changed:* `hook.sh` calls `dessert_keyboard_wake_wanted` about 1000 lines before it defines it ("not found" at every start), so KEYBOARD_WAKE's key layout is never applied.
+- 2026-12-22 **Test image with the encryption question: `dist/Dessert86-20261222-encryption.img`** (standard, from branch android-fbe with main fde0a3a merged, kernel #104, same `usb/` payloads as the image before it, which the
+  owner had deleted). In QEMU the image itself was started as a USB stick and installed by keyboard with ENCRYPT; the installed system started encrypted, was locked after a restart and opened with the password. Started with
+  `-kernel`, so not through shim/UEFI. For the first try on a real laptop; not published.
+- 2026-12-22 **SELinux blocking as an off-by-default option (SELINUX_ENFORCE, docs/selinux-enforce.md). QEMU only, not merged, no laptop yet.** Test kernel #106 (#104 plus the new switch in debug_selinux.sh).
+  - Learned on the way: `core_param_cb` prefixes the parameter with the file's name, so the first kernel ignored `dessert_permissive` and **enforced with the option off** (init died); the default path is now untouched
+    and the switch is a separate `__core_param_cb`. Android refuses its whole seapp_contexts (system_server dies in a loop) when a line has `name=` without a signature-based `seinfo`. Untrusted apps may not set
+    `sys.dessert86.sysupdate`, so Toolbox needs a domain of its own. With CPU-drawn Vulkan, system_server needs `execmem`, else it crashes *after* boot_completed: "it booted" was not enough, so the fallback also counts crashes.
+  - Tested in QEMU, off and on: start, restart after a clean shutdown and after a power cut, KernelSU root for the manager and refusal for another app, Toolbox request and answer, app install/uninstall, screen lock password,
+    Settings/Chrome/Play/FoldLink open, same services. Fallback after a real failed start: next start came up without blocking.
+  - Before shipping: a full kernel build with its modules, a laptop trial, and a try together with encryption (PR #169).
+- 2026-12-22 **Hardware (Galaxy Book4 Pro 960XGK, report dessert86-28528af3): the Apps Lab noccs fix reached Naver Whale but it still drew garbage — a constructor setenv is not enough.** Meteor Lake
+  (Core Ultra 5 125H), kernel #104, set 202612221146. appslab-gfx.txt showed whale's GPU process (Mesa loaded) carrying libdessert_noccs.so yet `env []`. That column reads /proc/PID/environ
+  (the exec-time env), which `setenv` never rewrites, so it is **not** proof the fix failed — but the app did draw wrong. Cause: Chromium apps rebuild their own environ after our constructor
+  runs, wiping INTEL_DEBUG=noccs before Mesa's GPU process reads it (processes that showed `env [INTEL_DEBUG=noccs]` had only inherited it through exec from the shell wrapper).
+  - **Fix: libdessert_noccs.so now also interposes getenv()** — being in ld.so.preload it wins process-wide, and when nothing in the live environ sets INTEL_DEBUG it returns "noccs" (a real value,
+    even empty, is kept; every other variable passes through). Host-reproduced the env-wipe case and the fix (tools/test_appslab_gfx.sh, new `wipe` program). Still GLIBC_2.2.5-only; build.sh now
+    also checks getenv is exported and nothing needs a newer glibc. **Not on a laptop yet** — needs a release and a new Whale report to confirm.
+  - **Not covered — Flatpak (Bottles, Bazaar draw wrong too):** those run in their own bwrap sandbox/runtime where the guest's /etc/ld.so.preload and our library are not present, so neither the env
+    var nor the interposer reaches them. Needs a `flatpak override --env=INTEL_DEBUG=noccs` (global override file in the guest), a separate change — still open.
+  - **Bottles 32-bit hang still open:** rundll32.exe …Wow64Install stays in state "t" (stopped) during first-bottle setup; no crash, no new logcat (DEBUG_LOGS off). appslab_gfx.sh already logs such
+    stopped guest processes (tracer, wchan, syscall) — need a boot with the hang reproduced while that probe runs.
+- 2026-12-22 **Flatpak coverage for APPSLAB_NOCCS (follow-up to the getenv fix): appslab_gfx.sh now also writes the override.** The preload cannot
+  reach inside a flatpak sandbox, so for each flatpak installation present in the guest (system `var/lib/flatpak`, and each `home/*/.local/share/flatpak`
+  and `root/.local/share/flatpak`) it puts `INTEL_DEBUG=noccs` into the [Environment] group of `overrides/global`, keeping every other key and an
+  INTEL_DEBUG the user set; APPSLAB_NOCCS=0 / no Intel takes only our line back out and drops an [Environment] it empties. The merge/remove is simple
+  awk (no functions or arrays — the guest's sh awk is limited; cross-checked with mawk) and is host-tested in tools/test_appslab_gfx.sh (system/user/root
+  installs, existing keys preserved, user's own INTEL_DEBUG untouched, no override made where flatpak isn't installed). **Whether flatpak then honours it
+  (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
+- 2026-12-22 **Secure Boot confirmed on a real laptop (the maintainer's, their report; model and image not noted).** The guide now gives the key's path: `EFI/BOOT/DESSERT_MOK.cer` on the stick's `EFI` partition. It also said
+  the key is at the top of that partition: not on images from make_dessert86_image.sh, which stages that copy but only writes the `EFI` folder (`mcopy ... $S/efi/EFI`); checked on the 22 December image. Builder not changed.
+- 2026-12-22 **"Send report" looked broken on a real laptop although every report arrived (HP Elite x2 1012 G2, Toolbox 2.2, reports dessert86-60821991).** The user saw the text vanish at each Send and tried again; both
+  reports are in the private repository. Cause: after a successful send the app emptied the field and said "Sent" only in one small line under it. Second fault, found in the code and reproduced in QEMU: the
+  field had a new generated id in every window and the job lived in MainActivity, so a rebuilt window (rotation, new size, dark theme) lost the text and the answer, a failed send's error too.
+  Fixed in Toolbox 2.2.1: `ReportJob` (app-wide state), a fixed id for the field, a "Report sent" dialog that comes back until it is closed. Tested in QEMU with a fake relay in the test build only (plain send, rebuilt
+  while sending and with the dialog open, failed send + Try again, Save as file). Not on a laptop yet.
+- 2026-12-22 **Hardware: Send report works from inside the app over a real network** (three laptops so far: 82QD, 960XGK, HP Elite x2 1012 G2), which was untested when 2.2 was published.
+- 2026-12-22 **Hardware: Secure Boot on an HP Elite x2 1012 G2 (user report, 22 December image).** In HP's setup only "Enable MS UEFI CA key" was needed (it wants a BIOS administrator password first), not "Import Custom Secure
+  Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
+- 2026-12-22 **Update 202612222114 published** (commit 4de7fb1, kernel #104, Google build 17068098): the Apps Lab noccs fix for apps that reset their environment and for Flatpak, the GFX_DEBUG switch, Toolbox 2.2.1
+  (dessert-toolbox-r4). qemu_boot_test.py PASS on this tree. The graphics fixes are not tried on a laptop; the 22 December image still has Toolbox 2.2 and gets this as an update.
+- 2026-12-24 **File encryption (PR 169) merged into main: the owner reports it working and cleared it to ship** (laptop, image and what was tried not noted). Optional, off by default, new installs only.
+- 2026-12-24 **SELinux blocking (PR 174) was merged and reverted the same day, at the owner's request: work on it continues on its own branch.** Main has none of it. It needs a new kernel with its modules first: published #104 has no
+  `dessert_selinux_enforce` switch, so with it the option only logs that blocking is not on. To bring it back, revert the revert; merging the old branch again does nothing.
+- 2026-12-24 **Fixes from user reports (branch fix-reports-dec24). Tested on fake trees and in QEMU only; nothing here has run on a laptop yet.**
+  - *Installer (issue 171):* a mistyped serial number asks again, with a hint, instead of restarting into Windows and its BitLocker question. The exact serial is still required for a full erase; an empty line,
+    "no" or "cancel" stops. In install.sh, so it reaches users with a newly made stick or image, not through an app update.
+  - *Keyboard wake was off on every laptop:* hook.sh called `dessert_keyboard_wake_wanted` 1000 lines before defining it ("not found"). The functions moved up; the test checks the order now.
+  - *Surface touch:* no update ever carried `surface/iptsd` and `iptsd-check-device` (gitignored, built by hand), so touch was dead on every Surface that needs them. Both are committed now, iptsd-run.sh logs when they
+    are missing, and knows the Surface Laptop 3 as 045E:0983 (report a9a559aa) and the Surface Pro 7 as 045E:099F (from another port, no Dessert log yet).
+  - *Crash records:* reports now carry the readable files of `pstore-prev` (the newest 64, redacted). The Latitude 7420 "kernel panic" report came without them, so its panic is still unexplained.
+  - *Source builds:* build.sh no longer needs the maintainer's fingerprint toolchain; without it the committed HALs are used.
+  - *NVIDIA idle power (NVIDIA_SLEEP, default auto):* an extra NVIDIA GPU without a driver may power off. Off by itself after a start that did not finish. Only measured by a gbOS86 user (issue 178 there), on one laptop.
+  - *Touchpad dead after sleep:* kernel/capiva/0014. It compiles on the #104 source and **is in no shipped kernel**: it comes with the next kernel build.
+- 2026-12-24 **Diagnosed from reports, not fixed:**
+  - *Latitude 7400 + WD19TBS, dock keyboard and mouse dead at the login screen (bb527efb):* Google's `Usb4Policy` (PciAuthorizer, system_server) allows PCIe tunnels only after a login, and the dock's USB controller is behind that
+    tunnel. Dock seen at 6 s, login about 21:42:24-31, its xHCI (0000:06:00.0) appears at 126 s, in the same seconds. Deliberate protection against DMA attacks; allowing docks earlier is the owner's decision.
+  - *HP Elite x2 1012 G2, Bluetooth crash loop (60821991, boot 141):* the 8087:0a2b controller never answered its first command (0xfc05 tx timeout from 8 s, before Android), so the HAL reports a failed start and the
+    Bluetooth app aborts. Boots 129 and 130 were fine. Cause unknown; ask whether a full power-off brings it back.
+  - *IdeaPad 82QD (98cc1a74, boot 8):* the Bluetooth app aborts on "Hardware Error Event with code 0x0c" from the controller. Cause unknown.
+- 2026-12-24 **DOCK_BEFORE_LOGIN (Toolbox: "Use Thunderbolt docks before login", off by default, owner's decision).** `dock_login.sh` writes `authorized` for attached Thunderbolt devices from boot_completed until the first
+  login, so a dock's keyboard and mouse work at the login screen (Latitude 7400 + WD19TBS, bb527efb). It waits for boot_completed because Usb4Policy deauthorizes everything when system_server starts. It ends at Usb4Policy's
+  log line "Authorizing all external PCI devices", or after 30 minutes if none comes (check that line on a new Google build). It lowers the protection against DMA attacks until the login; the switch's text says so.
+  Tested on a fake /sys and logcat only: **not on a laptop with a dock.** Log: logs/boot-N/dock-login.txt.
+- 2026-12-24 **Update 202612241013 published** (commit d1c3c22, kernel #104, Google build 17068098): file encryption (beta, new installs only). Only `hook.sh` and the new `data_encryption.sh` differ from 202612222114; delta 1.4 MB. **An
+  install made with encryption (the 22 December image) needs this one or newer:** 202612222114 has no `data_encryption.sh`. PR 180's fixes are not in it. In QEMU: normal boot PASS; `qemu_encryption_test.py` PASS on the second run. The
+  first run timed out at 300 s on the first start (it did complete, about twice as slow, with policy checks running beside it): run it alone, with `--timeout 600`. The feed took under two minutes to change at the public address.
+- 2026-12-24 **DEEP_SLEEP (Toolbox: "Deep sleep", off by default; idea from a gbOS86 user's KernelSU module).** hook.sh writes `deep` to /sys/power/mem_sleep where the laptop offers it (ACPI S3), else changes nothing.
+  Every start now logs `hook: sleep mode: [s2idle] deep` (the modes, the chosen one in brackets), so reports show who has S3. From the reports so far: S3 on the Latitude 7400, HP Elite x2 1012 G2 and VivoBook X515JA;
+  not on the Latitude 7420, IdeaPad 82QD, Galaxy Book4 Pro and Surface Laptop 3. The 7400 sleeps in s2idle by itself. run_power_wakeup_qemu.py passes S3 on kernel #104. **Not tried on a laptop:** whether these wake, what it saves,
+  and whether a key wakes them (the kernel arms the built-in keyboard only for s2idle).
+- 2026-12-24 **Update 202612241100 published** (commit 61284f8, kernel #104, Google build 17068098): PRs 180, 181, 183 and 184. Against 202612241013 it changes `hook.sh`, `sysupdate.sh`, `dessert.cfg.default` and
+  `surface/iptsd-run.sh`, and adds `dock_login.sh`, `surface/iptsd` and `surface/iptsd-check-device` (the touch programs were never in an update before); delta 7.8 MB. qemu_boot_test.py PASS (boot in 111 s); live feed and delta download checked.
+  **Nothing in it has run on a laptop yet.** The installer changes (serial retry, BitLocker warning) reach people only through a newly made stick.
+- 2026-12-24 **External NTFS drives don't mount (Discord request, 2-5 TB disks; not built).** Two reasons: kernel #104 has `CONFIG_NTFS3_FS` off, and Google's vold only mounts vfat and exfat on external drives ("unsupported filesystem").
+  No new kernel is needed: 6.18's ntfs3 builds as a module against the #104 tree (vermagic matches, no dependencies; built only, never loaded). vold is the real work: its exfat path would have to be steered to ntfs3 for a volume
+  blkid calls ntfs. ntfs3 refuses to mount a "dirty" volume (pulled out, or Windows Fast Startup) read-write without `force`; mount those read-only, never force. Start read-only, and add writing as a separate switch.
+- 2026-12-24 **The installer could install onto its own USB stick (Discord report: a dual boot landed on the stick).** `internal_disks` always listed the stick, so (1) with no internal disk visible (RAID/RST) it became the target without a question,
+  and (2) the 10 s wait for slow disks ended at once. Now the stick is a candidate only when it is itself an internal disk; with none found the installer says why (it looks for a RAID-class PCI controller) and stops. Reproduced with the old
+  `install.sh` in QEMU (32 GiB stick, no disk); `run_installer_sata.py` cases 8 and 9 cover it. QEMU only; the reporter's exact case is not confirmed. **Reaches people only through a newly made stick/image**, not app updates.

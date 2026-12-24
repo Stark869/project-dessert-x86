@@ -14,6 +14,10 @@ OVERRIDES = {
     'LOCALVERSION': '"-dessert-whl"', 'LOCALVERSION_AUTO': 'n',
     # Gen9.5 graphics: xe.ko only supports Gen12+, so build i915.
     'DRM_I915': 'm', 'DRM_SIMPLEDRM': 'y', 'SYSFB_SIMPLEFB': 'y',
+    # The early console: /dev/fb0 on simpledrm and the text console on it. The stick's boot menu, the installer, the stage0
+    # failure shell and the update screen (installer/bin/dessert-splash, LEGACY_BOOT_SCREEN=0) all draw there. On by default
+    # in #96; pinned so a config change can never drop them silently.
+    'DRM_FBDEV_EMULATION': 'y', 'FB_DEVICE': 'y', 'FRAMEBUFFER_CONSOLE': 'y',
     # Let rebuilt modules use any export (GBRUNCH found the trimmed list too small).
     'TRIM_UNUSED_KSYMS': 'n', 'MODULE_SIG_PROTECT': 'n', 'MODULE_SIG_PROTECT_LIST': '""',
     # No Rust toolchain is pinned here, so use the C binder like GBRUNCH.
@@ -226,6 +230,11 @@ _m('SND_AMD_ACP_CONFIG', 'SND_SOC_AMD_RENOIR', 'SND_SOC_AMD_RENOIR_MACH', 'SND_S
 # ChromeOS hardware (converted Chromebooks, MrChromebox firmware): the menu is an on/off option; 'm' was refused, so all of it was off.
 _y('CHROME_PLATFORMS')
 _m('CROS_EC', 'CROS_EC_LPC', 'CHROMEOS_LAPTOP', 'CROS_KBD_LED_BACKLIGHT', 'CHROMEOS_TBMC', 'CROS_EC_CHARDEV', 'HID_GOOGLE_HAMMER')
+# Chromebooks on stock firmware (kernel #97, from jprorikon/gbos-x86-dragonfly-chromebook 91168c0): the fingerprint MCU on SPI
+# (/dev/cros_fp through cros_ec_chardev), the tablet-mode switch and keyboard of cros_ec_keyb, EC sysfs, Type-C DP alt mode (EC PD
+# events and ports, SCU IPC for the PMC mux).
+_m('CROS_EC_SPI', 'MFD_CROS_EC_DEV', 'CROS_EC_SYSFS', 'KEYBOARD_CROS_EC', 'INPUT_MATRIXKMAP', 'CROS_USBPD_NOTIFY', 'CROS_EC_TYPEC',
+   'INTEL_SCU_PLATFORM')
 # 1. Webcam sensors and lens motors of 11th-14th gen laptops (ACPI ids INT3474, OVTIDB10, INT3537, SONY319A, ...). Driver only:
 #    Android still needs the camera bridge/libcamera setup per sensor.
 _m('VIDEO_OV01A10', 'VIDEO_OV02C10', 'VIDEO_OV02E10', 'VIDEO_OV2740', 'VIDEO_OV13B10', 'VIDEO_OV08X40', 'VIDEO_OV5670',
@@ -280,7 +289,7 @@ _m('SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SND_SOC_INTEL_AVS_MACH_H
    'SND_SOC_INTEL_AVS_MACH_RT5514', 'SND_SOC_INTEL_AVS_MACH_RT5663', 'SND_SOC_INTEL_AVS_MACH_RT5682', 'SND_SOC_INTEL_AVS_MACH_SSM4567',
    'SND_SOC_INTEL_AVS_MACH_ES8336')
 
-REQUIRED = ['DRM_I915', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BINDER_IPC', 'BLK_DEV_NVME',
+REQUIRED = ['DRM_I915', 'DRM_SIMPLEDRM', 'DRM_FBDEV_EMULATION', 'FB_DEVICE', 'FRAMEBUFFER_CONSOLE', 'TRIM_UNUSED_KSYMS', 'MODULE_SIG_PROTECT', 'ANDROID_BINDER_IPC', 'BLK_DEV_NVME',
             'KSU', 'VMD', 'IPU_BRIDGE', 'VIDEO_INTEL_IPU6', 'VIDEO_OV5675', 'VIDEO_OV8856', 'VIDEO_DW9714',
             'INTEL_SKL_INT3472', 'GPIO_TPS68470', 'REGULATOR_TPS68470', 'COMMON_CLK_TPS68470',
             'SND_SOC_AMD_RENOIR_MACH', 'SND_SOC_AMD_YC_MACH', 'SND_SOC_AMD_PS', 'SND_SOC_AMD_PS_MACH',

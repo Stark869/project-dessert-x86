@@ -104,6 +104,22 @@ public final class ErrorReports {
         };
     }
 
+    /** A report the user sends (one-tap upload): RND (6 random bytes) gives each its own signature, so its own issue. The relay takes no other title. */
+    public static Found manual(byte[] rnd) {
+        StringBuilder sig = new StringBuilder();
+        for (int i = 0; i < 6; i++) sig.append(String.format(java.util.Locale.ROOT, "%02x", rnd[i] & 0xff));
+        return new Found(0, "manual", sig.toString(), "Problem report");
+    }
+
+    /** Why a report the user sent did not arrive, for the relay's HTTP status (-1: no answer). */
+    public static String sendFailure(int status) {
+        if (status == -1) return "The report server did not answer. Check the internet connection, then try again.";
+        if (status == 429) return "Too many reports were sent. Try again in an hour, or use Save as file.";
+        if (status == 413) return "The logs are too big to send. Use Save as file.";
+        if (status == 400) return "The report server did not accept this report. Use Save as file.";
+        return "The report server has a problem (HTTP " + status + "). Try again later, or use Save as file.";
+    }
+
     /** 0: fits; 1: collect again with one boot; -1: too big even so, give it up. */
     public static int bootsFor(long encSize, int boots) {
         if (encSize <= MAX_BYTES) return 0;

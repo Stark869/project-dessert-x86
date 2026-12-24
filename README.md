@@ -134,7 +134,8 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
    **`Restart-to-Dessert86.bat`** restarts straight into Project Dessert once.
 
 > [!WARNING]
-> - **BitLocker:** have your recovery key ready before shrinking C: or changing startup settings.
+> - **BitLocker:** have your recovery key ready before shrinking C: or changing startup settings. Turning Secure Boot off can make
+>   Windows ask for it. You don't need to: the `Security Violation` screen at the first start is expected ([steps](docs/secure-boot.md)).
 > - **RAID/RST → AHCI:** if the firmware's disk mode is RAID or Intel RST, switching it to AHCI can stop Windows from starting.
 >   Look up "switch to AHCI without reinstalling Windows" first (Dell: *SATA/NVMe Operation*).
 > - **Full clean install** (choice 2 in the installer) erases the **whole** internal disk. It only goes ahead after you type the
@@ -167,7 +168,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | ✅ | Auto-rotation on 2-in-1s | Confirmed on the Latitude 7320 Detachable and the HP Elite x2 1012 G2. Built in for every convertible with an Intel or AMD sensor hub, Surface Pro 8, and Chromebook convertibles (🟡). Light sensor and compass where present. Tablet mode (on-screen keyboard when the keyboard comes off): built in, not yet confirmed |
 | ✅ | Side volume buttons on tablets | HP Elite x2 1012 G2, Latitude 7320 Detachable |
 | ✅ | Dual boot with Windows | rEFInd startup menu with the Project Dessert theme and touch |
-| 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Tested in a virtual machine, not yet on a laptop |
+| 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Works on the maintainer's laptop. Key file on the stick: `EFI/BOOT/DESSERT_MOK.cer` ([steps](docs/secure-boot.md)) |
 | ✅ | Updates from the laptop | Dessert Toolbox (System update), signed, rolled back automatically if a new version does not start |
 | ✅ | Screen-lock password and fingerprint | Fingerprint: the Goodix reader of the Latitude 7320 Detachable |
 | 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a and 2808:6553 (Galaxy Book4), Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (saves a finger on an Elite x2 1012 G2; unlocking not confirmed yet) |
@@ -200,7 +201,7 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480 and Surface Laptop 7, where Wi-Fi needs a toggle after sleep) | Toggle Wi-Fi, or shut down instead |
 | 🛡️ | **Secure Boot on "Secured-core" laptops** that don't trust Microsoft's third-party certificate refuse the startup shim | Allow the "Microsoft UEFI CA" (3rd-party) in the firmware, or turn Secure Boot off |
 | 🔐 | **Features that need Google's security chip:** keys tied to the screen lock, Google's on-device AI (Magic Pointer, AICore) | Not fixable on non-Google laptops |
-| 🛡️ | **Not a secure device.** SELinux is permissive and the security services are software stand-ins | Don't keep sensitive data on it |
+| 🛡️ | **Not a secure device.** Your data on the disk is not encrypted unless you turned that on when installing ([beta, new installs only](docs/data-encryption.md)), so someone who has the laptop can read the files. SELinux is permissive: it logs what it should block. Both come from how Project Dessert works today, not from missing hardware. The screen lock and app keys use software stand-ins, because Google's versions need its own security chip | Don't keep sensitive data on it: no banking, no work secrets, no only copy of anything |
 | 💾 | **Holding the power button can corrupt the system partition** (FAT has no journal) | Shut down from Android's power menu |
 | 🪟 | **Windows' blue startup menu can't start Project Dessert** (error 0xc000007b) | Use the rEFInd menu from `Setup-Boot-Menu.bat` |
 | ⛔ | **CPUs without AVX2** (most Celeron, Pentium and Atom chips such as the N3350; 2nd/3rd gen Core) can't run Google's OS | Not fixable; the stick stops with a message |
@@ -257,6 +258,7 @@ Also used, with thanks:
 ## 📚 More
 
 - [Technical reference](docs/technical.md): build options, how the boot works, the installer, the repository map, debugging, porting to a new Google build
+- [File encryption](docs/data-encryption.md) (beta): what it protects, and what it doesn't
 - [System updates](docs/system-update.md): how the Dessert Toolbox finds, checks and installs updates
 - [`porting.md`](porting.md): moving to a new Googlebook OS build
 - [`HANDOFF.md`](HANDOFF.md): every bug and fix, by date

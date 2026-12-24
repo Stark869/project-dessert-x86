@@ -3,3 +3,4 @@ camera_payload_guard needs the IPU6 firmware in usb/firmware (tools/fetch_firmwa
 port_scripts needs kernel/out/busybox (tools/fetch_busybox.sh) and Google's images in lapis/parts
 sensor_overlay_mount runs only in its dedicated privileged test container
 camera_fw_trace_kernel needs root (loop mounts)
+bt_fixes needs the dessert-kbuild image and a kernel source volume

@@ -177,3 +177,31 @@ test('GitHub refusal: the reason goes to the log (wrangler tail)', async () => {
   } finally { console.error = orig; }
   assert.ok(seen.some((m) => m.includes('401') && m.includes('Bad credentials')), seen.join('|'));
 });
+
+const MANUAL = { 'X-Dessert-Kind': 'manual', 'X-Dessert-Sig': 'a1b2c3d4e5f6', 'X-Dessert-Title': 'Problem report' };
+test('manual report: own issue, label manual, no sig label, says a user wrote it', async () => {
+  const { gh, s } = github(); const e = env();
+  assert.deepEqual(await (await handle(req(MANUAL), e, gh, NOW)).json(), { issue: 1, stored: true });
+  assert.deepEqual(await (await handle(req({ ...MANUAL, 'X-Dessert-Sig': 'b1b2c3d4e5f6' }), e, gh, NOW)).json(), { issue: 2, stored: true });
+  assert.deepEqual(s.issues[0].labels, ['manual']);
+  assert.equal(s.issues[0].title, '[manual] Problem report from Latitude 7320 Detachable (dessert86-0123abcd)');
+  assert.ok(s.issues[0].body.startsWith('Problem report sent by a user from Dessert Toolbox.'));
+  assert.ok(s.issues[0].body.includes(s.assets[0].browser_download_url));
+});
+test('manual report sent again (its answer was lost): a comment, not a second issue', async () => {
+  const { gh, s } = github(); const e = env();
+  await handle(req(MANUAL), e, gh, NOW);
+  assert.deepEqual(await (await handle(req(MANUAL), e, gh, NOW + 1000)).json(), { issue: 1, stored: true });
+  assert.equal(s.issues.length, 1); assert.equal(s.comments.length, 1);
+});
+test('manual report: any title of its own is refused (the text must stay encrypted)', async () => {
+  const { gh, s } = github();
+  assert.equal((await handle(req({ ...MANUAL, 'X-Dessert-Title': 'my mail is broken' }), env(), gh, NOW)).status, 400);
+  assert.equal(s.calls.length, 0);
+});
+test('real update numbers (YYYYMMDDHHMM, 12 digits) are accepted, automatic and manual', async () => {
+  const { gh } = github(); const e = env(); const seq = { 'X-Dessert-Seq': '202612220931' };
+  assert.equal((await handle(req(seq), e, gh, NOW)).status, 200);
+  assert.equal((await handle(req({ ...MANUAL, ...seq }), e, gh, NOW)).status, 200);
+  assert.equal((await handle(req({ 'X-Dessert-Seq': '2026122209310' }), e, gh, NOW)).status, 400);
+});

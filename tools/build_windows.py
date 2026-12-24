@@ -61,7 +61,7 @@ def build_sh_pins():
         v.setdefault(m.group(1), m.group(2))
     need = ['REL', 'MODS', 'MODS_SHA', 'REL_FW', 'FW', 'FW_SHA', 'REL_KSU', 'KSU_APK', 'KSU_APK_SHA', 'KSUD', 'KSUD_SHA',
             'REL_SWR', 'SWR', 'SWR_SHA', 'REL_RADV', 'RADV', 'RADV_SHA', 'CAM_FW_URL', 'CAM_FW_SHA',
-            'REL_TOOLBOX', 'TOOLBOX_APK', 'TOOLBOX_SHA']
+            'REL_TOOLBOX', 'TOOLBOX_APK', 'TOOLBOX_SHA', 'REL_CAMPACK', 'CAMPACK', 'CAMPACK_SHA']
     missing = [k for k in need if k not in v]
     if missing:
         die('could not read %s from build.sh' % ', '.join(missing))
@@ -414,9 +414,9 @@ def stage_tree(usb, args, super_img, super_layout):
     efi = os.path.join(usb, 'out', 'BOOTX64.EFI')
     G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(data=text_lf(super_layout))}  # an older Windows build left CRLF in it
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
-              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'system_flags.sh', 'camera_debug.sh', 'gamebar_prep.sh',
+              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'data_checkpoint.sh', 'data_encryption.sh', 'appslab_gfx.sh', 'libdessert_noccs.so', 'system_flags.sh', 'camera_debug.sh', 'gfxdiag.sh', 'dock_login.sh', 'gamebar_prep.sh',
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
-              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c',
+              'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c', 'dessert_fp_cros',
               'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
               'phonehub-tool.jar', 'ror_clear.sh', 'Setup-Boot-Menu.bat', 'Restart-to-Dessert86.bat', 'Install-rEFInd-Theme.bat',
               'dessert_thermal_hal']:
@@ -444,6 +444,9 @@ def stage_tree(usb, args, super_img, super_layout):
         print('   camera calibration: included (%d files)' % len(G['camera']))
     else:
         print('   camera calibration: not included (no usb/camera/; generic camera colour)')
+    if os.path.isfile(os.path.join(usb, 'ipu6pub', 'root.tgz')):
+        G['ipu6pub'] = dir_tree(os.path.join(usb, 'ipu6pub'))
+        print('   Intel public camera pack: included (ipu6pub/)')
     if os.path.isdir(os.path.join(usb, 'ipu6hal')):
         G['ipu6hal'] = dir_tree(os.path.join(usb, 'ipu6hal'))
         print('   Intel camera HAL: included (ipu6hal/: %s)' % ' '.join(sorted(G['ipu6hal'])))
@@ -756,6 +759,25 @@ def main():
         fetch('%s/%s' % (pins['REL_TOOLBOX'], pins['TOOLBOX_APK']), toolbox, pins['TOOLBOX_SHA'])
     else:
         print('    Dessert Toolbox app: present' + ('' if sha256(toolbox) == pins['TOOLBOX_SHA'] else ' (a local build, not the pinned %s)' % pins['TOOLBOX_APK']))
+
+    # Intel's public IPU6 camera pack (build.sh: REL_CAMPACK): optional, MIPI cameras on IPU6 laptops other than the 7320
+    campub = os.path.join(usb, 'ipu6pub')
+    if not os.path.isfile(os.path.join(campub, 'root.tgz')):
+        try:
+            dl = os.path.join(ROOT, 'build', 'dl', pins['CAMPACK'])
+            os.makedirs(os.path.dirname(dl), exist_ok=True)
+            fetch('%s/%s' % (pins['REL_CAMPACK'], pins['CAMPACK']), dl, pins['CAMPACK_SHA'])
+            os.makedirs(campub, exist_ok=True)
+            with tarfile.open(dl) as tar:
+                for name in ('root.tgz', 'README.txt', 'LICENSE.ipu6-camera-bins', 'LICENSE.ipu6-camera-hal'):
+                    with tar.extractfile(name) as f, open(os.path.join(campub, name), 'wb') as o:
+                        shutil.copyfileobj(f, o)
+            print('    Intel public camera pack: unpacked to usb/ipu6pub')
+        except (SystemExit, Exception) as e:
+            shutil.rmtree(campub, ignore_errors=True)
+            print('\nWARNING: no Intel public camera pack in this image (%s); MIPI cameras on IPU6 laptops other than the 7320 stay off.' % e)
+    else:
+        print('    Intel public camera pack: present')
 
     cam_fw = os.path.join(usb, 'firmware', 'intel', 'ipu', 'ipu6_fw.bin')
     if not os.path.isfile(cam_fw):

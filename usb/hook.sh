@@ -662,20 +662,42 @@ dessert_mask_vendor_modules || true
 dessert_configure_boot_debug() {
   DESSERT_LOGCAT_START=
   DESSERT_DEBUG_DIAGNOSTIC_START=
+  DESSERT_GFXDIAG_START=
   DESSERT_DRM_DEBUG_STOP=
   # Tags left out of the logcat files (filterspecs, so logd and the crash buffer still have them): pixel-thermal logs every sensor
   # read at INFO (10,085 lines, 13% of boot 19's logcat), and keystore2 logs the same RKP/TEE failures (no Trusty here) at ERROR
   # (940 lines). LOGCAT_FULL=1 in dessert.cfg keeps both.
   DESSERT_LOGCAT_FILTER=' pixel-thermal:W keystore2:F'
   [ "${LOGCAT_FULL:-0}" = 1 ] && DESSERT_LOGCAT_FILTER=
-  if [ "${DEBUG_LOGS:-0}" = 1 ]; then
+  # The full logcat is wanted by the advanced debug stick and by the graphics switch (so drm_hwcomposer / SurfaceFlinger land in it).
+  if [ "${DEBUG_LOGS:-0}" = 1 ] || [ "${GFX_DEBUG:-0}" = 1 ]; then
     DESSERT_LOGCAT_START='    start dessert_logcat
     start dessert_logcat_boot'
+  fi
+  if [ "${DEBUG_LOGS:-0}" = 1 ]; then
     DESSERT_DEBUG_DIAGNOSTIC_START='    start dessert_audiodiag
     start dessert_displaydiag
     start dessert_aidiag'
     DESSERT_DRM_DEBUG_STOP='    write /sys/module/drm/parameters/debug 0'
   fi
+  # Graphics debugging (GFX_DEBUG=1, the Toolbox's "Graphics debugging" switch): the GPU frequency-ramp sampler (gfxdiag.sh ->
+  # gfx-freq.txt) and, when DEBUG_LOGS has not already queued it, the display diagnostic (display.txt). It also keeps
+  # drm_hwcomposer's per-frame log at the vendor level (DRMHWC_VERBOSE below), so the i915 fallback shows. For a sluggish first
+  # few seconds and animation artefacts on Intel graphics (issues #125, #162).
+  if [ "${GFX_DEBUG:-0}" = 1 ]; then
+    DESSERT_GFXDIAG_START='    start dessert_gfxdiag'
+    [ "${DEBUG_LOGS:-0}" = 1 ] || DESSERT_GFXDIAG_START="    start dessert_displaydiag
+$DESSERT_GFXDIAG_START"
+    DRMHWC_VERBOSE=1
+  fi
+}
+
+# Thunderbolt docks at the login screen (DOCK_BEFORE_LOGIN=1, default off, lowers security until the first login): dock_login.sh.
+dessert_configure_dock_login() {
+  DESSERT_DOCK_START=
+  [ "${DOCK_BEFORE_LOGIN:-0}" = 1 ] || return 0
+  DESSERT_DOCK_START='    start dessert_dock_login'
+  log "hook: DOCK_BEFORE_LOGIN=1: Thunderbolt devices allowed before the first login (less secure)"
 }
 
 # App Cast (phone app streaming) attestation capture, default off. APPCAST_DEBUG=1 in dessert.cfg starts
@@ -1134,6 +1156,55 @@ dessert_drm_setup() {
 }
 dessert_drm_setup
 
+# --- NVIDIA sleep (tested by tools/test_nvidia_sleep.sh) ---
+# A second, NVIDIA GPU has no Android driver, and a PCI device without a driver stays fully powered: 38.5 W instead of 19 W at idle on a
+# Legion 5 Pro 16IAH7H (gbOS86 issue 178, by its reporter, the only laptop it was measured on). Its functions and the PCIe port above it
+# get runtime power management, so the firmware can cut its power. Its HDMI audio function is unbound first: it holds the GPU awake and
+# has nothing to play to without a GPU driver.
+# Left alone: a GPU with a driver, one the firmware started the screen on (boot_vga), and any laptop where no other GPU has its driver.
+# Some firmware hangs when such a GPU changes power. So the boot leaves a mark, and when the last start with it never reached the
+# desktop, this stays off until NVIDIA_SLEEP=1. NVIDIA_SLEEP in dessert.cfg: auto (default), 1 = also after such a start, 0 = off.
+# $1 = NVIDIA_SLEEP, $2 = the logs folder, $3 = boot number. SYSFS, DEVSND are only for the test.
+dessert_nvidia_sleep() {
+  _nv_pci=${SYSFS:-/sys}/bus/pci/devices; _nv_g=; _nv_ok=0
+  for _nv_d in "$_nv_pci"/*; do
+    case "$(cat "$_nv_d/class" 2>/dev/null)" in 0x03*) ;; *) continue;; esac
+    if [ -e "$_nv_d/driver" ]; then
+      _nv_drv=$(readlink "$_nv_d/driver")
+      case "${_nv_drv##*/}" in i915|xe|amdgpu) _nv_ok=1;; esac
+    elif [ "$(cat "$_nv_d/vendor" 2>/dev/null)" = 0x10de ]; then _nv_g="$_nv_g $_nv_d"
+    fi
+  done
+  [ -n "$_nv_g" ] || return 0
+  [ "$1" != 0 ] || { log "hook: nvidia: GPU left powered (NVIDIA_SLEEP=0)"; return 0; }
+  [ $_nv_ok = 1 ] || { log "hook: nvidia: GPU left powered (no other GPU with a driver)"; return 0; }
+  _nv_p=$2/boot-$(($3 - 1))
+  if [ "$1" != 1 ] && { [ -f "$_nv_p/nvidia-sleep-off" ] || { [ -f "$_nv_p/nvidia-sleep-on" ] && [ ! -f "$_nv_p/boot-completed" ]; }; }; then
+    : > "$2/boot-$3/nvidia-sleep-off"
+    log "hook: nvidia: GPU left powered: an earlier start with it asleep did not finish (NVIDIA_SLEEP=1 tries again)"
+    return 0
+  fi
+  for _nv_d in $_nv_g; do
+    [ "$(cat "$_nv_d/boot_vga" 2>/dev/null)" != 1 ] || { log "hook: nvidia: ${_nv_d##*/} left powered (it drives the screen)"; continue; }
+    : > "$2/boot-$3/nvidia-sleep-on"; sync
+    for _nv_f in "${_nv_d%.*}".*; do
+      case "$(cat "$_nv_f/class" 2>/dev/null)" in 0x04*)
+        if [ -e "$_nv_f/driver" ]; then
+          _nv_c=$(ls "$_nv_f/sound" 2>/dev/null | sed -n 's/^card\([0-9][0-9]*\)$/\1/p')
+          echo "${_nv_f##*/}" > "$_nv_f/driver/unbind" 2>/dev/null
+          for _nv_n in $_nv_c; do rm -f "${DEVSND:-/dev/snd}/controlC$_nv_n" "${DEVSND:-/dev/snd}"/pcmC${_nv_n}D* "${DEVSND:-/dev/snd}"/hwC${_nv_n}D*; done
+        fi;;
+      esac
+      echo auto > "$_nv_f/power/control" 2>/dev/null
+    done
+    _nv_up=$(readlink -f "$_nv_d"); _nv_up=${_nv_up%/*}
+    [ ! -f "$_nv_up/vendor" ] || echo auto > "$_nv_up/power/control" 2>/dev/null
+    log "hook: nvidia: ${_nv_d##*/} has no driver: allowed to power off (NVIDIA_SLEEP=0 turns this off)"
+  done
+}
+# --- end NVIDIA sleep ---
+dessert_nvidia_sleep "${NVIDIA_SLEEP:-auto}" "$G/logs" "$N"
+
 # Full CPU speed while Android boots, on every machine. Only for the boot: at boot_completed dessert.rc hands the CPUs back to Google's
 # powertool (optimize.sh cpu balanced, see dessert_cpu_power there), except in software rendering or with CPU_PERFORMANCE=1 in dessert.cfg.
 for _g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
@@ -1213,6 +1284,7 @@ dessert_charge_limit "${CHARGE_LIMIT:-}"
 
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
+dessert_configure_dock_login
 dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
@@ -1377,8 +1449,11 @@ dessert_tablet_mode_config() {
     log "hook: tablet mode helper missing ($G/tablet_mode.sh)"
     return 0
   fi
-  case "${TABLET_KEYBOARD:-ime}" in
-    ime|unbind|0) _tm_kbd=${TABLET_KEYBOARD:-ime} ;;
+  # Chromebooks (DMI sys_vendor Google): the folded-back keyboard is the EC's i8042 one, still typing; ime-inhibit also mutes it.
+  _tm_kdef=ime
+  [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = Google ] && _tm_kdef=ime-inhibit
+  case "${TABLET_KEYBOARD:-$_tm_kdef}" in
+    ime|ime-inhibit|unbind|0) _tm_kbd=${TABLET_KEYBOARD:-$_tm_kdef} ;;
     *) log "hook: TABLET_KEYBOARD=$TABLET_KEYBOARD unknown, using ime"; _tm_kbd=ime ;;
   esac
   # Default: detach the PS/2 touchpad only on a machine that is a convertible by DMI (or the Latitude). A plain notebook found
@@ -1656,6 +1731,18 @@ service dessert_gamebar /system/bin/app_process -Djava.class.path=/data/dessert-
 # /system/etc/init with a copy plus dessert.rc (a logcat service writing to this boot's log dir).
 # "vid:pid" (lower-case hex, as in Android's IDC file names) of every touchpad that is not on USB, from /proc/bus/input/devices.
 # INPUTS= is only for tests.
+# init's copy builtin refuses a source file that is group- or world-writable ("Skipping insecure file"), which every file on the
+# FAT DESSERT partition is: until 2026-12-21 no touchpad IDC, Surface IDC or keyboard-wake layout was ever installed (reports
+# bb527efb boot-10, 60821991 boot-111). dessert_init_write_rc FILE DEST prints an init "write DEST CONTENT" line instead. CONTENT
+# is unquoted: init's tokenizer turns \n into a newline, "\ " into a space and \t into a tab there; '$' is doubled because init
+# expands property references in builtin arguments, '"' is escaped so it does not open a quoted string. Comment and empty lines go.
+dessert_init_write_rc() {
+  printf '    write %s ' "$2"
+  sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]*$//' -e '/^$/d' "$1" |
+    sed -e 's/\\/\\\\/g' -e 's/\$/$$/g' -e 's/"/\\"/g' -e 's/ /\\ /g' -e 's/\t/\\t/g' |
+    awk '{ printf "%s\\n", $0 } END { printf "\n" }'
+}
+
 dessert_touchpads() {
   awk -v RS= -F'\n' '{
     bus = ""; v = ""; p = ""; name = ""
@@ -1765,6 +1852,35 @@ dessert_system_log() { # NAME
   echo "/postinstall/dessert/logs/boot-$N/$1"
 }
 
+# Keyboard wake (tested by tools/test_keyboard_wake.sh): the kernel already resumes from s2idle on a key of the built-in i8042
+# keyboard (i8042 enables its wakeup when s2idle is the default), but Android's InputReader gives keys of an internal keyboard
+# no wake flag (only external keyboards wake), so the laptop went straight back to sleep (gbOS86 issue 148, HP Dragonfly).
+# A key layout named after the device, AT_Translated_Set_2_keyboard.kl in /data/system/devices/keylayout (searched by name
+# before Generic.kl), is Google's Generic.kl with WAKE on every key except media, volume, power, sleep and brightness keys.
+# KEYBOARD_WAKE=auto (default): on for laptops and desktops, off for convertibles, detachables and tablets (DMI chassis_type
+# 30-32: the keyboard may be folded behind the screen); 1 always; 0 never. The touchpad is left as Google set it (it does
+# not wake, "to prevent aggressive wake").
+dessert_keyboard_wake_kl() { # GENERIC_KL OUT_KL
+  awk '
+    $1 == "key" && $2 != "usage" && NF >= 3 {
+      if ($3 ~ /^(VOLUME_|MEDIA_|MUTE$|POWER$|SLEEP$|SOFT_SLEEP$|WAKEUP$|BRIGHTNESS_|CAMERA$|CALL$|ENDCALL$|HEADSETHOOK$)/) { print; next }
+      w = 0; for (i = 4; i <= NF; i++) if ($i == "WAKE") w = 1
+      if (w) print; else print $0 " WAKE"
+      next
+    }
+    { print }' "$1" > "$2" && grep -q ' WAKE$' "$2"
+}
+dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) says no
+  case "${KEYBOARD_WAKE:-auto}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  case "$(cat "${1:-/sys}/class/dmi/id/chassis_type" 2>/dev/null)" in
+    30|31|32) return 1 ;;
+  esac
+  return 0
+}
+
 if mount --bind /dessert /new/postinstall; then
   dessert_postinstall_lockdown /new/postinstall "$L" "$N"
   mkdir -p /tmp/sysinit && cp -a /new/system/etc/init/. /tmp/sysinit/
@@ -1778,6 +1894,8 @@ fi
   rm -f /tmp/sysinit/check_tpm_clear.rc
   rm -f /tmp/sysinit/udsattestation.rc # udsattestation needs Titan C security chip; loops on generic PCs
   rm -f /tmp/sysinit/mmd.rc            # disable mmd & 24GB zram/8GB disk swap on pendrive
+  # File encryption on /data for installs made with it (usb/data_encryption.sh); every other install: nothing
+  if [ "$FROM" = nvme ] && [ -f $G/data_encryption.sh ] && . $G/data_encryption.sh; then dessert_enc_setup "$DEV" /tmp/sysinit; fi
   # RESOLUTION in dessert.cfg: logical display size (e.g. 2400x1350) that SurfaceFlinger renders at and the
   # display hardware scales to the 1920x1080 panel, so everything looks smaller with stock density.
   case "$RESOLUTION" in [0-9]*x[0-9]*) WMSIZE=$RESOLUTION;; *) WMSIZE=reset;; esac
@@ -1824,6 +1942,13 @@ fi
     AUTOROTATESTART="start dessert_autorotate"
   fi
   case "$CAMSTART$AUTOROTATESTART" in *start*) TABLETDIAGSTART="start dessert_tabletdiag" ;; esac
+  # MIPI cameras through Intel's public IPU6 pack (installer/bin/ipu6-intel-camera.sh; first: Galaxy Book4 Pro OV02C10): queued
+  # when the pack is on the stick; the script itself checks the platform, the sensor and CAMERA_INTEL_PUBLIC, and skips the 7320.
+  if [ -s "$G/ipu6pub/root.tgz" ] && [ -f "$G/installer/bin/ipu6-intel-camera.sh" ] && [ "${CAMERA_INTEL_PUBLIC:-auto}" != 0 ]; then
+    INTELCAMSTART="start dessert_intelcam"
+  else
+    INTELCAMSTART="# dessert: no Intel public camera pack (ipu6pub/) or CAMERA_INTEL_PUBLIC=0"
+  fi
   # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
   # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
   DESSERT_IPTS_IDC_START=
@@ -1838,7 +1963,7 @@ fi
       KLRC="    mkdir /data/system 0775 system system
     mkdir /data/system/devices 0775 system system
     mkdir /data/system/devices/keylayout 0775 system system
-    copy /postinstall/dessert/logs/boot-$N/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
+$(dessert_init_write_rc $L/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl)
     chown system system /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl
     chmod 0644 /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl"
       log "hook: keyboard wake: a key of the built-in keyboard wakes Android from sleep (KEYBOARD_WAKE=${KEYBOARD_WAKE:-auto})"
@@ -1856,13 +1981,13 @@ fi
       IDCN=Vendor_${tp%:*}_Product_${tp#*:}.idc
       printf 'device.internal = 1\ntouch.deviceType = touchPad\ngestureProp.Drumroll_Suppression_Enable = 0\ngestureProp.Change_Timeout = 0.02\n' > $L/$IDCN \
         && IDCRC="$IDCRC
-    copy /postinstall/dessert/logs/boot-$N/$IDCN /data/system/devices/idc/$IDCN
+$(dessert_init_write_rc $L/$IDCN /data/system/devices/idc/$IDCN)
     chown system system /data/system/devices/idc/$IDCN
     chmod 0644 /data/system/devices/idc/$IDCN" && log "hook: touchpad $tp: IDC with Change_Timeout=0.02 queued"
     done
     if [ -f $G/surface/Vendor_045e_Product_0c9f.idc ]; then
       IDCRC="$IDCRC
-    copy /postinstall/dessert/surface/Vendor_045e_Product_0c9f.idc /data/system/devices/idc/Vendor_045e_Product_0c9f.idc
+$(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/devices/idc/Vendor_045e_Product_0c9f.idc)
     chown system system /data/system/devices/idc/Vendor_045e_Product_0c9f.idc
     chmod 0644 /data/system/devices/idc/Vendor_045e_Product_0c9f.idc" && log "hook: Surface precision touchpad IDC queued"
     fi
@@ -1974,6 +2099,23 @@ fi
     # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
     FPBIN=dessert_fp
     case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; esac
+    # ChromeOS fingerprint MCU (Chromebooks: cros_ec_spi + cros_ec_dev give /dev/cros_fp, kernel #98): Google's crosfp HAL needs
+    # a Googlebook's Trusty FingerGuard TA and finds no sensor, so dessert_fp_cros (fingerprint/crosfp.h, from the HP Dragonfly
+    # Chromebook fork) takes IFingerprint/default. Run-time MCU commands only, no firmware update. A USB sensor wins;
+    # FINGERPRINT_CROSFP=0 leaves Google's HAL in place.
+    DESSERT_FP_DEVPERM=
+    if [ -z "$FPDEV" ] && [ "${FINGERPRINT_CROSFP:-1}" != 0 ] &&
+       { [ -c /dev/cros_fp ] || [ -e "${DESSERT_CROS_FP_SYS:-/sys/class/chromeos/cros_fp}" ]; }; then
+      if [ -x "$G/dessert_fp_cros" ]; then
+        FPBIN=dessert_fp_cros; FPDEV="ChromeOS FPMCU /dev/cros_fp"
+        # no ueventd rule for it in this image (Google's FPMCU is on USB): root 0600 otherwise
+        DESSERT_FP_DEVPERM="
+    chown system system /dev/cros_fp
+    chmod 0660 /dev/cros_fp"
+      else
+        log "hook: fingerprint: /dev/cros_fp present but dessert_fp_cros missing; CrosFP left as-is"
+      fi
+    fi
     if [ -x "$G/$FPBIN" ]; then
       if [ -n "$FPDEV" ]; then
         # --no-dessert-install lets a live boot delete old-style (DSRT-<id>-...) sensor templates of earlier
@@ -2003,7 +2145,8 @@ fi
             fi
             ;;
         esac
-        FPRC="# Experimental match-on-chip fingerprint HAL for the exact USB sensor $FPDEV.
+        DESSERT_FP_WHAT="the exact USB sensor $FPDEV"; [ -n "$DESSERT_FP_DEVPERM" ] && DESSERT_FP_WHAT="the $FPDEV"
+        FPRC="# Experimental match-on-chip fingerprint HAL for $DESSERT_FP_WHAT.
 service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG
     class hal
     user system
@@ -2012,7 +2155,7 @@ service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG
     interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default
     disabled
     oneshot
-on post-fs-data
+on post-fs-data$DESSERT_FP_DEVPERM
     mkdir /data/vendor/crosfp 0770 system system
     mkdir /data/vendor/crosfp/dessert_fp 0770 system system
     start dessert_fp"
@@ -2244,6 +2387,7 @@ $DESSERT_GAMEBAR_START
 $DESSERT_PHONEHUB_START
 $DESSERT_SENSOR_TRIAL_START
     start dessert_cameradiag
+    $INTELCAMSTART
 $DESSERT_CAMERA_CAPTURE_START
 $DESSERT_CAMDEBUG_START
     start dessert_devname
@@ -2252,6 +2396,7 @@ $DESSERT_CAMDEBUG_START
     start dessert_wifi_resume
     start dessert_rotation_tile
     start dessert_oem_apps
+    start dessert_appslab_gfx
     start dessert_iptsd
     $SURFACESTART
     $CAMSTART
@@ -2259,6 +2404,8 @@ $DESSERT_CAMDEBUG_START
     $TABLETDIAGSTART
     start dessert_wmsize
 $DESSERT_DEBUG_DIAGNOSTIC_START
+$DESSERT_GFXDIAG_START
+$DESSERT_DOCK_START
     start dessert_ksu
 
 # update_engine runs normally to satisfy GMS binder without crashing
@@ -2387,8 +2534,25 @@ service dessert_displaydiag /system/bin/sh -c "sleep 70; ( mount -t debugfs debu
     seclabel u:r:shell:s0
     oneshot
 
+# GPU warm-up / frequency diagnostics (started only when GFX_DEBUG=1, see dessert_configure_boot_debug): usb/gfxdiag.sh samples the
+# Intel GPU frequency for a short window after boot and after each wake, into logs/boot-$N/gfx-freq.txt (issues #125, #162).
+service dessert_gfxdiag /system/bin/sh /postinstall/dessert/gfxdiag.sh /postinstall/dessert/logs/boot-$N/gfx-freq.txt
+    user root
+    group root graphics
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Thunderbolt docks at the login screen (started only with DOCK_BEFORE_LOGIN=1): usb/dock_login.sh, log logs/boot-$N/dock-login.txt.
+service dessert_dock_login /system/bin/sh /postinstall/dessert/dock_login.sh /postinstall/dessert/logs/boot-$N/dock-login.txt
+    user root
+    group root system log
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
 # Touchpad gestures on the Surface Laptop 7: iptsd (a fork) turns the touchpad's raw frames into a multitouch uinput device.
-# The script exits at once without surface/iptsd on the stick and when the machine has no such touchpad; oneshot so init does not restart it.
+# The script exits when surface/iptsd is missing (it logs that) or the machine has no such touchpad; oneshot so init does not restart it.
 service dessert_iptsd /system/bin/sh /postinstall/dessert/surface/iptsd-run.sh $N
     user root
     group root input
@@ -2407,6 +2571,14 @@ service dessert_surface_laptop1_touch_idc /system/bin/sh -c "mkdir -p /data/syst
 
 # Surface Laptop 7 IPU7 webcam bridge daemon
 service dessert_camera /system/bin/sh /postinstall/dessert/surface/surface-camera.sh $N
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Intel IPU6 MIPI cameras through Intel's public pack, every IPU6 laptop but the 7320 (installer/bin/ipu6-intel-camera.sh)
+service dessert_intelcam /system/bin/sh /postinstall/dessert/installer/bin/ipu6-intel-camera.sh $N
     user root
     group root
     seclabel u:r:shell:s0
@@ -2458,8 +2630,18 @@ service dessert_wifi_resume /system/bin/sh /postinstall/dessert/wifi_resume.sh /
     oneshot
     disabled
 
-# No accelerometer: take the Auto-rotate tile out of Quick Settings, once per user (usb/rotation_tile.sh). ROTATION_TILE=1 keeps it.
-service dessert_rotation_tile /system/bin/sh -c "[ '$ROTATION_TILE' = 1 ] && exit 0; sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt"
+# Quick Settings fixes (usb/rotation_tile.sh): no accelerometer = the Auto-rotate tile out, once per user (ROTATION_TILE=1 keeps it);
+# the flashlight LED white:torch = the Dessert Toolbox's Flashlight tile enabled for every user and added once.
+service dessert_rotation_tile /system/bin/sh -c "sh /postinstall/dessert/rotation_tile.sh /postinstall/dessert/logs/boot-$N/rotation-tile.txt '$ROTATION_TILE'"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Apps Lab graphics on Intel (APPSLAB_NOCCS, usb/appslab_gfx.sh): INTEL_DEBUG=noccs for the Linux apps through the guest's
+# /etc/ld.so.preload; keeps checking every minute (Apps Lab installs or resets its rootfs later). Log: appslab-gfx.txt.
+service dessert_appslab_gfx /system/bin/sh -c "sh /postinstall/dessert/appslab_gfx.sh /postinstall/dessert/logs/boot-$N/appslab-gfx.txt '$APPSLAB_NOCCS' /postinstall/dessert/libdessert_noccs.so"
     user root
     group root
     seclabel u:r:shell:s0
@@ -2740,6 +2922,9 @@ esac
   [ "${TOUCHPAD_DEFAULTS:-1}" = 0 ] && echo "ro.dessert.touchpad_defaults=0"
   # Read by optimize.sh (dessert_battery_apps): BATTERY_OPTIMIZE_GOOGLE=1 takes Chrome and the Google app off the battery allowlist.
   [ "${BATTERY_OPTIMIZE_GOOGLE:-0}" = 1 ] && echo "ro.dessert.battery_optimize_google=1"
+  # Read by optimize.sh (dessert_appcast): HIDE_APPCAST=0 keeps App Cast UI entries; DISABLE_PHONEHUB=1 disables com.google.ambient.streaming.
+  [ "${HIDE_APPCAST:-1}" = 0 ] && echo "ro.dessert.hide_appcast=0"
+  [ "${DISABLE_PHONEHUB:-0}" = 1 ] && echo "ro.dessert.disable_phonehub=1"
   case "${POWER_MODE:-auto}" in auto|off|quiet|cool|balanced|performance) echo "ro.dessert.power_mode=${POWER_MODE:-auto}" ;; *) echo "ro.dessert.power_mode=auto" ;; esac
   if [ "$GPU_SW" = 1 ]; then
     echo "ro.surface_flinger.supports_background_blur=0"
@@ -2819,34 +3004,6 @@ esac
   esac
 } > /tmp/vendor.build.prop && mount --bind /tmp/vendor.build.prop /new/vendor/build.prop \
   && log "hook: vendor build.prop: protected_vm.supported hidden, sRGB-only display, lcd_density=${DENSITY:-stock}, software GPU props=${GPU_SW:-0}"
-# Keyboard wake (tested by tools/test_keyboard_wake.sh): the kernel already resumes from s2idle on a key of the built-in i8042
-# keyboard (i8042 enables its wakeup when s2idle is the default), but Android's InputReader gives keys of an internal keyboard
-# no wake flag (only external keyboards wake), so the laptop went straight back to sleep (gbOS86 issue 148, HP Dragonfly).
-# A key layout named after the device, AT_Translated_Set_2_keyboard.kl in /data/system/devices/keylayout (searched by name
-# before Generic.kl), is Google's Generic.kl with WAKE on every key except media, volume, power, sleep and brightness keys.
-# KEYBOARD_WAKE=auto (default): on for laptops and desktops, off for convertibles, detachables and tablets (DMI chassis_type
-# 30-32: the keyboard may be folded behind the screen); 1 always; 0 never. The touchpad is left as Google set it (it does
-# not wake, "to prevent aggressive wake").
-dessert_keyboard_wake_kl() { # GENERIC_KL OUT_KL
-  awk '
-    $1 == "key" && $2 != "usage" && NF >= 3 {
-      if ($3 ~ /^(VOLUME_|MEDIA_|MUTE$|POWER$|SLEEP$|SOFT_SLEEP$|WAKEUP$|BRIGHTNESS_|CAMERA$|CALL$|ENDCALL$|HEADSETHOOK$)/) { print; next }
-      w = 0; for (i = 4; i <= NF; i++) if ($i == "WAKE") w = 1
-      if (w) print; else print $0 " WAKE"
-      next
-    }
-    { print }' "$1" > "$2" && grep -q ' WAKE$' "$2"
-}
-dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) says no
-  case "${KEYBOARD_WAKE:-auto}" in
-    1) return 0 ;;
-    0) return 1 ;;
-  esac
-  case "$(cat "${1:-/sys}/class/dmi/id/chassis_type" 2>/dev/null)" in
-    30|31|32) return 1 ;;
-  esac
-  return 0
-}
 
 # powertool's SoC slider (tested by tools/test_power.sh): its rc runs powertool at every slider move, and powertool writes
 # platform-profile-0, which without Intel's slider is the laptop's own firmware profile (see dessert_soc_slider in optimize.sh).
@@ -3648,6 +3805,22 @@ dessert_suspend_watchdog() {
 }
 # --- end suspend watchdog ---
 log "hook: suspend watchdog: $(dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}")"
+
+# --- deep sleep (tested by tools/test_deep_sleep.sh) ---
+# DEEP_SLEEP=1 in dessert.cfg (default 0): sleep in ACPI S3 ("deep": only the memory stays powered) where the firmware has it, instead of the
+# kernel's own choice, usually s2idle. It can save battery on a laptop that never reaches the deepest idle state in s2idle, but many recent
+# firmwares no longer test S3 and may not wake. 0 leaves the kernel's choice. $1 = the mode file, $2 = DEEP_SLEEP. Prints the result.
+dessert_deep_sleep() {
+  _ds=$(cat "$1" 2>/dev/null)
+  [ -n "$_ds" ] || { echo "no sleep modes"; return 0; }
+  [ "$2" = 1 ] || { echo "$_ds"; return 0; }
+  case " $_ds " in
+    *" deep "*|*" [deep] "*) echo deep > "$1" 2>/dev/null; echo "$(cat "$1" 2>/dev/null) (DEEP_SLEEP=1)";;
+    *) echo "$_ds (DEEP_SLEEP=1, but deep sleep is not supported by this laptop)";;
+  esac
+}
+# --- end deep sleep ---
+log "hook: sleep mode: $(dessert_deep_sleep /sys/power/mem_sleep "${DEEP_SLEEP:-0}")"
 # --- ctrl-alt-del (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: our kernel has a VT (fbcon, speakup), and the VT keyboard handler turns Ctrl+Alt+Del into kernel_restart() at once: no
 # Android shutdown, no sync, so /data, the logs on the FAT stick and DESSERTSYS can be left half-written. Googlebook kernels have no
@@ -3662,6 +3835,19 @@ dessert_cad_off() {
 }
 # --- end ctrl-alt-del ---
 log "hook: Ctrl+Alt+Del instant reboot: $(dessert_cad_off /proc/sys/kernel/ctrl-alt-del "${CAD_REBOOT:-0}") (0 = off)"
+# --- max map count (tested by tools/test_firmware_lockdown.sh) ---
+# Heavy games (Mesa + Scudo) abort with "internal map failure" at the kernel's default of 65530 memory maps (CapivaOS 2a18c47,
+# their #465). Fedora and SteamOS use 1048576; it only matters to a process that needs that many maps. Only ever raised, never
+# lowered. $1 = the sysctl file, $2 = the wanted value. Prints the value afterwards, or "missing".
+dessert_max_map_count() {
+  [ -e "$1" ] || { echo missing; return 0; }
+  _mm=$(cat "$1" 2>/dev/null)
+  case "$_mm" in ''|*[!0-9]*) _mm=0;; esac
+  [ "$_mm" -lt "$2" ] && echo "$2" > "$1" 2>/dev/null
+  cat "$1" 2>/dev/null
+}
+# --- end max map count ---
+log "hook: vm.max_map_count: $(dessert_max_map_count /proc/sys/vm/max_map_count 1048576)"
 # --- firmware lockdown (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: Googlebooks update their own firmware from Android without asking. fwupd starts at every boot ("on boot": the fwupd-binder
 # daemon plus fwupd_blocking_update) with the public LVFS remote enabled and ApprovalRequired=false: on a PC it can match and flash

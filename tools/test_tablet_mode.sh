@@ -539,4 +539,39 @@ sh -n "$ROOT/usb/tablet_mode.sh"
 # Android's /system/bin/sh is mksh, which reads "|" inside a ${var%pattern} as alternation (boot 28): none of those here.
 ! grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(%%?|##?)[^}]*\|' "$ROOT/usb/tablet_mode.sh" || fail "a | inside a \${...} pattern (mksh alternation)"
 
+# ---- built-in touchpad and keyboard inhibit (POINTER=unbind, KEYBOARD=ime-inhibit; HP Dragonfly Chromebook fork) ------------
+mkdir -p "$T/inh/sys/devices/i2c/input/input9" "$T/inh/sys/devices/i8042/input/input3" "$T/inh/sys/devices/usb/input/input12" "$T/inh/state"
+for d in i2c/input/input9 i8042/input/input3 usb/input/input12; do echo 0 > "$T/inh/sys/devices/$d/inhibited"; done
+echo "ELAN2703:00 04F3:323B Touchpad" > "$T/inh/sys/devices/i2c/input/input9/name"
+cat > "$T/inh/devices" <<'EOF2'
+I: Bus=0018 Vendor=04f3 Product=323b Version=0100
+N: Name="ELAN2703:00 04F3:323B Touchpad"
+S: Sysfs=/devices/i2c/input/input9
+H: Handlers=mouse1 event9
+
+I: Bus=0011 Vendor=0001 Product=0001 Version=ab83
+N: Name="AT Translated Set 2 keyboard"
+S: Sysfs=/devices/i8042/input/input3
+H: Handlers=sysrq kbd leds event3
+
+I: Bus=0003 Vendor=046d Product=c52b Version=0111
+N: Name="Logitech USB Touchpad"
+S: Sysfs=/devices/usb/input/input12
+H: Handlers=mouse2 event12
+EOF2
+(
+  TM_INPUT_DEVICES="$T/inh/devices"; TM_SYS="$T/inh/sys"; TM_STATE="$T/inh/state"; TM_OUT="$T/inh/log"
+  [ "$(tm_builtin_inputs touchpad)" = /devices/i2c/input/input9 ] || fail "built-in touchpad: $(tm_builtin_inputs touchpad)"
+  [ "$(tm_builtin_inputs keyboard)" = /devices/i8042/input/input3 ] || fail "built-in keyboard: $(tm_builtin_inputs keyboard)"
+  tm_inhibit touchpad touchpad_inhibited pointer; tm_inhibit keyboard keyboard_inhibited keyboard
+  [ "$(cat "$TM_SYS/devices/i2c/input/input9/inhibited")" = 1 ] || fail "I2C touchpad not inhibited"
+  [ "$(cat "$TM_SYS/devices/i8042/input/input3/inhibited")" = 1 ] || fail "i8042 keyboard not inhibited"
+  [ "$(cat "$TM_SYS/devices/usb/input/input12/inhibited")" = 0 ] || fail "USB touchpad was inhibited"
+  tm_uninhibit touchpad_inhibited pointer; tm_uninhibit keyboard_inhibited keyboard
+  [ "$(cat "$TM_SYS/devices/i2c/input/input9/inhibited")$(cat "$TM_SYS/devices/i8042/input/input3/inhibited")" = 00 ] || fail "not uninhibited"
+  [ ! -e "$TM_STATE/touchpad_inhibited" ] || fail "state file left"
+  grep -q "pointer: tablet: ELAN2703:00 04F3:323B Touchpad inhibited" "$TM_OUT" || fail "inhibit not logged"
+)
+grep -q 'ime|ime-inhibit|unbind|0)' "$ROOT/usb/hook.sh" && grep -q '_tm_kdef=ime-inhibit' "$ROOT/usb/hook.sh" || fail "hook: ime-inhibit not wired"
+
 echo "tablet mode tests passed"

@@ -79,6 +79,7 @@ python3 \$P/sdw_sl7.py /build/src > /dev/null
 python3 \$P/sdw_link_skip.py /build/src > /dev/null
 python3 \$P/upstream_fixes.py /build/src > /dev/null
 python3 \$P/qca_rome_vendor_cc.py /build/src
+python3 \$P/bt_fixes.py /build/src
 python3 /host/kernel/isa_emu_patch/camera_7320.py /build/src
 # Latitude 5290 2-in-1 cameras (gbOS86 PR #45): DMI-gated TPS68470/LPSS fixes, ov5670/ov8858/dw9714 sleep. After camera_7320.py.
 P=/host/kernel/dell5290_camera SRC=/build/src sh /host/kernel/dell5290_camera/apply.sh
@@ -116,6 +117,8 @@ cat /tmp/olddefconfig.err >&2
 # A request the kernel refuses ("symbol value 'm' invalid for X": an on/off option asked for as a module) silently leaves X off:
 # Broadcom PCIe/USB Wi-Fi and the whole ChromeOS menu were off that way until kernel #78. Stop instead.
 if grep -q "invalid for" /tmp/olddefconfig.err; then echo "ERROR: configure_whl.py asks for values the kernel refuses (above)" >&2; exit 1; fi
+# olddefconfig also drops an option whose dependency went away, silently: stop when a REQUIRED one (the early console, i915, KSU...) is lost.
+python3 /host/kernel/configure_whl.py --check /build/out/.config || { echo "ERROR: a REQUIRED option of configure_whl.py did not survive olddefconfig (above)" >&2; exit 1; }
 
 # 3. the kernel and the modules
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage modules

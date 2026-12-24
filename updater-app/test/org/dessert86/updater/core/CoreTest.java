@@ -243,6 +243,13 @@ public class CoreTest {
             int st = 0;
             try { Http.post("http://127.0.0.1:" + port + "/relay/busy", new byte[10], 4096, h); } catch (Http.StatusException e) { st = e.code; }
             check("errors: a refused post says its HTTP status (Http.StatusException)", st == 429);
+            // ---- one-tap problem reports (docs/superpowers/specs/2026-12-22-one-tap-report-upload-design.md)
+            ErrorReports.Found mr = ErrorReports.manual(new byte[] {(byte) 0xa1, 0x02, (byte) 0xff, 0, 0x10, 0x7f});
+            String[] mh = ErrorReports.headers(mr, 95, "16833189", "Latitude 7320 Detachable", "dessert86-0123abcd");
+            check("manual: fixed title, kind, 12 hex signature", "a102ff00107f".equals(mh[1]) && "manual".equals(mh[3]) && "Problem report".equals(mh[5]));
+            check("manual: every failure has its own plain reason", ErrorReports.sendFailure(-1).contains("internet")
+                    && ErrorReports.sendFailure(429).contains("hour") && ErrorReports.sendFailure(413).contains("too big")
+                    && ErrorReports.sendFailure(400).contains("Save as file") && ErrorReports.sendFailure(502).contains("502"));
             check("errors: issue number from the relay's answer", ErrorReports.issueOf("{\"issue\":42,\"stored\":true}") == 42
                     && ErrorReports.issueOf("nonsense") == 0);
         }

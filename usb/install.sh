@@ -47,7 +47,58 @@ save_logs() {
   sync
 }
 die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
+# confirm_disk PROMPT [yes]: returns only when the disk's serial number was typed exactly (with "yes": or yes/y). A typo asks again instead
+# of restarting: with Secure Boot turned off that restart ends in Windows asking for its BitLocker key (issue 171). An empty line, "no" or
+# "cancel" stops with nothing written. dessert_install_confirm= on the kernel command line (QEMU tests only) gets one try.
+confirm_disk() {
+  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
+  while :; do
+    if [ -n "$CONFIRM" ]; then
+      REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
+    else
+      ask "$1"
+    fi
+    [ "$REPLY" = "$SERIAL" ] && return 0
+    if [ "${2:-}" = yes ]; then case "$REPLY" in [yY]|[yY][eE][sS]) return 0;; esac; fi
+    case "$REPLY" in ''|[nN]|[nN][oO]|[cC][aA][nN][cC][eE][lL]) CONFIRM=cancelled;; esac
+    [ -z "$CONFIRM" ] || halt_here "Cancelled. Nothing was written to $TD."
+    if [ "$(printf '%s' "$REPLY" | tr 'a-z' 'A-Z')" = "$(printf '%s' "$SERIAL" | tr 'a-z' 'A-Z')" ]; then
+      say "Almost: capital and small letters must match too."
+    elif [ ${#REPLY} -ne ${#SERIAL} ]; then
+      say "That does not match: you typed ${#REPLY} characters, the serial number has ${#SERIAL}."
+    else
+      say "That does not match the serial number."
+    fi
+    say "Nothing was written. Type it again: $SERIAL"
+    say "(press Enter on an empty line to cancel)"
+  done
+}
 ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
+# >>> ask_encryption (tools/test_data_encryption.sh runs this block)
+# New installs only (both ways of installing): Android's file encryption on /data (data_encryption.sh, docs/data-encryption.md). Off unless the
+# person types ENCRYPT; DATA_FEATURES then makes DESSERT_DATA with ext4's "encrypt" feature, the only switch there is. Update never asks: an
+# existing /data can not be turned into an encrypted one. No stable_inodes: resize2fs could not shrink DESSERT_DATA any more (grow_dessertsys).
+DATA_FEATURES=verity
+ask_encryption() {
+  [ -f "$G/data_encryption.sh" ] || return 0
+  say ""
+  say "Encrypt your apps and files? (beta, optional)"
+  say "  With it, someone who takes the disk out can't open your files without your screen lock password."
+  say "  - Only as strong as that password: use a long one. A short PIN can be guessed; with no screen lock there is little protection."
+  say "  - Forgotten password = files lost. Nobody can recover them."
+  say "  - It can only be chosen now. Changing it later means installing again, which erases your apps and files."
+  if [ -n "$CONFIRM" ]; then
+    REPLY=$(sed -n 's/.*dessert_install_encrypt=\([^ ]*\).*/\1/p' /proc/cmdline); say "(answer taken from the kernel command line: ${REPLY:-none})"   # QEMU tests only
+  else
+    ask "Type ENCRYPT to turn it on, or press Enter for a normal install: "
+  fi
+  case "$REPLY" in
+    [eE][nN][cC][rR][yY][pP][tT]) DATA_FEATURES=verity,encrypt; say "Encryption: ON. Set a long screen lock password when Android asks.";;
+    *) DATA_FEATURES=verity; say "Encryption: off (normal install).";;
+  esac
+  log "install: data encryption: $DATA_FEATURES"
+}
+# <<< ask_encryption
 # check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
 # faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
 check() { cmp -s "$1" "$2" || die "verify failed: $2"; echo "ok $2" >> $L/install.log; }
@@ -153,10 +204,11 @@ done
 # Cache the kernel in RAM and unmount the EFI partition so it does not keep the target disk busy
 mkdir -p /tmp && cp "$KERNEL" /tmp/BOOTX64.EFI && KERNEL=/tmp/BOOTX64.EFI
 umount /mnt/stickefi 2>/dev/null || true
-FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh system_flags.sh camera_debug.sh gamebar_prep.sh"
+FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh"
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
 [ -f "$G/dessert_fp_syna" ] && FILES="$FILES dessert_fp_syna"
 [ -f "$G/dessert_fp_533c" ] && FILES="$FILES dessert_fp_533c"
+[ -f "$G/dessert_fp_cros" ] && FILES="$FILES dessert_fp_cros"
 # The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
 [ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
 # The Dessert Toolbox app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
@@ -165,6 +217,8 @@ FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_
 [ -f "$G/dessert.cfg.default" ] && FILES="$FILES dessert.cfg.default"
 # The /data checkpoint while an update is tried (hook.sh, DATA_CHECKPOINT; its tool is installer/bin/dessert-bowrestore).
 [ -f "$G/data_checkpoint.sh" ] && FILES="$FILES data_checkpoint.sh"
+# Android's file encryption on /data for installs made with it (hook.sh sources it; without it such an install cannot open its files).
+[ -f "$G/data_encryption.sh" ] && FILES="$FILES data_encryption.sh"
 # Google's OTA key (tools/google_ota_key.sh): sysupdate.sh google-proof checks Google's update payloads against it.
 [ -f "$G/google-ota.pub" ] && FILES="$FILES google-ota.pub"
 # What sysupdate.sh port-check expects of a Google build (anchors of hook.sh and friends).
@@ -177,7 +231,7 @@ DIRS="firmware patched audio installer kmod modules surface ksu"
 # thermal config), display/ (hook.sh's Latitude 7320 adaptive-brightness overlay and panel curve). Without camera/
 # and thermal/ an installed system silently booted without them. ipu6hal/ (Latitude 7320 images: Intel's IPU6 HAL for
 # CAMERA_INTEL_HAL, read by installer/bin/ipu6-camera-bridge.sh): never part of a system update, so the install is its only way there.
-for d in sensors camera thermal display apps ipu6hal modem device; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
+for d in sensors camera thermal display apps ipu6hal ipu6pub modem device; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
 for f in $FILES; do [ -f $G/$f ] || die "missing dessert/$f on the stick"; done
 for d in $DIRS; do [ -d $G/$d ] || die "missing dessert/$d/ on the stick"; done
 tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in dessert/installer/ don't run"
@@ -493,24 +547,43 @@ sata_disks() {
     is_sata $n && echo $n
   done
 }
-# SATA disks are only offered when there is no NVMe/eMMC: a laptop with an NVMe and a SATA data disk keeps installing to the NVMe as
-# before. INSTALL_DISK=sda in dessert.cfg picks a SATA disk explicitly (also when there are several, or an NVMe is present).
+# NVMe and eMMC first, then SATA: Enter in the menu takes the first one. INSTALL_DISK=sda in dessert.cfg picks one without the menu.
+# The stick is only a candidate when it is itself an internal disk (Dessert started from a partition of the laptop's own disk). A USB stick
+# used to be listed too: with no internal disk visible (RAID/RST mode), or not visible YET (the wait below ended at once, the stick was
+# always there), it became the target without a question and the dual boot landed on the stick (Discord, 2026-12-24).
+stick_is_internal() {
+  case "$(readlink -f /sys/block/$STICKDISK 2>/dev/null)" in */usb[0-9]*) return 1;; esac
+  case $STICKDISK in
+    nvme*) return 0;;
+    mmcblk*) [ "$(cat /sys/block/$STICKDISK/device/type 2>/dev/null)" = MMC ];;
+    *) is_sata $STICKDISK;;
+  esac
+}
 internal_disks() {
-  _f=$(fast_disks)
-  _s=$(sata_disks)
-  # Include all candidate NVMe, eMMC, SATA, and USB block devices with partitioned space
-  _all=""
-  for _d in $_f $_s; do _all="$_all $_d"; done
-  # Also allow STICKDISK if it has other partitions or free space
-  if [ -n "$STICKDISK" ] && ! echo "$_all" | grep -qw "$STICKDISK"; then
-    _all="$_all $STICKDISK"
+  _all="$(fast_disks) $(sata_disks)"
+  stick_is_internal && _all="$_all $STICKDISK"
+  echo $_all
+}
+# no_internal_disk: say why there is nothing to install to, instead of taking the stick. A PCI storage controller of class RAID (0104) is
+# Intel RST/VMD or another RAID mode set in the BIOS.
+no_internal_disk() {
+  say ""
+  say "No internal disk found: this laptop's NVMe, eMMC or SATA disk is not visible. The USB stick is never used as the target."
+  if grep -q '^0x0104' /sys/bus/pci/devices/*/class 2>/dev/null; then
+    say "The disk controller is in RAID mode (Intel RST/VMD), which can hide the disk. The BIOS setting is usually called"
+    say "SATA/NVMe Operation, Storage or VMD; the installer needs AHCI/NVMe."
+    say "Do NOT just change it: Windows may stop starting. Look up 'switch to AHCI without reinstalling Windows' first,"
+    say "and have your BitLocker recovery key ready."
+  else
+    say "Check that the BIOS shows the disk and that its storage mode is AHCI/NVMe, not RAID."
   fi
-  echo "$_all" | sed 's/^[ \t]*//; s/[ \t]*$//'
+  say "For help, send a photo of this screen and the stick's dessert/logs/boot-$N folder."
+  die "no internal NVMe, eMMC or SATA disk found (block devices: $(echo $(ls /sys/block | grep -vE '^(loop|ram|zram|dm-)')))"
 }
 # eMMC and SATA take a moment to enumerate (driver load, link-up, IDENTIFY).
 for i in 1 2 3 4 5 6 7 8 9 10; do mdev -s; [ -n "$(internal_disks)" ] && break; sleep 1; done
 set -- $(internal_disks)
-[ $# -ge 1 ] || [ -n "$INSTALL_DISK" ] || die "no internal NVMe, eMMC, SATA or storage disk found (block devices: $(ls /sys/block | tr '\n' ' '))"
+[ $# -ge 1 ] || no_internal_disk
 if [ -n "$INSTALL_DISK" ]; then   # dessert.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
   case " $(internal_disks) " in *" $INSTALL_DISK "*) set -- $INSTALL_DISK;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of the available disks ($(internal_disks))";; esac
 elif [ $# -gt 1 ]; then
@@ -659,14 +732,11 @@ if [ "$INSTALL_MODE" = clean ]; then
   fi
   say ""
   say "EVERYTHING ON THIS DISK WILL BE ERASED (Windows, files, all partitions)."
-  say "To continue, type the serial number exactly as shown. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
-  if [ -n "$CONFIRM" ]; then
-    REPLY=$CONFIRM; say "(serial taken from the kernel command line: $REPLY)"
-  else
-    ask "serial> "
-  fi
-  [ "$REPLY" = "$SERIAL" ] || halt_here "Cancelled. Nothing was written to $TD."
+  say "To continue, type the serial number exactly as shown (${#SERIAL} characters, capital letters matter):"
+  say "  $SERIAL"
+  say "An empty line cancels."
+  confirm_disk "serial> "
+  ask_encryption
 
   # Keep the old install's recent logs (best effort) before they're erased.
   if [ -n "$NSYS" ] && mkdir -p /mnt/oldsys && mount -t vfat -o ro $NSYS /mnt/oldsys 2>/dev/null; then
@@ -699,7 +769,7 @@ EOF
   tool mkfs.fat -F 32 -n DESSERTSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"
   tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_META ${P}3 >> $L/install.log 2>&1 || die "mkfs DESSERT_META failed"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
   tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck DESSERT_META failed"
   tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
   TARGET_EFI=${P}1
@@ -732,14 +802,9 @@ else
 
   say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
   say "Nothing existing is erased or reformatted. The kernel goes to $TARGET_EFI as EFI/dessert86/BOOTX64.EFI (no other file there is touched)."
-  say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
-  if [ -n "$CONFIRM" ]; then
-    REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
-  else
-    ask "confirm> "
-  fi
-  case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
+  say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. An empty line cancels."
+  confirm_disk "confirm> " yes
+  ask_encryption
 
   # attrs GUID:63 on DESSERTSYS = "no drive letter" for a basic data partition: Windows leaves it unmounted, so it never writes
   # System Volume Information to it or offers to repair it (the old lab install hid it by hand; Dessert NVMe boot-1 2026-12-15 had it as D:).
@@ -772,7 +837,7 @@ EOF
   say "Formatting the new partitions DESSERTSYS ($TARGET_SYS) and DESSERT_DATA ($TARGET_DATA) ..."
   tool mkfs.fat -F 32 -n DESSERTSYS $TARGET_SYS >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"   # QEMU tests only (see the clean install)
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
   tool e2fsck -fn $TARGET_DATA >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
 fi
 

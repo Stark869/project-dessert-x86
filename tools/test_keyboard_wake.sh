@@ -45,7 +45,12 @@ echo 31 > "$T/sys/class/dmi/id/chassis_type"
 check "KEYBOARD_WAKE=1 turns it on for a convertible" "KEYBOARD_WAKE=1 dessert_keyboard_wake_wanted '$T/sys'"
 echo 10 > "$T/sys/class/dmi/id/chassis_type"
 check "KEYBOARD_WAKE=0 turns it off for a laptop" "! KEYBOARD_WAKE=0 dessert_keyboard_wake_wanted '$T/sys'"
-check "the init rc copies the layout at post-fs-data" "grep -q '^\\\$KLRC\$' '$H' && grep -q 'copy /postinstall/dessert/logs/boot-\$N/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/' '$H'"
+check "the init rc writes the layout at post-fs-data (init's copy refuses FAT files)" "grep -q '^\\\$KLRC\$' '$H' && grep -q 'dessert_init_write_rc \$L/AT_Translated_Set_2_keyboard.kl /data/system/devices/keylayout/' '$H'"
+# Until 2026-12-24 both functions were defined 1000 lines below their call: "not found", so keyboard wake was off on every laptop.
+first() { grep -nE "$1" "$H" | head -n 1 | cut -d: -f1; }
+for f in dessert_keyboard_wake_wanted dessert_keyboard_wake_kl; do
+  check "hook.sh defines $f before it calls it" "[ \$(first '^$f\(\)') -lt \$(first '^ +if $f ') ]"
+done
 check "dessert.cfg documents KEYBOARD_WAKE" "grep -q 'KEYBOARD_WAKE' '$ROOT/usb/dessert.cfg'"
 G=$ROOT/build/img-study/s/system/usr/keylayout/Generic.kl
 if [ -f "$G" ]; then

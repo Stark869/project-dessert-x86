@@ -172,6 +172,22 @@ The app's default update source is this checkout's GitHub `origin` (or `REPO=OWN
 * **Permissions:** internet, network state (the check waits for a network), notifications (granted by the boot service when it first
   installs the app; "Don't allow" is kept), start at boot, and a foreground service for the download.
 
+### Reporting a problem
+
+Design: `docs/superpowers/specs/2026-12-22-one-tap-report-upload-design.md`.
+
+* **Send report** collects the logs of this start and the one before, encrypts them with `dessert/report.pub` and uploads them to the same relay
+  as the automatic reports (below), whatever the automatic reports' switch says: the tap is the consent. The user's text is only in the encrypted
+  file; readable are the fixed title "Problem report", a random signature, the update number, the Google build, the laptop model and the report id.
+* The card then shows the report id (**Copy report id**). If the relay cannot be reached or is busy, **Try again** sends the same encrypted file while
+  the text is unchanged. Nothing is retried in the background.
+* After a successful send a **Report sent** dialog says so (until it is closed) and the text field is emptied. The work and its result belong to the app
+  (`ReportJob`), not to the window, so a rotation, a new window size or a theme change keeps the text and still shows the result.
+* **Save as file** writes `Download/Dessert86/dessert86-report-....zip` for a GitHub issue or the share sheet.
+* Each report gets its own issue, label `manual`, in the private repository; `sh tools/fetch_reports.sh` lists, downloads and opens them.
+* The relay must know the kind `manual` (deployed `worker.js` from 2026-12-22 or later) **before** an app with Send report is published. An older relay
+  answers HTTP 400, and the app then points to Save as file.
+
 ### Automatic error reports
 
 Design: `docs/superpowers/specs/2026-12-15-auto-error-reports-design.md`.

@@ -8,7 +8,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEST=${1:-$ROOT/build/qemu-gpu}
 mkdir -p "$DEST"
-docker run --rm -v dessert-ksrc:/build -v "$DEST":/dest dessert-kbuild sh -ec '
+docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$DEST":/dest dessert-kbuild sh -ec '
   C=$(ls -d /build/inputs/clang-r* | tail -n 1)
   export PATH=$C/bin:$PATH LD_LIBRARY_PATH=$C/lib:${LD_LIBRARY_PATH:-}
   W=/build/extmod-qemu-gpu; rm -rf $W; mkdir -p $W/gpu $W/dmabuf

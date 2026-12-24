@@ -47,9 +47,9 @@ public class MainActivity extends Activity {
     private TextView laptopView, integrityView, integrityBadge, folderView, folderSummaryView;
     private TextView googleTitle, googleDetail, googleStatus, googleWatch, reportStatus, actionDesc;
     private android.widget.EditText reportText;
-    private Button reportButton, reportIssueButton, reportShareButton;
-    private String reportIssueUrl;
-    private Report.Made reportMade;
+    private Button reportSendButton, reportSaveButton, reportCopyButton, reportIssueButton, reportShareButton;
+    private int reportShown = -1;   // the ReportJob.version the card shows
+    private android.app.AlertDialog reportDialog;   // "Report sent"
     private Button googleCheckButton, googleInstallButton;
     private long finishingSince;
     /** Whether this screen was drawn with the system colors (M3Theme.systemColors), to redraw it when the setting changes. */
@@ -290,8 +290,11 @@ public class MainActivity extends Activity {
         reportCard.addView(reportTitle);
         reportCard.addView(M3.bodySmall(this, "Describe what goes wrong and when. The report holds your text, this laptop's model and specs, "
                 + "and the logs of this start and the one before (serial numbers, network names and accounts removed). It is "
-                + "encrypted so only the Project Dessert x86 maintainer can read it, then you attach it to a GitHub issue."));
+                + "encrypted so only the Project Dessert x86 maintainer can read it. Send report uploads it straight to them; only the laptop "
+                + "model, the update number, the Googlebook OS build and the report's id can be read on the way. Save as file makes a file "
+                + "you can attach to a GitHub issue or share."));
         reportText = new android.widget.EditText(this);
+        reportText.setId(R.id.report_text);
         reportText.setHint("What happens, what you expected, and since when");
         reportText.setMinLines(4);
         reportText.setMaxLines(10);
@@ -318,16 +321,23 @@ public class MainActivity extends Activity {
         reportCard.addView(reportStatus);
         ViewGroup reportActions = M3.buttonRow(this);
         reportActions.setPadding(0, M3.dp(this, 8), 0, 0);
-        reportButton = M3.filledButton(this, "Generate report", v -> generateReport());
+        reportSendButton = M3.filledButton(this, "Send report", v -> sendReport());
+        reportSaveButton = M3.tonalButton(this, "Save as file", v -> saveReport());
+        reportCopyButton = M3.tonalButton(this, "Copy report id", v -> copyReportId(ReportJob.sentId));
+        reportCopyButton.setVisibility(View.GONE);
         reportIssueButton = M3.tonalButton(this, "Open GitHub issue", v -> {
-            if (reportIssueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(reportIssueUrl)));
+            Report.Made made = ReportJob.made;
+            if (made != null && made.issueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(made.issueUrl)));
         });
         reportIssueButton.setVisibility(View.GONE);
         reportShareButton = M3.tonalButton(this, "Share", v -> {
-            if (reportMade != null && reportMade.uri != null) startActivity(Report.shareIntent(reportMade));
+            Report.Made made = ReportJob.made;
+            if (made != null && made.uri != null) startActivity(Report.shareIntent(made));
         });
         reportShareButton.setVisibility(View.GONE);
-        reportActions.addView(reportButton);
+        reportActions.addView(reportSendButton);
+        reportActions.addView(reportSaveButton);
+        reportActions.addView(reportCopyButton);
         reportActions.addView(reportIssueButton);
         reportActions.addView(reportShareButton);
         reportCard.addView(reportActions);
@@ -473,6 +483,8 @@ public class MainActivity extends Activity {
     private void tick() {
         if (!visible) return;
         boolean run = UpdateService.State.running;
+        showReport();
+        boolean busy = this.busy || ReportJob.running;
         if (run || UpdateService.State.done || UpdateService.State.failed) {
             long t = UpdateService.State.total, d = UpdateService.State.progress;
             bar.setIndeterminate(run && t <= 0);
@@ -489,7 +501,7 @@ public class MainActivity extends Activity {
                 && !UpdateService.State.done ? View.VISIBLE : View.GONE);
         googleDirectButton.setVisibility(!run && direct != null && !UpdateService.State.done ? View.VISIBLE : View.GONE);
         M3.setButtonEnabled(googleDirectButton, !busy);
-        for (Button b : new Button[] {checkButton, googleCheckButton, auditButton, deepButton, pickButton, cancelButton, reportButton})
+        for (Button b : new Button[] {checkButton, googleCheckButton, auditButton, deepButton, pickButton, cancelButton, reportSendButton, reportSaveButton})
             M3.setButtonEnabled(b, !busy && !run);
         // the update is being confirmed in this start (sysupdate.sh boot-ok, a minute after boot_completed): look again until it is
         if (decision != null && decision.kind == Updater.Kind.FINISHING && !busy && System.currentTimeMillis() - finishingSince > 15000) {
@@ -930,7 +942,7 @@ public class MainActivity extends Activity {
     /** Runs the modification check first when there is no recent one, then next (on the UI thread), so the install warning is real. */
     private void afterAudit(Runnable next) {
         if (auditFresh(info)) { next.run(); return; }
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
         integrityView.setText("Checking for modifications before the update ...");
@@ -953,7 +965,7 @@ public class MainActivity extends Activity {
     }
 
     private void runAudit(boolean deep) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
         integrityView.setText(deep ? "Checking every file, including super.img (a minute or two) ..." : "Checking for modifications ...");
@@ -973,55 +985,68 @@ public class MainActivity extends Activity {
     }
 
     // -------------------------------------------------------------------------------- Bug report
-    private void generateReport() {
-        if (busy) return;
-        final String text = reportText.getText().toString().trim();
-        if (text.length() < 10) {
-            reportStatus.setTextColor(M3Theme.error(this));
-            reportStatus.setText("Describe the problem first (a sentence or two).");
-            return;
+    /** The description, or null (with a message) when it is too short to be useful. */
+    private String reportDescription() {
+        String text = reportText.getText().toString().trim();
+        if (text.length() >= 10) return text;
+        reportStatus.setTextColor(M3Theme.error(this));
+        reportStatus.setText("Describe the problem first (a sentence or two).");
+        return null;
+    }
+
+    private void sendReport() {
+        if (busy || ReportJob.running) return;
+        String text = reportDescription();
+        if (text == null) return;
+        ReportJob.send(this, text);
+        showReport();
+    }
+
+    private void saveReport() {
+        if (busy || ReportJob.running) return;
+        String text = reportDescription();
+        if (text == null) return;
+        ReportJob.save(this, text);
+        showReport();
+    }
+
+    private void copyReportId(String id) {
+        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+        if (cm != null && id != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Report id", id));
+    }
+
+    /** Shows the report's progress or result (ReportJob), also in a window made after the report was started. */
+    private void showReport() {
+        int v = ReportJob.version;
+        if (v == reportShown) return;
+        reportShown = v;
+        boolean running = ReportJob.running, ok = ReportJob.ok;
+        Report.Made made = ReportJob.made;
+        reportBar.setVisibility(running ? View.VISIBLE : View.GONE);
+        reportStatus.setTextColor(running || ok ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
+        reportStatus.setText(ReportJob.message);
+        reportSendButton.setText(ReportJob.prepared == null ? "Send report" : "Try again");
+        reportCopyButton.setVisibility(!running && ReportJob.sentId != null ? View.VISIBLE : View.GONE);
+        reportIssueButton.setVisibility(!running && made != null && made.issueUrl != null ? View.VISIBLE : View.GONE);
+        reportShareButton.setVisibility(!running && made != null && made.uri != null ? View.VISIBLE : View.GONE);
+        if (running || !ReportJob.announce) return;
+        // Only what was sent is cleared, and the dialog says so: an emptied field alone looks like a failure.
+        if (reportText.getText().toString().trim().equals(ReportJob.sentText)) reportText.setText("");
+        final String id = ReportJob.sentId;
+        reportDialog = M3.dialog(this, R.drawable.ic_check_circle, "Report sent", "The maintainer has your report, so you don't need to send it again. The text field "
+                + "is empty for your next one.\n\nYour report is " + id + ". Mention it if you also ask on Discord or GitHub.",
+                "Copy report id", () -> copyReportId(id), "Close");
+        reportDialog.setOnDismissListener(d -> ReportJob.announce = false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Not read yet and the window is made again: the new one shows it once more.
+        if (reportDialog != null) {
+            reportDialog.setOnDismissListener(null);
+            reportDialog.dismiss();
         }
-        busy = true;
-        reportIssueButton.setVisibility(View.GONE);
-        reportShareButton.setVisibility(View.GONE);
-        reportBar.setVisibility(View.VISIBLE);
-        reportStatus.setTextColor(M3Theme.onSurfaceVariant(this));
-        reportStatus.setText("Collecting the logs (up to a minute) ...");
-        new Thread(() -> {
-            String msg;
-            boolean ok = false;
-            Report.Made made = null;
-            try {
-                Updater.Info i = Updater.info(this);
-                info = i;
-                made = Report.make(this, i, text, body -> ui.post(() -> reportStatus.setText(body)));
-                ok = true;
-                msg = "Saved Download/Dessert86/" + made.fileName + " (" + Util.size(made.size) + ", encrypted).\n"
-                        + (made.issueUrl != null ? "Tap Open GitHub issue, sign in, and attach this file before you submit, or Share it "
-                                + "with any app (e-mail, chat, Drive)." : "No update source is set (Settings), so there is no issue page: "
-                                + "Share it with the maintainer.");
-            } catch (Exception e) {
-                msg = "The report failed: " + e.getMessage();
-            } finally {
-                busy = false;
-            }
-            final String m = msg;
-            final boolean succeeded = ok;
-            final Report.Made md = made;
-            ui.post(() -> {
-                reportBar.setVisibility(View.GONE);
-                reportStatus.setTextColor(succeeded ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
-                reportStatus.setText(m);
-                if (md != null && md.issueUrl != null) {
-                    reportIssueUrl = md.issueUrl;
-                    reportIssueButton.setVisibility(View.VISIBLE);
-                }
-                if (md != null && md.uri != null) {
-                    reportMade = md;
-                    reportShareButton.setVisibility(View.VISIBLE);
-                }
-            });
-        }).start();
+        super.onDestroy();
     }
 
     // -------------------------------------------------------------------------------- Install Actions
@@ -1090,7 +1115,7 @@ public class MainActivity extends Activity {
     }
 
     private void simple(String action) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         progressView.setText("Asking the system ...");
         new Thread(() -> {
@@ -1188,7 +1213,7 @@ public class MainActivity extends Activity {
     }
 
     private void stageFolder(final String accepted) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         final String rel = relPath;
         progressView.setText("Asking the system ...");

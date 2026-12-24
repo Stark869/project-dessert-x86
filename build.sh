@@ -161,8 +161,8 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k96   # r15 = usb/modules of kernel #96 (6.18.21-dessert-whl)
-MODS=dessert86-modules-6.18.21-dessert-whl-r15.tar.xz;            MODS_SHA=920659657474157f9ede095b5c3e6d9fa69d277abc0eeb29d48fab2a3fd7f78b
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k104   # r19 = usb/modules of kernel #104 (6.18.39-dessert-whl)
+MODS=dessert86-modules-6.18.39-dessert-whl-r19.tar.xz;            MODS_SHA=8f05821af73757e71c2dca689c2923e510a7de645405303914248c6ea467804a
 # Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
 # the earlier upstream file (sha256 unchanged).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
@@ -178,8 +178,13 @@ KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=efe250dcf0b
 # The Dessert Toolbox app (updater-app/, signed with the project's key, so only the maintainer can build it): without it an install gets no
 # updates. A usb/dessert86-updater.apk built here (updater-app/build.sh) is used as it is; a new app version = a new dessert-toolbox-rN release
 # and these pins (tools/publish_system_update.sh warns when the app it publishes is not the pinned one).
-REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r2
-TOOLBOX_APK=dessert-toolbox-2.1-r2.apk;                         TOOLBOX_SHA=b88d3bb8cbcf5b1cf7daead3f5f279dd23841f6ff8a8a95444cb87ae714b9d7e
+REL_TOOLBOX=https://github.com/Stark869/project-dessert-x86/releases/download/dessert-toolbox-r4
+TOOLBOX_APK=dessert-toolbox-2.2.1-r4.apk;                         TOOLBOX_SHA=915ebbf6d3cbe4e5b814b31606bf92ead83a0cab195ae883c748845928af37dc
+# Intel's public IPU6 camera pack (tools/ipu6hal/build_public_pack.sh: Intel's HAL, libraries and tuning from Intel's public repositories,
+# redistributable): usb/ipu6pub/ gets its root.tgz and licences, for MIPI cameras on IPU6 laptops other than the 7320
+# (installer/bin/ipu6-intel-camera.sh). Optional: without it those cameras stay off.
+REL_CAMPACK=https://github.com/Stark869/project-dessert-x86/releases/download/camera-pack-7ccab62-30e8766
+CAMPACK=dessert-ipu6-camera-pack-7ccab62-30e8766.tar;           CAMPACK_SHA=25167d73927f877bfa871663fd7f6021f092df9aec5332552ea333a59d4fc97a
 # SwiftShader as an Android Vulkan HAL (tools/swiftshader-android/build.sh): hook.sh binds it over Google's Intel Vulkan driver on
 # laptops without an Intel GPU (AMD, NVIDIA) or on older Intel laptops (Gen <= 8 Broadwell/Haswell) lacking hardware Vulkan in Google's image.
 REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
@@ -254,6 +259,7 @@ have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
+[ -s usb/ipu6pub/root.tgz ] || NEED="$NEED\n  - $CAMPACK (Intel's public IPU6 camera pack, 30 MB, from this project's GitHub release)"
 [ -s usb/dessert86-updater.apk ] || NEED="$NEED\n  - $TOOLBOX_APK (the Dessert Toolbox app, 0.4 MB, from this project's GitHub release)"
 if [ -z "$NEED" ]; then say "everything is already downloaded"; else
   printf 'This will download:%b\n' "$NEED"
@@ -335,6 +341,12 @@ if [ ! -s usb/dessert86-updater.apk ]; then
   fetch "$REL_TOOLBOX/$TOOLBOX_APK" usb/dessert86-updater.apk "$TOOLBOX_SHA"
 elif [ "$(sha usb/dessert86-updater.apk)" = "$TOOLBOX_SHA" ]; then say "    Dessert Toolbox app: present"
 else say "    Dessert Toolbox app: present (a local build, not the pinned $TOOLBOX_APK)"; fi
+if [ ! -s usb/ipu6pub/root.tgz ]; then
+  if ( fetch "$REL_CAMPACK/$CAMPACK" "build/dl/$CAMPACK" "$CAMPACK_SHA" ) && mkdir -p usb/ipu6pub &&
+     tar -xf "build/dl/$CAMPACK" -C usb/ipu6pub root.tgz README.txt LICENSE.ipu6-camera-bins LICENSE.ipu6-camera-hal; then
+    say "    Intel public camera pack: unpacked to usb/ipu6pub"
+  else rm -rf usb/ipu6pub; printf '\nWARNING: no Intel public camera pack in this image; MIPI cameras on IPU6 laptops other than the 7320 stay off.\n'; fi
+else say "    Intel public camera pack: present"; fi
 if [ ! -f usb/firmware/intel/ipu/ipu6_fw.bin ]; then
   fetch "$CAM_FW_URL" usb/firmware/intel/ipu/ipu6_fw.bin "$CAM_FW_SHA"
 else say "    IPU6 camera firmware: present"; fi
@@ -354,8 +366,18 @@ if [ -n "${DESSERT_SENSOR_BUILD_INPUTS:-}" ]; then
   sh sensors/trogdor/image_payload.sh build-docker "$DESSERT_SENSOR_BUILD_INPUTS" "$SENSOR_PAYLOAD" "${DESSERT_SENSOR_BUILD_CLANG:-}"
 fi
 
-say "Building Goodix 27c6:6384 fingerprint HAL"
-sh fingerprint/build_image.sh lapis/parts
+# The fingerprint HAL is committed (usb/dessert_fp*), like in build.cmd and the published updates. It is rebuilt only where the
+# maintainer's toolchain is (docker images dessert-erofs and dessert-kbuild, clang in the dessert-ksrc volume); a fresh checkout has none
+# of them, and requiring them stopped every first build here (2026-12-24).
+if sh fingerprint/build_image.sh --check >/dev/null 2>&1; then
+  say "Building the fingerprint HAL"
+  sh fingerprint/build_image.sh lapis/parts
+else
+  for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_533c; do
+    [ -s "usb/$f" ] || die "usb/$f is missing: restore it with: git checkout -- usb/$f"
+  done
+  say "Fingerprint HAL: the committed usb/dessert_fp* (no rebuild toolchain here, none needed)"
+fi
 
 if [ "$BUILD_TYPE" = "dualboot" ]; then
   [ -n "$TARGET_DISK" ] || die "Target disk required for dualboot. Pass --target /dev/sdX"

@@ -16,6 +16,7 @@
 # Usage:
 #   sh tools/make_dessert86_image.sh [--type standard|looper] [--data-size N_GB] [--auto] [OUT_DIR]
 #   DESSERT_DEBUG_LOGS=1 enables full logcat and verbose startup diagnostics in the image.
+#   DESSERT_ENCRYPT_DATA=1 (looper): /data with Android's file encryption (usb/data_encryption.sh)
 #   DESSERT_CFG_SET="CAMERA_LIBCAMERA=both DEBUG_LOGS=1" sets dessert.cfg keys in this image only (applied last).
 #   DESSERT_USB_SOURCE=/path/to/usb uses a separately staged USB payload tree.
 set -e
@@ -107,7 +108,7 @@ else
   cp "$U/out/BOOTX64.EFI" "$STAGE/efi/EFI/BOOT/BOOTX64.EFI"
 fi
 cp "$U/out/BOOTX64.EFI" "$STAGE/dessert/EFI/BOOT/BOOTX64.EFI"
-for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh system_flags.sh camera_debug.sh gamebar_prep.sh Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat dessert_thermal_hal; do
+for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat dessert_thermal_hal; do
   [ -f "$U/$f" ] && cp "$U/$f" "$G/$f"
 done
 # Without the Dessert Toolbox app the install never gets an update (Galaxy Book4 Pro, 2026-12-20: built without it). build.sh downloads it.
@@ -156,6 +157,8 @@ if [ -d "$U/camera" ]; then cp -R "$U/camera" "$G/camera"; echo "   camera calib
 else echo "   camera calibration: not included (no usb/camera/; generic camera colour)"; fi
 # Latitude 7320 Intel camera HAL (ipu6hal/: intel-ipu6-psys.ko, root.tgz from the IPU6 HAL pack): proprietary, never in git.
 # A staged usb tree (DESSERT_USB_SOURCE) with ipu6hal/ gets it on the stick; install.sh copies it when present.
+# Intel's public IPU6 camera pack (build.sh fetches it; redistributable, also in update sets): ipu6pub/.
+if [ -s "$U/ipu6pub/root.tgz" ]; then cp -R "$U/ipu6pub" "$G/ipu6pub"; echo "   Intel public camera pack: included (ipu6pub/)"; fi
 if [ -d "$U/ipu6hal" ]; then cp -R "$U/ipu6hal" "$G/ipu6hal"; echo "   Intel camera HAL: included (ipu6hal/: $(ls "$U/ipu6hal" | tr '\n' ' '))"; fi
 # The staged stick's kernel-bound payloads (module tree, kmod/, the camera pack's PSYS driver) must all be this kernel's.
 sh "$ROOT/tools/check_kernel_payloads.sh" "$U/out/BOOTX64.EFI" "$G" || { echo "ERROR: modules on the image do not belong to its kernel (above)" >&2; exit 1; }
@@ -289,6 +292,7 @@ echo "== image assembly in docker"
 IMG="$OUT/$NAME.img"
 Z=; if [ "$(getenforce 2>/dev/null)" = Enforcing ]; then case $OUT in "$ROOT"/*) Z=:z;; esac; fi
 
+DATA_FEATURES=; [ "${DESSERT_ENCRYPT_DATA:-0}" = 1 ] && DATA_FEATURES=,encrypt
 if [ "$BUILD_TYPE" = "looper" ]; then
   # Looper layout: matching install.sh
   docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
@@ -312,7 +316,7 @@ if [ "$BUILD_TYPE" = "looper" ]; then
   mke2fs -F -q -t ext4 -E nodiscard -L DESSERT_META p3.ext4
 
   truncate -s ${DATA_MB}M p4.ext4
-  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity -L DESSERT_DATA p4.ext4
+  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity'"$DATA_FEATURES"' -L DESSERT_DATA p4.ext4
 
   # Total size with GPT header and secondary backup table at end
   TOTAL_MB=$(( 1 + EFI_MB + SYS_MB + META_MB + DATA_MB + 1 ))
