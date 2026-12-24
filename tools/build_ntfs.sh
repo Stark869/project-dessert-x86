@@ -4,6 +4,7 @@
 # with that tree's module key. Rebuild after every kernel build (tools/build_kmods.sh does).
 #   tools/build_ntfs.sh [OUT.ko]      (default usb/kmod/dessert-ntfs.ko)
 # CONFIG_NTFS_FS adds the file system type "ntfs", which the driver only ever mounts read-only, remounts included; "ntfs3" can write.
+# kernel/dessert_ntfs/0-stable-6.18.71.patch: the stable kernel's fixes to the driver since 6.18.39 (damaged drives, compressed files).
 # kernel/dessert_ntfs/no-repair.patch: a drive that needs repair is refused for writing before anything is written to it.
 # kernel/dessert_ntfs/marked-until-ejected.patch: a drive unplugged after a change is always recognised as not cleanly closed.
 # kernel/dessert_ntfs/one-owner.patch: every file has the mount's owner and permissions, as on vfat and exfat.
@@ -14,6 +15,7 @@ TMP=${OUT%.ko}.new.ko   # modinfo wants a name ending in .ko
 docker run --rm --network none -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$ROOT/kernel/dessert_ntfs":/k:ro dessert-kbuild sh -c '
 	set -e
 	rm -rf /build/ntfs && cp -r /build/src/fs/ntfs3 /build/ntfs && cd /build/ntfs
+	git apply -p1 --whitespace=nowarn /k/0-stable-6.18.71.patch
 	git apply -p1 --verbose /k/no-repair.patch /k/one-owner.patch /k/marked-until-ejected.patch >&2
 	C=$(ls -d /build/inputs/clang-r5849* | head -1)
 	export PATH=$C/bin:$PATH LD_LIBRARY_PATH=$C/lib:${LD_LIBRARY_PATH:-}

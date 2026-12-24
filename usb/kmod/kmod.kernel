@@ -1,9 +1,9 @@
-6.18.39-dessert-whl #106
+6.18.39-dessert-whl #108
 8a914491da8c2d7d6dfc2ed0a977d5f2100a65964b8fd80dc795c9e3a02ee59e  kmod/btintel.ko
 a84f35fc737da54adf69579d7e54e3ca6ef6fe85e62b6458342469853a1c3942  kmod/btrtl.ko
-d0ddb8e535e48bd27e756ef74089806b564e3350fe82ec3f7a81d8af735ffba5  kmod/btusb.ko
+6388dcddfbdb09ae1dd7ce5a563a33f3a2bb3f4f3c00ba3f18490e06d7e9e24e  kmod/btusb.ko
 6113cde260a928d64e6967bdfdf8889930c31be5cdc247af9321c7b41bf7a24b  kmod/dessert-lid-guard.ko
-b4eef4f9e84fbd94f5ccd41a1f37dd0e964118b2f8167b830d2c1a94ebca0236  kmod/dessert-ntfs.ko
+2ba4425d638e5c095c97b553ea8d286441d26f87dd0cfc6a0c92bf97fad2c9fb  kmod/dessert-ntfs.ko
 ac42b111c5c7585ca39bd2974baec7518dd97431578675c7eed56f33a25a7434  kmod/dessert-torch.ko
 78786f6328eeba3562e392874ee8c9b55388e6cd7eb34e28abfd689d8ed6d168  kmod/dessert-volkeys.ko
 092ae6e37721a2bdbfed9ca2ec817463736e9c49447d9ce8342cab2ed1f343e9  kmod/intel-ipu6-psys.ko

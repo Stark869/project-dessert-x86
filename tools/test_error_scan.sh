@@ -53,9 +53,13 @@ nv() { # PID UID NAME SIGLINE FRAME...
     '/apex/com.android.runtime/lib64/bionic/libc.so (abort+177)' '/system/lib64/libgui.so (android::Foo::bar(int, char const*)+12)'
   nv 52 10123 com.example.bank 'signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------' '/data/app/~~x/com.example.bank-1/lib/x86_64/libz.so (zz+1)'
   nv 53 10124 /system/bin/app_process64 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0' '/data/app/~~y/com.example.game-2/lib/x86_64/libq.so (qq+1)'
+  # init's child for the service that cannot start (its pid is in kmsg.log), and another init crash that must be reported
+  nv 54 2917 /system/bin/init 'signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------' '/system/bin/init (android::init::Service::RunService(int)+1)'
+  nv 55 0 /system/bin/init 'signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0' '/system/bin/init (android::init::Other()+1)'
   printf '\000\000\000\000garbage\000\n'
   printf '12-15 07:51:01.725  1400  1400 E AndroidRuntime: FATAL EXCEPTION: main\n'
 } > "$L/boot-5/crash.txt"
+printf "10,8604,800748843,-,caller=T54;init: /vendor/bin/snapshot_collector: cannot expand arguments': property 'vendor.desktop.snapshot_collector.user_id' doesn't exist while expanding\n" >> "$L/boot-5/kmsg.log"
 # boot 6 (current): a kernel oops kept by pstore from boot 5's end
 printf '<4>[  12.3] BUG: kernel NULL pointer dereference, address: 0000000000000008\n<4>[  12.3] RIP: 0010:i915_gem_foo+0x12/0x40 [i915]\n' > "$L/boot-6/pstore-prev/dmesg-efi-17000000010"
 printf '<6>[  12.2] usb 1-1: new device\n' > "$L/boot-6/pstore-prev/dmesg-efi-17000000020"
@@ -71,8 +75,11 @@ check "errors: no exception message in a title" "! grep -q 'jane\|Attempt\|accou
 check "errors: user app crashes are skipped" "! grep -q 'com.example.bank\|libz' '$T/all'"
 check "errors: an app on a system partition counts (pm path)" "grep -q 'title=com.vendor.tool:remote crashed: java.lang.RuntimeException at com.vendor.tool.Svc.run$' '$T/all'"
 check "errors: native crash title skips libc frames" "grep -Eq '^error boot=5 kind=native sig=[0-9a-f]{12} title=surfaceflinger crashed: SIGSEGV in libgui.so\(android::Foo::bar\)$' '$T/all'"
+check "errors: Google's snapshot_collector that cannot start is no error, by its pid in kmsg.log" "! grep -q 'RunService' '$T/all'"
+check "errors: any other init crash is reported" "grep -q 'kind=native .*title=init crashed: SIGSEGV in init(android::init::Other)$' '$T/all'"
+check "errors: without that kmsg line the same crash is reported" "cp '$L/boot-5/kmsg.log' '$T/km' && sed -i '/snapshot_collector/d' '$L/boot-5/kmsg.log' && ER | grep -q 'title=init crashed: SIGABRT in init(android::init::Service::RunService)$'; _r=\$?; cp '$T/km' '$L/boot-5/kmsg.log'; [ \$_r = 0 ]"
 check "errors: kernel oops from pstore" "grep -Eq '^error boot=6 kind=kernel sig=[0-9a-f]{12} title=kernel oops in i915_gem_foo$' '$T/all'"
-check "errors: NULs and a truncated block give no bad line" "[ \$(grep -c '^error ' '$T/all') = 5 ] && ! grep '^error ' '$T/all' | grep -Evq '^error boot=[0-9]+ kind=(app|native|kernel|boot) sig=[0-9a-f]{12} title=[A-Za-z0-9._:\$<>() /+-]{1,120}$'"
+check "errors: NULs and a truncated block give no bad line" "[ \$(grep -c '^error ' '$T/all') = 6 ] && ! grep '^error ' '$T/all' | grep -Evq '^error boot=[0-9]+ kind=(app|native|kernel|boot) sig=[0-9a-f]{12} title=[A-Za-z0-9._:\$<>() /+-]{1,120}$'"
 check "errors: --since 5 leaves boot 4 out" "! grep -q 'boot=4' '$T/since5' && grep -q 'boot=5' '$T/since5'"
 _s=$(printf 'boot|boot did not finish' | sha256sum | cut -c1-12)
 check "errors: sig is sha256(kind|title) first 12 hex" "grep -qx 'error boot=4 kind=boot sig=$_s title=boot did not finish' '$T/all'"

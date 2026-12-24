@@ -1408,7 +1408,8 @@ sysupdate|dessert-sysupdate:'
 su_err_awk='
 function flushj() { if (jproc != "" && jexc != "") print "app\tproc:" jproc "\t" jproc " crashed: " jexc (jframe != "" ? " at " jframe : ""); jpid = "" }
 function flushn(  b) {
-  if (nname != "" && nsig != "") { b = nname; sub(/.*\//, "", b); print "native\tuid:" nuid ":" nname "\t" b " crashed: " nsig (nframe != "" ? " in " nframe : "") }
+  b = nname; sub(/.*\//, "", b)
+  if (nname != "" && nsig != "" && !(b == "init" && index(skip, " " ncpid " "))) { print "native\tuid:" nuid ":" nname "\t" b " crashed: " nsig (nframe != "" ? " in " nframe : "") }
   npid = ""; nname = ""
 }
 {
@@ -1417,6 +1418,7 @@ function flushn(  b) {
   if (msg ~ /^FATAL EXCEPTION/) { flushj(); jpid = pid; jproc = ""; jexc = ""; jframe = ""; next }
   if (msg ~ /^pid: [0-9]+, .*>>> .* <<</) {
     flushn(); npid = pid; nuid = ""; nsig = ""; nframe = ""
+    ncpid = msg; sub(/^pid: /, "", ncpid); sub(/,.*/, "", ncpid)
     nname = msg; sub(/.*>>> /, "", nname); sub(/ <<<.*/, "", nname); next
   }
   if (jpid != "" && pid == jpid) {
@@ -1478,7 +1480,10 @@ cmd_errors() {
     _ed=$G/logs/boot-$_en
     {
       [ "$_en" -lt "$_ecur" ] && [ -f "$_ed/kmsg.log" ] && [ ! -f "$_ed/boot-completed" ] && printf 'boot\t-\tboot did not finish\n'
-      [ -f "$_ed/crash.txt" ] && tr -d '\000' < "$_ed/crash.txt" | awk "$su_err_awk"
+      # Google's snapshot_collector is started without the property its command line needs: init's child aborts, nothing else is
+      # wrong (reports of 2026-12-22/23). kmsg.log has the child's pid; only that crash of init is left out.
+      _esk=$(tr -d '\000' < "$_ed/kmsg.log" 2>/dev/null | sed -n 's/.*caller=T\([0-9]*\);init: \/vendor\/bin\/snapshot_collector: cannot expand arguments.*/\1/p' | tr '\n' ' ')
+      [ -f "$_ed/crash.txt" ] && tr -d '\000' < "$_ed/crash.txt" | awk -v skip=" $_esk" "$su_err_awk"
       # efi_pstore splits one dump over several records: one kernel line per boot, named by the first RIP in any of them
       if ls "$_ed"/pstore-prev/* >/dev/null 2>&1; then
         _efn=$(cat "$_ed"/pstore-prev/* 2>/dev/null | tr -d '\000' | sed -n 's/.*RIP: [0-9a-fA-F]*:\([A-Za-z0-9_.]*\)+0x.*/\1/p' | head -n 1)
