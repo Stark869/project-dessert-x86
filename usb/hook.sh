@@ -1148,6 +1148,55 @@ dessert_drm_setup() {
 }
 dessert_drm_setup
 
+# --- NVIDIA sleep (tested by tools/test_nvidia_sleep.sh) ---
+# A second, NVIDIA GPU has no Android driver, and a PCI device without a driver stays fully powered: 38.5 W instead of 19 W at idle on a
+# Legion 5 Pro 16IAH7H (gbOS86 issue 178, by its reporter, the only laptop it was measured on). Its functions and the PCIe port above it
+# get runtime power management, so the firmware can cut its power. Its HDMI audio function is unbound first: it holds the GPU awake and
+# has nothing to play to without a GPU driver.
+# Left alone: a GPU with a driver, one the firmware started the screen on (boot_vga), and any laptop where no other GPU has its driver.
+# Some firmware hangs when such a GPU changes power. So the boot leaves a mark, and when the last start with it never reached the
+# desktop, this stays off until NVIDIA_SLEEP=1. NVIDIA_SLEEP in dessert.cfg: auto (default), 1 = also after such a start, 0 = off.
+# $1 = NVIDIA_SLEEP, $2 = the logs folder, $3 = boot number. SYSFS, DEVSND are only for the test.
+dessert_nvidia_sleep() {
+  _nv_pci=${SYSFS:-/sys}/bus/pci/devices; _nv_g=; _nv_ok=0
+  for _nv_d in "$_nv_pci"/*; do
+    case "$(cat "$_nv_d/class" 2>/dev/null)" in 0x03*) ;; *) continue;; esac
+    if [ -e "$_nv_d/driver" ]; then
+      _nv_drv=$(readlink "$_nv_d/driver")
+      case "${_nv_drv##*/}" in i915|xe|amdgpu) _nv_ok=1;; esac
+    elif [ "$(cat "$_nv_d/vendor" 2>/dev/null)" = 0x10de ]; then _nv_g="$_nv_g $_nv_d"
+    fi
+  done
+  [ -n "$_nv_g" ] || return 0
+  [ "$1" != 0 ] || { log "hook: nvidia: GPU left powered (NVIDIA_SLEEP=0)"; return 0; }
+  [ $_nv_ok = 1 ] || { log "hook: nvidia: GPU left powered (no other GPU with a driver)"; return 0; }
+  _nv_p=$2/boot-$(($3 - 1))
+  if [ "$1" != 1 ] && { [ -f "$_nv_p/nvidia-sleep-off" ] || { [ -f "$_nv_p/nvidia-sleep-on" ] && [ ! -f "$_nv_p/boot-completed" ]; }; }; then
+    : > "$2/boot-$3/nvidia-sleep-off"
+    log "hook: nvidia: GPU left powered: an earlier start with it asleep did not finish (NVIDIA_SLEEP=1 tries again)"
+    return 0
+  fi
+  for _nv_d in $_nv_g; do
+    [ "$(cat "$_nv_d/boot_vga" 2>/dev/null)" != 1 ] || { log "hook: nvidia: ${_nv_d##*/} left powered (it drives the screen)"; continue; }
+    : > "$2/boot-$3/nvidia-sleep-on"; sync
+    for _nv_f in "${_nv_d%.*}".*; do
+      case "$(cat "$_nv_f/class" 2>/dev/null)" in 0x04*)
+        if [ -e "$_nv_f/driver" ]; then
+          _nv_c=$(ls "$_nv_f/sound" 2>/dev/null | sed -n 's/^card\([0-9][0-9]*\)$/\1/p')
+          echo "${_nv_f##*/}" > "$_nv_f/driver/unbind" 2>/dev/null
+          for _nv_n in $_nv_c; do rm -f "${DEVSND:-/dev/snd}/controlC$_nv_n" "${DEVSND:-/dev/snd}"/pcmC${_nv_n}D* "${DEVSND:-/dev/snd}"/hwC${_nv_n}D*; done
+        fi;;
+      esac
+      echo auto > "$_nv_f/power/control" 2>/dev/null
+    done
+    _nv_up=$(readlink -f "$_nv_d"); _nv_up=${_nv_up%/*}
+    [ ! -f "$_nv_up/vendor" ] || echo auto > "$_nv_up/power/control" 2>/dev/null
+    log "hook: nvidia: ${_nv_d##*/} has no driver: allowed to power off (NVIDIA_SLEEP=0 turns this off)"
+  done
+}
+# --- end NVIDIA sleep ---
+dessert_nvidia_sleep "${NVIDIA_SLEEP:-auto}" "$G/logs" "$N"
+
 # Full CPU speed while Android boots, on every machine. Only for the boot: at boot_completed dessert.rc hands the CPUs back to Google's
 # powertool (optimize.sh cpu balanced, see dessert_cpu_power there), except in software rendering or with CPU_PERFORMANCE=1 in dessert.cfg.
 for _g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
@@ -1765,6 +1814,35 @@ dessert_system_log() { # NAME
     log "hook: POSTINSTALL: /dev/dessert-system-log/$1 bind FAILED: that service's file log stays empty (logcat only)"
   fi
   echo "/postinstall/dessert/logs/boot-$N/$1"
+}
+
+# Keyboard wake (tested by tools/test_keyboard_wake.sh): the kernel already resumes from s2idle on a key of the built-in i8042
+# keyboard (i8042 enables its wakeup when s2idle is the default), but Android's InputReader gives keys of an internal keyboard
+# no wake flag (only external keyboards wake), so the laptop went straight back to sleep (gbOS86 issue 148, HP Dragonfly).
+# A key layout named after the device, AT_Translated_Set_2_keyboard.kl in /data/system/devices/keylayout (searched by name
+# before Generic.kl), is Google's Generic.kl with WAKE on every key except media, volume, power, sleep and brightness keys.
+# KEYBOARD_WAKE=auto (default): on for laptops and desktops, off for convertibles, detachables and tablets (DMI chassis_type
+# 30-32: the keyboard may be folded behind the screen); 1 always; 0 never. The touchpad is left as Google set it (it does
+# not wake, "to prevent aggressive wake").
+dessert_keyboard_wake_kl() { # GENERIC_KL OUT_KL
+  awk '
+    $1 == "key" && $2 != "usage" && NF >= 3 {
+      if ($3 ~ /^(VOLUME_|MEDIA_|MUTE$|POWER$|SLEEP$|SOFT_SLEEP$|WAKEUP$|BRIGHTNESS_|CAMERA$|CALL$|ENDCALL$|HEADSETHOOK$)/) { print; next }
+      w = 0; for (i = 4; i <= NF; i++) if ($i == "WAKE") w = 1
+      if (w) print; else print $0 " WAKE"
+      next
+    }
+    { print }' "$1" > "$2" && grep -q ' WAKE$' "$2"
+}
+dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) says no
+  case "${KEYBOARD_WAKE:-auto}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  case "$(cat "${1:-/sys}/class/dmi/id/chassis_type" 2>/dev/null)" in
+    30|31|32) return 1 ;;
+  esac
+  return 0
 }
 
 if mount --bind /dessert /new/postinstall; then
@@ -2425,7 +2503,7 @@ service dessert_gfxdiag /system/bin/sh /postinstall/dessert/gfxdiag.sh /postinst
     disabled
 
 # Touchpad gestures on the Surface Laptop 7: iptsd (a fork) turns the touchpad's raw frames into a multitouch uinput device.
-# The script exits at once without surface/iptsd on the stick and when the machine has no such touchpad; oneshot so init does not restart it.
+# The script exits when surface/iptsd is missing (it logs that) or the machine has no such touchpad; oneshot so init does not restart it.
 service dessert_iptsd /system/bin/sh /postinstall/dessert/surface/iptsd-run.sh $N
     user root
     group root input
@@ -2877,34 +2955,6 @@ esac
   esac
 } > /tmp/vendor.build.prop && mount --bind /tmp/vendor.build.prop /new/vendor/build.prop \
   && log "hook: vendor build.prop: protected_vm.supported hidden, sRGB-only display, lcd_density=${DENSITY:-stock}, software GPU props=${GPU_SW:-0}"
-# Keyboard wake (tested by tools/test_keyboard_wake.sh): the kernel already resumes from s2idle on a key of the built-in i8042
-# keyboard (i8042 enables its wakeup when s2idle is the default), but Android's InputReader gives keys of an internal keyboard
-# no wake flag (only external keyboards wake), so the laptop went straight back to sleep (gbOS86 issue 148, HP Dragonfly).
-# A key layout named after the device, AT_Translated_Set_2_keyboard.kl in /data/system/devices/keylayout (searched by name
-# before Generic.kl), is Google's Generic.kl with WAKE on every key except media, volume, power, sleep and brightness keys.
-# KEYBOARD_WAKE=auto (default): on for laptops and desktops, off for convertibles, detachables and tablets (DMI chassis_type
-# 30-32: the keyboard may be folded behind the screen); 1 always; 0 never. The touchpad is left as Google set it (it does
-# not wake, "to prevent aggressive wake").
-dessert_keyboard_wake_kl() { # GENERIC_KL OUT_KL
-  awk '
-    $1 == "key" && $2 != "usage" && NF >= 3 {
-      if ($3 ~ /^(VOLUME_|MEDIA_|MUTE$|POWER$|SLEEP$|SOFT_SLEEP$|WAKEUP$|BRIGHTNESS_|CAMERA$|CALL$|ENDCALL$|HEADSETHOOK$)/) { print; next }
-      w = 0; for (i = 4; i <= NF; i++) if ($i == "WAKE") w = 1
-      if (w) print; else print $0 " WAKE"
-      next
-    }
-    { print }' "$1" > "$2" && grep -q ' WAKE$' "$2"
-}
-dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) says no
-  case "${KEYBOARD_WAKE:-auto}" in
-    1) return 0 ;;
-    0) return 1 ;;
-  esac
-  case "$(cat "${1:-/sys}/class/dmi/id/chassis_type" 2>/dev/null)" in
-    30|31|32) return 1 ;;
-  esac
-  return 0
-}
 
 # powertool's SoC slider (tested by tools/test_power.sh): its rc runs powertool at every slider move, and powertool writes
 # platform-profile-0, which without Intel's slider is the laptop's own firmware profile (see dessert_soc_slider in optimize.sh).
