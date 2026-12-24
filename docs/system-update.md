@@ -442,7 +442,7 @@ update's state, backups and kernel copy, and copies the stick's `system.manifest
 * **What the signature protects:** only a set made and signed by the key holder is ever switched in, whole and unchanged, with
   scripts, patches and `super.img` from the same commit. That excludes corrupt or half-copied bundles, mismatched sets, bundles from
   anyone else, and replays of older sets (`seq`) or older Google builds.
-* **What it cannot protect, today:** DESSERTSYS is mounted `umask=000` and SELinux is permissive, so any Android app can already write
+* **What it cannot protect, today:** DESSERTSYS is mounted `umask=000` and SELinux is permissive by default, so any Android app can already write
   `dessert/hook.sh`, which runs as root at the next start, and so also `sysupdate.sh` and `sysupdate.pub`. The updater does not add a way
   in. It is built so that it stays sound when that is fixed: the trust decision happens in stage0, with no Android process running.
   Making `/postinstall` writable only by root, and removing `dessert_sync`'s `run.sh` hook (which runs a file from DESSERTSYS as root
@@ -458,7 +458,8 @@ update's state, backups and kernel copy, and copies the stick's `system.manifest
   folder (its downloads), only the files a signed manifest lists, and checks the signature before copying anything. Each source file is opened once and must be the file at that path (no link
   on the way, one hard link), and is hashed after the copy. So it cannot be used to copy someone else's private files onto DESSERTSYS. A
   `.tar` is unpacked onto FAT, which cannot hold links.
-* **With SELinux enforcing** (not today), this would need: a `dessert_sysupdate` domain for the service instead of `shell`, allowed to read
+* **With SELinux blocking on** (`SELINUX_ENFORCE=1`, beta, off by default) the services run in the domain `dessert` and the app in `dessert_app`, which only log
+  ([`selinux-enforce.md`](selinux-enforce.md)). A strict policy, not done, would need: a `dessert_sysupdate` domain for the service instead of `shell`, allowed to read
   `media_rw_data_file` and the app's data, write DESSERTSYS (`vfat`) and run busybox from it; a `property_contexts` entry for
   `sys.dessert86.sysupdate` with a type that only the app's domain may set (the app signed with our certificate, given its own domain
   through `mac_permissions.xml` / `seapp_contexts`); and `hook.sh`'s own services moved out of `shell`. Until then, any app may set
@@ -525,7 +526,7 @@ update's state, backups and kernel copy, and copies the stick's `system.manifest
 * **The engine runs as its own process with `env -i`**, not sourced into stage0. It may exit freely, and the kernel command line
   cannot inject settings.
 * **The app is installed like the KernelSU manager** (`pm install` at boot), not bound in as a privileged app. Privileged status gives
-  nothing while SELinux is permissive and the app is not trusted anyway, and overlaying Google's read-only `priv-app` folders is fragile.
+  nothing while SELinux is permissive (the default) and the app is not trusted anyway, and overlaying Google's read-only `priv-app` folders is fragile.
 * **The root service copies through checked file descriptors and checks the signature first**, so it cannot be turned into a way to
   copy private files to the world-readable DESSERTSYS.
 * **Updates come from GitHub releases, without `super.img`** (2026-11-20). The app downloads them itself, so no second computer is

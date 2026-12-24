@@ -80,9 +80,12 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 | Night Light | Drawn by the GPU into each frame (the pipe ignores userspace gamma and CTM: that's the colour fix). Since lab 73, on i915 the HWC's colour pipeline and overlay planes are off so fullscreen video is tinted too (`NIGHTLIGHT_FIX`, from [dessert86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix)); not yet confirmed on the Latitude 7320 |
 | ARM-only games (Houdini) | Since lab 73 Houdini is loaded through libnb ([SGNight/libnb](https://github.com/SGNight/libnb), `tools/libnb`), which fixes the freezes in ARM64 games in memory without changing Google's file (`LIBNB=0` turns it off). Booted in QEMU (zygote: 7 applied, 7/7 verified live); not yet tried with a game on hardware |
 | Linux Terminal (AVF) | Secretkeeper hang fixed; VM boot not yet confirmed |
+| External NTFS drives | `NTFS_DRIVES=ro` or `rw` (off by default): our `dessert-ntfs.ko` and a patched copy of vold. First report from a Latitude 7400: works. BitLocker drives don't open |
+| CPU limits | `CPU_MAX_`, `CPU_TURBO_` and `CPU_EPP_` with `BATTERY` or `AC` (all `auto` by default), applied by `optimize.sh cpu-limits`; not yet confirmed on hardware |
+| Dessert Game Bar | `gamebar-app/`: readings, screenshots, and keys mapped to touches. Off until switched on in the app; `GAMEBAR=0` also keeps its helper from starting. Touch and keys tried on a laptop, the full app only in QEMU |
 | Auth-bound keystore keys | `soft_gk`'s auth tokens aren't trusted by the software KeyMint |
 | Google's on-device AI (Magic Pointer, AICore) | Google's servers refuse it without hardware key attestation, which no non-Google laptop can provide |
-| OS updates | Built-in OTA can't work; moving to a new Google build is semi-automated: `tools/port_build.sh`, see [`porting.md`](../porting.md). An installed system can take a signed update bundle without the stick: the Dessert Toolbox app finds published updates on GitHub, notifies, downloads and stages them (or copy one from Windows / a root shell); stage0 checks and switches it in at the next start, and rolls it back if it does not start. The app also warns when the installed system has modifications: [`docs/system-update.md`](system-update.md). Not yet tried on hardware |
+| OS updates | Built-in OTA can't work; moving to a new Google build is semi-automated: `tools/port_build.sh`, see [`porting.md`](../porting.md). An installed system can take a signed update bundle without the stick: the Dessert Toolbox app finds published updates on GitHub, notifies, downloads and stages them (or copy one from Windows / a root shell); stage0 checks and switches it in at the next start, and rolls it back if it does not start. The app also warns when the installed system has modifications: [`docs/system-update.md`](system-update.md). Works on hardware |
 | Fingerprint reader (Latitude 7320 Detachable, Goodix `27c6:6384`) | Works on hardware (2026-11-17): the userspace AIDL HAL registers, one finger enrolled and unlocked the lock screen. Enabled by default for this exact USB ID (`FINGERPRINT=0` disables it); CrosFP is unchanged on other devices. The HAL runs from the stick's VFAT under permissive SELinux, so enforcing-mode USB access is still unverified. See [`HANDOFF.md`](../HANDOFF.md) |
 | Auto-rotation (Latitude 7320 Detachable) | Experimental, DMI-scoped Sensors 2.1 sub-HAL and display-policy trial. Confirmed working by the user on the 2026-11-15 Live boot; logs show accelerometer enumeration and sensor-driven transitions through all four display rotations. The axis mapping has been validated for that test, but the physical full-scale range remains unknown and the HAL's ±2 g range is provisional. `SENSOR_HAL=0` disables both changes. Tablet mode (on-screen keyboard with the cover detached, intel_hid tablet switch) and a rotation policy that survives Google's LaptopController resets are added but hardware-unverified (`usb/tablet_mode.sh`, `TABLET_*` in `dessert.cfg`). See [`sensors/trogdor/`](../sensors/trogdor/). |
 | Intel IPU6 cameras | Latitude 7320 Detachable: front and rear through Intel's camera HAL with the tuning from the laptop's Windows drivers (`tools/ipu6hal/build_pack.sh`: private pack, never shared), `ipu6-loopback` as the fallback (`installer/bin/ipu6-camera-bridge.sh`). Other laptops: kernel #78 has the common webcam sensor drivers (OV01A10, OV02C10, OV02E10, OV2740, OV13B10, OV08X40, Hi-556, IMX...) and the Alder/Raptor/Meteor Lake IPU firmware; each boot's `camera.txt` ("camera sensors") reports the platform, sensors, facing and whether Intel's public tuning covers them. The [public camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) (`tools/ipu6hal/build_public_pack.sh`: Intel's parts only) is ready, but the launcher still drives only the 7320's two sensors |
@@ -156,7 +159,7 @@ without changing the source config with `DESSERT_DEBUG_LOGS=1 sh tools/make_dess
 | Logs truncated, stick corrupted | vold `fsck_msdos`'d the DESSERT stick while stage0 had it mounted | hide only the DESSERT disk from Android coldplug; retain vold's USB rule when no DESSERT stick is present or that exclusion succeeds |
 | No sound | Google uses SOF; our kernel has legacy HDA | `usb/audio/` config for the `dras` audio HAL (card id `PCH`) |
 | White veil, lifted blacks (even video) | drm_hwcomposer loads its xe `LOG_GAMMA_LUT` curve into i915's linear `GAMMA_LUT` every frame | `kernel/isa_emu_patch/i915_ignore_gamma.sh` (kernel #29) |
-| Everything too big | `ro.sf.lcd_density=260` for Google's panel | `RESOLUTION` in `dessert.cfg` (default 2400x1350, stock density); `DENSITY` optional |
+| Everything too big | `ro.sf.lcd_density=260` for Google's panel | `DENSITY` in `dessert.cfg` (default `auto`: from the screen's resolution); `RESOLUTION` optional |
 
 Laptop-specific drivers that Google's vendor modules can't provide (they're built for Google's kernel):
 battery/AC, Intel LPSS I2C (touchpad), AMD pinctrl/GPIO (I2C touchpad interrupts), legacy HDA audio and
@@ -428,10 +431,9 @@ how the previous boot's shutdown step ended, a read-only `fsck.fat -n` when it w
 FAT has no journal: always shut down from Android's power menu, not the physical power button.
 
 ### Display size
-Density stays Google's stock 260. `RESOLUTION=2400x1350` in `dessert.cfg` makes Android render at a larger
-logical size that the display scales to the 1920x1080 panel: bigger = smaller UI (empty = native).
-`DENSITY=` can still override the density but is unset by default. If you changed Settings → Display →
-Display size, reset it to Default.
+`DENSITY=auto` (the default) picks the density from the screen's resolution; a number sets it, and 260 is Google's own. `RESOLUTION=` (empty by
+default: the screen's own) makes Android render at a larger logical size that the display scales down, for example `2400x1350` on a
+1920x1080 panel: bigger = smaller UI. Both are in Dessert Toolbox too. If you changed Settings → Display → Display size, reset it to Default.
 
 ## Building from scratch
 
@@ -460,7 +462,8 @@ Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The
    `i915_edp_full_range.sh` (eDP always full-range RGB, from kernel #27) and `i915_ignore_gamma.sh`
    (ignore userspace gamma/degamma/CTM: the HWC loads an xe LOG_GAMMA_LUT curve into GAMMA_LUT, kernel #29), and
    `kernel/isa_emu_patch/debug_selinux.sh` (the `dessert_permissive` parameter of the kernel command line: without it the
-   kernel is not permissive, Android's init enforces SELinux and the boot stops right after "init: Loading SELinux policy").
+   kernel is not permissive, Android's init enforces SELinux and the boot stops right after "init: Loading SELinux policy"). The same script
+   adds the switch that `SELINUX_ENFORCE=1` needs (kernel #106 and later); a kernel without it leaves blocking off without an error.
    For the Surface Laptop 7 (Intel) also `kernel/isa_emu_patch/surface_sl7_sam.sh` and `python3 kernel/isa_emu_patch/sdw_sl7.py`
    (see HANDOFF.md); both only touch modules. And `kernel/kernelsu/apply.sh`, which copies KernelSU's
    kernel sources into `drivers/kernelsu` and hooks them into `drivers/Makefile` and `drivers/Kconfig`
@@ -493,6 +496,7 @@ mostly automated; [`porting.md`](../porting.md) is the full procedure:
 
 ## Safety
 - Full clean install erases the **entire** internal disk (NVMe, eMMC or SATA); typing the serial number is required. Dual-boot mode preserves existing OS partitions and only writes into unallocated free space.
-- SELinux runs **permissive**, and the security services are software stand-ins. Don't treat this as a
-  secure device.
+- SELinux runs **permissive** unless `SELINUX_ENFORCE=1` (beta, off by default: [`selinux-enforce.md`](selinux-enforce.md)), and the security
+  services are software stand-ins. Files are encrypted only if that was chosen when installing ([`data-encryption.md`](data-encryption.md)).
+  Don't treat this as a secure device.
 - The ISA emulator runs in the kernel's `#UD` handler; a bug there is a kernel bug.
