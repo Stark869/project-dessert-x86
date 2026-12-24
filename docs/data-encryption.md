@@ -52,4 +52,4 @@ Update again with a current stick, and they open with the same password.
   after a wrong password, open after the right one. `--plain` runs the same on a normal install.
 * `kernel/isa_emu_test/run_installer_sata.py` and `run_installer_dualboot.py`, each also with `--encrypt`: the real installer.
 
-Results on 2026-12-22 are in HANDOFF.md. **Not tried on a real laptop yet.**
+Results on 2026-12-22 are in HANDOFF.md. The maintainer confirmed on 2026-12-24 that it works (laptop and image not noted).
