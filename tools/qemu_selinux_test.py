@@ -59,8 +59,9 @@ def main():
             ck('an app can read /system/etc/hosts', 'localhost' in c, c)
             push(g, gzip.compress(open(os.path.join(q.W, 'camchan'), 'rb').read()), '/data/local/tmp/camchan.gz')
             g.sh('cd /data/local/tmp && gzip -dc camchan.gz > camchan; chmod 755 camchan')
-            c = g.sh('/data/local/tmp/camchan u:r:hal_camera_default:s0 2>&1'); ck('the camera service gets frames from our camera bridge', 'frames-ok' in c, c)
-            c = g.sh('/data/local/tmp/camchan u:r:hal_sensors_default:s0 2>&1'); ck('another service %s' % ('gets them too (as today)' if a.off else 'does not'), ('frames-ok' in c) == a.off and ('Permission denied' in c) != a.off, c)
+            bridge = ' u:r:shell:s0' if a.off else ''   # the bridge's domain; Google's policy, which --off runs with, has no "dessert"
+            c = g.sh('/data/local/tmp/camchan u:r:hal_camera_default:s0%s 2>&1' % bridge); ck('the camera service gets frames from our camera bridge', 'frames-ok' in c, c)
+            c = g.sh('/data/local/tmp/camchan u:r:hal_sensors_default:s0%s 2>&1' % bridge); ck('another service %s' % ('gets them too (as today)' if a.off else 'does not'), ('frames-ok' in c) == a.off and ('Permission denied' in c) != a.off, c)
             c = g.sh('sh /data/local/tmp/rootchk.sh 2>&1', 90); print(c, flush=True)
             r = re.split(r'^== ', c, flags=re.M)
             root = next((x for x in r if x.startswith('root for the manager')), ''); other = next((x for x in r if x.startswith('root for another')), '')
