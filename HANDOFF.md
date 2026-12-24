@@ -3109,7 +3109,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Traps:* `tr -cd '[:print:]'` in busybox keeps only those letters; after a restart user 10 is not running until someone picks the user on the login screen.
 - 2026-12-24 **SELinux test image 2: `~/project-dessert-x86/dist/Dessert86-20261224-selinux-test2.img`** (sha256 in the file next to it; replaces the first one, deleted): the same plus PR 186 (the installer never offers its own stick). QEMU: Dual-Boot install, two starts
   with blocking on. `qemu_selinux_test.py --encrypt`: encryption and blocking work together.
-  - *Known, not ours:* `com.google.android.as` crashed in 3 of 5 first starts with blocking on (0 of 1 with it off): WorkManager used 0.25 s before user 10 was unlocked, no refusal for it. Look for it on the laptop.
+  - *Known, not ours:* `com.google.android.as` crashed in 3 of 5 first starts with blocking on (0 of 1 with it off): WorkManager used 0.25 s before user 10 was unlocked, no refusal for it. Look for it on the laptop. **Seen with blocking off too** (same day, 4 s before the unlock): not caused by blocking.
   - *Known, harmless on PCs:* Google's init.regdom.sh ends with status 126 under blocking (Google's policy has no rule for toybox_vendor there); it only acts on a region in a Google laptop's VPD.
 - 2026-12-24 **SELinux blocking on the Latitude 7320, first logs (test image 2, encrypted install, kernel #106):** two starts with blocking on (13:57 and 14:14) finished, no crash, core started once. Wi-Fi connected, a fingerprint was
   added, the light sensor worked, 9 sleeps and wakes. No sign of sound or Bluetooth devices being used, so nothing is known about them.
@@ -3134,3 +3134,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *NTFS drives with blocking on* needed rules: vold is a relabelled copy on tmpfs and mounts with exFAT's label. `DESSERT_TEST_CFG=SELINUX_ENFORCE=1 tools/qemu_ntfs_test.py` tests both together.
   - *Traps:* the PC went into standby during an emulator run: every guest log stops at the same second and the test reports a start that never finished. Look at Windows' Kernel-Power events (506/507) first. `test_cfg_editor.sh` takes several minutes, and
     cutting it off with `timeout` prints four false FAIL lines, because its cleanup removes the folder it is still using.
+  - *Final tests on the merged code (QEMU):* `qemu_selinux_test.py` on: PASS. Off: two runs, each check passed in at least one; the first failed only the two camera checks (the test used a domain that exists only with blocking on; fixed), the second only
+    on the `com.google.android.as` crash above. `qemu_ntfs_test.py` with blocking on: PASS; a run before it failed one app write because Android's low-memory killer stopped the storage provider at that moment (another test was running on the PC).
