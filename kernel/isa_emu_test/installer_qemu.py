@@ -13,6 +13,7 @@ GIB = 1 << 30
 MAX_DISK_GB = 6     # qemu() stops a run whose disk image really uses more (an early version of these tests filled a Mac's disk)
 FAIL = []
 work = kernel = None
+ENCRYPT = False     # --encrypt: answer ENCRYPT to the installer's file encryption question (usb/data_encryption.sh)
 
 
 def setup(name, kernel_path, keep=None):
@@ -36,6 +37,15 @@ def check(ok, msg):
     if not ok: FAIL.append(msg)
 
 def run(cmd, **kw): return subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)
+
+def check_encryption(img, offset, txt):
+    """The installer asked about file encryption, and DESSERT_DATA at OFFSET has ext4's encrypt feature only when the answer was ENCRYPT."""
+    check('Encrypt your apps and files?' in txt and ('Encryption: ON' if ENCRYPT else 'Encryption: off (normal install)') in txt,
+          f'the encryption question: {"ENCRYPT = on" if ENCRYPT else "no answer = off"}')
+    with open(img, 'rb') as f: f.seek(offset + 1024); sb = f.read(1024)
+    inc, com = int.from_bytes(sb[96:100], 'little'), int.from_bytes(sb[92:96], 'little')
+    check(sb[56:58] == b'\x53\xef' and bool(inc & 0x10000) == ENCRYPT and not com & 0x800,
+          f'DESSERT_DATA ext4 features: encrypt {"on" if inc & 0x10000 else "off"}, stable_inodes {"on" if com & 0x800 else "off"}')
 
 def e2fsck(img, offset):
     """e2fsck -fn on the ext4 filesystem at OFFSET bytes in IMG: the host's e2fsprogs if present, else alpine in docker."""
@@ -91,6 +101,7 @@ def build_tree(cfg):
         else:
             print(f'   note: usb/{f} is missing, a dummy is used', flush=True)
             (G / f).write_bytes(b'test dummy ' + f.encode())
+    shutil.copy(usb / 'data_encryption.sh', G)   # optional in install.sh; with it the installer asks about encryption
     for d in installer_list('DIRS'):
         if d == 'installer': shutil.copytree(usb / d, G / d, symlinks=False)
         elif d != 'modules': (G / d).mkdir(); (G / d / 'dummy').write_bytes(os.urandom(70000))
@@ -157,6 +168,7 @@ def qemu(stick, disks, confirm, done_re, timeout, label, images=(), target=''):
     if stick: cmd += ['-drive', f'if=none,id=stick,file={stick},format=raw', '-device', 'qemu-xhci', '-device', 'usb-storage,drive=stick']
     # stage0 sets the console log level to 1; ignore_loglevel shows its log anyway (not with the installer: it would cut into its lines)
     tail = 'ignore_loglevel' if confirm is None else f'dessert_install_confirm={confirm}'
+    if confirm is not None and ENCRYPT: tail += ' dessert_install_encrypt=ENCRYPT'
     cmd += disks + ['-kernel', str(kernel), '-append', f'{CMD_TAIL} {tail}']
     log = work / f'qemu-{label}.log'
     t0 = time.time(); txt = ''; buf = b''; matched = answered = False; why = 'timeout'
@@ -250,6 +262,7 @@ def clean_install_and_update(stick, img, disks, dev, kind, serial_ok, cfg):
     bad = installed_files_differ(out / 'dessert')
     check(not bad, f'every stick file is on DESSERTSYS and identical ({len(bad)} differ{": " + ", ".join(bad[:5]) if bad else ""})')
     check_installed_cfg(out / 'dessert')
+    check_encryption(img, parts['DESSERT_DATA'][0], txt)
     for n in ('DESSERT_META', 'DESSERT_DATA'): check(e2fsck(img, parts[n][0]).returncode == 0, f'e2fsck {n} clean')
     r = run(['mlabel', '-s', '-i', at('DESSERTSYS'), '::'])
     check('DESSERTSYS' in (r.stdout + r.stderr), 'DESSERTSYS FAT label')

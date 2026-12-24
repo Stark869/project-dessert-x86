@@ -312,6 +312,7 @@ driver inside Google's userspace under QEMU.
 |---|---|
 | `usb/stage0_init.sh` | stage0: volume detection, logging, partition mounts, switch_root |
 | `usb/hook.sh` | Android workarounds, run by stage0 before switch_root; writes `dessert.rc` (init services) |
+| `usb/data_encryption.sh` | Android's file encryption on `/data` for installs made with it (optional, off by default): [`docs/data-encryption.md`](data-encryption.md) |
 | `usb/stick_fat.sh` | Sourced by `hook.sh`/`install.sh`: FAT health check at boot (`fat-check.txt`), read-only remount of the dessert volume at shutdown |
 | `usb/early_patch.sh` | Sourced from `dessert.cfg`; binds the patched libz/libcrypto before stage0's first `dmctl` |
 | `usb/install.sh` | NVMe/eMMC/SATA installer and updater (`MODE=install`) |

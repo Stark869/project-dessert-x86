@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""run_installer_dualboot.py KERNEL [--keep DIR] -- test the dual-boot mode of usb/install.sh on an emulated NVMe laid out like a Windows
+"""run_installer_dualboot.py KERNEL [--encrypt] [--keep DIR] -- test the dual-boot mode of usb/install.sh on an emulated NVMe laid out like a Windows
 machine (GPT: p1 "SYSTEM" EFI system partition with a Windows boot manager and a fallback EFI/BOOT/BOOTX64.EFI, p2 a 4 GiB data partition
 with marker bytes, about 28 GiB unallocated). The fake stick is installer_qemu.py's; its dessert.cfg answers the mode question.
 
@@ -17,6 +17,7 @@ import installer_qemu as t
 from installer_qemu import ESP_GUID, GIB, MIB, MSDATA_GUID, check, e2fsck, make_stick, qemu, run, write_gpt
 
 args = sys.argv[1:]; keep = None
+if '--encrypt' in args: args.remove('--encrypt'); t.ENCRYPT = True   # an install with file encryption on
 if '--keep' in args:
     i = args.index('--keep'); keep = args[i + 1]; del args[i:i + 2]
 work = t.setup('dualboot', args[0], keep)
@@ -109,6 +110,7 @@ if installed:
     check(mi.exists() and mi.stat().st_size == 64 * MIB, 'dessert/metadata.img (64 MiB) is on DESSERTSYS: /metadata without a DESSERT_META partition')
     if mi.exists(): check(e2fsck(mi, 0).returncode == 0, 'metadata.img is a clean ext4 filesystem')
     check(e2fsck(nvme, parts['DESSERT_DATA'][0]).returncode == 0, 'DESSERT_DATA clean ext4')
+    t.check_encryption(nvme, parts['DESSERT_DATA'][0], txt)
     t.check_installed_cfg(o / 'dessert')
 
     print('== 3. update: the newer kernel goes to EFI/dessert86, Windows is untouched')

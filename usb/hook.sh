@@ -1858,6 +1858,8 @@ fi
   rm -f /tmp/sysinit/check_tpm_clear.rc
   rm -f /tmp/sysinit/udsattestation.rc # udsattestation needs Titan C security chip; loops on generic PCs
   rm -f /tmp/sysinit/mmd.rc            # disable mmd & 24GB zram/8GB disk swap on pendrive
+  # File encryption on /data for installs made with it (usb/data_encryption.sh); every other install: nothing
+  if [ "$FROM" = nvme ] && [ -f $G/data_encryption.sh ] && . $G/data_encryption.sh; then dessert_enc_setup "$DEV" /tmp/sysinit; fi
   # RESOLUTION in dessert.cfg: logical display size (e.g. 2400x1350) that SurfaceFlinger renders at and the
   # display hardware scales to the 1920x1080 panel, so everything looks smaller with stock density.
   case "$RESOLUTION" in [0-9]*x[0-9]*) WMSIZE=$RESOLUTION;; *) WMSIZE=reset;; esac
@@ -3826,11 +3828,4 @@ if [ "${KVM_TRACE:-0}" = 1 ]; then
   fi
 else
   log "hook: KVM tracing disabled (KVM_TRACE=0)"
-fi
-
-# SELinux blocking, only with SELINUX_ENFORCE=1 (selinux_enforce.sh). Last: it changes the init files written above.
-if [ -f "$G/selinux_enforce.sh" ]; then
-  . "$G/selinux_enforce.sh"
-  dessert_selinux_enforce /new
-elif [ "${SELINUX_ENFORCE:-0}" = 1 ]; then log "hook: selinux: blocking NOT on: selinux_enforce.sh missing"
 fi
