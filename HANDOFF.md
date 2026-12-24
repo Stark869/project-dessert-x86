@@ -3072,3 +3072,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   login, so a dock's keyboard and mouse work at the login screen (Latitude 7400 + WD19TBS, bb527efb). It waits for boot_completed because Usb4Policy deauthorizes everything when system_server starts. It ends at Usb4Policy's
   log line "Authorizing all external PCI devices", or after 30 minutes if none comes (check that line on a new Google build). It lowers the protection against DMA attacks until the login; the switch's text says so.
   Tested on a fake /sys and logcat only: **not on a laptop with a dock.** Log: logs/boot-N/dock-login.txt.
+- 2026-12-24 **Update 202612241013 published** (commit d1c3c22, kernel #104, Google build 17068098): file encryption (beta, new installs only). Only `hook.sh` and the new `data_encryption.sh` differ from 202612222114; delta 1.4 MB. **An
+  install made with encryption (the 22 December image) needs this one or newer:** 202612222114 has no `data_encryption.sh`. PR 180's fixes are not in it. In QEMU: normal boot PASS; `qemu_encryption_test.py` PASS on the second run. The
+  first run timed out at 300 s on the first start (it did complete, about twice as slow, with policy checks running beside it): run it alone, with `--timeout 600`. The feed took under two minutes to change at the public address.
