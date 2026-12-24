@@ -3,6 +3,7 @@
 # Configured for PC hardware running Project Dessert x86
 #   optimize.sh               dessert_optimize (dessert.rc), once after boot_completed
 #   optimize.sh cpu MODE      only dessert_cpu_power MODE (dessert.rc runs "cpu balanced" at boot_completed)
+#   optimize.sh cpu-limits [watch]  only dessert_cpu_limits; watch: again each time the charger is plugged in or out
 #   optimize.sh touchpad      only dessert_touchpad_defaults (dessert.rc, when user 10's storage is unlocked)
 #   optimize.sh battery-apps  only dessert_battery_apps (tests)
 #   optimize.sh appcast       only dessert_appcast (tests)
@@ -81,6 +82,82 @@ $(cat "$_p/scaling_driver" 2>/dev/null) $(cat "$_p/scaling_governor" 2>/dev/null
     echo "dessert-cpu: $1: $_n cpufreq policies: ${_all:-none}" > "${KMSG:-/dev/kmsg}" 2>/dev/null
 }
 # --- end cpu power ---
+# --- cpu limits (tested by tools/test_cpu_limits.sh) ---
+# The user's own limits (Toolbox, "CPU on battery / plugged in"), one set for battery and one for the charger. dessert.cfg -> hook.sh ->
+# ro.dessert.cpu_limits_battery and _ac = "MAX TURBO EPP", each "auto" (Android's own) or:
+#   MAX    30-90: highest CPU speed, percent of the fastest speed (turbo included), for every core type by itself
+#   TURBO  off: no Intel Turbo Boost / AMD boost
+#   EPP    performance | balance_performance | balance_power | power: the CPU's energy preference; replaces the one POWER_MODE sets
+# "auto" writes nothing, except to undo what the other set changed: the values from before the first change are kept in CPUSTATE (memory, gone
+# at a restart). Only cpufreq files, no firmware call. Google's power HAL does not write any of them after its boot-time default (build
+# 17068098: powerhint.json has only the SoC slider). One "dessert-cpu-limits:" line in the kernel log per change of the charger.
+# CPUFREQ=, CPUSYS=, PSUPPLY=, CPUSTATE= and KMSG= are for tests.
+dessert_on_ac() { # a charger is connected, or there is no battery at all. Batteries of mice and pens (scope Device) do not count
+    _bat=
+    for _ps in "${PSUPPLY:-/sys/class/power_supply}"/*; do
+        [ "$(cat "$_ps/scope" 2>/dev/null)" = Device ] && continue
+        case "$(cat "$_ps/type" 2>/dev/null):$(cat "$_ps/online" 2>/dev/null)" in
+            Battery:*) _bat=1 ;;
+            Mains:1|USB*:[12]) return 0 ;;   # (2: a USB-C charger with programmable voltage)
+        esac
+    done
+    [ -z "$_bat" ]
+}
+dessert_cpu_put() { # FILE VALUE: written only when it differs
+    [ "$(cat "$1" 2>/dev/null)" = "$2" ] || echo "$2" > "$1"
+} 2>/dev/null
+dessert_cpu_limits() { # [force]: apply the set for the present power source; without force only when the source changed
+    _src=battery; dessert_on_ac && _src=ac
+    [ "${1:-}" != force ] && [ "$(getprop sys.dessert.cpu_limits 2>/dev/null)" = "$_src" ] && return 0
+    set -- $(getprop "ro.dessert.cpu_limits_$_src" 2>/dev/null)
+    _max=${1:-auto}; _turbo=${2:-auto}; _pref=${3:-auto}
+    _cf=${CPUFREQ:-/sys/devices/system/cpu/cpufreq}; _st=${CPUSTATE:-/dev/.dessert-cpu}; _said=
+    mkdir -p "$_st" 2>/dev/null || return 0
+    # The fastest speed of each core type, before turbo is touched: without turbo the driver reports a lower one.
+    for _p in "$_cf"/policy*; do
+        _k=$_st/${_p##*/}
+        [ -f "$_p/cpuinfo_max_freq" ] && [ ! -s "$_k.top" ] && cat "$_p/cpuinfo_max_freq" > "$_k.top" 2>/dev/null
+    done
+    # Turbo first: turning it on again resets the highest speed.
+    _tf=${CPUSYS:-/sys/devices/system/cpu}/intel_pstate/no_turbo; _on=0; _off=1
+    [ -f "$_tf" ] || { _tf=$_cf/boost; _on=1; _off=0; }
+    if [ ! -f "$_tf" ]; then [ "$_turbo" = off ] && _said="turbo: no switch on this CPU"
+    elif [ "$_turbo" = off ]; then
+        [ "$(cat "$_tf" 2>/dev/null)" = "$_off" ] || { : > "$_st/turbo"; dessert_cpu_put "$_tf" "$_off"; }
+        [ "$(cat "$_tf" 2>/dev/null)" = "$_off" ] && _said="turbo off" || _said="turbo off refused"
+    elif [ -f "$_st/turbo" ]; then
+        dessert_cpu_put "$_tf" "$_on"; rm -f "$_st/turbo"; _said="turbo on again"
+    fi
+    for _p in "$_cf"/policy*; do
+        [ -f "$_p/scaling_max_freq" ] || continue
+        _k=$_st/${_p##*/}; _top=$(cat "$_k.top" 2>/dev/null)
+        if [ "$_max" != auto ] && [ -n "$_top" ]; then
+            _to=$((_top / 100 * _max)); _low=$(cat "$_p/cpuinfo_min_freq" 2>/dev/null)
+            [ -n "$_low" ] && [ "$_to" -lt "$_low" ] && _to=$_low
+            : > "$_k.max"; dessert_cpu_put "$_p/scaling_max_freq" "$_to"
+        elif [ -f "$_k.max" ]; then
+            dessert_cpu_put "$_p/scaling_max_freq" "$_top"; rm -f "$_k.max"
+        fi
+        _e=$_p/energy_performance_preference
+        [ -f "$_e" ] || continue
+        if [ "$_pref" != auto ]; then
+            [ -f "$_k.epp" ] || cat "$_e" > "$_k.epp" 2>/dev/null
+            dessert_cpu_put "$_e" "$_pref"   # (refused while the governor is "performance": CPU_PERFORMANCE=1)
+        elif [ -f "$_k.epp" ]; then
+            dessert_cpu_put "$_e" "$(cat "$_k.epp")"; rm -f "$_k.epp"
+        fi
+    done
+    setprop sys.dessert.cpu_limits "$_src" 2>/dev/null
+    # What the CPU has now, each distinct setting once: "2400000 kHz/balance_power"
+    _all=$(for _p in "$_cf"/policy*; do [ -f "$_p/scaling_max_freq" ] && echo "$(cat "$_p/scaling_max_freq") kHz/$(cat "$_p/energy_performance_preference" 2>/dev/null || echo "no EPP")"; done | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+    echo "dessert-cpu-limits: $_src: wanted max $_max, turbo $_turbo, EPP $_pref; now ${_all:-no cpufreq}${_said:+, $_said}" > "${KMSG:-/dev/kmsg}" 2>/dev/null
+}
+dessert_cpu_limits_epp() { # EPP: POWER_MODE has just set it for every CPU. Keep it as the value to go back to, and put the user's own over it
+    [ -n "$(getprop sys.dessert.cpu_limits 2>/dev/null)" ] || return 0
+    for _f in "${CPUSTATE:-/dev/.dessert-cpu}"/*.epp; do [ -f "$_f" ] && echo "$1" > "$_f"; done
+    dessert_cpu_limits force
+}
+# --- end cpu limits ---
 # --- power mode (tested by tools/test_power.sh) ---
 # The laptop's own power/fan modes (the kernel's platform profile: dell-pc on Dell, thinkpad_acpi, hp-wmi, asus-wmi...), as
 # Windows' vendor tools switch them. Google's power HAL sends Battery Saver and its boosts to an Intel "SoC slider" (property
@@ -165,6 +242,7 @@ dessert_power_mode() { # $1 = POWER_MODE (default: ro.dessert.power_mode, else a
         for _p in "${CPUFREQ:-/sys/devices/system/cpu/cpufreq}"/policy*; do
             [ -f "$_p/energy_performance_preference" ] && echo "$_epp" > "$_p/energy_performance_preference" 2>/dev/null
         done
+        dessert_cpu_limits_epp "$_epp"
     fi
     _nm=legacy; [ "$_pp" = legacy ] || _nm=$(cat "$_pp/name" 2>/dev/null)
     echo "dessert-power: $_pm${_sl:+ (slider '$_sl')}: $_nm $_now -> $(dessert_pp_get "$_pp")${_epp:+, EPP $_epp} (choices: $(echo $_ch))" > "${KMSG:-/dev/kmsg}" 2>/dev/null
@@ -227,6 +305,15 @@ fi
 if [ "$1" = slider ]; then
     shift
     dessert_soc_slider "$@"
+    exit 0
+fi
+if [ "$1" = cpu-limits ]; then
+    if [ "$2" = watch ]; then
+        dessert_cpu_limits force
+        # busybox runs this script for every kernel event; anything but a power supply ends there and then
+        exec /postinstall/busybox uevent /system/bin/sh -c '[ "$SUBSYSTEM" = power_supply ] && exec /system/bin/sh /postinstall/dessert/optimize.sh cpu-limits'
+    fi
+    dessert_cpu_limits "$2"
     exit 0
 fi
 if [ "$1" = mode ]; then
