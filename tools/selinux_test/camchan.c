@@ -1,4 +1,4 @@
-/* camchan CONTEXT: does what the camera service does with our IPU6 camera bridge (kernel/ipu6-channel.h). A server in Dessert's own domain
+/* camchan CONTEXT [SERVER-CONTEXT]: does what the camera service does with our IPU6 camera bridge (kernel/ipu6-channel.h). A server in Dessert's own domain (or SERVER-CONTEXT)
  * listens on an abstract SOCK_SEQPACKET socket and passes a memfd; a client in CONTEXT finds the socket in /proc/net/unix as our
  * libcamera plugin does, connects, receives the memfd and maps it.
  * The client may not write to our terminal, so it leaves its result in shared memory and the server prints it:
@@ -34,8 +34,8 @@ int main(int argc, char **argv)
 	char control[CMSG_SPACE(sizeof(int))] = { 0 }, byte = 'x';
 	struct iovec io = { &byte, 1 };
 	struct msghdr m = { .msg_iov = &io, .msg_iovlen = 1, .msg_control = control, .msg_controllen = sizeof(control) };
-	if (argc != 2) return 2;
-	if (!context("u:r:dessert:s0")) return fail("server context");
+	if (argc < 2) return 2;
+	if (!context(argc > 2 ? argv[2] : "u:r:dessert:s0")) return fail("server context");
 	int s = socket(AF_UNIX, SOCK_SEQPACKET, 0), fd = memfd_create("dessert-camera-frames", MFD_CLOEXEC);
 	if (s < 0 || fd < 0 || ftruncate(fd, 4096) || pwrite(fd, "frame", 5, 0) != 5 || bind(s, (void *)&a, len) || listen(s, 1)) return fail("server");
 	res = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
