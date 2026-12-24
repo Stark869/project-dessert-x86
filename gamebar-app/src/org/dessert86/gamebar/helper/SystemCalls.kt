@@ -35,7 +35,8 @@ class SystemCalls {
     fun inject(touch: Request.Touch, isCancel: Boolean = false): Boolean {
         val now = SystemClock.uptimeMillis()
         val count = touch.points.size
-        if (touch.action == TouchAction.DOWN && count == 1) downTime = now
+        // Without a time of its own yet, this lifts a finger that an earlier helper put down: Android refuses a time before that press.
+        if (downTime == 0L || touch.action == TouchAction.DOWN && count == 1) downTime = now
         val properties = Array(count) { i ->
             MotionEvent.PointerProperties().apply { id = touch.points[i].id; toolType = MotionEvent.TOOL_TYPE_FINGER }
         }
