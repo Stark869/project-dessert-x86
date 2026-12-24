@@ -157,6 +157,8 @@
 (allow hal_camera_default shell_data_file (dir (getattr open read search)))
 ;; The IPU6 camera bridge runs in our domain: the camera service connects to its socket and maps the frame memory it passes (kernel/ipu6-channel.h).
 ;; Refused on the Latitude 7320 on 2026-12-24 without a line in the log, which had reached its limit. The memory is passed read-write.
+;; Before it connects, our libcamera plugin looks for the bridge's socket in /proc/net/unix (dessert_ipu6.cpp, channelListening).
+(allow hal_camera_default proc_net (file (getattr open read)))
 (allow hal_camera_default dessert (unix_stream_socket (connectto)))
 (allow hal_camera_default dessert (memfd_file (getattr map read write)))
 (allow hal_camera_default tmpfs (file (getattr map open read)))

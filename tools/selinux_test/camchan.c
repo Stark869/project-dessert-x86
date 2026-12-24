@@ -1,5 +1,6 @@
 /* camchan CONTEXT: does what the camera service does with our IPU6 camera bridge (kernel/ipu6-channel.h). A server in Dessert's own domain
- * listens on an abstract SOCK_SEQPACKET socket and passes a memfd; a client in CONTEXT connects, receives it and maps it.
+ * listens on an abstract SOCK_SEQPACKET socket and passes a memfd; a client in CONTEXT finds the socket in /proc/net/unix as our
+ * libcamera plugin does, connects, receives the memfd and maps it.
  * The client may not write to our terminal, so it leaves its result in shared memory and the server prints it:
  * "frames-ok" or the step that was refused. Test only (tools/qemu_selinux_test.py), static, run as root. */
 #define _GNU_SOURCE
@@ -44,6 +45,12 @@ int main(int argc, char **argv)
 	if (!p) {
 		if (!context(argv[1])) return leave("client context");
 		int c = socket(AF_UNIX, SOCK_SEQPACKET, 0), got = -1;
+		char line[512]; int found = 0;
+		FILE *f = fopen("/proc/net/unix", "r");
+		if (!f) return leave("/proc/net/unix");
+		while (fgets(line, sizeof(line), f)) if (strstr(line, a.sun_path + 1)) found = 1;
+		fclose(f);
+		if (!found) { errno = ENOENT; return leave("socket not listed"); }
 		if (c < 0 || connect(c, (void *)&a, len)) return leave("connect");
 		if (recvmsg(c, &m, 0) != 1) return leave("receive");
 		struct cmsghdr *h = CMSG_FIRSTHDR(&m);
