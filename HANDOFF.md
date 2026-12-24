@@ -3052,3 +3052,19 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-24 **File encryption (PR 169) merged into main: the owner reports it working and cleared it to ship** (laptop, image and what was tried not noted). Optional, off by default, new installs only.
 - 2026-12-24 **SELinux blocking (PR 174) was merged and reverted the same day, at the owner's request: work on it continues on its own branch.** Main has none of it. It needs a new kernel with its modules first: published #104 has no
   `dessert_selinux_enforce` switch, so with it the option only logs that blocking is not on. To bring it back, revert the revert; merging the old branch again does nothing.
+- 2026-12-24 **Fixes from user reports (branch fix-reports-dec24). Tested on fake trees and in QEMU only; nothing here has run on a laptop yet.**
+  - *Installer (issue 171):* a mistyped serial number asks again, with a hint, instead of restarting into Windows and its BitLocker question. The exact serial is still required for a full erase; an empty line,
+    "no" or "cancel" stops. In install.sh, so it reaches users with a newly made stick or image, not through an app update.
+  - *Keyboard wake was off on every laptop:* hook.sh called `dessert_keyboard_wake_wanted` 1000 lines before defining it ("not found"). The functions moved up; the test checks the order now.
+  - *Surface touch:* no update ever carried `surface/iptsd` and `iptsd-check-device` (gitignored, built by hand), so touch was dead on every Surface that needs them. Both are committed now, iptsd-run.sh logs when they
+    are missing, and knows the Surface Laptop 3 as 045E:0983 (report a9a559aa) and the Surface Pro 7 as 045E:099F (from another port, no Dessert log yet).
+  - *Crash records:* reports now carry the readable files of `pstore-prev` (the newest 64, redacted). The Latitude 7420 "kernel panic" report came without them, so its panic is still unexplained.
+  - *Source builds:* build.sh no longer needs the maintainer's fingerprint toolchain; without it the committed HALs are used.
+  - *NVIDIA idle power (NVIDIA_SLEEP, default auto):* an extra NVIDIA GPU without a driver may power off. Off by itself after a start that did not finish. Only measured by a gbOS86 user (issue 178 there), on one laptop.
+  - *Touchpad dead after sleep:* kernel/capiva/0014. It compiles on the #104 source and **is in no shipped kernel**: it comes with the next kernel build.
+- 2026-12-24 **Diagnosed from reports, not fixed:**
+  - *Latitude 7400 + WD19TBS, dock keyboard and mouse dead at the login screen (bb527efb):* Google's `Usb4Policy` (PciAuthorizer, system_server) allows PCIe tunnels only after a login, and the dock's USB controller is behind that
+    tunnel. Dock seen at 6 s, login about 21:42:24-31, its xHCI (0000:06:00.0) appears at 126 s, in the same seconds. Deliberate protection against DMA attacks; allowing docks earlier is the owner's decision.
+  - *HP Elite x2 1012 G2, Bluetooth crash loop (60821991, boot 141):* the 8087:0a2b controller never answered its first command (0xfc05 tx timeout from 8 s, before Android), so the HAL reports a failed start and the
+    Bluetooth app aborts. Boots 129 and 130 were fine. Cause unknown; ask whether a full power-off brings it back.
+  - *IdeaPad 82QD (98cc1a74, boot 8):* the Bluetooth app aborts on "Hardware Error Event with code 0x0c" from the controller. Cause unknown.

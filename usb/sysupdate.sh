@@ -1537,6 +1537,14 @@ cmd_report() {
       fi
       su_report_copy "$_f" "$R/logs/$_b/$_fn"
     done
+    # kernel crash records stage0 took out of the EFI store at this boot's start (they belong to an earlier boot). The newest 64: a
+    # laptop nobody cleaned for months had 51 (Latitude 7420, 2026-12-23), and its report came without a single one.
+    [ -d "$G/logs/$_b/pstore-prev" ] || continue
+    for _f in $(ls "$G/logs/$_b/pstore-prev" 2>/dev/null | grep '^[A-Za-z0-9._-]*$' | grep -v '\.z$' | sort | tail -n 64); do
+      [ -f "$G/logs/$_b/pstore-prev/$_f" ] || continue
+      mkdir -p "$R/logs/$_b/pstore-prev"
+      su_report_copy "$G/logs/$_b/pstore-prev/$_f" "$R/logs/$_b/pstore-prev/$_f"
+    done
   done
   # the system: what is installed and what the updater did
   cmd_info "$G" 2>&1 | grep -v '^pub=' | su_report_redact "$W/redact.map" > "$R/system/info.txt"
@@ -1595,6 +1603,10 @@ cmd_report() {
         done
       done
       if [ $_c -gt 0 ]; then echo "- $_lab: $_c, first at $_first"; else echo "- $_lab: 0"; fi
+    done
+    for _b in $_boots; do
+      _pn=$(ls "$R/logs/$_b/pstore-prev" 2>/dev/null | grep -c .)
+      [ "${_pn:-0}" -gt 0 ] && echo "- kernel crash records found at the start of $_b (from an earlier boot): $_pn, in logs/$_b/pstore-prev/"
     done
     _cs=$(su_size "$R/logs/$_cur/crash.txt"); echo "- crash.txt (this start): ${_cs:-missing} bytes"
     echo

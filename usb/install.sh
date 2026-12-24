@@ -47,6 +47,32 @@ save_logs() {
   sync
 }
 die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
+# confirm_disk PROMPT [yes]: returns only when the disk's serial number was typed exactly (with "yes": or yes/y). A typo asks again instead
+# of restarting: with Secure Boot turned off that restart ends in Windows asking for its BitLocker key (issue 171). An empty line, "no" or
+# "cancel" stops with nothing written. dessert_install_confirm= on the kernel command line (QEMU tests only) gets one try.
+confirm_disk() {
+  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
+  while :; do
+    if [ -n "$CONFIRM" ]; then
+      REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
+    else
+      ask "$1"
+    fi
+    [ "$REPLY" = "$SERIAL" ] && return 0
+    if [ "${2:-}" = yes ]; then case "$REPLY" in [yY]|[yY][eE][sS]) return 0;; esac; fi
+    case "$REPLY" in ''|[nN]|[nN][oO]|[cC][aA][nN][cC][eE][lL]) CONFIRM=cancelled;; esac
+    [ -z "$CONFIRM" ] || halt_here "Cancelled. Nothing was written to $TD."
+    if [ "$(printf '%s' "$REPLY" | tr 'a-z' 'A-Z')" = "$(printf '%s' "$SERIAL" | tr 'a-z' 'A-Z')" ]; then
+      say "Almost: capital and small letters must match too."
+    elif [ ${#REPLY} -ne ${#SERIAL} ]; then
+      say "That does not match: you typed ${#REPLY} characters, the serial number has ${#SERIAL}."
+    else
+      say "That does not match the serial number."
+    fi
+    say "Nothing was written. Type it again: $SERIAL"
+    say "(press Enter on an empty line to cancel)"
+  done
+}
 ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
 # >>> ask_encryption (tools/test_data_encryption.sh runs this block)
 # New installs only (both ways of installing): Android's file encryption on /data (data_encryption.sh, docs/data-encryption.md). Off unless the
@@ -687,14 +713,10 @@ if [ "$INSTALL_MODE" = clean ]; then
   fi
   say ""
   say "EVERYTHING ON THIS DISK WILL BE ERASED (Windows, files, all partitions)."
-  say "To continue, type the serial number exactly as shown. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
-  if [ -n "$CONFIRM" ]; then
-    REPLY=$CONFIRM; say "(serial taken from the kernel command line: $REPLY)"
-  else
-    ask "serial> "
-  fi
-  [ "$REPLY" = "$SERIAL" ] || halt_here "Cancelled. Nothing was written to $TD."
+  say "To continue, type the serial number exactly as shown (${#SERIAL} characters, capital letters matter):"
+  say "  $SERIAL"
+  say "An empty line cancels."
+  confirm_disk "serial> "
   ask_encryption
 
   # Keep the old install's recent logs (best effort) before they're erased.
@@ -761,14 +783,8 @@ else
 
   say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
   say "Nothing existing is erased or reformatted. The kernel goes to $TARGET_EFI as EFI/dessert86/BOOTX64.EFI (no other file there is touched)."
-  say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. Anything else cancels."
-  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
-  if [ -n "$CONFIRM" ]; then
-    REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
-  else
-    ask "confirm> "
-  fi
-  case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
+  say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. An empty line cancels."
+  confirm_disk "confirm> " yes
   ask_encryption
 
   # attrs GUID:63 on DESSERTSYS = "no drive letter" for a basic data partition: Windows leaves it unmounted, so it never writes
