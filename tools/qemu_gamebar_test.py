@@ -50,6 +50,7 @@ def main():
         ck('the app reaches its helper', g.wait('logcat -d -s GameBarHelper', 'app connected', 60), g.sh('logcat -d | grep -E "GameBar|gamebar" | tail -8'))
         c = g.sh('/system/bin/ps -AZ | grep -E "gamebar"')
         ck('both run in their own domains', a.off or ('u:r:dessert_app:' in c and 'u:r:dessert:' in c), c)
+        g.sh('settings put global hide_error_dialogs 1; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; input keyevent BACK')   # Bluetooth crashes here: no chip
         g.sh('wm dismiss-keyguard; am start --user 10 -n %s/com.android.calculator2.Calculator' % CALC); time.sleep(10)
         c = g.sh('dumpsys window | grep mCurrentFocus'); ck('the calculator is in front', CALC in c, c)
         c = g.sh('dumpsys window windows | grep -c "package=%s"' % P); ck('the bar is drawn', c.isdigit() and int(c) > 0, c)
