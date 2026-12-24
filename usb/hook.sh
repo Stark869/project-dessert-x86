@@ -2503,7 +2503,7 @@ service dessert_gfxdiag /system/bin/sh /postinstall/dessert/gfxdiag.sh /postinst
     disabled
 
 # Touchpad gestures on the Surface Laptop 7: iptsd (a fork) turns the touchpad's raw frames into a multitouch uinput device.
-# The script exits at once without surface/iptsd on the stick and when the machine has no such touchpad; oneshot so init does not restart it.
+# The script exits when surface/iptsd is missing (it logs that) or the machine has no such touchpad; oneshot so init does not restart it.
 service dessert_iptsd /system/bin/sh /postinstall/dessert/surface/iptsd-run.sh $N
     user root
     group root input
