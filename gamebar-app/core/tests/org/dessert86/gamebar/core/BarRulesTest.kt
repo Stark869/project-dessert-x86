@@ -57,4 +57,12 @@ class BarRulesTest {
 
     @Test fun automaticFollowsAndroid() =
         assertEquals(BarContent.GAME_ALL, content(game, on.copy(kinds = mapOf(game.packageName to AppKind.AUTO))))
+
+    private val keys = listOf("temp", "cpu", "clock", "ram")
+
+    @Test fun normalBarShowsTheChosenReadingsInOrder() =
+        assertEquals(listOf(0, 1, 3), readingsFor(BarContent.NORMAL, isFolded = false, on, keys))
+    @Test fun foldedBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.NORMAL, isFolded = true, on, keys))
+    @Test fun keysOnlyBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.GAME_KEYS, isFolded = false, on, keys))
+    @Test fun noBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.NONE, isFolded = false, on, keys))
 }

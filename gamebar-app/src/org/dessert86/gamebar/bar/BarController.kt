@@ -18,9 +18,11 @@ import org.dessert86.gamebar.BarSettingsStore
 import org.dessert86.gamebar.core.BarContent
 import org.dessert86.gamebar.core.BarPlace
 import org.dessert86.gamebar.core.FrontApp
-import org.dessert86.gamebar.core.clampBar
+import org.dessert86.gamebar.core.TitleBar
+import org.dessert86.gamebar.core.barCorner
 import org.dessert86.gamebar.core.contentFor
 import org.dessert86.gamebar.core.placeOf
+import org.dessert86.gamebar.core.readingsFor
 import org.dessert86.gamebar.helper.HelperClient
 import org.dessert86.gamebar.helper.HelperState
 import org.lineageos.pckeymapper.GameWindow
@@ -34,6 +36,8 @@ class BarController(
     private val keys: KeysActions,
     /** The screen went on or off, or the laptop was unlocked. */
     private val onScreenChanged: () -> Unit,
+    /** The bar is now here on the screen, or gone. */
+    private val onPlaced: (Rect?) -> Unit,
 ) : BarOverlay.Actions {
     interface KeysActions {
         fun toggleKeys()
@@ -49,6 +53,7 @@ class BarController(
     private val power = service.getSystemService(PowerManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val gameCategory = HashMap<String, Boolean>()
+    private val titleBar = service.resources.displayMetrics.density.let { TitleBar((TITLE_DP * it).toInt(), (BUTTONS_DP * it).toInt()) }
     private var window: GameWindow? = null
     private var front: FrontApp? = null
     private var mapping = Mapping(false, false, false, false, false)
@@ -119,16 +124,18 @@ class BarController(
         if (content == BarContent.NONE || app == null || win == null) {
             readings.stop()
             if (!screenshot.isRunning) overlay.hide()
+            onPlaced(null)
             return
         }
-        val shown = if (content == BarContent.GAME_KEYS) emptyList() else MonitorBridge.KEYS.indices.filter { MonitorBridge.KEYS[it] in s.readings }
-        if (shown.isEmpty()) readings.stop() else readings.start(s.intervalSeconds, s.useRoot)
         val place = s.places[app.packageName] ?: DEFAULT_PLACE
+        val shown = readingsFor(content, place.isFolded, s, MonitorBridge.KEYS.asList())
+        if (shown.isEmpty()) readings.stop() else readings.start(s.intervalSeconds, s.useRoot)
         val model = BarModel(content, shown.map(::readingOf), keysState(), place.isFolded)
         overlay.show(model, isTouchable = !mapping.isAiming) { w, h ->
-            val (x, y) = clampBar(place.x, place.y, w, h, win.bounds.width(), win.bounds.height())
+            val (x, y) = barCorner(place, w, h, win.bounds.width(), win.bounds.height(), titleBar)
             (win.bounds.left + x) to (win.bounds.top + y)
         }
+        onPlaced(overlay.bounds)
     }
 
     private fun readingOf(index: Int): Reading {
@@ -190,6 +197,10 @@ class BarController(
     private companion object {
         val DEFAULT_PLACE = BarPlace(0.5f, 0f, isFolded = false)
         const val SETTLE_MS = 150L
+
+        // A desktop window's title bar as Googlebook draws it, measured on the screen.
+        const val TITLE_DP = 40
+        const val BUTTONS_DP = 170
         const val WARM_C = 70
         const val HOT_C = 85
     }

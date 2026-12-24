@@ -3,6 +3,7 @@ package org.dessert86.gamebar.bar
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -48,6 +49,7 @@ class BarOverlay(private val context: Context, private val actions: Actions) {
     val isShowing: Boolean get() = root != null
     val width: Int get() = root?.measuredWidth ?: 0
     val height: Int get() = root?.measuredHeight ?: 0
+    val bounds: Rect? get() = params?.let { Rect(it.x, it.y, it.x + width, it.y + height) }
 
     /** [place] gets the bar's size and gives its top-left corner on the screen. */
     fun show(model: BarModel, isTouchable: Boolean, place: (Int, Int) -> Pair<Int, Int>) {

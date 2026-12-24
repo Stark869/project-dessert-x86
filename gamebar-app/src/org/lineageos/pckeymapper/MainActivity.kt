@@ -3,8 +3,11 @@ package org.lineageos.pckeymapper
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -14,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.dessert86.gamebar.BarSettingsStore
@@ -61,12 +64,17 @@ class MainActivity : ComponentActivity() {
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
         var isServiceOn by remember { mutableStateOf(ServiceEnabler.isEnabled(this)) }
         var isExplaining by remember { mutableStateOf(false) }
-        LifecycleResumeEffect(Unit) {
+        // The helper, Android's own page or a crash can switch the service at any moment: follow the setting itself.
+        DisposableEffect(Unit) {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    isServiceOn = ServiceEnabler.isEnabled(this@MainActivity)
+                }
+            }
+            contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, observer)
             isServiceOn = ServiceEnabler.isEnabled(this@MainActivity)
-            onPauseOrDispose {}
+            onDispose { contentResolver.unregisterContentObserver(observer) }
         }
-        // The helper switches the service on a moment after it is asked: look again when it connects.
-        LaunchedEffect(helper, settings.isOn) { isServiceOn = ServiceEnabler.isEnabled(this@MainActivity) }
         BackHandler(page != Page.HOME) { page = Page.HOME }
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(::writeExport) }
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::readImport) }

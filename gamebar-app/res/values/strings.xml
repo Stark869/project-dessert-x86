@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dessert Game Bar</string>
-    <string name="service_label">Key Mapper</string>
-    <string name="service_description">Turns keyboard and mouse input into touches in the games you set up.</string>
+    <string name="service_label">Dessert Game Bar</string>
+    <string name="service_description">Shows the bar over your apps and turns keys and mouse into touches in the games you set up.</string>
 
     <string name="binding_none">Not set</string>
     <string name="mouse_left">Left click</string>

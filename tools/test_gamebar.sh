@@ -38,7 +38,8 @@ grep -q 'queued' "$T/log" && ok "one log line" || bad "log: $(cat "$T/log")"
 
 # gamebar_prep.sh on a fake /data: stub chown and setprop record their calls.
 B=$T/bin; mkdir -p "$B"
-printf '#!/bin/sh\necho "chown $*" >> %s/calls\n' "$T" > "$B/chown"
+# As Dessert's BusyBox on Android (no /etc/passwd): numbers only, a name like root is "unknown user/group" (found in QEMU, 2026-12-24).
+printf '#!/bin/sh\ncase "$1" in *[!0-9:]*) echo "chown: unknown user/group $1" >&2; exit 1;; esac\necho "chown $*" >> %s/calls\n' "$T" > "$B/chown"
 printf '#!/bin/sh\necho "setprop $*" >> %s/calls\n' "$T" > "$B/setprop"
 chmod +x "$B/chown" "$B/setprop"
 prep() { : > "$T/calls"; PATH=$B:$PATH DESSERT_GAMEBAR_DIR=$T/data/dessert-gamebar sh "$U/gamebar_prep.sh" "$G" 7; }
@@ -47,7 +48,7 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 prep; r=$?
 [ $r = 0 ] && cmp -s "$G/apps/dessert-gamebar.apk" "$D/helper.apk" && ok "prep copies the APK to helper.apk" || bad "copy: $r"
 [ "$(mode "$D/helper.apk")" = 644 ] && [ "$(mode "$D")" = 755 ] && ok "helper.apk 0644 in a 0755 folder" || bad "modes: $(mode "$D/helper.apk") $(mode "$D")"
-grep -q "chown root:root $D\$" "$T/calls" && grep -q "chown root:root $D/helper.apk\$" "$T/calls" && ok "folder and APK owned by root" || bad "chown: $(cat "$T/calls")"
+grep -q "chown 0:0 $D\$" "$T/calls" && grep -q "chown 0:0 $D/helper.apk\$" "$T/calls" && ok "folder and APK owned by root" || bad "chown: $(cat "$T/calls")"
 grep -q '^setprop ctl.start dessert_gamebar$' "$T/calls" && ok "prep starts the helper" || bad "setprop: $(cat "$T/calls")"
 [ ! -e "$D/helper.apk.new" ] && ok "no temporary file left" || bad "helper.apk.new left"
 echo apk2 > "$G/apps/dessert-gamebar.apk"; chmod 0666 "$D/helper.apk"; prep

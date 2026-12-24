@@ -71,6 +71,6 @@ class HelperServer(private val calls: SystemCalls, private val ownApk: String) {
     private companion object {
         const val APP = "org.dessert86.gamebar"
         const val SERVICE = "org.dessert86.gamebar/org.lineageos.pckeymapper.KeyMapperService"
-        val IGNORED = setOf(APP, "com.android.systemui", "com.android.settings", "com.android.launcher3")
+        val IGNORED = setOf(APP, "com.android.systemui", "com.android.launcher3")
     }
 }

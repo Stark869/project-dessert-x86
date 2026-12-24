@@ -1,7 +1,7 @@
 package org.lineageos.pckeymapper.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,8 +55,10 @@ data class InstalledApp(val packageName: String, val label: String, val isListed
 fun AppsScreen(apps: List<InstalledApp>, settings: BarSettings, onChange: ((BarSettings) -> BarSettings) -> Unit, onBack: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(apps, query) { apps.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) } }
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(PAGE_PADDING)) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        // The list takes the whole width, so it scrolls over the margins too.
+        val margin = ((maxWidth - 760.dp) / 2).coerceAtLeast(0.dp) + PAGE_PADDING
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = margin, vertical = PAGE_PADDING)) {
             item { BackHeader(stringResource(R.string.apps_title), onBack) }
             item {
                 SettingsSection(null) {

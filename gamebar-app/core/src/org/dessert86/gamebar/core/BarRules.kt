@@ -24,3 +24,8 @@ fun contentFor(app: FrontApp?, s: BarSettings, isUsable: Boolean): BarContent = 
 
 /** Keys become touches only in games the bar is meant for. */
 fun isMappingAllowed(app: FrontApp?, s: BarSettings): Boolean = app != null && isIncluded(app, s) && isGame(app, s)
+
+/** Which of the [available] readings (positions, in their order) the bar shows. None while folded: only the handle is left. */
+fun readingsFor(content: BarContent, isFolded: Boolean, s: BarSettings, available: List<String>): List<Int> =
+    if (isFolded || content == BarContent.NONE || content == BarContent.GAME_KEYS) emptyList()
+    else available.indices.filter { available[it] in s.readings }

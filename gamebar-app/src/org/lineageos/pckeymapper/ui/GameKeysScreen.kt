@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -84,13 +85,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import org.lineageos.pckeymapper.BindingLabels
 import org.lineageos.pckeymapper.KeyMapperStore
 import org.lineageos.pckeymapper.R
 import org.lineageos.pckeymapper.core.Hotkey
 import org.lineageos.pckeymapper.core.KeymapperSettings
 import org.lineageos.pckeymapper.core.Profile
-import java.util.Locale
 
 /** An installed app the person can add as a game. */
 data class GameChoice(val packageName: String, val label: String)
@@ -124,7 +125,7 @@ fun GameKeysScreen(
     // Clear of the system bars: the top status bar of the two-bar layout covers a maximized or fullscreen window.
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
         val isWide = maxWidth >= TWO_COLUMN_WIDTH
-        Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxSize().verticalScroll(rememberScrollState()).padding(PAGE_PADDING)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth().padding(PAGE_PADDING)) {
             BackHeader(stringResource(R.string.game_keys_title), onBack) {
                 OutlinedButton(onClick = onImport) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))

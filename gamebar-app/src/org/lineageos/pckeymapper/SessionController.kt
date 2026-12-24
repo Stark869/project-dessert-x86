@@ -41,7 +41,9 @@ class SessionController(private val service: KeyMapperService) {
             override fun toggleKeys() = toggleKeysFromBar()
             override fun openEditor() = openEditorFromBar()
         },
-    ) { askAndRefresh() }
+        onScreenChanged = { askAndRefresh() },
+        onPlaced = { hint.avoid(it) },
+    )
     private var lastWindow: GameWindow? = null
     private var lastFront: FrontApp? = null
     private val store = KeyMapperStore.get(service)
@@ -203,7 +205,10 @@ class SessionController(private val service: KeyMapperService) {
         if (window == null || profile == null || editor != null) return stopGame()
         val current = game
         val isSameGame = current != null && current.window.packageName == window.packageName && current.profile == profile
-        if (isSameGame) return current!!.updateWindow(window)
+        if (isSameGame) {
+            current!!.updateWindow(window)
+            return hint.moveTo(window)
+        }
         startGame(window, profile)
     }
 
