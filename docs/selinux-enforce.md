@@ -29,9 +29,9 @@ With the option off none of this runs, and nothing is changed.
 - What `dessert` and `kernel` do is no longer logged (`dontaudit`, except a few classes): Android keeps 5 refusals a second, and theirs pushed out the real ones.
   **A missing refusal proves nothing** if `dmesg` has `audit_lost=`: compare what worked, not only the log.
 - An app that was granted root through KernelSU is not held back: that is what root is for.
-- Tried on one laptop (Latitude 7320, 2026-12-24, encrypted, two starts): Wi-Fi, adding a fingerprint, light sensor, sleep. The IPU6 cameras were refused; the rule
-  was added afterwards and not yet tried on a laptop.
-- Not tried: Bluetooth devices, sound, unlocking by fingerprint, modem GPS; KernelSU modules; Apps Lab.
+- Tried on one laptop (Latitude 7320, 2026-12-24, encrypted): the owner found everything working except the IPU6 cameras; their rules were completed afterwards.
+- Checked only on paper: seven other laptops' reports (Latitude 7400 and 7420, Galaxy Book 960XGK, Elite x2 1012 G2, Lenovo 82QD, Surface Laptop 3, VivoBook X515JA), all Intel, and our own
+  code for hardware none of them has (Validity and Chromebook fingerprint readers, ath11k Wi-Fi, modem GPS). **No log from an AMD laptop yet.** Not tried: KernelSU modules, Apps Lab.
 
 Tests:
 - `tools/test_selinux_enforce.sh`: the logic (when it turns on and off).

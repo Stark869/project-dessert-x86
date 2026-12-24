@@ -63,6 +63,10 @@
 ;; From seven laptops' reports, 2026-12-24 (what these rules would still have blocked):
 ;; our /system/etc/hosts and other files bound from stage0's root: every DNS lookup of an app reads it.
 (allow domain rootfs (file (getattr open read map)))
+;; Files and folders that hook.sh generates (/tmp) or lays over Google's (tmpfs). Which program reads them depends on the laptop: Wi-Fi's
+;; settings with ath11k, thermal, GPS ... Read only; an app's own memory files have their own types.
+(allow domain tmpfs (file (getattr open read map)))
+(allow domain tmpfs (dir (getattr search open read)))
 ;; hosted WebView's parent process: the overlay APKs, as for the apps.
 (allow webview_zygote tmpfs (file (getattr open read map)))
 ; the same for the process starter apps bring themselves (Chrome): it reads our overlay apks
@@ -164,6 +168,10 @@
 (allow hal_camera_default tmpfs (file (getattr map open read)))
 (allow hal_camera_default vfat (file (execute getattr map open read)))
 (allow hal_drm_clearkey_aidl vfat (file (execute getattr map open read)))
+;; Validity readers (138a:*, 06cb:009a): the laptop's name and serial number, which stage0 leaves in /dev/dessert-fp-dmi (validity.h).
+(allow hal_fingerprint_default device (file (getattr open read)))
+;; Chromebook readers: Google's image has no label for /dev/cros_fp (theirs is on USB).
+(allow hal_fingerprint_default device (chr_file (getattr ioctl open read write)))
 (allow hal_fingerprint_default tmpfs (dir (getattr open read search)))
 (allow hal_fingerprint_default tmpfs (file (open)))
 (allow hal_fingerprint_default vfat (dir (getattr open read search)))
