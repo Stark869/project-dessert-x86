@@ -3091,4 +3091,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `install.sh` in QEMU (32 GiB stick, no disk); `run_installer_sata.py` cases 8 and 9 cover it. QEMU only; the reporter's exact case is not confirmed. **Reaches people only through a newly made stick/image**, not app updates.
 - 2026-12-24 **Dessert Game Bar tested in the whole system in QEMU (kernel #104, user 10).** Works: helper started at boot, service switched on by the helper, readings, screenshot (bar not in it), fold, drag, app filter, master switch, key editor, W/E keys as touches, pause, dark mode, 500 dp window.
   Fixed: the helper never started at boot (`chown root:root`: BusyBox on Android knows no user names, use `0:0`); folding the bar crashed the app (readings without views); Home said "service is off" just after switching it on; the hint lay on top of the bar; the bar covered the window buttons in narrow windows.
+  All fixes confirmed in a second boot the same day (app and helper installed by the boot itself, no crash).
   Not covered in QEMU: CPU temperature (no sensor), mouse aim, real games.
