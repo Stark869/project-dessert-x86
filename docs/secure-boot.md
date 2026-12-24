@@ -14,6 +14,8 @@ The method and the key finding (shim 16 refuses a kernel without a `.sbat` secti
 
 1. Boot the stick (F12 on Dell, F9 on HP, F12/F2/Esc elsewhere).
 2. The first time, shim shows **`Verification failed: (0x1A) Security Violation`**: press **Enter**.
+   This is expected, not a fault. Don't turn Secure Boot off because of it: a Windows with BitLocker or device encryption can then ask for
+   its recovery key at the next start.
 3. **`Shim UEFI key management`** appears with a 10-second countdown: press a key.
 4. Choose **Enroll key from disk**, then open, one after the other:
    1. the volume named **`EFI`** (the laptop's own disk may be listed too; if there is no `EFI/BOOT/DESSERT_MOK.cer` in it, go back and
