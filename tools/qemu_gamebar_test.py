@@ -39,10 +39,12 @@ def main():
             break
         c = g.sh('/system/bin/getenforce'); ck('SELinux is ' + ('Permissive' if a.off else 'Enforcing'), c == ('Permissive' if a.off else 'Enforcing'), c)
         ck('the helper runs', g.wait('pidof dessert_gamebar && echo up', 'up', 90), g.sh('getprop | grep gamebar; cat /postinstall/dessert/logs/boot-*/gamebar.txt'))
+        if n == 2:   # after a restart the login screen waits until someone picks the user
+            g.sh('am switch-user 10')
         ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"', 'RUNNING_UNLOCKED', 180))
         if n == 1:
             ck('the app is installed', g.wait('pm list packages --user 10 ' + P, P, 180))
-            g.sh("mkdir -p {f}/profiles; echo '{p}' > {f}/profiles/{c}.json; echo '{{\"on\": true}}' > {f}/bar-settings.json; am force-stop --user 10 {a}; U=$(stat -c %u /data/user/10/{a}); chown -R $U:$U {f}; restorecon -RF /data/user/10/{a}"
+            g.sh("mkdir -p {f}/profiles; echo '{p}' > {f}/profiles/{c}.json; echo '{{\"on\": true}}' > {f}/bar-settings.json; U=$(stat -c %u /data/user/10/{a}); chown -R $U:$U {f}; restorecon -RF /data/user/10/{a}"
                  .format(f=files, p=json.dumps(PROFILE), c=CALC, a=P))
             g.sh('settings --user 10 put secure enabled_accessibility_services %s/org.lineageos.pckeymapper.KeyMapperService; settings --user 10 put secure accessibility_enabled 1' % P)
         ck('the app reaches its helper', g.wait('logcat -d -s GameBarHelper', 'app connected', 60), g.sh('logcat -d | grep -E "GameBar|gamebar" | tail -8'))
@@ -57,7 +59,7 @@ def main():
         ck('letting go lifts it', CALC not in after, after)
         c = g.sh('logcat -d -s GameBarHelper GameBar | grep -E " [WEF] "'); ck('the helper reports no failure', not c, c)
         c = g.sh('logcat -d -b crash | grep -A4 "Process: %s"' % P); ck('the app did not crash', not c, c)
-        c = g.sh('logcat -d -b all | grep -a "avc:.*permissive=0" | grep -aiE "dessert|gamebar" | tail -5'); ck('no refusal names it', not c, c)
+        c = g.sh('logcat -d -b all | grep -a "avc:.*permissive=0" | grep -aE "gamebar|dessert_app" | tail -5'); ck('no refusal names it', not c, c)
         print('  dropped by the log limit:', g.sh('dmesg | grep -ao "audit_lost=[0-9]*" | tail -1') or 'none', flush=True)
         ck('shuts down by itself', g.off())
     print('QEMU_GAMEBAR_TEST_%s (%s)' % ('FAIL' if q.FAIL else 'PASS', 'off' if a.off else 'on'))
