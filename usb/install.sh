@@ -547,24 +547,43 @@ sata_disks() {
     is_sata $n && echo $n
   done
 }
-# SATA disks are only offered when there is no NVMe/eMMC: a laptop with an NVMe and a SATA data disk keeps installing to the NVMe as
-# before. INSTALL_DISK=sda in dessert.cfg picks a SATA disk explicitly (also when there are several, or an NVMe is present).
+# NVMe and eMMC first, then SATA: Enter in the menu takes the first one. INSTALL_DISK=sda in dessert.cfg picks one without the menu.
+# The stick is only a candidate when it is itself an internal disk (Dessert started from a partition of the laptop's own disk). A USB stick
+# used to be listed too: with no internal disk visible (RAID/RST mode), or not visible YET (the wait below ended at once, the stick was
+# always there), it became the target without a question and the dual boot landed on the stick (Discord, 2026-12-24).
+stick_is_internal() {
+  case "$(readlink -f /sys/block/$STICKDISK 2>/dev/null)" in */usb[0-9]*) return 1;; esac
+  case $STICKDISK in
+    nvme*) return 0;;
+    mmcblk*) [ "$(cat /sys/block/$STICKDISK/device/type 2>/dev/null)" = MMC ];;
+    *) is_sata $STICKDISK;;
+  esac
+}
 internal_disks() {
-  _f=$(fast_disks)
-  _s=$(sata_disks)
-  # Include all candidate NVMe, eMMC, SATA, and USB block devices with partitioned space
-  _all=""
-  for _d in $_f $_s; do _all="$_all $_d"; done
-  # Also allow STICKDISK if it has other partitions or free space
-  if [ -n "$STICKDISK" ] && ! echo "$_all" | grep -qw "$STICKDISK"; then
-    _all="$_all $STICKDISK"
+  _all="$(fast_disks) $(sata_disks)"
+  stick_is_internal && _all="$_all $STICKDISK"
+  echo $_all
+}
+# no_internal_disk: say why there is nothing to install to, instead of taking the stick. A PCI storage controller of class RAID (0104) is
+# Intel RST/VMD or another RAID mode set in the BIOS.
+no_internal_disk() {
+  say ""
+  say "No internal disk found: this laptop's NVMe, eMMC or SATA disk is not visible. The USB stick is never used as the target."
+  if grep -q '^0x0104' /sys/bus/pci/devices/*/class 2>/dev/null; then
+    say "The disk controller is in RAID mode (Intel RST/VMD), which can hide the disk. The BIOS setting is usually called"
+    say "SATA/NVMe Operation, Storage or VMD; the installer needs AHCI/NVMe."
+    say "Do NOT just change it: Windows may stop starting. Look up 'switch to AHCI without reinstalling Windows' first,"
+    say "and have your BitLocker recovery key ready."
+  else
+    say "Check that the BIOS shows the disk and that its storage mode is AHCI/NVMe, not RAID."
   fi
-  echo "$_all" | sed 's/^[ \t]*//; s/[ \t]*$//'
+  say "For help, send a photo of this screen and the stick's dessert/logs/boot-$N folder."
+  die "no internal NVMe, eMMC or SATA disk found (block devices: $(echo $(ls /sys/block | grep -vE '^(loop|ram|zram|dm-)')))"
 }
 # eMMC and SATA take a moment to enumerate (driver load, link-up, IDENTIFY).
 for i in 1 2 3 4 5 6 7 8 9 10; do mdev -s; [ -n "$(internal_disks)" ] && break; sleep 1; done
 set -- $(internal_disks)
-[ $# -ge 1 ] || [ -n "$INSTALL_DISK" ] || die "no internal NVMe, eMMC, SATA or storage disk found (block devices: $(ls /sys/block | tr '\n' ' '))"
+[ $# -ge 1 ] || no_internal_disk
 if [ -n "$INSTALL_DISK" ]; then   # dessert.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
   case " $(internal_disks) " in *" $INSTALL_DISK "*) set -- $INSTALL_DISK;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of the available disks ($(internal_disks))";; esac
 elif [ $# -gt 1 ]; then
