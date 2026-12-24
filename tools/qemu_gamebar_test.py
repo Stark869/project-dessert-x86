@@ -42,7 +42,7 @@ def main():
         ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"', 'RUNNING_UNLOCKED', 180))
         if n == 1:
             ck('the app is installed', g.wait('pm list packages --user 10 ' + P, P, 180))
-            g.sh("mkdir -p {f}/profiles; echo '{p}' > {f}/profiles/{c}.json; U=$(stat -c %u /data/user/10/{a}); chown -R $U:$U {f}; restorecon -RF /data/user/10/{a}"
+            g.sh("mkdir -p {f}/profiles; echo '{p}' > {f}/profiles/{c}.json; echo '{{\"on\": true}}' > {f}/bar-settings.json; am force-stop --user 10 {a}; U=$(stat -c %u /data/user/10/{a}); chown -R $U:$U {f}; restorecon -RF /data/user/10/{a}"
                  .format(f=files, p=json.dumps(PROFILE), c=CALC, a=P))
             g.sh('settings --user 10 put secure enabled_accessibility_services %s/org.lineageos.pckeymapper.KeyMapperService; settings --user 10 put secure accessibility_enabled 1' % P)
         ck('the app reaches its helper', g.wait('logcat -d -s GameBarHelper', 'app connected', 60), g.sh('logcat -d | grep -E "GameBar|gamebar" | tail -8'))
