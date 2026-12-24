@@ -229,8 +229,12 @@ def main():
         g.sh('rm -f "%s/%s"' % (d, n))
     g.sh('cp "%s/Pasta Nova/moved.bin" %s/big.bin; printf "%s" > %s/hello.txt; printf "unicode name\\n" > "%s/%s"; sync'
          % (d, d, SAMPLES['hello.txt'].decode().replace('\n', '\\n'), d, d, [n for n in SAMPLES if n.startswith('Fotos')][0]))
-    g.sh('(i=0; while echo $i > %s/many/w$i.txt; do i=$((i+1)); [ $((i%%10)) = 0 ] && dd if=/dev/zero of=%s/many/s$i bs=4k count=4 conv=fsync; done) > /dev/null 2>&1 &' % (d, d))
-    time.sleep(4)
+    g.sh('{ (i=0; while echo $i > %s/many/w$i.txt; do i=$((i+1)); [ $((i%%10)) = 0 ] && dd if=/dev/zero of=%s/many/s$i bs=4k count=4 conv=fsync; done) > /dev/null 2>&1 & }' % (d, d))   # braces: '&;' would end the shell
+    time.sleep(3)
+    n1 = g.sh('ls %s/many | grep -c ^w' % d)
+    time.sleep(1)
+    n2 = g.sh('ls %s/many | grep -c ^w' % d)
+    q.check('unplugged while writing: files are being written', n1.isdigit() and n2.isdigit() and int(n2) > int(n1) > 0, n1 + ' -> ' + n2)
     monitor('device_del uwin')
     time.sleep(6)
     n = g.sh('ls /sys/block; sm list-volumes public')
