@@ -374,9 +374,9 @@ Creates a full portable install directly inside the flash drive image, matching 
 ### Install to the internal disk (NVMe, eMMC or SATA)
 Boot the stick and select option 2 ("Install or update Project Dessert x86 on this laptop's internal SSD"), or set `MODE=install` in `dessert/dessert.cfg`.
 
-The target is the internal NVMe or **eMMC** disk (an eMMC is recognised by its MMC device type: SD cards, card readers and the stick are never targets; the eMMC's boot/RPMB areas are left alone). With more than one internal disk the installer refuses until `INSTALL_DISK=nvme0n1` (or `mmcblk0`) is set in `dessert.cfg`.
-A **SATA disk** (M.2 SATA or 2.5") is a target when the machine has no NVMe/eMMC: it is recognised by being owned by the SATA driver (libata), so a USB stick, a USB-SATA adapter or a card reader is never a target. A laptop with an NVMe *and* a SATA disk keeps installing to the NVMe; to use the SATA disk set `INSTALL_DISK=sda` in `dessert.cfg`.
-The BIOS must show the disk in **AHCI** mode (not Intel RST/RAID or VMD), otherwise Linux cannot see it. (On a Dell the setting is *SATA/NVMe Operation*: change `RAID On` to `AHCI/NVMe`. `CONFIG_VMD` is not in this kernel.)
+The target is the internal NVMe or **eMMC** disk (an eMMC is recognised by its MMC device type: SD cards, card readers and the stick are never targets; the eMMC's boot/RPMB areas are left alone). With more than one internal disk the installer lists them and asks; `INSTALL_DISK=nvme0n1` (or `mmcblk0`) in `dessert.cfg` answers that. When it finds no internal disk it says why and stops.
+A **SATA disk** (M.2 SATA or 2.5") is a target too, listed after an NVMe/eMMC: it is recognised by being owned by the SATA driver (libata), so a USB stick, a USB-SATA adapter or a card reader is never a target. With an NVMe *and* a SATA disk, Enter takes the NVMe; choose the SATA disk in the list or set `INSTALL_DISK=sda` in `dessert.cfg`.
+The BIOS must show the disk in **AHCI** mode (not Intel RST/RAID), otherwise Linux may not see it. (On a Dell the setting is *SATA/NVMe Operation*: `RAID On` or `AHCI/NVMe`. Changing it can stop Windows from starting: look up "switch to AHCI without reinstalling Windows" first. The kernel has the Intel VMD driver, `CONFIG_VMD=y`.)
 Minimum disk size 24 GB. eMMC controllers on the PCI bus work (`sdhci-pci`); ACPI-only ones (some AMD and older Atom parts) are not supported.
 
 #### Installation Modes
