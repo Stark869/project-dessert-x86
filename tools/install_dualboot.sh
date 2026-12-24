@@ -257,7 +257,7 @@ mkdir -p "$MNT_SYS/EFI/BOOT" "$MNT_SYS/dessert/logs"
 # The same files and folders usb/install.sh copies to an internal disk (tools/test_build_lists.sh keeps them in step).
 for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh \
          tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg \
-         crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh; do
+         crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh selinux_enforce.sh selinux_enforce.cil; do
   [ -f "$U/$f" ] && cp "$U/$f" "$MNT_SYS/dessert/$f"
 done
 

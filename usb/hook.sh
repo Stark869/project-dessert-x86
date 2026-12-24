@@ -3779,3 +3779,10 @@ if [ "${KVM_TRACE:-0}" = 1 ]; then
 else
   log "hook: KVM tracing disabled (KVM_TRACE=0)"
 fi
+
+# SELinux blocking, only with SELINUX_ENFORCE=1 (selinux_enforce.sh). Last: it changes the init files written above.
+if [ -f "$G/selinux_enforce.sh" ]; then
+  . "$G/selinux_enforce.sh"
+  dessert_selinux_enforce /new
+elif [ "${SELINUX_ENFORCE:-0}" = 1 ]; then log "hook: selinux: blocking NOT on: selinux_enforce.sh missing"
+fi
