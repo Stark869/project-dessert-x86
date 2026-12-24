@@ -1759,6 +1759,33 @@ dessert_apps_rc() {
   log "hook: bundled apps install service queued ($(ls "$G/apps"/*.apk 2>/dev/null | wc -l | tr -d ' ') apk)"
 }
 
+# --- gamebar service (tools/test_gamebar.sh) ---
+# Dessert Game Bar's helper (gamebar-app/, usb/gamebar_prep.sh): a process of the shell user that injects the game keys' touches
+# for the installed app (apps_install.sh installs it from apps/dessert-gamebar.apk). dessert_gamebar_prep (root, oneshot) copies
+# the APK to /data/dessert-gamebar/helper.apk and starts dessert_gamebar, which runs the helper from that copy and is restarted by
+# init. GAMEBAR=0 in dessert.cfg: no helper (the bar still works, game keys do not). No "$" in these .rc lines.
+dessert_gamebar_rc() {
+  DESSERT_GAMEBAR_RC=; DESSERT_GAMEBAR_START=
+  [ -f "$G/apps/dessert-gamebar.apk" ] && [ -f "$G/gamebar_prep.sh" ] || return 0
+  [ "${GAMEBAR:-1}" = 0 ] && { log "hook: gamebar: helper off (GAMEBAR=0)"; return 0; }
+  DESSERT_GAMEBAR_RC="service dessert_gamebar_prep /postinstall/busybox sh /postinstall/dessert/gamebar_prep.sh /postinstall/dessert $N
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+service dessert_gamebar /system/bin/app_process -Djava.class.path=/data/dessert-gamebar/helper.apk /system/bin --nice-name=dessert_gamebar org.dessert86.gamebar.helper.HelperMain
+    user shell
+    group shell input
+    seclabel u:r:shell:s0
+    disabled
+"
+  DESSERT_GAMEBAR_START="    start dessert_gamebar_prep"
+  log "hook: gamebar helper service queued"
+}
+# --- end gamebar service ---
+
 # Logcat to the stick: expose the USB volume inside Android at /postinstall, and overlay
 # /system/etc/init with a copy plus dessert.rc (a logcat service writing to this boot's log dir).
 # "vid:pid" (lower-case hex, as in Android's IDC file names) of every touchpad that is not on USB, from /proc/bus/input/devices.
@@ -2125,6 +2152,7 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
   dessert_gps_select
   dessert_ath11k_wifi_tuning
   dessert_apps_rc
+  dessert_gamebar_rc
   FPRC=
   if [ "${FINGERPRINT:-1}" != 0 ]; then
     FPDEV=$(dessert_goodix_fp)
@@ -2341,6 +2369,8 @@ $DESSERT_SYSUPDATE_RC
 
 $DESSERT_APPS_RC
 
+$DESSERT_GAMEBAR_RC
+
 # Gservices overrides for the SetupWizard's OTA step (BLOCK_OTA, see above): retried while GoogleServicesFramework starts.
 service dessert_gservices_ota /system/bin/sh -c "for t in 1 2 3 4 5 6 7 8 9 10 11 12; do date; content update --uri content://com.google.android.gsf.gservices/override --bind $DESSERT_GSERVICES_OTA_BIND && echo ok && break; sleep 10; done > /postinstall/dessert/logs/boot-$N/gservices-ota.txt 2>&1"
     user root
@@ -2413,6 +2443,7 @@ $DESSERT_TABLET_MODE_START
 $DESSERT_PCTOOL_START
 $DESSERT_SYSUPDATE_START
 $DESSERT_APPS_START
+$DESSERT_GAMEBAR_START
     start dessert_gservices_ota
 $DESSERT_PHONEHUB_START
 $DESSERT_SENSOR_TRIAL_START

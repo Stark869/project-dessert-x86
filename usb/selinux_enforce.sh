@@ -76,7 +76,9 @@ dessert_selinux_files() { # $1 = Android root; the policy, the domains of Desser
   # list, and does not start, when a line names an app without the seinfo that its signature gives it.
   sed "s#<policy>#&<signer signature=\"$DESSERT_SELINUX_CERT\"><seinfo value=\"dessert\"/></signer>#" "$_e/plat_mac_permissions.xml" > $_t/mac || return 1
   grep -q 'seinfo value="dessert"' $_t/mac || { echo "no <policy> in plat_mac_permissions.xml"; return 1; }
-  { cat "$_e/plat_seapp_contexts" && echo 'user=_app seinfo=dessert isPrivApp=false name=org.dessert86.updater domain=dessert_app type=app_data_file levelFrom=all'; } > $_t/seapp || return 1
+  # Game Bar the same: it connects to its helper's socket (domain dessert) and reads the CPU's sensors.
+  { cat "$_e/plat_seapp_contexts" && for _a in updater gamebar; do
+      echo "user=_app seinfo=dessert isPrivApp=false name=org.dessert86.$_a domain=dessert_app type=app_data_file levelFrom=all"; done; } > $_t/seapp || return 1
   chmod 644 $_t/mac $_t/seapp $_t/policy
   mount --bind $_t/policy "$1/vendor/etc/selinux/precompiled_sepolicy" && mount --bind $_t/seapp "$_e/plat_seapp_contexts" \
     && mount --bind $_t/mac "$_e/plat_mac_permissions.xml" || return 1

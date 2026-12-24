@@ -30,7 +30,7 @@ for b in precompiled_sepolicy plat_seapp_contexts plat_mac_permissions.xml; do
   reset; BADMOUNT=$b run 1; ! grep -rq "dessert_app\|seinfo value" "$A/system/etc/selinux/plat_seapp_contexts" "$A/system/etc/selinux/plat_mac_permissions.xml" || fail "$b: half done"; off "$b cannot be replaced"
 done
 reset; FROM=nvme run 1; [ "$(cat "$T/param")" = 1 ] || fail "on: not turned on"; grep -q 'u:r:dessert:s0' "$A/system/etc/init/dessert.rc" || fail "on: label"
-grep -q 'seinfo=dessert isPrivApp=false name=org.dessert86.updater domain=dessert_app' "$A/system/etc/selinux/plat_seapp_contexts" || fail "on: Toolbox domain"; grep -q "^trying .* 7$" "$G/selinux.state" || fail "on: state"; pass "on: everything in place"
+grep -q 'seinfo=dessert isPrivApp=false name=org.dessert86.updater domain=dessert_app' "$A/system/etc/selinux/plat_seapp_contexts" || fail "on: Toolbox domain"; grep -q 'seinfo=dessert isPrivApp=false name=org.dessert86.gamebar domain=dessert_app' "$A/system/etc/selinux/plat_seapp_contexts" || fail "on: Game Bar domain"; grep -q "^trying .* 7$" "$G/selinux.state" || fail "on: state"; pass "on: everything in place"
 again() { cp "$G/selinux.state" "$T/st"; cp -r "$G/logs" "$T/l"; reset; cp "$T/st" "$G/selinux.state"; rm -rf "$G/logs"; mv "$T/l" "$G/logs"; }
 mkdir -p "$G/logs/boot-7"; echo 1 > "$G/logs/boot-7/boot-completed"; again; N=8; run 1; [ "$(cat "$T/param")" = 1 ] || fail "after a good start: off"; pass "after a finished start: on again"
 mkdir -p "$G/logs/boot-8"; echo 1 > "$G/logs/boot-8/boot-completed"; echo 'name: main  >>> system_server <<<' > "$G/logs/boot-8/crash.txt"
@@ -46,4 +46,5 @@ if grep -E '^\(allow (untrusted_app[a-z0-9_]*|isolated_app|untrusted_app_all) ' 
 if [ -f "$ROOT/usb/dessert86-updater.apk" ]; then
   grep -q "^DESSERT_SELINUX_CERT=$(python3 "$ROOT/tools/apk_cert.py" "$ROOT/usb/dessert86-updater.apk")$" "$ROOT/usb/selinux_enforce.sh" || fail "the Toolbox APK has another certificate"; pass "the Toolbox APK's certificate"
 fi
+grep -q "^DESSERT_SELINUX_CERT=$(python3 "$ROOT/tools/apk_cert.py" "$ROOT/usb/apps/dessert-gamebar.apk")$" "$ROOT/usb/selinux_enforce.sh" || fail "the Game Bar APK has another certificate"; pass "the Game Bar APK's certificate is the one in the rules"
 echo "SELINUX_ENFORCE_TEST_PASS ($ok)"

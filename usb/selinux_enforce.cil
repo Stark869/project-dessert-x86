@@ -46,7 +46,7 @@
 (allow logd dessert (process (getattr)))
 (allow logd dessert (dir (search)))
 (allow logd dessert (file (read open getattr)))
-;; Dessert Toolbox (org.dessert86.updater, plat_seapp_contexts line in selinux_enforce.sh): it starts the updater service with a system property,
+;; Dessert Toolbox (org.dessert86.updater) and Dessert Game Bar (org.dessert86.gamebar, connects to its helper; plat_seapp_contexts line in selinux_enforce.sh): it starts the updater service with a system property,
 ;; which Google allows no app. Its own domain, logged and not blocked, so it works as it does without blocking.
 (type dessert_app)
 (roletype r dessert_app)
