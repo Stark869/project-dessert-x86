@@ -3079,3 +3079,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Every start now logs `hook: sleep mode: [s2idle] deep` (the modes, the chosen one in brackets), so reports show who has S3. From the reports so far: S3 on the Latitude 7400, HP Elite x2 1012 G2 and VivoBook X515JA;
   not on the Latitude 7420, IdeaPad 82QD, Galaxy Book4 Pro and Surface Laptop 3. The 7400 sleeps in s2idle by itself. run_power_wakeup_qemu.py passes S3 on kernel #104. **Not tried on a laptop:** whether these wake, what it saves,
   and whether a key wakes them (the kernel arms the built-in keyboard only for s2idle).
+- 2026-12-24 **Update 202612241100 published** (commit 61284f8, kernel #104, Google build 17068098): PRs 180, 181, 183 and 184. Against 202612241013 it changes `hook.sh`, `sysupdate.sh`, `dessert.cfg.default` and
+  `surface/iptsd-run.sh`, and adds `dock_login.sh`, `surface/iptsd` and `surface/iptsd-check-device` (the touch programs were never in an update before); delta 7.8 MB. qemu_boot_test.py PASS (boot in 111 s); live feed and delta download checked.
+  **Nothing in it has run on a laptop yet.** The installer changes (serial retry, BitLocker warning) reach people only through a newly made stick.
+- 2026-12-24 **External NTFS drives don't mount (Discord request, 2-5 TB disks; not built).** Two reasons: kernel #104 has `CONFIG_NTFS3_FS` off, and Google's vold only mounts vfat and exfat on external drives ("unsupported filesystem").
+  No new kernel is needed: 6.18's ntfs3 builds as a module against the #104 tree (vermagic matches, no dependencies; built only, never loaded). vold is the real work: its exfat path would have to be steered to ntfs3 for a volume
+  blkid calls ntfs. ntfs3 refuses to mount a "dirty" volume (pulled out, or Windows Fast Startup) read-write without `force`; mount those read-only, never force. Start read-only, and add writing as a separate switch.
