@@ -366,8 +366,18 @@ if [ -n "${DESSERT_SENSOR_BUILD_INPUTS:-}" ]; then
   sh sensors/trogdor/image_payload.sh build-docker "$DESSERT_SENSOR_BUILD_INPUTS" "$SENSOR_PAYLOAD" "${DESSERT_SENSOR_BUILD_CLANG:-}"
 fi
 
-say "Building Goodix 27c6:6384 fingerprint HAL"
-sh fingerprint/build_image.sh lapis/parts
+# The fingerprint HAL is committed (usb/dessert_fp*), like in build.cmd and the published updates. It is rebuilt only where the
+# maintainer's toolchain is (docker images dessert-erofs and dessert-kbuild, clang in the dessert-ksrc volume); a fresh checkout has none
+# of them, and requiring them stopped every first build here (2026-12-24).
+if sh fingerprint/build_image.sh --check >/dev/null 2>&1; then
+  say "Building the fingerprint HAL"
+  sh fingerprint/build_image.sh lapis/parts
+else
+  for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_533c; do
+    [ -s "usb/$f" ] || die "usb/$f is missing: restore it with: git checkout -- usb/$f"
+  done
+  say "Fingerprint HAL: the committed usb/dessert_fp* (no rebuild toolchain here, none needed)"
+fi
 
 if [ "$BUILD_TYPE" = "dualboot" ]; then
   [ -n "$TARGET_DISK" ] || die "Target disk required for dualboot. Pass --target /dev/sdX"

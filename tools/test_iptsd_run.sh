@@ -7,7 +7,7 @@
 #   - the Surface Pro 9 touchscreen (ithc, HID_ID 0001:...045E:00000C52) is checked as a touchscreen and gets iptsd.conf
 #   - the Surface Pro 8 touchscreen (ithc, HID_ID 0001:...045E:00000C37) likewise, next to its Type Cover
 #   - a rejecting iptsd-check-device means no start
-#   - no such touchpad: gives up (exit 0) after WAIT; without the binaries it exits at once and writes no log
+#   - no such touchpad: gives up (exit 0) after WAIT; without the binaries it exits at once and logs that
 #   - the service in hook.sh is oneshot (the script exits by itself on other laptops, init must not restart it)
 # Run: sh tools/test_iptsd_run.sh
 set -u
@@ -131,7 +131,20 @@ run $G $S DESSERT_WAIT=0; rc=$?
 # 4. binaries missing
 G=$W/g4; mkdir -p $G/logs/boot-1
 run $G $S DESSERT_WAIT=0; rc=$?
-[ $rc = 0 ] && [ ! -e $G/logs/boot-1/iptsd.txt ] && ok "no surface/iptsd on the stick: exit 0, no log" || bad "no binaries: rc=$rc"
+[ $rc = 0 ] && grep -q 'MISSING from this install' $G/logs/boot-1/iptsd.txt && ok "no surface/iptsd on the stick: exit 0, and the log says so" || bad "no binaries: rc=$rc"
+
+# 4b. Surface Laptop 3 as 045E:0983 (report a9a559aa) and Surface Pro 7 as 045E:099F
+for id in 0983 099F; do
+  S=$W/sys-$id; G=$W/g-$id; mkdev $S hidraw0 0000:0000045E:0000$id "IPTS 045E:$id"; mkstick $G 0
+  run $G $S DESSERT_ONCE=1
+  grep -q 'config .*/surface/iptsd-surface-laptop-3.conf$' $G/ran 2>/dev/null && ok "045E:$id starts iptsd" || bad "045E:$id: $(cat $G/ran 2>&1)"
+done
+
+# 4c. the programs are in the repository (no update carried them until 2026-12-24: touch was dead on every Surface that needs iptsd)
+for b in iptsd iptsd-check-device; do
+  f=$ROOT/usb/surface/$b
+  [ -x $f ] && git -C "$ROOT" ls-files --error-unmatch usb/surface/$b >/dev/null 2>&1 && ok "usb/surface/$b is committed and executable" || bad "usb/surface/$b is not in git"
+done
 
 # 5. hook.sh / syntax
 H=$ROOT/usb/hook.sh
