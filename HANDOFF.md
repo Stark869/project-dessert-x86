@@ -3075,3 +3075,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-24 **Update 202612241013 published** (commit d1c3c22, kernel #104, Google build 17068098): file encryption (beta, new installs only). Only `hook.sh` and the new `data_encryption.sh` differ from 202612222114; delta 1.4 MB. **An
   install made with encryption (the 22 December image) needs this one or newer:** 202612222114 has no `data_encryption.sh`. PR 180's fixes are not in it. In QEMU: normal boot PASS; `qemu_encryption_test.py` PASS on the second run. The
   first run timed out at 300 s on the first start (it did complete, about twice as slow, with policy checks running beside it): run it alone, with `--timeout 600`. The feed took under two minutes to change at the public address.
+- 2026-12-24 **DEEP_SLEEP (Toolbox: "Deep sleep", off by default; idea from a gbOS86 user's KernelSU module).** hook.sh writes `deep` to /sys/power/mem_sleep where the laptop offers it (ACPI S3), else changes nothing.
+  Every start now logs `hook: sleep mode: [s2idle] deep` (the modes, the chosen one in brackets), so reports show who has S3. From the reports so far: S3 on the Latitude 7400, HP Elite x2 1012 G2 and VivoBook X515JA;
+  not on the Latitude 7420, IdeaPad 82QD, Galaxy Book4 Pro and Surface Laptop 3. The 7400 sleeps in s2idle by itself. run_power_wakeup_qemu.py passes S3 on kernel #104. **Not tried on a laptop:** whether these wake, what it saves,
+  and whether a key wakes them (the kernel arms the built-in keyboard only for s2idle).

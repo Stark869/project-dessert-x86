@@ -3774,6 +3774,22 @@ dessert_suspend_watchdog() {
 }
 # --- end suspend watchdog ---
 log "hook: suspend watchdog: $(dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}")"
+
+# --- deep sleep (tested by tools/test_deep_sleep.sh) ---
+# DEEP_SLEEP=1 in dessert.cfg (default 0): sleep in ACPI S3 ("deep": only the memory stays powered) where the firmware has it, instead of the
+# kernel's own choice, usually s2idle. It can save battery on a laptop that never reaches the deepest idle state in s2idle, but many recent
+# firmwares no longer test S3 and may not wake. 0 leaves the kernel's choice. $1 = the mode file, $2 = DEEP_SLEEP. Prints the result.
+dessert_deep_sleep() {
+  _ds=$(cat "$1" 2>/dev/null)
+  [ -n "$_ds" ] || { echo "no sleep modes"; return 0; }
+  [ "$2" = 1 ] || { echo "$_ds"; return 0; }
+  case " $_ds " in
+    *" deep "*|*" [deep] "*) echo deep > "$1" 2>/dev/null; echo "$(cat "$1" 2>/dev/null) (DEEP_SLEEP=1)";;
+    *) echo "$_ds (DEEP_SLEEP=1, but deep sleep is not supported by this laptop)";;
+  esac
+}
+# --- end deep sleep ---
+log "hook: sleep mode: $(dessert_deep_sleep /sys/power/mem_sleep "${DEEP_SLEEP:-0}")"
 # --- ctrl-alt-del (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: our kernel has a VT (fbcon, speakup), and the VT keyboard handler turns Ctrl+Alt+Del into kernel_restart() at once: no
 # Android shutdown, no sync, so /data, the logs on the FAT stick and DESSERTSYS can be left half-written. Googlebook kernels have no
