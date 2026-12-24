@@ -180,6 +180,10 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | 🟡 | Private Space and app cloning | Android's second-profile features, switched on |
 | 🟡 | Night Light, ARM-only games | Built in, not yet confirmed on hardware |
 | 🟡 | Game Bar | **Dessert Game Bar**: a bar over the app in front with temperature, CPU and RAM and a screenshot button, and keyboard and mouse keys mapped to touches in games (helper started at boot, `GAMEBAR=0` in `dessert.cfg` turns it off). Laptop test of touch and keys passed; the full app not yet confirmed |
+| 🟡 | Windows drives (NTFS) | Opens external USB drives formatted by Windows, read-only or read and write. Off by default (Dessert Toolbox → Boot options → Windows drives). Works on a Latitude 7400; writing is new, so keep a copy of anything important. BitLocker drives don't open |
+| 🟡 | Your own CPU limits | Highest speed, Turbo Boost and energy preference, set separately for battery and plugged in (Dessert Toolbox → Boot options). Not yet confirmed on hardware |
+| 🟡 | File encryption (beta) | Asked once by the installer, for new installs only ([what it protects](docs/data-encryption.md)) |
+| 🧪 | SELinux blocking (beta) | Blocks what Android's rules forbid instead of only logging it. Off by default (Dessert Toolbox → Boot options → Block with SELinux). Tried on one laptop, the Latitude 7320: everything worked except the built-in cameras, whose fix is not yet confirmed. No AMD laptop tried ([details](docs/selinux-enforce.md)) |
 | 🟡 | Linux Terminal (Android's Linux VM) | Its startup hang is fixed; a full VM boot is not confirmed |
 | 🟡 | GPS from a built-in LTE modem | Dell DW5821e (USB) and PCIe M.2 modems (Intel 7560, MediaTek T700, Quectel/Foxconn): detected and started, not yet confirmed. No calls, SMS or mobile data |
 | 🧪 | MIPI cameras on other Intel laptops | Drivers for the common 11th-14th gen sensors and the Lunar/Panther Lake camera unit are in the kernel; each boot's `camera.txt` names the sensors. The [public Intel camera pack](https://github.com/Stark869/project-dessert-x86/releases/tag/camera-pack-7ccab62-30e8766) is ready; the cameras still need wiring per laptop, so please send that log |
@@ -201,7 +205,7 @@ The full table, with drivers and details: [technical reference → Status](docs/
 | 😴 | **Sleep** fails or wakes slowly on some laptops (Latitude 5300; ThinkPad T480 and Surface Laptop 7, where Wi-Fi needs a toggle after sleep) | Toggle Wi-Fi, or shut down instead |
 | 🛡️ | **Secure Boot on "Secured-core" laptops** that don't trust Microsoft's third-party certificate refuse the startup shim | Allow the "Microsoft UEFI CA" (3rd-party) in the firmware, or turn Secure Boot off |
 | 🔐 | **Features that need Google's security chip:** keys tied to the screen lock, Google's on-device AI (Magic Pointer, AICore) | Not fixable on non-Google laptops |
-| 🛡️ | **Not a secure device.** Your data on the disk is not encrypted unless you turned that on when installing ([beta, new installs only](docs/data-encryption.md)), so someone who has the laptop can read the files. SELinux is permissive: it logs what it should block. Both come from how Project Dessert works today, not from missing hardware. The screen lock and app keys use software stand-ins, because Google's versions need its own security chip | Don't keep sensitive data on it: no banking, no work secrets, no only copy of anything |
+| 🛡️ | **Not a secure device.** Your data on the disk is not encrypted unless you turned that on when installing ([beta, new installs only](docs/data-encryption.md)), so someone who has the laptop can read the files. SELinux only logs what it should block, unless you turn on [blocking (beta)](docs/selinux-enforce.md). Both come from how Project Dessert works today, not from missing hardware. The screen lock and app keys use software stand-ins, because Google's versions need its own security chip | Don't keep sensitive data on it: no banking, no work secrets, no only copy of anything |
 | 💾 | **Holding the power button can corrupt the system partition** (FAT has no journal) | Shut down from Android's power menu |
 | 🪟 | **Windows' blue startup menu can't start Project Dessert** (error 0xc000007b) | Use the rEFInd menu from `Setup-Boot-Menu.bat` |
 | ⛔ | **CPUs without AVX2** (most Celeron, Pentium and Atom chips such as the N3350; 2nd/3rd gen Core) can't run Google's OS | Not fixable; the stick stops with a message |
@@ -259,6 +263,7 @@ Also used, with thanks:
 
 - [Technical reference](docs/technical.md): build options, how the boot works, the installer, the repository map, debugging, porting to a new Google build
 - [File encryption](docs/data-encryption.md) (beta): what it protects, and what it doesn't
+- [SELinux blocking](docs/selinux-enforce.md) (beta): how to turn it on, when it turns itself off, and its limits
 - [System updates](docs/system-update.md): how the Dessert Toolbox finds, checks and installs updates
 - [`porting.md`](porting.md): moving to a new Googlebook OS build
 - [`HANDOFF.md`](HANDOFF.md): every bug and fix, by date
