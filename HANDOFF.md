@@ -3091,3 +3091,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *`tools/qemu_selinux_test.py` on and off:* same services and packages. The first run found three refusals that were ours, now allowed: netd could not use the `dessert` services' sockets (`netdomain`), Chrome's app_zygote could not read
     our overlay apks on tmpfs, ota_recovery_updater could not run our crossystem.
   - *Traps:* `tr -cd '[:print:]'` in busybox keeps only those letters; after a restart user 10 is not running until someone picks the user on the login screen.
+- 2026-12-24 **The installer could install onto its own USB stick (Discord report: a dual boot landed on the stick).** `internal_disks` always listed the stick, so (1) with no internal disk visible (RAID/RST) it became the target without a question,
+  and (2) the 10 s wait for slow disks ended at once. Now the stick is a candidate only when it is itself an internal disk; with none found the installer says why (it looks for a RAID-class PCI controller) and stops. Reproduced with the old
+  `install.sh` in QEMU (32 GiB stick, no disk); `run_installer_sata.py` cases 8 and 9 cover it. QEMU only; the reporter's exact case is not confirmed. **Reaches people only through a newly made stick/image**, not app updates.
