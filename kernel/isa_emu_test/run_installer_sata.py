@@ -11,9 +11,10 @@ boots QEMU several times:
   5. NVMe + SATA present     -> the menu lists both, NVMe first; Enter takes the NVMe, the SATA disk is left alone
   6. NVMe + SATA, INSTALL_DISK=sda -> the SATA disk is the target, no menu
   7. two SATA disks          -> the menu lists both; choice 2 takes the second one
-  8. a USB disk only         -> never a target (only the stick itself is offered, and it is too small)
+  8. a USB disk only         -> never a target, and neither is the stick, even with 32 GiB of free space (the installer says why and stops)
+  9. NVMe and a big stick    -> the NVMe is the target without a menu; the stick is not listed
 Prints ISA_EMU_INSTALLER_SATA_PASS on success. Needs: see installer_qemu.py."""
-import sys
+import os, sys
 import installer_qemu as t
 from installer_qemu import check, fresh_disk, make_stick, nvme, qemu, sata, untouched
 
@@ -43,7 +44,6 @@ make_stick(stick, CFG + 'INSTALL_DISK=sda\n')
 txt, ok = qemu(stick, nvme(nv) + sata(disk), 'wrong-serial', CANCELLED, 300, 'pick')
 check('Target Disk: /dev/sda (SATA)' in txt and 'Choose target disk' not in txt, 'INSTALL_DISK=sda selects the SATA disk without asking')
 check(ok and untouched(nv) and untouched(disk), 'cancelled, both disks untouched')
-nv.unlink()
 
 print('== 7. two SATA disks: the menu, second one chosen')
 sb = work / 'sata2.raw'; fresh_disk(sb)
@@ -56,9 +56,22 @@ sb.unlink()
 
 print('== 8. a USB disk is never a target')
 usbd = work / 'usbdisk.raw'; fresh_disk(usbd)
+def big_stick():
+    """The stick with 32 GiB of free space behind its partitions: big enough to have been a target before 2026-12-24."""
+    make_stick(stick, CFG); os.truncate(stick, 32 * t.GIB)
+def head(p):
+    with open(p, 'rb') as f: return f.read(1 << 20)
+big_stick(); before = head(stick)
 txt, ok = qemu(stick, ['-drive', f'if=none,id=u2,file={usbd},format=raw', '-device', 'usb-storage,drive=u2'], 'whatever',
-               r'is only 0 GB; need at least 24 GB|Choose target disk|Target Disk:', 300, 'usb')
-check(ok and 'is only 0 GB' in txt and 'Target Disk:' not in txt and 'Choose target disk' not in txt, 'only the stick itself was considered, and refused for its size')
+               r'INSTALL FAILED|Choose target disk|Target Disk:', 300, 'usb')
+check(ok and 'No internal disk found' in txt and 'Target Disk:' not in txt and 'Choose target disk' not in txt, 'no target offered, the installer says why')
 check(untouched(usbd), 'USB disk untouched')
+check(head(stick) == before, "the stick's partition table is unchanged")
+
+print('== 9. NVMe and a big stick: the NVMe, no menu')
+fresh_disk(nv); big_stick()
+txt, ok = qemu(stick, nvme(nv), 'wrong-serial', CANCELLED, 300, 'bigstick')
+check('Target Disk: /dev/nvme0n1 (NVMe)' in txt and 'Choose target disk' not in txt, 'the NVMe is the only disk offered')
+check(ok and untouched(nv), 'cancelled, NVMe untouched')
 
 t.finish('ISA_EMU_INSTALLER_SATA_PASS', keep)
