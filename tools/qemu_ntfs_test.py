@@ -7,8 +7,8 @@ TREE is a complete dessert/ folder (as for qemu_boot_test.py, which this uses; t
 PARTITION.img is an NTFS file system with SAMPLES on it (tools/make_ntfs_sample.sh); it is attached inside a GPT disk on USB. Three starts:
   1. NTFS_DRIVES=rw: read, create, change, rename, delete, eject; then the disk is checked from outside with ntfs-3g's tools (another
      implementation). An empty second USB disk, which Android formats itself: ordinary drives must still work with the patched vold.
-     Last, the NTFS disk is copied while in use: a drive "pulled out without ejecting".
-  2. still rw, with that copy: it must open, read-only, and be byte for byte the same afterwards.
+     Last, the NTFS disk is unplugged (USB, from the QEMU monitor) in the middle of writing. A third disk stays in until Android shuts down.
+  2. still rw, with the unplugged disk: it must open, read-only, and be byte for byte the same afterwards.
   3. NTFS_DRIVES=ro, a clean disk: it opens, refuses every change, and is byte for byte the same afterwards.
 Prints QEMU_NTFS_TEST_PASS.
 """
@@ -40,23 +40,41 @@ def sha(p):
 
 
 def usb(name, img):
-    return ['-drive', 'file=/q/%s,if=none,id=%s,format=raw' % (img, name), '-device', 'usb-storage,drive=%s,serial=%s,removable=on' % (name, name.upper())]
+    return ['-drive', 'file=/q/%s,if=none,id=%s,format=raw' % (img, name), '-device', 'usb-storage,id=u%s,drive=%s,serial=%s,removable=on' % (name, name, name.upper())]
 
 
-def volume(g, kind):
-    """(volume id, state, uuid) of the first public volume whose file system is kind ('' = any), from dumpsys mount."""
+def serial(part_or_disk, off=0):
+    """The NTFS volume's id, as Android shows it."""
+    with open(part_or_disk, 'rb') as f:
+        f.seek(off + 0x48)
+        return '%016X' % int.from_bytes(f.read(8), 'little')
+
+
+def monitor(cmd):
+    p = 'use IO::Socket::UNIX; my $s = IO::Socket::UNIX->new(Peer => "/q/mon.sock") or die; sleep 1; print $s "%s\\n"; sleep 1;' % cmd
+    subprocess.run(['docker', 'exec', q.NAME, 'perl', '-e', p], check=True, capture_output=True)
+
+
+def state(img):
+    """'dirty' or 'clean': the mark on the disk itself, read by ntfs-3g's tools."""
+    out = tools('dd if=/q/%s of=/q/part.chk bs=1M skip=1 2>/dev/null; truncate -s 64M /q/part.chk; ntfsinfo -m -f /q/part.chk 2>&1; rm /q/part.chk' % img)
+    return 'dirty' if 'Volume Flags: 0x0001 DIRTY' in out else 'clean' if 'Volume Flags: 0x0000' in out else out[-300:]
+
+
+def volume(g, uid):
+    """(volume id, state, uuid) of the NTFS volume with this id, from dumpsys mount."""
     out = g.sh('dumpsys mount')
     for m in re.finditer(r'VolumeInfo\{(public:\S+)\}:(.*?)(?=VolumeInfo\{|\n\n|\Z)', out, re.S):
         f = dict(re.findall(r'(\w+)=(\S+)', m.group(2)))
-        if kind in ('', f.get('fsType')):
+        if f.get('fsUuid', '') == uid:
             return m.group(1), f.get('state', ''), f.get('fsUuid', '')
     return '', '', ''
 
 
-def wait_volume(g, kind, limit=90):
+def wait_volume(g, uid, limit=90):
     t, v = time.time(), ('', '', '')
     while time.time() - t < limit:
-        v = volume(g, kind)
+        v = volume(g, uid)
         if v[1] in ('MOUNTED', 'MOUNTED_READ_ONLY', 'UNMOUNTABLE'):
             break
         time.sleep(3)
@@ -74,13 +92,13 @@ def provider(uid, name):
     return '--user 10 --uri content://com.android.externalstorage.documents/document/%s%%3A%s' % (uid, name)
 
 
-def opens(g, tag):
-    vid, state, uid = wait_volume(g, 'ntfs')
-    q.check('%s: Android opens the NTFS drive' % tag, state.startswith('MOUNTED'), '%s %s %s' % (vid, state, g.sh('logcat -d -s vold | tail -15; dmesg | grep -ai ntfs | tail')))
+def opens(g, tag, uid):
+    vid, st, uid = wait_volume(g, uid)
+    q.check('%s: Android opens the NTFS drive' % tag, st.startswith('MOUNTED'), '%s %s %s' % (vid, st, g.sh('logcat -d -s vold | tail -15; dmesg | grep -ai ntfs | tail')))
     if not uid:
         raise SystemExit('QEMU_NTFS_TEST_FAIL: no drive, the other checks would test nothing')
     d = '/mnt/media_rw/' + uid
-    names = g.sh('/system/bin/ls ' + d)   # busybox prints ? for accented letters
+    names = g.sh('for f in %s/*; do echo "${f##*/}"; done' % d)   # (ls changes accented letters or spaces)
     q.check('%s: the file names are right' % tag, all(n in names for n in SAMPLES), names)
     for n, b in SAMPLES.items():
         got = g.sh('sha256sum < "%s/%s"' % (d, n))
@@ -103,15 +121,15 @@ def refuses(g, tag, uid):
     q.check('%s: cannot be switched to writable' % tag, ' ntfs ro,' in out, out)
 
 
-def eject(g, tag, vid):
+def eject(g, tag, vid, uid):
     g.sh('sm unmount %s 2>&1' % vid)
     time.sleep(3)
-    m = g.sh('grep " ntfs" /proc/mounts; echo end')
-    q.check('%s: ejects' % tag, m == 'end', m)
+    m = g.sh('mount | grep media_rw')
+    q.check('%s: ejects' % tag, uid not in m, m)
 
 
 def writes(g, uid):
-    m = g.sh('grep " ntfs" /proc/mounts')
+    m = g.sh('grep "%s.* ntfs" /proc/mounts' % uid)
     q.check('write: mounted writable', ' ntfs3 rw,' in m, m)
     d = '/mnt/media_rw/' + uid
     out = g.sh('cd %s && mkdir "Pasta Nova" && echo "written by Dessert" > "Pasta Nova/caf\u00e9.txt" && echo more >> hello.txt && mv big.bin "Pasta Nova/moved.bin" '
@@ -191,30 +209,43 @@ def main():
         f.truncate(256 << 20)
     gpt_disk(a.ntfs, path('ntfs.img'))
     shutil.copy(path('ntfs.img'), path('clean.img'))
+    shutil.copy(path('ntfs.img'), path('stays.img'))
+    with open(path('stays.img'), 'r+b') as f:   # another volume id
+        f.seek((1 << 20) + 0x48)
+        f.write(bytes(range(0x11, 0x19)))
+    win, stays = serial(path('ntfs.img'), 1 << 20), serial(path('stays.img'), 1 << 20)
 
-    g = start(disk, 1, a.timeout, usb('blank', 'blank.img') + usb('win', 'ntfs.img'), 'rw')
-    vid, uid = opens(g, 'write')
+    g = start(disk, 1, a.timeout, usb('blank', 'blank.img') + usb('win', 'ntfs.img') + usb('stays', 'stays.img'), 'rw')
+    vid, uid = opens(g, 'write', win)
+    opens(g, 'second drive', stays)
     writes(g, uid)
-    eject(g, 'write', vid)
+    eject(g, 'write', vid, uid)
     outside('ntfs.img')
     ordinary(g)
-    # the samples again, then "pulled out": the disk is copied while a file on it is open for writing
+    # the samples again; then writing without end, every tenth file saved at once (fsync), and the drive is unplugged
     g.sh('sm mount ' + vid)
     d = '/mnt/media_rw/' + uid
     for n, b in SAMPLES.items():
         g.sh('rm -f "%s/%s"' % (d, n))
-    out = g.sh('cp "%s/Pasta Nova/moved.bin" %s/big.bin; printf "%s" > %s/hello.txt; printf "unicode name\\n" > "%s/%s"; exec 5> %s/open.txt; echo half >&5; sync; grep " ntfs" /proc/mounts'
-               % (d, d, SAMPLES['hello.txt'].decode().replace('\n', '\\n'), d, d, [n for n in SAMPLES if n.startswith('Fotos')][0], d))
-    time.sleep(3)
+    g.sh('cp "%s/Pasta Nova/moved.bin" %s/big.bin; printf "%s" > %s/hello.txt; printf "unicode name\\n" > "%s/%s"; sync'
+         % (d, d, SAMPLES['hello.txt'].decode().replace('\n', '\\n'), d, d, [n for n in SAMPLES if n.startswith('Fotos')][0]))
+    g.sh('(i=0; while echo $i > %s/many/w$i.txt; do i=$((i+1)); [ $((i%%10)) = 0 ] && dd if=/dev/zero of=%s/many/s$i bs=4k count=4 conv=fsync; done) > /dev/null 2>&1 &' % (d, d))
+    time.sleep(4)
+    monitor('device_del uwin')
+    time.sleep(6)
+    n = g.sh('ls /sys/block; sm list-volumes public')
+    q.check('unplugged while writing: Android notices and goes on', win not in n and stays in n, n)
+    q.check('unplugged while writing: the drive is marked as not cleanly closed', state('ntfs.img') == 'dirty', state('ntfs.img'))
     shutil.copy(path('ntfs.img'), path('pulled.img'))
-    g.sh('exec 5>&-')
-    q.check('the disk was copied while in use', ' ntfs3 rw,' in out, out)
+    g.sh('echo "last words" > /mnt/media_rw/%s/last.txt' % stays)
     q.check('start 1: shuts down by itself', g.off())
-    q.check('after a normal shutdown the drive is cleanly closed', 'dirty' not in tools('dd if=/q/ntfs.img of=/q/part.chk bs=1M skip=1 2>/dev/null; truncate -s 64M /q/part.chk; ntfsfix -n /q/part.chk; rm /q/part.chk').lower())
+    q.check('a drive left in until the shutdown is cleanly closed', state('stays.img') == 'clean', state('stays.img'))
+    out = tools('dd if=/q/stays.img of=/q/part.chk bs=1M skip=1 2>/dev/null; truncate -s 64M /q/part.chk; ntfscat /q/part.chk last.txt; rm /q/part.chk')
+    q.check('and has the last file written to it', 'last words' in out, out)
 
     before = sha(path('pulled.img'))
     g = start(disk, 2, a.timeout, usb('win', 'pulled.img'), 'rw')
-    vid, uid = opens(g, 'pulled out')
+    vid, uid = opens(g, 'pulled out', win)
     refuses(g, 'pulled out', uid)
     print('  driver: ' + g.sh('dmesg | grep -ai "ntfs3\\|ntfs:" | tail -4'), flush=True)
     q.check('start 2: shuts down by itself', g.off())
@@ -223,9 +254,9 @@ def main():
     set_option(disk, 'ro')
     before = sha(path('clean.img'))
     g = start(disk, 3, a.timeout, usb('win', 'clean.img'), 'ro')
-    vid, uid = opens(g, 'read-only')
+    vid, uid = opens(g, 'read-only', win)
     refuses(g, 'read-only', uid)
-    eject(g, 'read-only', vid)
+    eject(g, 'read-only', vid, uid)
     q.check('start 3: shuts down by itself', g.off())
     q.check('read-only: the disk is unchanged, byte for byte', sha(path('clean.img')) == before)
     print('QEMU_NTFS_TEST_%s' % ('FAIL' if q.FAIL else 'PASS'))
