@@ -3068,3 +3068,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *HP Elite x2 1012 G2, Bluetooth crash loop (60821991, boot 141):* the 8087:0a2b controller never answered its first command (0xfc05 tx timeout from 8 s, before Android), so the HAL reports a failed start and the
     Bluetooth app aborts. Boots 129 and 130 were fine. Cause unknown; ask whether a full power-off brings it back.
   - *IdeaPad 82QD (98cc1a74, boot 8):* the Bluetooth app aborts on "Hardware Error Event with code 0x0c" from the controller. Cause unknown.
+- 2026-12-24 **Update 202612241013 published** (commit d1c3c22, kernel #104, Google build 17068098): file encryption (beta, new installs only). Only `hook.sh` and the new `data_encryption.sh` differ from 202612222114; delta 1.4 MB. **An
+  install made with encryption (the 22 December image) needs this one or newer:** 202612222114 has no `data_encryption.sh`. PR 180's fixes are not in it. In QEMU: normal boot PASS; `qemu_encryption_test.py` PASS on the second run. The
+  first run timed out at 300 s on the first start (it did complete, about twice as slow, with policy checks running beside it): run it alone, with `--timeout 600`. The feed took under two minutes to change at the public address.
