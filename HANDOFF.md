@@ -3099,3 +3099,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-24 **Update 202612241601 published** (commit 02e62df, kernel #104, Google build 17068098): PRs 187 (NTFS drives) and 188 (CPU limits), both off/automatic by default. Against 202612241100 it changes `hook.sh`, `optimize.sh`,
   `dessert.cfg.default` and `kmod/kmod.kernel`, and adds `kmod/dessert-ntfs.ko` and `patched/vold-ntfs-{ro,rw}.patch`; delta 7.9 MB. qemu_boot_test.py PASS (boot in 110 s, both options off), qemu_ntfs_test.py and
   qemu_cpu_limits_test.py PASS on the merged code. **Nothing in it has run on a laptop yet.** Wanted from reporters: a real NTFS drive written here and then checked with Windows' chkdsk; the CPU limits on a Latitude 7400.
+- 2026-12-24 **NTFS drives: first report from a real laptop.** The Latitude 7400 owner who asked for it (NTFS disks of 2, 4 and 5 TB) says the option in update 202612241601 "works perfect". Not said: read-only or read and write, which disk, and
+  whether Windows' chkdsk finds it sound after writing. The CPU limits have no report yet; asked the same person to try Turbo off on battery against the spikes above 20 W.
