@@ -11,16 +11,27 @@ GLIB=/usr/local/lib/x86_64-linux-gnu/libdessert_noccs.so
 sh -n "$S"
 [ -s "$LIB" ] || fail "usb/libdessert_noccs.so missing (tools/appslab_noccs/build.sh)"
 
-# The library itself: sets INTEL_DEBUG=noccs, keeps a value the program already has.
+# The library itself: sets INTEL_DEBUG=noccs, keeps a value the program already has, passes other variables through.
 cat > "$T/p.c" <<'EOF'
 #include <stdio.h>
 #include <stdlib.h>
 int main(void) { const char *v = getenv("INTEL_DEBUG"); puts(v ? v : "-"); return 0; }
 EOF
+# Mimics Chromium (Naver Whale): wipe environ after startup, THEN read INTEL_DEBUG the way Mesa does. A constructor-only setenv is
+# gone by now; the getenv interposer must still answer noccs (report dessert86-28528af3).
+cat > "$T/wipe.c" <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+extern char **environ;
+int main(void) { environ = NULL; const char *v = getenv("INTEL_DEBUG"); puts(v ? v : "-"); return 0; }
+EOF
 if command -v gcc >/dev/null 2>&1; then
-  gcc -o "$T/p" "$T/p.c"
+  gcc -o "$T/p" "$T/p.c"; gcc -o "$T/wipe" "$T/wipe.c"
   [ "$(env -u INTEL_DEBUG LD_PRELOAD="$LIB" "$T/p")" = noccs ] || fail "library does not set INTEL_DEBUG=noccs"
   [ "$(INTEL_DEBUG=perf LD_PRELOAD="$LIB" "$T/p")" = perf ] || fail "library overrides INTEL_DEBUG"
+  [ -z "$(INTEL_DEBUG= LD_PRELOAD="$LIB" "$T/p")" ] || fail "library overrides an empty INTEL_DEBUG"
+  [ "$(env -u INTEL_DEBUG LD_PRELOAD="$LIB" "$T/wipe")" = noccs ] || fail "library loses noccs when the program rebuilds its environ"
+  [ "$(INTEL_DEBUG=perf LD_PRELOAD="$LIB" "$T/wipe")" = noccs ] || fail "interposer should still answer noccs after an environ wipe"
 fi
 
 PKG=com.google.android.desktop.lion
@@ -85,6 +96,40 @@ grep -qE 'private|secret' "$T/log2" && fail "logged private command line parts"
 [ "$(grep -c 'STOPPED guest rundll32.exe (pid 400): traced by wineserver (pid 401), wchan ptrace_stop, syscall 243 ' "$T/log2")" = 1 ] \
   || fail "stopped program: $(grep STOPPED "$T/log2")"
 grep -q 'STOPPED guest blip' "$T/log2" && fail "logged a program stopped only for a moment"
+
+# Flatpak overrides: INTEL_DEBUG=noccs goes into the [Environment] group of each installation's global override, keeping every other
+# key and a user's own INTEL_DEBUG; 0 takes only our line back out, dropping an [Environment] it empties. (Whether flatpak then honours
+# the override is not tested here — these check the file we write.) grp() prints the group our noccs line ended up in.
+grp() { awk '/^\[/{g=$0} $0=="INTEL_DEBUG=noccs"{print g; exit}' "$1"; }
+echo 0x8086 > "$T/sys/sys/class/drm/card1/device/vendor"
+FR=$T/data/11/$PKG/files/rootfs
+mkdir -p "$FR/etc" "$FR/usr/lib" "$FR/var/lib/flatpak/overrides" "$FR/root/.local/share/flatpak/overrides" \
+  "$FR/home/pat/.local/share/flatpak" "$FR/home/kim/.local/share/flatpak/overrides" "$FR/home/noflat"
+SG=$FR/var/lib/flatpak/overrides/global          # system install, [Environment] last
+printf '[Context]\nshared=network\n\n[Environment]\nFOO=bar\n' > "$SG"
+RG=$FR/root/.local/share/flatpak/overrides/global # [Environment] first, another group after
+printf '[Environment]\nBAR=1\n\n[Context]\nx=y\n' > "$RG"
+PG=$FR/home/pat/.local/share/flatpak/overrides/global  # no override yet
+KG=$FR/home/kim/.local/share/flatpak/overrides/global  # user set INTEL_DEBUG themselves
+printf '[Environment]\nINTEL_DEBUG=perf\n' > "$KG"
+
+run auto
+[ "$(grp "$SG")" = '[Environment]' ] && grep -qx 'FOO=bar' "$SG" && grep -qx 'shared=network' "$SG" || fail "flatpak system: $(cat "$SG")"
+[ "$(grep -c '^\[Environment\]$' "$SG")" = 1 ] || fail "flatpak: duplicate [Environment] in $SG"
+[ "$(grp "$RG")" = '[Environment]' ] && grep -qx 'BAR=1' "$RG" && grep -qx 'x=y' "$RG" || fail "flatpak root: $(cat "$RG")"
+[ "$(grp "$PG")" = '[Environment]' ] || fail "flatpak user install not covered: $(cat "$PG" 2>&1)"
+[ ! -e "$FR/home/noflat/.local/share/flatpak/overrides/global" ] || fail "flatpak: made an override where none installed"
+[ "$(cat "$KG")" = "$(printf '[Environment]\nINTEL_DEBUG=perf')" ] || fail "flatpak changed a user's INTEL_DEBUG: $(cat "$KG")"
+
+: > "$T/log"; run auto; grep -q 'flatpak override set' "$T/log" && fail "flatpak: second run changed it again"
+
+run 0
+grep -q INTEL_DEBUG "$SG" && fail "flatpak system: noccs not removed: $(cat "$SG")"
+grep -qx 'FOO=bar' "$SG" && grep -q '^\[Environment\]$' "$SG" || fail "flatpak system: removal dropped keys: $(cat "$SG")"
+grep -q INTEL_DEBUG "$RG" && fail "flatpak root: noccs not removed: $(cat "$RG")"
+grep -qx 'BAR=1' "$RG" || fail "flatpak root: removal dropped keys: $(cat "$RG")"
+[ ! -e "$PG" ] || fail "flatpak user: emptied override not removed: $(cat "$PG")"
+[ "$(cat "$KG")" = "$(printf '[Environment]\nINTEL_DEBUG=perf')" ] || fail "flatpak: 0 touched a user's INTEL_DEBUG: $(cat "$KG")"
 
 grep -q '^service dessert_appslab_gfx .*appslab_gfx.sh .*appslab-gfx.txt .\$APPSLAB_NOCCS. /postinstall/dessert/libdessert_noccs.so' "$ROOT/usb/hook.sh" \
   || fail "hook.sh service"

@@ -19,7 +19,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import org.dessert86.updater.core.ErrorReports;
 import org.dessert86.updater.core.Feed;
 import org.dessert86.updater.core.SysInfo;
 import org.dessert86.updater.core.Util;
@@ -49,10 +48,8 @@ public class MainActivity extends Activity {
     private TextView googleTitle, googleDetail, googleStatus, googleWatch, reportStatus, actionDesc;
     private android.widget.EditText reportText;
     private Button reportSendButton, reportSaveButton, reportCopyButton, reportIssueButton, reportShareButton;
-    private Report.Prepared reportPrepared;   // encrypted but not sent yet, made from reportPreparedText
-    private String reportPreparedText, reportSentId;
-    private String reportIssueUrl;
-    private Report.Made reportMade;
+    private int reportShown = -1;   // the ReportJob.version the card shows
+    private android.app.AlertDialog reportDialog;   // "Report sent"
     private Button googleCheckButton, googleInstallButton;
     private long finishingSince;
     /** Whether this screen was drawn with the system colors (M3Theme.systemColors), to redraw it when the setting changes. */
@@ -297,6 +294,7 @@ public class MainActivity extends Activity {
                 + "model, the update number, the Googlebook OS build and the report's id can be read on the way. Save as file makes a file "
                 + "you can attach to a GitHub issue or share."));
         reportText = new android.widget.EditText(this);
+        reportText.setId(R.id.report_text);
         reportText.setHint("What happens, what you expected, and since when");
         reportText.setMinLines(4);
         reportText.setMaxLines(10);
@@ -325,17 +323,16 @@ public class MainActivity extends Activity {
         reportActions.setPadding(0, M3.dp(this, 8), 0, 0);
         reportSendButton = M3.filledButton(this, "Send report", v -> sendReport());
         reportSaveButton = M3.tonalButton(this, "Save as file", v -> saveReport());
-        reportCopyButton = M3.tonalButton(this, "Copy report id", v -> {
-            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
-            if (cm != null && reportSentId != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Report id", reportSentId));
-        });
+        reportCopyButton = M3.tonalButton(this, "Copy report id", v -> copyReportId(ReportJob.sentId));
         reportCopyButton.setVisibility(View.GONE);
         reportIssueButton = M3.tonalButton(this, "Open GitHub issue", v -> {
-            if (reportIssueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(reportIssueUrl)));
+            Report.Made made = ReportJob.made;
+            if (made != null && made.issueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(made.issueUrl)));
         });
         reportIssueButton.setVisibility(View.GONE);
         reportShareButton = M3.tonalButton(this, "Share", v -> {
-            if (reportMade != null && reportMade.uri != null) startActivity(Report.shareIntent(reportMade));
+            Report.Made made = ReportJob.made;
+            if (made != null && made.uri != null) startActivity(Report.shareIntent(made));
         });
         reportShareButton.setVisibility(View.GONE);
         reportActions.addView(reportSendButton);
@@ -486,6 +483,8 @@ public class MainActivity extends Activity {
     private void tick() {
         if (!visible) return;
         boolean run = UpdateService.State.running;
+        showReport();
+        boolean busy = this.busy || ReportJob.running;
         if (run || UpdateService.State.done || UpdateService.State.failed) {
             long t = UpdateService.State.total, d = UpdateService.State.progress;
             bar.setIndeterminate(run && t <= 0);
@@ -943,7 +942,7 @@ public class MainActivity extends Activity {
     /** Runs the modification check first when there is no recent one, then next (on the UI thread), so the install warning is real. */
     private void afterAudit(Runnable next) {
         if (auditFresh(info)) { next.run(); return; }
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
         integrityView.setText("Checking for modifications before the update ...");
@@ -966,7 +965,7 @@ public class MainActivity extends Activity {
     }
 
     private void runAudit(boolean deep) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
         integrityView.setText(deep ? "Checking every file, including super.img (a minute or two) ..." : "Checking for modifications ...");
@@ -995,105 +994,59 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private void reportStarts(String message) {
-        busy = true;
-        reportIssueButton.setVisibility(View.GONE);
-        reportShareButton.setVisibility(View.GONE);
-        reportCopyButton.setVisibility(View.GONE);
-        reportBar.setVisibility(View.VISIBLE);
-        reportStatus.setTextColor(M3Theme.onSurfaceVariant(this));
-        reportStatus.setText(message);
-    }
-
-    private void reportEnds(boolean ok, String message) {
-        reportBar.setVisibility(View.GONE);
-        reportStatus.setTextColor(ok ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
-        reportStatus.setText(message);
-    }
-
-    /** One tap: collect, encrypt, send. After a failure the same encrypted report is sent again, unless the text changed. */
     private void sendReport() {
-        if (busy) return;
-        final String text = reportDescription();
+        if (busy || ReportJob.running) return;
+        String text = reportDescription();
         if (text == null) return;
-        final Report.Prepared again = reportPrepared != null && text.equals(reportPreparedText) && reportPrepared.enc.isFile() ? reportPrepared : null;
-        reportStarts(again != null ? "Sending the report ..." : "Collecting the logs (up to a minute) ...");
-        new Thread(() -> {
-            String msg;
-            int status = 0;
-            Report.Prepared p = again;
-            try {
-                if (p == null) {
-                    Updater.Info i = Updater.info(this);
-                    info = i;
-                    p = Report.prepare(this, i, text, body -> ui.post(() -> reportStatus.setText(body)));
-                    ui.post(() -> reportStatus.setText("Sending the report ..."));
-                }
-                status = Report.send(this, p);
-                msg = status == 200 ? "Sent. Your report is " + p.id + ". Mention it if you also ask on Discord or GitHub."
-                        : "Not sent. " + ErrorReports.sendFailure(status);
-            } catch (Exception e) {
-                msg = "Not sent. " + e.getMessage();
-            } finally {
-                busy = false;
-            }
-            final String m = msg;
-            final boolean sent = status == 200;
-            final String id = p == null ? null : p.id;
-            final Report.Prepared kept = p != null && ErrorReports.outcome(status) == ErrorReports.Outcome.RETRY ? p : null;   // refused for good: no Try again
-            ui.post(() -> {
-                reportEnds(sent, m);
-                reportPrepared = kept;
-                reportPreparedText = text;
-                reportSendButton.setText(kept == null ? "Send report" : "Try again");
-                if (sent) {
-                    reportSentId = id;
-                    reportCopyButton.setVisibility(View.VISIBLE);
-                    reportText.setText("");
-                }
-            });
-        }).start();
+        ReportJob.send(this, text);
+        showReport();
     }
 
-    /** The old way: an encrypted zip in Downloads, for a GitHub issue or the share sheet. */
     private void saveReport() {
-        if (busy) return;
-        final String text = reportDescription();
+        if (busy || ReportJob.running) return;
+        String text = reportDescription();
         if (text == null) return;
-        reportStarts("Collecting the logs (up to a minute) ...");
-        new Thread(() -> {
-            String msg;
-            boolean ok = false;
-            Report.Made made = null;
-            try {
-                Updater.Info i = Updater.info(this);
-                info = i;
-                made = Report.make(this, i, text, body -> ui.post(() -> reportStatus.setText(body)));
-                ok = true;
-                msg = "Saved Download/Dessert86/" + made.fileName + " (" + Util.size(made.size) + ", encrypted).\n"
-                        + (made.issueUrl != null ? "Tap Open GitHub issue, sign in, and attach this file before you submit, or Share it "
-                                + "with any app (e-mail, chat, Drive)." : "No update source is set (Settings), so there is no issue page: "
-                                + "Share it with the maintainer.");
-            } catch (Exception e) {
-                msg = "The report failed: " + e.getMessage();
-            } finally {
-                busy = false;
-            }
-            final String m = msg;
-            final boolean succeeded = ok;
-            final Report.Made md = made;
-            ui.post(() -> {
-                reportEnds(succeeded, m);
-                if (md != null && md.issueUrl != null) {
-                    reportIssueUrl = md.issueUrl;
-                    reportIssueButton.setVisibility(View.VISIBLE);
-                }
-                if (md != null && md.uri != null) {
-                    reportMade = md;
-                    reportShareButton.setVisibility(View.VISIBLE);
-                }
-            });
-        }).start();
+        ReportJob.save(this, text);
+        showReport();
+    }
+
+    private void copyReportId(String id) {
+        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+        if (cm != null && id != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Report id", id));
+    }
+
+    /** Shows the report's progress or result (ReportJob), also in a window made after the report was started. */
+    private void showReport() {
+        int v = ReportJob.version;
+        if (v == reportShown) return;
+        reportShown = v;
+        boolean running = ReportJob.running, ok = ReportJob.ok;
+        Report.Made made = ReportJob.made;
+        reportBar.setVisibility(running ? View.VISIBLE : View.GONE);
+        reportStatus.setTextColor(running || ok ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
+        reportStatus.setText(ReportJob.message);
+        reportSendButton.setText(ReportJob.prepared == null ? "Send report" : "Try again");
+        reportCopyButton.setVisibility(!running && ReportJob.sentId != null ? View.VISIBLE : View.GONE);
+        reportIssueButton.setVisibility(!running && made != null && made.issueUrl != null ? View.VISIBLE : View.GONE);
+        reportShareButton.setVisibility(!running && made != null && made.uri != null ? View.VISIBLE : View.GONE);
+        if (running || !ReportJob.announce) return;
+        // Only what was sent is cleared, and the dialog says so: an emptied field alone looks like a failure.
+        if (reportText.getText().toString().trim().equals(ReportJob.sentText)) reportText.setText("");
+        final String id = ReportJob.sentId;
+        reportDialog = M3.dialog(this, R.drawable.ic_check_circle, "Report sent", "The maintainer has your report, so you don't need to send it again. The text field "
+                + "is empty for your next one.\n\nYour report is " + id + ". Mention it if you also ask on Discord or GitHub.",
+                "Copy report id", () -> copyReportId(id), "Close");
+        reportDialog.setOnDismissListener(d -> ReportJob.announce = false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Not read yet and the window is made again: the new one shows it once more.
+        if (reportDialog != null) {
+            reportDialog.setOnDismissListener(null);
+            reportDialog.dismiss();
+        }
+        super.onDestroy();
     }
 
     // -------------------------------------------------------------------------------- Install Actions
@@ -1162,7 +1115,7 @@ public class MainActivity extends Activity {
     }
 
     private void simple(String action) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         progressView.setText("Asking the system ...");
         new Thread(() -> {
@@ -1260,7 +1213,7 @@ public class MainActivity extends Activity {
     }
 
     private void stageFolder(final String accepted) {
-        if (busy) return;
+        if (busy || ReportJob.running) return;
         busy = true;
         final String rel = relPath;
         progressView.setText("Asking the system ...");

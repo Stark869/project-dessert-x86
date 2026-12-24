@@ -167,7 +167,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | ✅ | Auto-rotation on 2-in-1s | Confirmed on the Latitude 7320 Detachable and the HP Elite x2 1012 G2. Built in for every convertible with an Intel or AMD sensor hub, Surface Pro 8, and Chromebook convertibles (🟡). Light sensor and compass where present. Tablet mode (on-screen keyboard when the keyboard comes off): built in, not yet confirmed |
 | ✅ | Side volume buttons on tablets | HP Elite x2 1012 G2, Latitude 7320 Detachable |
 | ✅ | Dual boot with Windows | rEFInd startup menu with the Project Dessert theme and touch |
-| 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Tested in a virtual machine, not yet on a laptop |
+| 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Works on the maintainer's laptop. Key file on the stick: `EFI/BOOT/DESSERT_MOK.cer` ([steps](docs/secure-boot.md)) |
 | ✅ | Updates from the laptop | Dessert Toolbox (System update), signed, rolled back automatically if a new version does not start |
 | ✅ | Screen-lock password and fingerprint | Fingerprint: the Goodix reader of the Latitude 7320 Detachable |
 | 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a and 2808:6553 (Galaxy Book4), Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (saves a finger on an Elite x2 1012 G2; unlocking not confirmed yet) |

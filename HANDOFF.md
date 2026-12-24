@@ -3012,3 +3012,33 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-22 **Test image with the encryption question: `dist/Dessert86-20261222-encryption.img`** (standard, from branch android-fbe with main fde0a3a merged, kernel #104, same `usb/` payloads as the image before it, which the
   owner had deleted). In QEMU the image itself was started as a USB stick and installed by keyboard with ENCRYPT; the installed system started encrypted, was locked after a restart and opened with the password. Started with
   `-kernel`, so not through shim/UEFI. For the first try on a real laptop; not published.
+- 2026-12-22 **Hardware (Galaxy Book4 Pro 960XGK, report dessert86-28528af3): the Apps Lab noccs fix reached Naver Whale but it still drew garbage — a constructor setenv is not enough.** Meteor Lake
+  (Core Ultra 5 125H), kernel #104, set 202612221146. appslab-gfx.txt showed whale's GPU process (Mesa loaded) carrying libdessert_noccs.so yet `env []`. That column reads /proc/PID/environ
+  (the exec-time env), which `setenv` never rewrites, so it is **not** proof the fix failed — but the app did draw wrong. Cause: Chromium apps rebuild their own environ after our constructor
+  runs, wiping INTEL_DEBUG=noccs before Mesa's GPU process reads it (processes that showed `env [INTEL_DEBUG=noccs]` had only inherited it through exec from the shell wrapper).
+  - **Fix: libdessert_noccs.so now also interposes getenv()** — being in ld.so.preload it wins process-wide, and when nothing in the live environ sets INTEL_DEBUG it returns "noccs" (a real value,
+    even empty, is kept; every other variable passes through). Host-reproduced the env-wipe case and the fix (tools/test_appslab_gfx.sh, new `wipe` program). Still GLIBC_2.2.5-only; build.sh now
+    also checks getenv is exported and nothing needs a newer glibc. **Not on a laptop yet** — needs a release and a new Whale report to confirm.
+  - **Not covered — Flatpak (Bottles, Bazaar draw wrong too):** those run in their own bwrap sandbox/runtime where the guest's /etc/ld.so.preload and our library are not present, so neither the env
+    var nor the interposer reaches them. Needs a `flatpak override --env=INTEL_DEBUG=noccs` (global override file in the guest), a separate change — still open.
+  - **Bottles 32-bit hang still open:** rundll32.exe …Wow64Install stays in state "t" (stopped) during first-bottle setup; no crash, no new logcat (DEBUG_LOGS off). appslab_gfx.sh already logs such
+    stopped guest processes (tracer, wchan, syscall) — need a boot with the hang reproduced while that probe runs.
+- 2026-12-22 **Flatpak coverage for APPSLAB_NOCCS (follow-up to the getenv fix): appslab_gfx.sh now also writes the override.** The preload cannot
+  reach inside a flatpak sandbox, so for each flatpak installation present in the guest (system `var/lib/flatpak`, and each `home/*/.local/share/flatpak`
+  and `root/.local/share/flatpak`) it puts `INTEL_DEBUG=noccs` into the [Environment] group of `overrides/global`, keeping every other key and an
+  INTEL_DEBUG the user set; APPSLAB_NOCCS=0 / no Intel takes only our line back out and drops an [Environment] it empties. The merge/remove is simple
+  awk (no functions or arrays — the guest's sh awk is limited; cross-checked with mawk) and is host-tested in tools/test_appslab_gfx.sh (system/user/root
+  installs, existing keys preserved, user's own INTEL_DEBUG untouched, no override made where flatpak isn't installed). **Whether flatpak then honours it
+  (Bottles, Bazaar draw correctly) is not verified — host-tested only; needs a laptop report.** The Bottles 32-bit hang is still separate and open.
+- 2026-12-22 **Secure Boot confirmed on a real laptop (the maintainer's, their report; model and image not noted).** The guide now gives the key's path: `EFI/BOOT/DESSERT_MOK.cer` on the stick's `EFI` partition. It also said
+  the key is at the top of that partition: not on images from make_dessert86_image.sh, which stages that copy but only writes the `EFI` folder (`mcopy ... $S/efi/EFI`); checked on the 22 December image. Builder not changed.
+- 2026-12-22 **"Send report" looked broken on a real laptop although every report arrived (HP Elite x2 1012 G2, Toolbox 2.2, reports dessert86-60821991).** The user saw the text vanish at each Send and tried again; both
+  reports are in the private repository. Cause: after a successful send the app emptied the field and said "Sent" only in one small line under it. Second fault, found in the code and reproduced in QEMU: the
+  field had a new generated id in every window and the job lived in MainActivity, so a rebuilt window (rotation, new size, dark theme) lost the text and the answer, a failed send's error too.
+  Fixed in Toolbox 2.2.1: `ReportJob` (app-wide state), a fixed id for the field, a "Report sent" dialog that comes back until it is closed. Tested in QEMU with a fake relay in the test build only (plain send, rebuilt
+  while sending and with the dialog open, failed send + Try again, Save as file). Not on a laptop yet.
+- 2026-12-22 **Hardware: Send report works from inside the app over a real network** (three laptops so far: 82QD, 960XGK, HP Elite x2 1012 G2), which was untested when 2.2 was published.
+- 2026-12-22 **Hardware: Secure Boot on an HP Elite x2 1012 G2 (user report, 22 December image).** In HP's setup only "Enable MS UEFI CA key" was needed (it wants a BIOS administrator password first), not "Import Custom Secure
+  Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
+- 2026-12-22 **Update 202612222114 published** (commit 4de7fb1, kernel #104, Google build 17068098): the Apps Lab noccs fix for apps that reset their environment and for Flatpak, the GFX_DEBUG switch, Toolbox 2.2.1
+  (dessert-toolbox-r4). qemu_boot_test.py PASS on this tree. The graphics fixes are not tried on a laptop; the 22 December image still has Toolbox 2.2 and gets this as an update.
