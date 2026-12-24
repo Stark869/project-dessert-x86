@@ -3093,3 +3093,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Fixed: the helper never started at boot (`chown root:root`: BusyBox on Android knows no user names, use `0:0`); folding the bar crashed the app (readings without views); Home said "service is off" just after switching it on; the hint lay on top of the bar; the bar covered the window buttons in narrow windows.
   All fixes confirmed in a second boot the same day (app and helper installed by the boot itself, no crash).
   Not covered in QEMU: CPU temperature (no sensor), mouse aim, real games.
+- 2026-12-24 **Game Bar: final review's findings fixed (app version 10).** Confirmed in QEMU: keys work in an app Android does not list as a game; service off/on five times without a crash; helper killed with a key held: the finger is lifted
+  when the next helper connects; editor shortcut opens over a mapped app and is left alone in Settings; a second Android user's app gets the helper. **Trap:** Android refuses an injected UP whose down time is before the original press
+  ("Down time went backwards"), so a new helper must not send 0. QEMU: `sendkey KEY ms` calls queue up behind each other, and the screen does not wake after `input keyevent SLEEP`.
+  By code only: drag not jumping back, fallback when the focus query fails, two users connected at the same moment, AMD temperature (k10temp), editor closing on the lock screen.
