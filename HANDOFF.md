@@ -3049,6 +3049,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
 - 2026-12-22 **Update 202612222114 published** (commit 4de7fb1, kernel #104, Google build 17068098): the Apps Lab noccs fix for apps that reset their environment and for Flatpak, the GFX_DEBUG switch, Toolbox 2.2.1
   (dessert-toolbox-r4). qemu_boot_test.py PASS on this tree. The graphics fixes are not tried on a laptop; the 22 December image still has Toolbox 2.2 and gets this as an update.
-- 2026-12-24 **SELinux blocking (PR 174) and file encryption (PR 169) merged into main: the owner reports both working** (laptop, image and what was tried not noted). Both stay optional and off by default. Affected host tests on the
-  two branches combined: 87 of 95 pass, 7 fail the same way on main before the merge, 1 needs the untracked `usb/modules`. Not published. SELINUX_ENFORCE needs a new kernel with its modules first: published #104 has no
-  `dessert_selinux_enforce` switch, so with it the option falls back to logging only.
+- 2026-12-24 **File encryption (PR 169) merged into main: the owner reports it working and cleared it to ship** (laptop, image and what was tried not noted). Optional, off by default, new installs only.
+- 2026-12-24 **SELinux blocking (PR 174) was merged and reverted the same day, at the owner's request: work on it continues on its own branch.** Main has none of it. It needs a new kernel with its modules first: published #104 has no
+  `dessert_selinux_enforce` switch, so with it the option only logs that blocking is not on. To bring it back, revert the revert; merging the old branch again does nothing.
