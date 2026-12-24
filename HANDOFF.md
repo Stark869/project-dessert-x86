@@ -3098,3 +3098,11 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   with blocking on. `qemu_selinux_test.py --encrypt`: encryption and blocking work together.
   - *Known, not ours:* `com.google.android.as` crashed in 3 of 5 first starts with blocking on (0 of 1 with it off): WorkManager used 0.25 s before user 10 was unlocked, no refusal for it. Look for it on the laptop.
   - *Known, harmless on PCs:* Google's init.regdom.sh ends with status 126 under blocking (Google's policy has no rule for toybox_vendor there); it only acts on a region in a Google laptop's VPD.
+- 2026-12-24 **SELinux blocking on the Latitude 7320, first logs (test image 2, encrypted install, kernel #106):** two starts with blocking on (13:57 and 14:14) finished, no crash, core started once. Wi-Fi connected, a fingerprint was
+  added, the light sensor worked, 9 sleeps and wakes. No sign of sound or Bluetooth devices being used, so nothing is known about them.
+  - ***Cameras refused, fixed in the rules (not yet tried on the laptop):*** in both starts neither IPU6 bridge logged `probe answered`; in the next start, blocking off, both did. The camera service (`hal_camera_default`) had no rule to
+    connect to the bridge's socket (our domain `dessert`) or to use the frame memory it passes. Same gap for the modem's GPS (`hal_gnss_default` to `dessert_modemd`); both added.
+  - ***Why the log did not say so:*** Android keeps 5 refusals a second; `audit_lost` reached 79198 in the first start. Over 90% of the lines came from `dessert` and `kernel`, which are only logged. They are now `dontaudit`.
+    A missing refusal is no proof while `audit_lost` grows.
+  - ***Blocking is off since 14:25:*** the Updater installed 202612241100, whose kernel #104 has no switch. Test images must not take the public update; the next one needs a kernel #106 or newer again.
+  - *Not ours:* the Goodix sensor did not answer after sleep (d0:00, -110), known from boots 45 and 47 without blocking. `isolated_app` setattr is refused by Google's own policy.

@@ -12,7 +12,7 @@ for root in sys.argv[3:]:
             try: b=(gzip.open if f.endswith('.gz') else open)(p,'rb').read()
             except OSError: continue
             if b'avc:' not in b: continue
-            files+=1; lap=re.search(r'dessert86-(?:report-)?([0-9a-f]{4})',p)[1]
+            files+=1; lap=(re.search(r'dessert86-(?:report-)?([0-9a-f]{4})',p) or ['','-'])[1]
             for m in rx.finditer(b.decode('utf8','replace')):
                 for perm in m[1].split():
                     e=seen[(m[3],m[4],m[5],perm)]; e[0].add(lap); e[1]+=1; e[2]=e[2] or re.sub(r'\s+',' ',m[2])[:140]

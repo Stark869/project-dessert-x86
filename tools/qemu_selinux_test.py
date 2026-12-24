@@ -9,7 +9,7 @@ Two starts of one disk, SELINUX_ENFORCE=1 (or, with --off, the option left alone
 Not here: Wi-Fi, camera, sound, a real GPU, sleep. tools/selinux_audit.py checks laptops' logs for those.
 Prints QEMU_SELINUX_TEST_PASS. Needs docker, /dev/kvm and about 6 GB of free memory.
 """
-import argparse, base64, os, re, shutil, subprocess, sys, time
+import argparse, base64, gzip, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu_boot_test as q, qemu_encryption_test as t
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +37,7 @@ def main():
     img, disk = a.image or t.build(a.usb, not a.encrypt), os.path.join(q.W, 'run.img')
     q.run(['cp', '--sparse=always', img, disk]); shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
     subprocess.run(['docker', 'run', '--rm', '-v', HERE + '/selinux_test:/s:ro', '-v', q.W + ':/o', 'dessert-kbuild', 'sh', '-c',
-                    'gcc -static -nostdlib -Os -fno-stack-protector -fno-builtin -fno-tree-loop-distribute-patterns -o /o/as /s/as.c && chown %d /o/as' % os.getuid()], check=True)
+                    'gcc -static -nostdlib -Os -fno-stack-protector -fno-builtin -fno-tree-loop-distribute-patterns -o /o/as /s/as.c && gcc -static -s -Os -o /o/camchan /s/camchan.c && chown %d /o/as /o/camchan' % os.getuid()], check=True)
     want = 'Permissive' if a.off else 'Enforcing'
     d, cat = '/data/media/10/Download', 'cat /data/media/10/Download/%s.txt 2>&1' % t.NAME_
     den = open(os.path.join(q.W, 'denials.txt'), 'w')
@@ -57,6 +57,10 @@ def main():
             push(g, open(os.path.join(HERE, 'selinux_test', 'rootchk.sh'), 'rb').read(), '/data/local/tmp/rootchk.sh')
             c = g.sh('cp /data/local/tmp/as.bin /data/local/tmp/as; chmod 755 /data/local/tmp/as; /data/local/tmp/as 10235 %s /system/bin/toybox head -3 /system/etc/hosts 2>&1' % APP)
             ck('an app can read /system/etc/hosts', 'localhost' in c, c)
+            push(g, gzip.compress(open(os.path.join(q.W, 'camchan'), 'rb').read()), '/data/local/tmp/camchan.gz')
+            g.sh('cd /data/local/tmp && gzip -dc camchan.gz > camchan; chmod 755 camchan')
+            c = g.sh('/data/local/tmp/camchan u:r:hal_camera_default:s0 2>&1'); ck('the camera service gets frames from our camera bridge', 'frames-ok' in c, c)
+            c = g.sh('/data/local/tmp/camchan u:r:hal_sensors_default:s0 2>&1'); ck('another service %s' % ('gets them too (as today)' if a.off else 'does not'), ('frames-ok' in c) == a.off and ('connect: Permission denied' in c) != a.off, c)
             c = g.sh('sh /data/local/tmp/rootchk.sh 2>&1', 90); print(c, flush=True)
             r = re.split(r'^== ', c, flags=re.M)
             root = next((x for x in r if x.startswith('root for the manager')), ''); other = next((x for x in r if x.startswith('root for another')), '')
@@ -88,6 +92,7 @@ def main():
         ck('nothing crashed (Bluetooth aside)', not bad, bad)
         c = g.sh('dmesg | grep -ac "starting service .zygote."; getprop | grep -E "init.svc\\..*restarting"'); ck('Android\'s core started once, nothing restarts', c == '1', c)
         den.write('== start %d\n%s\n' % (n, g.sh('logcat -d -b all | grep -a "avc:.*permissive=0" | sed -E "s/.*denied +(\\{[^}]*\\}).*scontext=u:r:([a-z0-9_]*):.*tcontext=u:[a-z_]*:([a-z0-9_]*):.*tclass=([a-z0-9_]*).*/\\2 \\3 \\4 \\1/" | sort | uniq -c | sort -rn'))); den.flush()
+        den.write('refusals dropped by the log limit: %s\n' % g.sh('dmesg | grep -ao "audit_lost=[0-9]*" | tail -1')); den.flush()
         if n == 1:
             open(os.path.join(q.W, 'services.txt'), 'w').write(g.sh('service list | sed "s/^[0-9]*.//;s/:.*//" | sort; getprop | grep "init.svc\\." | grep -v pid | sort; pm list packages | sort') + '\n')
         g.screen('end%d' % n); ck('shuts down by itself', g.off())

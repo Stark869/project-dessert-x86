@@ -26,11 +26,15 @@ With the option off none of this runs, and nothing is changed.
 - The rules come from logs (QEMU and 17 reports from seven laptops), and about 65 of them allow what Google's build-time check (neverallow) forbids. They are wider than
   they should be; still narrower than today, where everything is allowed.
 - `kernel` stays permissive: stage0's log writers keep running in it.
+- What `dessert` and `kernel` do is no longer logged (`dontaudit`, except a few classes): Android keeps 5 refusals a second, and theirs pushed out the real ones.
+  **A missing refusal proves nothing** if `dmesg` has `audit_lost=`: compare what worked, not only the log.
 - An app that was granted root through KernelSU is not held back: that is what root is for.
-- Not tried: any laptop; Wi-Fi, Bluetooth, camera, sound, sensors, fingerprint, sleep; KernelSU modules; Apps Lab.
+- Tried on one laptop (Latitude 7320, 2026-12-24, encrypted, two starts): Wi-Fi, adding a fingerprint, light sensor, sleep. The IPU6 cameras were refused; the rule
+  was added afterwards and not yet tried on a laptop.
+- Not tried: Bluetooth devices, sound, unlocking by fingerprint, modem GPS; KernelSU modules; Apps Lab.
 
 Tests:
 - `tools/test_selinux_enforce.sh`: the logic (when it turns on and off).
 - `tools/qemu_selinux_test.py --usb TREE [--off] [--encrypt]`: the whole system in QEMU, with the same checks on and off: start, KernelSU, a broken app, WebView, Toolbox,
-  installing an app, password, restart. It writes the refusals and the list of services, so the two modes can be compared.
+  installing an app, password, restart, and the camera service's connection to our camera bridge (`tools/selinux_test/camchan.c`). It writes the refusals and the list of services, so the two modes can be compared.
 - `tools/selinux_audit.py POLICY STOCK DIR...`: checks the refusals in laptops' reports against the rules, for the hardware QEMU does not have.
