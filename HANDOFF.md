@@ -2996,6 +2996,13 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - **Added a "Graphics debugging" switch (GFX_DEBUG, usb/gfxdiag.sh) to collect it.** On: samples the GPU frequency ramp (cur/act/min/max) for ~45 s after boot and each wake into
     logs/boot-N/gfx-freq.txt, starts the display diagnostic (display.txt), keeps the full logcat, and leaves drm_hwcomposer at the vendor level (DRMHWC_VERBOSE) so the fallback shows. Off by default;
     mirrors APPCAST_DEBUG/CAMERA_DEBUG. Host-tested only (tools/test_gfxdiag.sh); needs a release and a report from the laptop to confirm the cause before any fix.
+- 2026-12-22 **SELinux blocking as an off-by-default option (SELINUX_ENFORCE, docs/selinux-enforce.md). QEMU only, not merged, no laptop yet.** Test kernel #106 (#104 plus the new switch in debug_selinux.sh).
+  - Learned on the way: `core_param_cb` prefixes the parameter with the file's name, so the first kernel ignored `dessert_permissive` and **enforced with the option off** (init died); the default path is now untouched
+    and the switch is a separate `__core_param_cb`. Android refuses its whole seapp_contexts (system_server dies in a loop) when a line has `name=` without a signature-based `seinfo`. Untrusted apps may not set
+    `sys.dessert86.sysupdate`, so Toolbox needs a domain of its own. With CPU-drawn Vulkan, system_server needs `execmem`, else it crashes *after* boot_completed: "it booted" was not enough, so the fallback also counts crashes.
+  - Tested in QEMU, off and on: start, restart after a clean shutdown and after a power cut, KernelSU root for the manager and refusal for another app, Toolbox request and answer, app install/uninstall, screen lock password,
+    Settings/Chrome/Play/FoldLink open, same services. Fallback after a real failed start: next start came up without blocking.
+  - Before shipping: a full kernel build with its modules, a laptop trial, and a try together with encryption (PR #169).
 - 2026-12-22 **Hardware (Galaxy Book4 Pro 960XGK, report dessert86-28528af3): the Apps Lab noccs fix reached Naver Whale but it still drew garbage — a constructor setenv is not enough.** Meteor Lake
   (Core Ultra 5 125H), kernel #104, set 202612221146. appslab-gfx.txt showed whale's GPU process (Mesa loaded) carrying libdessert_noccs.so yet `env []`. That column reads /proc/PID/environ
   (the exec-time env), which `setenv` never rewrites, so it is **not** proof the fix failed — but the app did draw wrong. Cause: Chromium apps rebuild their own environ after our constructor

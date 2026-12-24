@@ -414,7 +414,7 @@ def stage_tree(usb, args, super_img, super_layout):
     efi = os.path.join(usb, 'out', 'BOOTX64.EFI')
     G = {'super.img': imgfs.FileSource(super_img), 'super.layout': imgfs.FileSource(data=text_lf(super_layout))}  # an older Windows build left CRLF in it
     for f in ['hook.sh', 'stick_fat.sh', 'optimize.sh', 'aidiag.sh', 'native_zygote.sh', 'early_patch.sh',
-              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'appslab_gfx.sh', 'libdessert_noccs.so', 'system_flags.sh', 'camera_debug.sh', 'gfxdiag.sh',
+              'sensor_vendor_overlay.sh', 'sensor_trial_diag.sh', 'lockscreen_diag.sh', 'device_name.sh', 'smartspace_rebind.sh', 'tablet_mode.sh', 'display_refresh.sh', 'wifi_resume.sh', 'rotation_tile.sh', 'oem_apps.sh', 'appslab_gfx.sh', 'libdessert_noccs.so', 'system_flags.sh', 'camera_debug.sh', 'gfxdiag.sh', 'selinux_enforce.sh', 'selinux_enforce.cil',
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
               'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c', 'dessert_fp_cros',
               'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
