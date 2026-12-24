@@ -48,6 +48,31 @@ save_logs() {
 }
 die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
 ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
+# >>> ask_encryption (tools/test_data_encryption.sh runs this block)
+# New installs only (both ways of installing): Android's file encryption on /data (data_encryption.sh, docs/data-encryption.md). Off unless the
+# person types ENCRYPT; DATA_FEATURES then makes DESSERT_DATA with ext4's "encrypt" feature, the only switch there is. Update never asks: an
+# existing /data can not be turned into an encrypted one. No stable_inodes: resize2fs could not shrink DESSERT_DATA any more (grow_dessertsys).
+DATA_FEATURES=verity
+ask_encryption() {
+  [ -f "$G/data_encryption.sh" ] || return 0
+  say ""
+  say "Encrypt your apps and files? (beta, optional)"
+  say "  With it, someone who takes the disk out can't open your files without your screen lock password."
+  say "  - Only as strong as that password: use a long one. A short PIN can be guessed; with no screen lock there is little protection."
+  say "  - Forgotten password = files lost. Nobody can recover them."
+  say "  - It can only be chosen now. Changing it later means installing again, which erases your apps and files."
+  if [ -n "$CONFIRM" ]; then
+    REPLY=$(sed -n 's/.*dessert_install_encrypt=\([^ ]*\).*/\1/p' /proc/cmdline); say "(answer taken from the kernel command line: ${REPLY:-none})"   # QEMU tests only
+  else
+    ask "Type ENCRYPT to turn it on, or press Enter for a normal install: "
+  fi
+  case "$REPLY" in
+    [eE][nN][cC][rR][yY][pP][tT]) DATA_FEATURES=verity,encrypt; say "Encryption: ON. Set a long screen lock password when Android asks.";;
+    *) DATA_FEATURES=verity; say "Encryption: off (normal install).";;
+  esac
+  log "install: data encryption: $DATA_FEATURES"
+}
+# <<< ask_encryption
 # check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
 # faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
 check() { cmp -s "$1" "$2" || die "verify failed: $2"; echo "ok $2" >> $L/install.log; }
@@ -166,6 +191,8 @@ FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_
 [ -f "$G/dessert.cfg.default" ] && FILES="$FILES dessert.cfg.default"
 # The /data checkpoint while an update is tried (hook.sh, DATA_CHECKPOINT; its tool is installer/bin/dessert-bowrestore).
 [ -f "$G/data_checkpoint.sh" ] && FILES="$FILES data_checkpoint.sh"
+# Android's file encryption on /data for installs made with it (hook.sh sources it; without it such an install cannot open its files).
+[ -f "$G/data_encryption.sh" ] && FILES="$FILES data_encryption.sh"
 # Google's OTA key (tools/google_ota_key.sh): sysupdate.sh google-proof checks Google's update payloads against it.
 [ -f "$G/google-ota.pub" ] && FILES="$FILES google-ota.pub"
 # What sysupdate.sh port-check expects of a Google build (anchors of hook.sh and friends).
@@ -668,6 +695,7 @@ if [ "$INSTALL_MODE" = clean ]; then
     ask "serial> "
   fi
   [ "$REPLY" = "$SERIAL" ] || halt_here "Cancelled. Nothing was written to $TD."
+  ask_encryption
 
   # Keep the old install's recent logs (best effort) before they're erased.
   if [ -n "$NSYS" ] && mkdir -p /mnt/oldsys && mount -t vfat -o ro $NSYS /mnt/oldsys 2>/dev/null; then
@@ -700,7 +728,7 @@ EOF
   tool mkfs.fat -F 32 -n DESSERTSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"
   tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_META ${P}3 >> $L/install.log 2>&1 || die "mkfs DESSERT_META failed"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
   tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck DESSERT_META failed"
   tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
   TARGET_EFI=${P}1
@@ -741,6 +769,7 @@ else
     ask "confirm> "
   fi
   case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
+  ask_encryption
 
   # attrs GUID:63 on DESSERTSYS = "no drive letter" for a basic data partition: Windows leaves it unmounted, so it never writes
   # System Volume Information to it or offers to repair it (the old lab install hid it by hand; Dessert NVMe boot-1 2026-12-15 had it as D:).
@@ -773,7 +802,7 @@ EOF
   say "Formatting the new partitions DESSERTSYS ($TARGET_SYS) and DESSERT_DATA ($TARGET_DATA) ..."
   tool mkfs.fat -F 32 -n DESSERTSYS $TARGET_SYS >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
   NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"   # QEMU tests only (see the clean install)
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O verity $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
+  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
   tool e2fsck -fn $TARGET_DATA >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
 fi
 

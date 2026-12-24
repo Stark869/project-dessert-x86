@@ -2996,6 +2996,22 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - **Added a "Graphics debugging" switch (GFX_DEBUG, usb/gfxdiag.sh) to collect it.** On: samples the GPU frequency ramp (cur/act/min/max) for ~45 s after boot and each wake into
     logs/boot-N/gfx-freq.txt, starts the display diagnostic (display.txt), keeps the full logcat, and leaves drm_hwcomposer at the vendor level (DRMHWC_VERBOSE) so the fallback shows. Off by default;
     mirrors APPCAST_DEBUG/CAMERA_DEBUG. Host-tested only (tools/test_gfxdiag.sh); needs a release and a report from the laptop to confirm the cause before any fix.
+- 2026-12-22 **File encryption on `/data` (beta, optional, off by default, new installs only): Android's own FBE works here. QEMU only, NOT on a laptop yet** (`docs/data-encryption.md`). The installer
+  asks after the disk is confirmed; `ENCRYPT` makes DESSERT_DATA with ext4's `encrypt` feature, and `usb/data_encryption.sh` (hook.sh, stage0) then only sets `ro.crypto.state/type` at `early-init`. vold,
+  the software KeyMint and soft_gk do the rest. No kernel change. An install without the feature bit gets nothing, not even a log line.
+  - *Tested in QEMU, kernel of the current update, Google build 17068098:* a secret's text and name are nowhere on the disk (the same search finds both on a normal install); locked after a restart and after a wrong
+    password, open with the right one; a newer security patch level (vold upgrades its keys, two starts); an update tried on dm-bow and committed; one rolled back after a power cut (system, `/data` and keys go
+    back, password still opens); shutdown. The real installer, clean and dual-boot, each with and without encryption (`run_installer_*.py [--encrypt]`).
+  - *Trap: an older Google build can't start on an encrypted `/data` that a newer one has run on* (init: `enablefilecrypto_failed`, restarts for ever): keys upgraded to a newer patch level don't work on an older
+    one. Dessert's rollback undoes `/data`, so it is safe; an old stick's Update is not. The files are not damaged: a current stick's Update opens them again (tested).
+  - *Trap: no `stable_inodes`:* resize2fs then refuses to shrink DESSERT_DATA, which Update needs to grow DESSERTSYS.
+  - *Trap: five lists decide what ships* (install.sh, make_dessert86_image.sh, deploy_stick.sh, install_dualboot.sh, build_windows.py). The first emulator run "worked" with the file missing: Android simply ran
+    unencrypted. `data_checkpoint.sh` was missing from four of them too: a fresh install got it only with its first update, so a rollback of that first update could not undo `/data`. Both are in all five now.
+  - *Trap (test):* `svc` in a root shell here can be BusyBox's: use `/system/bin/svc`.
+  - *Found, not changed:* `hook.sh` calls `dessert_keyboard_wake_wanted` about 1000 lines before it defines it ("not found" at every start), so KEYBOARD_WAKE's key layout is never applied.
+- 2026-12-22 **Test image with the encryption question: `dist/Dessert86-20261222-encryption.img`** (standard, from branch android-fbe with main fde0a3a merged, kernel #104, same `usb/` payloads as the image before it, which the
+  owner had deleted). In QEMU the image itself was started as a USB stick and installed by keyboard with ENCRYPT; the installed system started encrypted, was locked after a restart and opened with the password. Started with
+  `-kernel`, so not through shim/UEFI. For the first try on a real laptop; not published.
 - 2026-12-22 **SELinux blocking as an off-by-default option (SELINUX_ENFORCE, docs/selinux-enforce.md). QEMU only, not merged, no laptop yet.** Test kernel #106 (#104 plus the new switch in debug_selinux.sh).
   - Learned on the way: `core_param_cb` prefixes the parameter with the file's name, so the first kernel ignored `dessert_permissive` and **enforced with the option off** (init died); the default path is now untouched
     and the switch is a separate `__core_param_cb`. Android refuses its whole seapp_contexts (system_server dies in a loop) when a line has `name=` without a signature-based `seinfo`. Untrusted apps may not set
@@ -3033,3 +3049,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Boot keys" (that one looks for \EFI\HP\*.bin and fails). Then shim's Enroll key from disk, EFI/BOOT/DESSERT_MOK.cer.
 - 2026-12-22 **Update 202612222114 published** (commit 4de7fb1, kernel #104, Google build 17068098): the Apps Lab noccs fix for apps that reset their environment and for Flatpak, the GFX_DEBUG switch, Toolbox 2.2.1
   (dessert-toolbox-r4). qemu_boot_test.py PASS on this tree. The graphics fixes are not tried on a laptop; the 22 December image still has Toolbox 2.2 and gets this as an update.
+- 2026-12-24 **SELinux blocking (PR 174) and file encryption (PR 169) merged into main: the owner reports both working** (laptop, image and what was tried not noted). Both stay optional and off by default. Affected host tests on the
+  two branches combined: 87 of 95 pass, 7 fail the same way on main before the merge, 1 needs the untracked `usb/modules`. Not published. SELINUX_ENFORCE needs a new kernel with its modules first: published #104 has no
+  `dessert_selinux_enforce` switch, so with it the option falls back to logging only.

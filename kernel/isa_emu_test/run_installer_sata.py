@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""run_installer_sata.py KERNEL [--keep DIR] -- test usb/install.sh on an emulated SATA disk (QEMU q35, ICH9 AHCI + ide-hd).
+"""run_installer_sata.py KERNEL [--encrypt] [--keep DIR] -- test usb/install.sh on an emulated SATA disk (QEMU q35, ICH9 AHCI + ide-hd).
 
 KERNEL is a BOOTX64.EFI (kernel with the stage0 initramfs). The test makes a fake USB stick (installer_qemu.py) and a 32 GiB disk image, then
 boots QEMU several times:
@@ -18,6 +18,7 @@ import installer_qemu as t
 from installer_qemu import check, fresh_disk, make_stick, nvme, qemu, sata, untouched
 
 args = sys.argv[1:]; keep = None
+if '--encrypt' in args: args.remove('--encrypt'); t.ENCRYPT = True   # an install with file encryption on
 if '--keep' in args:
     i = args.index('--keep'); keep = args[i + 1]; del args[i:i + 2]
 work = t.setup('sata', args[0], keep)
