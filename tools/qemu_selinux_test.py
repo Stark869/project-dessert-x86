@@ -64,7 +64,7 @@ def main():
             ck('KernelSU: the manager gets root', 'uid=0' in root and 'modules-ok' in root and 'mount-ok' in root, root)
             ck('KernelSU: another app is refused', other and 'uid=0' not in other, other)
             ck('a broken app with uid 0 is %s' % ('not held back (as today)' if a.off else 'refused the disk, accounts and root folder'),
-               a.off or bug.count('ermission denied') >= 5, bug)
+               a.off or all(re.search(re.escape(x) + ': Permission denied', bug) for x in ('/dev/block/nvme0n1', '/data/system/packages.xml', '/data/adb', '/data/system_ce/0')), bug)
             g.sh("echo '%s' > %s/p.html" % (HTML, d))
             g.sh('U=10; am start --user 10 -n com.android.htmlviewer/.HTMLViewerActivity -a android.intent.action.VIEW -t text/html -d file://%s/p.html 2>&1' % '/sdcard/Download'); time.sleep(20)
             c = g.sh('/system/bin/ps -A -o NAME | grep -E "webview_zygote|sandboxed_process|htmlviewer"'); g.screen('webview')
