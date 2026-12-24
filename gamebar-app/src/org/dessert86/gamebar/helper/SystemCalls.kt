@@ -13,6 +13,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.MotionEvent
+import java.io.File
 import java.util.concurrent.TimeUnit
 import org.dessert86.gamebar.core.FocusedTask
 import org.dessert86.gamebar.core.Request
@@ -130,10 +131,11 @@ class SystemCalls {
         if (isOn) settings("put", user, "accessibility_enabled", "1")
     }
 
+    // Only its output is read: a warning on the error stream must not end up in the list of services.
     // Android's own settings tool with fixed arguments, no shell: the settings provider refuses this process's borrowed system context.
     private fun settings(verb: String, user: Int, key: String, value: String? = null): String {
         val command = listOfNotNull("/system/bin/settings", verb, "--user", user.toString(), "secure", key, value)
-        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val process = ProcessBuilder(command).redirectError(File("/dev/null")).start()
         val text = process.inputStream.bufferedReader().readText()
         if (!process.waitFor(5, TimeUnit.SECONDS) || process.exitValue() != 0) error("settings $verb $key failed: $text")
         return text

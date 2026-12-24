@@ -30,7 +30,7 @@ class HelperProtocolTest {
     }
 
     @Test fun repliesSurviveTheTrip() {
-        listOf(Reply.Welcome(1), Reply.Focus(null), Reply.Focus(FocusedTask("com.example.game", 12, 0, 0, 40, 1920, 1280)))
+        listOf(Reply.Welcome(1), Reply.FocusFailed, Reply.Focus(null), Reply.Focus(FocusedTask("com.example.game", 12, 0, 0, 40, 1920, 1280)))
             .forEach { assertEquals(it, reply(it)) }
     }
 

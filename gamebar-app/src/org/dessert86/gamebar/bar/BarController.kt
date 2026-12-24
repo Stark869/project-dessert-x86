@@ -75,7 +75,7 @@ class BarController(
         service.registerReceiver(screenEvents, filter, Context.RECEIVER_NOT_EXPORTED)
     }
 
-    fun frontOf(window: GameWindow?): FrontApp? = window?.let { FrontApp(it.packageName, isListedAsGame(it.packageName)) }
+    fun frontOf(window: GameWindow?, hasProfile: Boolean): FrontApp? = window?.let { FrontApp(it.packageName, isListedAsGame(it.packageName), hasProfile) }
 
     private fun isListedAsGame(packageName: String): Boolean = gameCategory.getOrPut(packageName) {
         runCatching { service.packageManager.getApplicationInfo(packageName, 0).category == ApplicationInfo.CATEGORY_GAME }.getOrDefault(false)
@@ -83,7 +83,7 @@ class BarController(
 
     /** Without the helper: the focused app window as the accessibility service sees it, so the bar works on any system. */
     fun fallbackWindow(): GameWindow? {
-        if (port.state.value == HelperState.CONNECTED) return null
+        if (port.state.value == HelperState.CONNECTED && !port.isFocusUnknown) return null
         val focused = runCatching { service.windows }.getOrNull().orEmpty()
             .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused } ?: return null
         val packageName = focused.root?.packageName?.toString() ?: return null
@@ -99,6 +99,7 @@ class BarController(
 
     /** A new app in front waits a moment, so focus moving between windows does not make the bar flicker. */
     fun update(window: GameWindow?, front: FrontApp?, mapping: Mapping) {
+        if (isStopped) return
         val isNewApp = front?.packageName != this.front?.packageName
         this.window = window
         this.front = front
@@ -114,9 +115,11 @@ class BarController(
         }
     }
 
-    private fun isUsable() = power.isInteractive && !keyguard.isKeyguardLocked
+    /** False when the laptop is locked or its screen is off. */
+    fun isUsable() = power.isInteractive && !keyguard.isKeyguardLocked
 
     private fun render() {
+        if (isStopped) return
         val s = store.settings.value
         val win = window
         val app = front
@@ -187,7 +190,11 @@ class BarController(
         render()
     }
 
+    private var isStopped = false
+
+    /** For good: the service is going away, and its windows with it. */
     fun stop() {
+        isStopped = true
         main.removeCallbacks(delayedRender)
         runCatching { service.unregisterReceiver(screenEvents) }
         readings.shutdown()

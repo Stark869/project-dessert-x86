@@ -32,6 +32,9 @@ sealed interface Request {
 sealed interface Reply {
     data class Welcome(val version: Int) : Reply
     data class Focus(val task: FocusedTask?) : Reply
+
+    /** The helper could not find out: the app looks for itself. */
+    data object FocusFailed : Reply
 }
 
 /** Frames on the socket: u16 length, u8 type, fields. Reading returns null on anything that is not a whole, valid message. */
@@ -48,6 +51,7 @@ object HelperProtocol {
     private const val SERVICE = 6
     private const val WELCOME = 101
     private const val FOCUS = 102
+    private const val FOCUS_FAILED = 103
 
     fun write(out: OutputStream, message: Any) {
         val body = ByteArrayOutputStream()
@@ -78,6 +82,7 @@ object HelperProtocol {
                 listOf(task.taskId, task.displayId, task.left, task.top, task.right, task.bottom).forEach(::writeInt)
             }
         }
+        is Reply.FocusFailed -> FOCUS_FAILED
         else -> throw IllegalArgumentException("not a message: ${message.javaClass}")
     }
 
@@ -99,6 +104,7 @@ object HelperProtocol {
             FOCUS -> Reply.Focus(
                 if (readBoolean()) FocusedTask(readUTF(), readInt(), readInt(), readInt(), readInt(), readInt(), readInt()) else null,
             )
+            FOCUS_FAILED -> Reply.FocusFailed
             else -> null
         }
     }

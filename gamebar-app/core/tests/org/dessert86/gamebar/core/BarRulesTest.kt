@@ -65,4 +65,21 @@ class BarRulesTest {
     @Test fun foldedBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.NORMAL, isFolded = true, on, keys))
     @Test fun keysOnlyBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.GAME_KEYS, isFolded = false, on, keys))
     @Test fun noBarHasNoReadings() = assertEquals(emptyList<Int>(), readingsFor(BarContent.NONE, isFolded = false, on, keys))
+
+    // An app Android does not list as a game, with keys set up for it.
+    private val mapped = normal.copy(hasProfile = true)
+
+    @Test fun anAppWithKeysIsAGame() {
+        assertEquals(BarContent.GAME_ALL, content(mapped, on))
+        assertTrue(isMappingAllowed(mapped, on))
+    }
+
+    @Test fun normalSettingBeatsTheKeys() = assertFalse(isMappingAllowed(mapped, on.copy(kinds = mapOf(normal.packageName to AppKind.NORMAL))))
+
+    @Test fun settingUpKeysMakesTheAppAGameTheBarIsMeantFor() {
+        val before = on.copy(onlyChosen = true, kinds = mapOf(normal.packageName to AppKind.NORMAL))
+        assertTrue(isMappingAllowed(mapped, before.withGame(normal.packageName)))
+    }
+
+    @Test fun settingUpKeysChangesNothingThatAlreadyWorks() = assertEquals(on, on.withGame(normal.packageName))
 }

@@ -65,8 +65,11 @@ class BarOverlay(private val context: Context, private val actions: Actions) {
         view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val (x, y) = place(view.measuredWidth, view.measuredHeight)
         val next = (params ?: newParams()).apply {
-            this.x = x
-            this.y = y
+            // While it is dragged the place belongs to the pointer.
+            if (!isDragging) {
+                this.x = x
+                this.y = y
+            }
             flags = if (isTouchable) flags and NOT_TOUCHABLE.inv() else flags or NOT_TOUCHABLE
         }
         if (params == null) windows.addView(view, next) else if (!isDragging) windows.updateViewLayout(view, next)

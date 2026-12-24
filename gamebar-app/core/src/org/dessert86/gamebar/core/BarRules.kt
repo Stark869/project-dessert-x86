@@ -3,11 +3,11 @@ package org.dessert86.gamebar.core
 /** What the bar shows over the app in front. */
 enum class BarContent { NONE, NORMAL, GAME_ALL, GAME_KEYS }
 
-/** The app in front; [isListedAsGame] is Android's own category for it. */
-data class FrontApp(val packageName: String, val isListedAsGame: Boolean)
+/** The app in front; [isListedAsGame] is Android's own category for it, [hasProfile] says that keys were set up for it. */
+data class FrontApp(val packageName: String, val isListedAsGame: Boolean, val hasProfile: Boolean = false)
 
 private fun isGame(app: FrontApp, s: BarSettings): Boolean = when (s.kinds[app.packageName] ?: AppKind.AUTO) {
-    AppKind.AUTO -> app.isListedAsGame
+    AppKind.AUTO -> app.isListedAsGame || app.hasProfile
     AppKind.GAME -> true
     AppKind.NORMAL -> false
 }
@@ -24,6 +24,12 @@ fun contentFor(app: FrontApp?, s: BarSettings, isUsable: Boolean): BarContent = 
 
 /** Keys become touches only in games the bar is meant for. */
 fun isMappingAllowed(app: FrontApp?, s: BarSettings): Boolean = app != null && isIncluded(app, s) && isGame(app, s)
+
+/** Settings after keys were set up for [packageName]: whatever would keep them from working there is lifted. */
+fun BarSettings.withGame(packageName: String): BarSettings = copy(
+    chosen = if (onlyChosen) chosen + packageName else chosen,
+    kinds = if (kinds[packageName] == AppKind.NORMAL) kinds + (packageName to AppKind.GAME) else kinds,
+)
 
 /** Which of the [available] readings (positions, in their order) the bar shows. None while folded: only the handle is left. */
 fun readingsFor(content: BarContent, isFolded: Boolean, s: BarSettings, available: List<String>): List<Int> =

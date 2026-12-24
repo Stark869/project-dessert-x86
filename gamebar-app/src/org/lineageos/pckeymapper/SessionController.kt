@@ -17,6 +17,7 @@ import org.dessert86.gamebar.BarSettingsStore
 import org.dessert86.gamebar.bar.BarController
 import org.dessert86.gamebar.core.FrontApp
 import org.dessert86.gamebar.core.isMappingAllowed
+import org.dessert86.gamebar.core.withGame
 import org.dessert86.gamebar.helper.HelperClient
 import org.dessert86.gamebar.helper.HelperState
 import org.lineageos.pckeymapper.core.Hotkey
@@ -170,7 +171,7 @@ class SessionController(private val service: KeyMapperService) {
     private fun refresh() {
         windowStack.invalidate()
         val window = tracker.findFocused() ?: bar.fallbackWindow()
-        val front = bar.frontOf(window)
+        val front = bar.frontOf(window, hasProfile = window != null && store.findProfile(window.packageName) != null)
         lastWindow = window
         lastFront = front
         openPendingEditor(window)
@@ -193,6 +194,8 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun syncEditor(window: GameWindow?) {
         val open = editor ?: return
+        // The editor takes every key: never from the lock screen's password field.
+        if (!bar.isUsable()) return closeEditorWindow()
         if (window == null) return
         if (window.packageName != editorPackage) return closeEditor()
         open.updateWindow(window)
@@ -279,6 +282,7 @@ class SessionController(private val service: KeyMapperService) {
 
     private fun saveFromEditor(profile: Profile) {
         store.saveProfile(profile.copy(isEnabled = true))
+        barSettings.update { it.withGame(profile.packageName) }
         closeEditor()
     }
 
@@ -429,9 +433,9 @@ class SessionController(private val service: KeyMapperService) {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) return swallowedKeys.remove(code)
         if (code in swallowedKeys) return true
-        val action = HOTKEY_ACTIONS.firstOrNull { (select, _) ->
-            select(store.settings.value).isMatching(code, event.metaState)
-        }?.second ?: return false
+        val action = HOTKEY_ACTIONS.firstOrNull { (select, isWanted, _) ->
+            select(store.settings.value).isMatching(code, event.metaState) && isWanted(this)
+        }?.third ?: return false
         val window = tracker.findFocused() ?: return false
         swallowedKeys.add(code)
         action(this, window)
@@ -506,9 +510,10 @@ class SessionController(private val service: KeyMapperService) {
         fun findSize(window: GameWindow) =
             WindowSize(window.bounds.width().toFloat(), window.bounds.height().toFloat())
 
-        val HOTKEY_ACTIONS: List<Pair<(KeymapperSettings) -> Hotkey, (SessionController, GameWindow) -> Unit>> = listOf(
-            { s: KeymapperSettings -> s.editorHotkey } to { c: SessionController, w: GameWindow -> c.toggleEditor(w) },
-            { s: KeymapperSettings -> s.pauseHotkey } to { c: SessionController, _: GameWindow -> c.togglePause() },
+        /** Shortcut, when it is ours (in every other app it stays the app's own), and what it does. */
+        val HOTKEY_ACTIONS: List<Triple<(KeymapperSettings) -> Hotkey, (SessionController) -> Boolean, (SessionController, GameWindow) -> Unit>> = listOf(
+            Triple({ it.editorHotkey }, { it.editor != null || isMappingAllowed(it.lastFront, it.barSettings.settings.value) }, { c, w -> c.toggleEditor(w) }),
+            Triple({ it.pauseHotkey }, { it.game != null }, { c, _ -> c.togglePause() }),
         )
 
         val AIM_ROUTES: Map<Int, (KeyMapEngine, MotionEvent) -> Unit> = mapOf(

@@ -24,4 +24,14 @@ class FingerGuardTest {
         guard.onTouch(Request.Touch(TouchAction.UP, 0, listOf(a), 0))
         assertNull(guard.cancel())
     }
+
+    @Test fun fingersAreLiftedOneByOne() {
+        guard.onTouch(Request.Touch(TouchAction.DOWN, 0, listOf(a), 0))
+        guard.onTouch(Request.Touch(TouchAction.DOWN, 1, listOf(a, b), 0))
+        assertEquals(
+            listOf(Request.Touch(TouchAction.UP, 0, listOf(a, b), 0), Request.Touch(TouchAction.UP, 1, listOf(b), 0)),
+            guard.lift(),
+        )
+        assertEquals(emptyList<Request.Touch>(), guard.lift())
+    }
 }

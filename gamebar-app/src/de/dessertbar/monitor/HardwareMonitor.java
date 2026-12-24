@@ -38,6 +38,13 @@ final class HardwareMonitor {
     static String fmt(double v,int decimals,String unit){return String.format(Locale.GERMANY,"%."+decimals+"f%s",v,unit);}
     static Long thermal(String text){Long n=number(text);return n!=null&&n>=-10000&&n<=130000?n:null;}
     static boolean cpuZone(String s){if(s==null)return false;s=s.toLowerCase(Locale.ROOT);return s.equals("x86_pkg_temp")||s.equals("cpu-thermal")||s.equals("cpu_thermal")||s.equals("cpu")||s.startsWith("cpu_package");}
+    /** "cpu" for the processor's own temperature, "core" for the next best, null for anything else. Intel: coretemp, AMD: k10temp. */
+    static String cpuSensor(String chip,String label){
+        if(chip==null||label==null)return null;
+        if(chip.equals("coretemp"))return label.toLowerCase(Locale.ROOT).startsWith("package")?"cpu":label.startsWith("Core")?"core":null;
+        if(chip.equals("k10temp"))return label.equals("Tdie")?"cpu":label.equals("Tctl")?"core":null;
+        return null;
+    }
     static final class Sensors {Long cpu,fan,ssd,energy,energyMax;String energyPath,fanSource;}
     static Sensors localSensors(){
         Sensors s=new Sensors();Long coreMax=null;
@@ -55,10 +62,10 @@ final class HardwareMonitor {
                 if(!n.matches("temp[0-9]+_input"))continue;
                 String label=read(new File(d,n.replace("_input","_label"))); Long v=thermal(read(f));
                 if(v==null)continue;
-                if("coretemp".equals(name)){
-                    if(label!=null&&label.toLowerCase(Locale.ROOT).startsWith("package"))s.cpu=s.cpu==null?v:Math.max(s.cpu,v);
-                    else if(label!=null&&label.startsWith("Core"))coreMax=coreMax==null?v:Math.max(coreMax,v);
-                }else if("nvme".equals(name)&&(label==null||label.equalsIgnoreCase("Composite")))s.ssd=s.ssd==null?v:Math.max(s.ssd,v);
+                String kind=cpuSensor(name,label);
+                if("cpu".equals(kind))s.cpu=s.cpu==null?v:Math.max(s.cpu,v);
+                else if("core".equals(kind))coreMax=coreMax==null?v:Math.max(coreMax,v);
+                else if("nvme".equals(name)&&(label==null||label.equalsIgnoreCase("Composite")))s.ssd=s.ssd==null?v:Math.max(s.ssd,v);
             }
         }
         if(s.cpu==null){for(File d:files(new File("/sys/class/thermal"))){if(d.getName().startsWith("thermal_zone")&&cpuZone(read(new File(d,"type")))){Long v=thermal(read(new File(d,"temp")));if(v!=null)s.cpu=s.cpu==null?v:Math.max(s.cpu,v);}}}
@@ -92,7 +99,7 @@ final class HardwareMonitor {
         "  [ -d \"$d\" ] || continue; name=$(cat \"$d/name\" 2>/dev/null)\n" +
         "  for f in \"$d\"/temp*_input; do\n" +
         "    [ -r \"$f\" ] || continue; v=$(cat \"$f\" 2>/dev/null); label=$(cat \"${f%_input}_label\" 2>/dev/null)\n" +
-        "    case \"$name:$label\" in coretemp:Package*) printf 'cpu=%s\\n' \"$v\";; coretemp:Core*) printf 'core=%s\\n' \"$v\";; nvme:Composite|nvme:) printf 'ssd=%s\\n' \"$v\";; esac\n" +
+        "    case \"$name:$label\" in coretemp:Package*|k10temp:Tdie) printf 'cpu=%s\\n' \"$v\";; coretemp:Core*|k10temp:Tctl) printf 'core=%s\\n' \"$v\";; nvme:Composite|nvme:) printf 'ssd=%s\\n' \"$v\";; esac\n" +
         "  done\n" +
         "  for f in \"$d\"/fan*_input; do [ -r \"$f\" ] && printf 'fan=%s\\n' \"$(cat \"$f\" 2>/dev/null)\"; done\n" +
         "done\n" +

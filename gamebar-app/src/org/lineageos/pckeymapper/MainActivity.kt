@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.dessert86.gamebar.BarSettingsStore
+import org.dessert86.gamebar.core.withGame
 import org.dessert86.gamebar.helper.HelperClient
 import org.dessert86.gamebar.helper.HelperState
 import org.lineageos.pckeymapper.core.Profile
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
         var isServiceOn by remember { mutableStateOf(ServiceEnabler.isEnabled(this)) }
         var isExplaining by remember { mutableStateOf(false) }
+        var editAfterExplaining by remember { mutableStateOf<Profile?>(null) }
         // The helper, Android's own page or a crash can switch the service at any moment: follow the setting itself.
         DisposableEffect(Unit) {
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -101,7 +103,10 @@ class MainActivity : ComponentActivity() {
                 store = store,
                 labels = BindingLabels(this),
                 findGames = ::findLaunchableGames,
-                onEdit = ::openEditorOver,
+                onEdit = { profile ->
+                    val isExplained = prefs.getBoolean(KEY_EXPLAINED, false)
+                    if (isExplained) openEditorOver(profile) else { editAfterExplaining = profile; isExplaining = true }
+                },
                 onExport = { packageName ->
                     exportPackage = packageName
                     exporter.launch("$packageName.keymap.json")
@@ -116,8 +121,10 @@ class MainActivity : ComponentActivity() {
                     isExplaining = false
                     prefs.edit().putBoolean(KEY_EXPLAINED, true).apply()
                     isServiceOn = setMaster(true)
+                    editAfterExplaining?.let(::openEditorOver)
+                    editAfterExplaining = null
                 },
-                onDismiss = { isExplaining = false },
+                onDismiss = { isExplaining = false; editAfterExplaining = null },
             )
         }
     }
@@ -148,7 +155,8 @@ class MainActivity : ComponentActivity() {
     ).filter { it.activityInfo.packageName != packageName }.distinctBy { it.activityInfo.packageName }
 
     private fun installedApps(): List<InstalledApp> = launcherEntries().map {
-        InstalledApp(it.activityInfo.packageName, it.loadLabel(packageManager).toString(), it.activityInfo.applicationInfo.category == ApplicationInfo.CATEGORY_GAME)
+        InstalledApp(it.activityInfo.packageName, it.loadLabel(packageManager).toString(), 
+            it.activityInfo.applicationInfo.category == ApplicationInfo.CATEGORY_GAME || it.activityInfo.packageName in store.profiles.value)
     }.sortedBy { it.label.lowercase() }
 
     private fun findLaunchableGames(): List<GameChoice> {
@@ -162,8 +170,9 @@ class MainActivity : ComponentActivity() {
     /** Brings the game to the front; the editor opens over it as soon as it has the focus. */
     private fun openEditorOver(profile: Profile) {
         if (port.state.value != HelperState.CONNECTED) return showToast(R.string.bar_needs_helper)
-        ServiceEnabler.enable(this, port)
+        setMaster(true)
         store.saveProfile(profile)
+        barStore.update { it.withGame(profile.packageName) }
         val running = KeyMapperService.instance
         if (running != null) running.requestEditor(profile.packageName) else KeyMapperService.requestEditorOnStart(profile.packageName)
         val launch = packageManager.getLaunchIntentForPackage(profile.packageName)
@@ -180,6 +189,7 @@ class MainActivity : ComponentActivity() {
     private fun readImport(uri: Uri) {
         val text = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
         val profile = text?.let(store::importProfile)
+        if (profile != null) barStore.update { it.withGame(profile.packageName) }
         showToast(if (profile != null) R.string.toast_imported else R.string.toast_import_failed)
     }
 

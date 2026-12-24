@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.LinkedBlockingQueue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.dessert86.gamebar.core.FingerGuard
 import org.dessert86.gamebar.core.FocusedTask
 import org.dessert86.gamebar.core.HelperProtocol
 import org.dessert86.gamebar.core.Reply
@@ -32,7 +33,14 @@ class HelperClient private constructor() : PrivilegedPort {
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val mutableState = MutableStateFlow(HelperState.MISSING)
 
+    private val fingers = FingerGuard() // what reached the helper; guarded by itself
+
     val state: StateFlow<HelperState> get() = mutableState
+
+    /** The helper is there but cannot tell which window has the focus. */
+    @Volatile
+    var isFocusUnknown = false
+        private set
 
     @Volatile
     override var focused: GameWindow? = null
@@ -66,8 +74,13 @@ class HelperClient private constructor() : PrivilegedPort {
     override fun refreshFocus(onResult: () -> Unit) {
         if (state.value != HelperState.CONNECTED) return onResult()
         waiting += onResult
-        if (waiting.size == 1) send(Request.QueryFocus)
+        if (waiting.size > 1) return
+        send(Request.QueryFocus)
+        main.postDelayed(answerMissing, ANSWER_MS)
     }
+
+    /** No answer: those who wait go on with what is known, and the next question is asked again. */
+    private val answerMissing = Runnable(::finishWaiting)
 
     private fun connectForever() {
         while (true) {
@@ -82,12 +95,16 @@ class HelperClient private constructor() : PrivilegedPort {
         if (socket.peerCredentials.uid != Process.SHELL_UID) return Log.w(TAG, "not the helper: uid ${socket.peerCredentials.uid}").let {}
         HelperProtocol.write(socket.outputStream, Request.Hello(HelperProtocol.VERSION))
         val input = socket.inputStream.buffered()
+        socket.soTimeout = ANSWER_MS.toInt()
         val welcome = HelperProtocol.readReply(input) as? Reply.Welcome ?: return
+        socket.soTimeout = 0
         if (welcome.version != HelperProtocol.VERSION) {
             mutableState.value = HelperState.OLD_VERSION
             return notifyListeners()
         }
         outbox.clear()
+        // Fingers an earlier helper was killed with: the new one lifts them.
+        synchronized(fingers) { fingers.lift() }.forEach { HelperProtocol.write(socket.outputStream, it) }
         val writer = Thread({ writeAll(socket) }, "helper-writer").apply { isDaemon = true; start() }
         mutableState.value = HelperState.CONNECTED
         notifyListeners()
@@ -96,6 +113,7 @@ class HelperClient private constructor() : PrivilegedPort {
         } finally {
             mutableState.value = HelperState.MISSING
             focused = null
+            isFocusUnknown = false
             writer.interrupt()
             main.post(::finishWaiting)
             notifyListeners()
@@ -104,19 +122,28 @@ class HelperClient private constructor() : PrivilegedPort {
 
     private fun writeAll(socket: LocalSocket) {
         try {
-            while (true) HelperProtocol.write(socket.outputStream, outbox.take())
+            while (true) {
+                val request = outbox.take()
+                HelperProtocol.write(socket.outputStream, request)
+                if (request is Request.Touch) synchronized(fingers) { fingers.onTouch(request) }
+            }
         } catch (e: Exception) {
             runCatching { socket.shutdownInput() }
         }
     }
 
     private fun onReply(reply: Reply) {
-        if (reply !is Reply.Focus) return
-        focused = reply.task?.let(::windowOf)
+        when (reply) {
+            is Reply.Focus -> focused = reply.task?.let(::windowOf)
+            is Reply.FocusFailed -> focused = null
+            is Reply.Welcome -> return
+        }
+        isFocusUnknown = reply is Reply.FocusFailed
         main.post(::finishWaiting)
     }
 
     private fun finishWaiting() {
+        main.removeCallbacks(answerMissing)
         val ready = waiting.toList()
         waiting.clear()
         ready.forEach { it() }
@@ -132,6 +159,7 @@ class HelperClient private constructor() : PrivilegedPort {
     companion object {
         private const val TAG = "GameBar"
         private const val RETRY_MS = 2000L
+        private const val ANSWER_MS = 3000L
 
         @Volatile
         private var instance: HelperClient? = null
