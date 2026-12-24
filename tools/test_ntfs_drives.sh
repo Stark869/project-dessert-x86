@@ -41,7 +41,7 @@ if [ -n "$V" ]; then
 else echo "skip - no vold given: the real patch is not applied here"; fi
 
 check "the driver is in kmod, listed for the kernel, and has the read-only type" "grep -q ' kmod/dessert-ntfs.ko\$' '$ROOT/usb/kmod/kmod.kernel' && tr '\0' '\n' < '$ROOT/usb/kmod/dessert-ntfs.ko' | grep -qx 'alias=fs-ntfs'"
-check "the driver is built with our two patches" "grep -q 'git apply -p1 --verbose /k/no-repair.patch /k/one-owner.patch' '$ROOT/tools/build_ntfs.sh' && grep -aq 'volume is dirty: not opened for writing' '$ROOT/usb/kmod/dessert-ntfs.ko'"
+check "the driver is built with our three patches" "grep -q 'git apply -p1 --verbose /k/no-repair.patch /k/one-owner.patch /k/marked-until-ejected.patch' '$ROOT/tools/build_ntfs.sh' && grep -aq 'volume is dirty: not opened for writing' '$ROOT/usb/kmod/dessert-ntfs.ko'"
 check "hook: called, and its line is in on early-init" "grep -q '^dessert_ntfs \${NEWROOT:-/new}/system/bin/vold\$' '$H' && sed -n '/^on early-init/,/^\$/p' '$H' | grep -qx '\$DESSERT_NTFS_RC'"
 check "build_kmods.sh rebuilds it for a new kernel" "grep -q build_ntfs.sh '$ROOT/tools/build_kmods.sh'"
 opt() { sed -n '/^#@option NTFS_DRIVES$/,/^#NTFS/p' "$C"; }
