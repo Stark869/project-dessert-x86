@@ -692,6 +692,14 @@ $DESSERT_GFXDIAG_START"
   fi
 }
 
+# Thunderbolt docks at the login screen (DOCK_BEFORE_LOGIN=1, default off, lowers security until the first login): dock_login.sh.
+dessert_configure_dock_login() {
+  DESSERT_DOCK_START=
+  [ "${DOCK_BEFORE_LOGIN:-0}" = 1 ] || return 0
+  DESSERT_DOCK_START='    start dessert_dock_login'
+  log "hook: DOCK_BEFORE_LOGIN=1: Thunderbolt devices allowed before the first login (less secure)"
+}
+
 # App Cast (phone app streaming) attestation capture, default off. APPCAST_DEBUG=1 in dessert.cfg starts
 # dessert_appcast_log (its own filterspec, so DESSERT_LOGCAT_FILTER's keystore2:F does not suppress it) and
 # raises the multidevice/attestation tags to VERBOSE, so the certificate-chain failure lands in
@@ -1276,6 +1284,7 @@ dessert_charge_limit "${CHARGE_LIMIT:-}"
 
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
+dessert_configure_dock_login
 dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
@@ -2365,6 +2374,7 @@ $DESSERT_CAMDEBUG_START
     start dessert_wmsize
 $DESSERT_DEBUG_DIAGNOSTIC_START
 $DESSERT_GFXDIAG_START
+$DESSERT_DOCK_START
     start dessert_ksu
 
 # update_engine runs normally to satisfy GMS binder without crashing
@@ -2498,6 +2508,14 @@ service dessert_displaydiag /system/bin/sh -c "sleep 70; ( mount -t debugfs debu
 service dessert_gfxdiag /system/bin/sh /postinstall/dessert/gfxdiag.sh /postinstall/dessert/logs/boot-$N/gfx-freq.txt
     user root
     group root graphics
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Thunderbolt docks at the login screen (started only with DOCK_BEFORE_LOGIN=1): usb/dock_login.sh, log logs/boot-$N/dock-login.txt.
+service dessert_dock_login /system/bin/sh /postinstall/dessert/dock_login.sh /postinstall/dessert/logs/boot-$N/dock-login.txt
+    user root
+    group root system log
     seclabel u:r:shell:s0
     oneshot
     disabled
@@ -3756,6 +3774,22 @@ dessert_suspend_watchdog() {
 }
 # --- end suspend watchdog ---
 log "hook: suspend watchdog: $(dessert_suspend_watchdog /sys/module/pm/parameters/dpm_watchdog_enabled "${SUSPEND_WATCHDOG:-1}")"
+
+# --- deep sleep (tested by tools/test_deep_sleep.sh) ---
+# DEEP_SLEEP=1 in dessert.cfg (default 0): sleep in ACPI S3 ("deep": only the memory stays powered) where the firmware has it, instead of the
+# kernel's own choice, usually s2idle. It can save battery on a laptop that never reaches the deepest idle state in s2idle, but many recent
+# firmwares no longer test S3 and may not wake. 0 leaves the kernel's choice. $1 = the mode file, $2 = DEEP_SLEEP. Prints the result.
+dessert_deep_sleep() {
+  _ds=$(cat "$1" 2>/dev/null)
+  [ -n "$_ds" ] || { echo "no sleep modes"; return 0; }
+  [ "$2" = 1 ] || { echo "$_ds"; return 0; }
+  case " $_ds " in
+    *" deep "*|*" [deep] "*) echo deep > "$1" 2>/dev/null; echo "$(cat "$1" 2>/dev/null) (DEEP_SLEEP=1)";;
+    *) echo "$_ds (DEEP_SLEEP=1, but deep sleep is not supported by this laptop)";;
+  esac
+}
+# --- end deep sleep ---
+log "hook: sleep mode: $(dessert_deep_sleep /sys/power/mem_sleep "${DEEP_SLEEP:-0}")"
 # --- ctrl-alt-del (tested by tools/test_firmware_lockdown.sh) ---
 # SAFETY: our kernel has a VT (fbcon, speakup), and the VT keyboard handler turns Ctrl+Alt+Del into kernel_restart() at once: no
 # Android shutdown, no sync, so /data, the logs on the FAT stick and DESSERTSYS can be left half-written. Googlebook kernels have no
