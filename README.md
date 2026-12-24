@@ -134,7 +134,8 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
    **`Restart-to-Dessert86.bat`** restarts straight into Project Dessert once.
 
 > [!WARNING]
-> - **BitLocker:** have your recovery key ready before shrinking C: or changing startup settings.
+> - **BitLocker:** have your recovery key ready before shrinking C: or changing startup settings. Turning Secure Boot off can make
+>   Windows ask for it. You don't need to: the `Security Violation` screen at the first start is expected ([steps](docs/secure-boot.md)).
 > - **RAID/RST → AHCI:** if the firmware's disk mode is RAID or Intel RST, switching it to AHCI can stop Windows from starting.
 >   Look up "switch to AHCI without reinstalling Windows" first (Dell: *SATA/NVMe Operation*).
 > - **Full clean install** (choice 2 in the installer) erases the **whole** internal disk. It only goes ahead after you type the
