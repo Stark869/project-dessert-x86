@@ -23,6 +23,12 @@
 # From lineage-next at f3b84678 (2026-12-23):
 #   0014  [0092] I2C touchpad or touch screen that does not answer the power-on after a resume is reset like at boot, with retries,
 #         instead of staying dead until a restart (their issue 524, SYNA3602 on an Infinix INBOOK X3 Slim). Others are not touched.
+# From lineage-next at 24be57d3 (2026-12-24):
+#   0015  [0081] ES8336: the speakers come back when a stream starts again within 5 s (they stayed silent after a pause or track change).
+#   0016  [on-surface 0008] Marvell Wi-Fi (Surface Pro 3 and others): a card that does not enter host sleep no longer blocks the laptop's
+#         sleep when nothing has to wake it, and its half-made sleep setting is cancelled (Wi-Fi had no traffic after the wake).
+#   0017  [on-surface 0007] CSR8510 clone dongles plugged in while running: the forced suspend they need is retried until it is allowed.
+#         The commands they never answer are hidden from Android in isa_emu_patch/bt_fixes.py.
 # Not taken: their 0071 (static card name freed with its device): 6.18 keeps topology_shortname in the card itself, no such bug here.
 # Left out on purpose: 0057 (a power press that comes with a wake notification is dropped). One AMD desktop needs it, and on a laptop
 # whose firmware sends both for a real press the power button would stop working.

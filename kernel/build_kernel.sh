@@ -96,6 +96,8 @@ P=/host/kernel/max98390 sh /host/kernel/max98390/apply.sh
 P=/host/kernel/ov02c10 sh /host/kernel/ov02c10/apply.sh
 # Sleep, button, touchpad and AMD fixes from CapivaOS. After upstream_fixes.py (both change intel-hid).
 P=/host/kernel/capiva sh /host/kernel/capiva/apply.sh
+# DisplayPort MST and Thunderbolt dock fixes from the stable kernel.
+P=/host/kernel/stable sh /host/kernel/stable/apply.sh
 
 # 2. the config
 cp /cfg/base.config /build/out/.config
