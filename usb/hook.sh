@@ -1576,6 +1576,37 @@ dessert_virtual_lid_config() {
   log "hook: virtual lid switch (open) queued: $_vl_why"
 }
 
+# --- cpu limits (tested by tools/test_cpu_limits.sh) ---
+# CPU_MAX_, CPU_TURBO_ and CPU_EPP_ with BATTERY or AC (dessert.cfg), for optimize.sh dessert_cpu_limits. Anything unknown counts as auto. With
+# all six on auto there is no property and no service.
+dessert_cpu_limits_set() { # MAX TURBO EPP -> the checked set
+  case "$1" in 30|40|50|60|70|80|90) _lm=$1 ;; *) _lm=auto ;; esac
+  case "$2" in off) _lt=off ;; *) _lt=auto ;; esac
+  case "$3" in performance|balance_performance|balance_power|power) _le=$3 ;; *) _le=auto ;; esac
+  echo "$_lm $_lt $_le"
+}
+dessert_cpu_limits_config() {
+  DESSERT_CPU_LIMITS_RC=
+  DESSERT_CPU_BATTERY=$(dessert_cpu_limits_set "${CPU_MAX_BATTERY:-}" "${CPU_TURBO_BATTERY:-}" "${CPU_EPP_BATTERY:-}")
+  DESSERT_CPU_AC=$(dessert_cpu_limits_set "${CPU_MAX_AC:-}" "${CPU_TURBO_AC:-}" "${CPU_EPP_AC:-}")
+  [ "$DESSERT_CPU_BATTERY/$DESSERT_CPU_AC" = "auto auto auto/auto auto auto" ] && return 0
+  DESSERT_CPU_LIMITS_RC="# The user's CPU limits (optimize.sh cpu-limits), after powertool's boot-time default; waits for the charger to be plugged in or out
+service dessert_cpu_limits /system/bin/sh /postinstall/dessert/optimize.sh cpu-limits watch
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+
+on property:vendor.powertool.init=1
+    start dessert_cpu_limits"
+  log "hook: CPU limits: battery '$DESSERT_CPU_BATTERY', plugged in '$DESSERT_CPU_AC' (max turbo EPP)"
+}
+dessert_cpu_limits_props() { # build.prop lines
+  [ -n "${DESSERT_CPU_LIMITS_RC:-}" ] || return 0
+  echo "ro.dessert.cpu_limits_battery=$DESSERT_CPU_BATTERY"
+  echo "ro.dessert.cpu_limits_ac=$DESSERT_CPU_AC"
+}
+# --- end cpu limits ---
 # --- pctool (tools/pctool/dessert_pctool.c; tested by tools/test_pctool.sh) ---
 # Fn keys: laptop keys the kernel does not know (brightness, microphone mute, display switch...) get their names from systemd's keyboard
 # database, as on Linux desktops. In stage0, so Android already finds them when it opens the keyboard. The 7320 Detachable is left as it
@@ -2088,6 +2119,7 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
   dessert_virtual_lid_config
   dessert_fn_keys
   dessert_pctool_config
+  dessert_cpu_limits_config
   dessert_sysupdate_rc
   dessert_thermal_hal_select
   dessert_gps_select
@@ -2430,6 +2462,8 @@ on property:vendor.powertool.init=1
 
 on property:vendor.powerhal.socslider=*
     start dessert_powermode
+
+$DESSERT_CPU_LIMITS_RC
 
 service dessert_optimize /system/bin/sh /postinstall/dessert/optimize.sh
     user root
@@ -2923,6 +2957,7 @@ esac
   # Read by optimize.sh (dessert_appcast): HIDE_APPCAST=0 keeps App Cast UI entries; DISABLE_PHONEHUB=1 disables com.google.ambient.streaming.
   [ "${HIDE_APPCAST:-1}" = 0 ] && echo "ro.dessert.hide_appcast=0"
   [ "${DISABLE_PHONEHUB:-0}" = 1 ] && echo "ro.dessert.disable_phonehub=1"
+  dessert_cpu_limits_props
   case "${POWER_MODE:-auto}" in auto|off|quiet|cool|balanced|performance) echo "ro.dessert.power_mode=${POWER_MODE:-auto}" ;; *) echo "ro.dessert.power_mode=auto" ;; esac
   if [ "$GPU_SW" = 1 ]; then
     echo "ro.surface_flinger.supports_background_blur=0"
