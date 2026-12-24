@@ -292,6 +292,13 @@ def anchors(root):
             note('FAIL', 'anchor: vendor/%s is new (%s): add it to hook.sh %s (replaced whole, so listing it is enough)' % (rel, h, var))
         else:
             note('FAIL', 'anchor: vendor/%s is new (%s): its amdgpu and Arrow Lake patches (tools/patch_*_amdgpu.py, patch_minigbm_arl.py) must be redone and %s updated' % (rel, h, var))
+    # NTFS_DRIVES (hook.sh dessert_ntfs) patches vold only when it is the exact file the patches were made for; otherwise the option does nothing
+    f, pf = os.path.join(base(root, 'system'), 'bin/vold'), os.path.join(USB, 'patched', 'vold-ntfs-ro.patch')
+    want = re.search(r'^orig ([0-9a-f]{64})$', open(pf).read(), re.M).group(1)
+    if os.path.isfile(f) and sha(f) == want:
+        note('OK', 'anchor: system/bin/vold is the one patched/vold-ntfs-*.patch were made for (%s)' % want[:12])
+    else:
+        note('WARN', 'anchor: system/bin/vold is new: NTFS_DRIVES does nothing until tools/patch_vold_ntfs.py SITES has its addresses and the patches are made again')
     # sepolicy domains dessert.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
     note('INFO', 'anchor: not checkable here: SELinux types used by dessert.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
          'first-stage init expectations. Boot once and read stage0-dmesg.txt')

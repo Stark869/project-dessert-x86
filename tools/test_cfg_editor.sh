@@ -208,7 +208,7 @@ fi
 fixture; rm "$G/dessert.cfg.default"; cp "$ROOT/usb/dessert.cfg" "$G/dessert.cfg.default"; cp "$ROOT/usb/dessert.cfg" "$G/dessert.cfg"
 SU cfg-read --dessert "$G" > "$T/real" 2>&1
 : > "$T/chg"; W > "$T/w" 2>&1
-check "usb/dessert.cfg: 45 tagged options, no skipped blocks" "[ \"\$(grep -c '^#@option ' '$T/real')\" = 45 ] && ! grep -q '^skipped' '$T/real'"
+check "usb/dessert.cfg: 46 tagged options, no skipped blocks" "[ \"\$(grep -c '^#@option ' '$T/real')\" = 46 ] && ! grep -q '^skipped' '$T/real'"
 check "usb/dessert.cfg: APPCAST_DEBUG is a tagged option" "grep -q '^#@option APPCAST_DEBUG$' '$T/real'"
 _all=1
 for _k in $(sed -n 's/^#@option //p' "$T/real"); do

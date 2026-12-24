@@ -20,6 +20,7 @@ if [ "${1:-}" != --check ]; then
   sh "$ROOT/tools/build_v4l2loopback.sh" > /dev/null || die "v4l2loopback.ko did not build"
   sh "$ROOT/tools/build_lid_guard.sh" > /dev/null || die "dessert-lid-guard.ko did not build"
   sh "$ROOT/tools/build_torch.sh" > /dev/null || die "dessert-torch.ko did not build"
+  sh "$ROOT/tools/build_ntfs.sh" > /dev/null || die "dessert-ntfs.ko did not build"
   docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$ROOT/kernel":/k -v "$ROOT/usb":/u dessert-kbuild sh /k/dessert_wwan/build.sh \
     > "$T/wwan.log" 2>&1 && grep -q WWAN_BUILD_DONE "$T/wwan.log" || { cat "$T/wwan.log" >&2; die "the wwan modules did not build"; }
   docker run --rm -v "$ROOT/usb":/u dessert-kbuild chown -R "$(id -u):$(id -g)" /u/kmod/wwan

@@ -700,6 +700,33 @@ dessert_configure_dock_login() {
   log "hook: DOCK_BEFORE_LOGIN=1: Thunderbolt devices allowed before the first login (less secure)"
 }
 
+# External NTFS drives (NTFS_DRIVES=ro, read-only, or rw, also writing; default off). Google's vold mounts only vfat and exfat:
+# patched/vold-ntfs-ro.patch or -rw.patch (tools/patch_vold_ntfs.py) is applied to a copy in memory and bound over /system/bin/vold, only when
+# the original is the exact file it was made for and the result has the expected sha256. The driver is kmod/dessert-ntfs.ko; a drive that was
+# not safely removed opens read-only with rw too. Android cannot start without vold, so on any doubt Google's own stays.
+dessert_ntfs() { # VOLD
+  DESSERT_NTFS_RC=
+  case "${NTFS_DRIVES:-0}" in ro) _nw="read-only";; rw) _nw="for reading and writing";; *) return 0;; esac
+  _np=$G/patched/vold-ntfs-$NTFS_DRIVES.patch; _nt=${DESSERT_NTFS_TMP:-/tmp}/dessert_vold
+  [ -f "$_np" ] && [ -f "$G/kmod/dessert-ntfs.ko" ] || { log "hook: NTFS_DRIVES=$NTFS_DRIVES but the patch or the driver is missing: NTFS drives not supported"; return 1; }
+  if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$(sed -n 's/^orig //p' "$_np")" ]; then
+    log "hook: NTFS_DRIVES: vold NOT patched (unexpected original, new Google build?): NTFS drives not supported"; return 1
+  fi
+  cp "$1" "$_nt" && chmod 755 "$_nt" && sed -n 's/^at //p' "$_np" | while read -r _no _nb; do
+    printf "$_nb" | dd of="$_nt" bs=1 seek="$_no" conv=notrunc 2>/dev/null || break
+  done
+  if [ "$(sha256sum "$_nt" 2>/dev/null | cut -d' ' -f1)" != "$(sed -n 's/^new //p' "$_np")" ]; then
+    rm -f "$_nt"; log "hook: NTFS_DRIVES: patching vold FAILED, Google's kept: NTFS drives not supported"; return 1
+  fi
+  if ! ${DESSERT_INSMOD:-insmod} "$G/kmod/dessert-ntfs.ko"; then
+    rm -f "$_nt"; log "hook: NTFS_DRIVES: dessert-ntfs.ko load FAILED: NTFS drives not supported"; return 1
+  fi
+  ${DESSERT_MOUNT:-mount} --bind "$_nt" "$1" || { log "hook: NTFS_DRIVES: vold bind FAILED: NTFS drives not supported"; return 1; }
+  # init starts vold in its own SELinux domain only when the file has vold's label, and the copy has none
+  DESSERT_NTFS_RC='    restorecon /system/bin/vold'
+  log "hook: NTFS_DRIVES=$NTFS_DRIVES: external NTFS drives open $_nw (vold patched, driver loaded)"
+}
+
 # App Cast (phone app streaming) attestation capture, default off. APPCAST_DEBUG=1 in dessert.cfg starts
 # dessert_appcast_log (its own filterspec, so DESSERT_LOGCAT_FILTER's keystore2:F does not suppress it) and
 # raises the multidevice/attestation tags to VERBOSE, so the certificate-chain failure lands in
@@ -1285,6 +1312,7 @@ dessert_charge_limit "${CHARGE_LIMIT:-}"
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
 dessert_configure_dock_login
+dessert_ntfs ${NEWROOT:-/new}/system/bin/vold
 dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
@@ -2312,6 +2340,7 @@ on early-init
     restorecon_recursive /dev/input
     restorecon_recursive /dev/dri
     restorecon_recursive /dev/snd
+$DESSERT_NTFS_RC
     setprop sys.dessert_dri_fixed 1
 $DESSERT_ROTATION_OVERRIDE_PROP
 on property:sys.dessert_dri_fixed=1

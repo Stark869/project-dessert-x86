@@ -48,7 +48,7 @@ def search(img, off, words):
 
 class Guest:
     """One start of the disk, with commands run as root inside Android."""
-    def __init__(self, disk, n, limit):
+    def __init__(self, disk, n, limit, extra=()):
         self.n, self.port, self.k, self.up = n, 5640 + q.NAME.endswith('plain'), 0, False
         subprocess.run(['docker', 'rm', '-f', q.NAME], capture_output=True)
         self.t0 = time.time()
@@ -58,7 +58,7 @@ class Guest:
                '-drive', 'file=/q/%s,if=none,id=nv,format=raw' % os.path.basename(disk), '-device', 'nvme,drive=nv,serial=QEMU-NVME-0001',
                '-device', 'qemu-xhci', '-device', 'usb-kbd', '-device', 'usb-tablet', '-nic', 'none', '-kernel', '/q/BOOTX64.EFI',
                '-append', 'console=ttyS0,115200 loglevel=7', '-serial', 'file:/q/serial%d.log' % n, '-serial', 'tcp:0.0.0.0:5555,server,nowait',
-               '-monitor', 'unix:/q/mon.sock,server,nowait', '-no-reboot'], stdout=subprocess.DEVNULL)
+               '-monitor', 'unix:/q/mon.sock,server,nowait', '-no-reboot', *extra], stdout=subprocess.DEVNULL)
         self.s, buf = None, b''
         while time.time() - self.t0 < limit and self.running():
             try:
@@ -177,7 +177,7 @@ def main():
     return 1 if q.FAIL else 0
 
 
-def build(usb, plain):
+def build(usb, plain, cfg=''):
     """A looper image of TREE with the emulator's display driver and the test shell (as qemu_boot_test.py makes it)."""
     tree = os.path.join(q.W, 'usb')
     shutil.rmtree(tree, ignore_errors=True)
@@ -204,7 +204,7 @@ def build(usb, plain):
     os.chmod(p, 0o755)
     out = os.path.join(q.W, 'img')
     shutil.rmtree(out, ignore_errors=True)
-    env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET='DEBUG_LOGS=1 SKIP_SETUP=1', DESSERT_ENCRYPT_DATA='0' if plain else '1')
+    env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET=('DEBUG_LOGS=1 SKIP_SETUP=1 ' + cfg).strip(), DESSERT_ENCRYPT_DATA='0' if plain else '1')
     q.run(['sh', os.path.join(q.ROOT, 'tools', 'make_dessert86_image.sh'), '--type', 'looper', '--data-size', '16', out], env=env,
           stdout=open(os.path.join(q.W, 'image.log'), 'w'), stderr=subprocess.STDOUT)
     return sorted(os.path.join(out, f) for f in os.listdir(out) if f.endswith('.img'))[-1]
