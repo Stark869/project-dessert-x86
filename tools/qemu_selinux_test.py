@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""qemu_selinux_test.py: SELinux blocking (usb/selinux_enforce.sh) with the whole system in QEMU.
+
+    tools/qemu_selinux_test.py --usb TREE [--off] [--encrypt] [--image IMG]
+
+TREE is a complete dessert/ folder with a kernel that has the dessert_selinux_enforce switch (as for qemu_encryption_test.py, which this uses).
+Two starts of one disk, SELINUX_ENFORCE=1 (or, with --off, the option left alone), /data encrypted or not. The same checks run in every mode, so
+"on" can be compared with "off": build/qemu-selinux-<mode>/services.txt lists services and packages. Refusals go to denials.txt.
+Not here: Wi-Fi, camera, sound, a real GPU, sleep. tools/selinux_audit.py checks laptops' logs for those.
+Prints QEMU_SELINUX_TEST_PASS. Needs docker, /dev/kvm and about 6 GB of free memory.
+"""
+import argparse, base64, os, re, shutil, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qemu_boot_test as q, qemu_encryption_test as t
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = 'u:r:untrusted_app:s0:c1,c257,c512,c768'
+HTML = '<html><body style="background:#0a0">webview</body></html>'
+
+
+def push(g, data, dst):
+    b = base64.b64encode(data).decode()
+    g.sh(': > /data/local/tmp/b64')
+    for i in range(0, len(b), 3000):
+        g.sh('echo %s >> /data/local/tmp/b64' % b[i:i + 3000])
+    g.sh('base64 -d /data/local/tmp/b64 > %s; chmod 755 %s' % (dst, dst))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--usb', required=True); ap.add_argument('--off', action='store_true'); ap.add_argument('--encrypt', action='store_true')
+    ap.add_argument('--image'); ap.add_argument('--timeout', type=int, default=600)
+    a = ap.parse_args()
+    mode = ('off' if a.off else 'on') + ('-enc' if a.encrypt else '')
+    q.W = os.path.join(q.ROOT, 'build', 'qemu-selinux-' + mode); q.NAME = 'dessert-qemu-selinux'
+    os.makedirs(q.W, exist_ok=True)
+    os.environ['DESSERT_TEST_CFG'] = '' if a.off else 'SELINUX_ENFORCE=1'
+    img, disk = a.image or t.build(a.usb, not a.encrypt), os.path.join(q.W, 'run.img')
+    q.run(['cp', '--sparse=always', img, disk]); shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
+    subprocess.run(['docker', 'run', '--rm', '-v', HERE + '/selinux_test:/s:ro', '-v', q.W + ':/o', 'dessert-kbuild', 'sh', '-c',
+                    'gcc -static -nostdlib -Os -fno-stack-protector -fno-builtin -fno-tree-loop-distribute-patterns -o /o/as /s/as.c && chown %d /o/as' % os.getuid()], check=True)
+    want = 'Permissive' if a.off else 'Enforcing'
+    d, cat = '/data/media/10/Download', 'cat /data/media/10/Download/%s.txt 2>&1' % t.NAME_
+    den = open(os.path.join(q.W, 'denials.txt'), 'w')
+    for n in (1, 2):
+        g, s = t.Guest(disk, n, a.timeout), 'start %d: ' % n
+        ck = lambda name, ok, detail='': q.check(s + name, bool(ok), str(detail)[:600])
+        ck('Android starts', g.up)
+        if not g.up:
+            break
+        c = g.sh('/system/bin/getenforce; cat /sys/module/kernel/parameters/dessert_selinux_enforce; dmesg | grep -a "hook: selinux" | tail -2')
+        ck('SELinux is %s' % want, c.startswith(want) and (a.off or 'blocking ON' in c), c)
+        c = g.sh('getprop ro.crypto.state'); ck('files are %sencrypted' % ('' if a.encrypt else 'not '), (c == 'encrypted') == a.encrypt, c)
+        if n == 1:
+            ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"; ls -d ' + d, 'RUNNING_UNLOCKED', 180) and g.wait('ls -d %s/. 2>/dev/null' % d, d, 120))
+            ck('a file can be written and read', t.SECRET in g.sh('echo %s > %s/%s.txt; %s' % (t.SECRET, d, t.NAME_, cat)))
+            push(g, open(os.path.join(q.W, 'as'), 'rb').read(), '/data/local/tmp/as.bin')
+            push(g, open(os.path.join(HERE, 'selinux_test', 'rootchk.sh'), 'rb').read(), '/data/local/tmp/rootchk.sh')
+            c = g.sh('cp /data/local/tmp/as.bin /data/local/tmp/as; chmod 755 /data/local/tmp/as; /data/local/tmp/as 10235 %s /system/bin/toybox head -3 /system/etc/hosts 2>&1' % APP)
+            ck('an app can read /system/etc/hosts', 'localhost' in c, c)
+            c = g.sh('sh /data/local/tmp/rootchk.sh 2>&1', 90); print(c, flush=True)
+            r = re.split(r'^== ', c, flags=re.M)
+            root = next((x for x in r if x.startswith('root for the manager')), ''); other = next((x for x in r if x.startswith('root for another')), '')
+            bug = next((x for x in r if x.startswith('sandboxed app that got')), '')
+            ck('KernelSU: the manager gets root', 'uid=0' in root and 'modules-ok' in root and 'mount-ok' in root, root)
+            ck('KernelSU: another app is refused', other and 'uid=0' not in other, other)
+            ck('a broken app with uid 0 is %s' % ('not held back (as today)' if a.off else 'refused the disk, accounts and root folder'),
+               a.off or bug.count('ermission denied') >= 5, bug)
+            g.sh("echo '%s' > %s/p.html" % (HTML, d))
+            g.sh('U=10; am start --user 10 -n com.android.htmlviewer/.HTMLViewerActivity -a android.intent.action.VIEW -t text/html -d file://%s/p.html 2>&1' % '/sdcard/Download'); time.sleep(20)
+            c = g.sh('/system/bin/ps -A -o NAME | grep -E "webview_zygote|sandboxed_process|htmlviewer"'); g.screen('webview')
+            ck('WebView starts its page process', 'webview_zygote' in c and 'sandboxed' in c, c)
+            c = g.sh('am start --user 10 -n org.dessert86.updater/.MainActivity 2>&1 | tail -1; sleep 15; /system/bin/ps -AZ | grep "dessert86.updater"; ls /data/user/10/org.dessert86.updater/files', 60); g.screen('toolbox')
+            ck('Dessert Toolbox talks to the updater', 'response.txt' in c and (a.off or 'u:r:dessert_app:' in c), c)
+            c = g.sh('K=/postinstall/dessert/apps/dessert86-keytest.apk; cp $K /data/local/tmp/k.apk; P=$(pm list packages | grep -i keytest | sed "s/package://"); pm uninstall $P; pm install /data/local/tmp/k.apk; pm list packages | grep -ic keytest', 90)
+            ck('an app can be removed and installed', c.count('Success') == 2 and c.endswith('1'), c)
+            for app in ('com.android.settings', 'com.android.chrome', 'com.android.vending'):
+                g.sh('monkey --pct-syskeys 0 -p %s -c android.intent.category.LAUNCHER 1 2>&1 | tail -1' % app); time.sleep(8)
+                c = g.sh('pidof %s' % app); ck('%s opens' % app, c, g.sh('dumpsys window | grep mCurrentFocus'))
+            c = g.sh('locksettings set-password --user 10 %s 2>&1' % t.PW); ck('a password can be set', 'set to' in c, c)
+        else:
+            time.sleep(20); before = g.sh(cat)
+            if a.encrypt:
+                ck('files are locked before the password', before and t.SECRET not in before, before)
+            c = g.sh('locksettings verify --user 10 --old not-the-password 2>&1'); ck('a wrong password is refused', 'success' not in c.lower().replace('unsuccess', ''), c)
+            c = g.sh('locksettings verify --user 10 --old %s 2>&1; %s' % (t.PW, cat)); ck('the right password opens the files', t.SECRET in c, c)
+        c = g.sh('sleep 10; logcat -d -b crash | grep -aE "^.*(>>> .* <<<|Process: )" | sed "s/.*>>> //;s/ <<<.*//;s/.*Process: //;s/,.*//" | sort | uniq -c', 60)
+        bad = [x for x in c.split('\n') if x.strip() and 'com.google.android.bluetooth' not in x]   # no Bluetooth chip here: it crashes in every mode
+        ck('nothing crashed (Bluetooth aside)', not bad, bad)
+        c = g.sh('dmesg | grep -ac "starting service .zygote."; getprop | grep -E "init.svc\\..*restarting"'); ck('Android\'s core started once, nothing restarts', c == '1', c)
+        den.write('== start %d\n%s\n' % (n, g.sh('logcat -d -b all | grep -a "avc:.*permissive=0" | sed -E "s/.*denied +(\\{[^}]*\\}).*scontext=u:r:([a-z0-9_]*):.*tcontext=u:[a-z_]*:([a-z0-9_]*):.*tclass=([a-z0-9_]*).*/\\2 \\3 \\4 \\1/" | sort | uniq -c | sort -rn'))); den.flush()
+        if n == 1:
+            open(os.path.join(q.W, 'services.txt'), 'w').write(g.sh('service list | sed "s/^[0-9]*.//;s/:.*//" | sort; getprop | grep "init.svc\\." | grep -v pid | sort; pm list packages | sort') + '\n')
+        g.screen('end%d' % n); ck('shuts down by itself', g.off())
+    print('QEMU_SELINUX_TEST_%s (%s)' % ('FAIL' if q.FAIL else 'PASS', mode))
+    return 1 if q.FAIL else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

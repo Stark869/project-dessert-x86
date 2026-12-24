@@ -15,6 +15,7 @@ Project Dessert x86 loads Google's policy but has always run it in permissive mo
 With the option off none of this runs, and nothing is changed.
 
 ## When it turns itself off
+- When Dessert runs live from the stick: installed laptops only.
 - For the first start after an update (`update/state` exists), so that a refusal cannot make a good update roll back.
 - After a start with blocking on that did not reach the end, or in which Android's core process crashed twice: `dessert/selinux.state` says
   `failed`, and it stays off until the rules, the kernel or Google's policy change, or the option is turned off for one start. Switching the laptop off
@@ -22,10 +23,14 @@ With the option off none of this runs, and nothing is changed.
 - On a kernel without the switch (before the one that brings this option), or when any step fails. `dmesg`/`stage0-dmesg.txt`: `hook: selinux:`.
 
 ## Known limits
-- The rules come from logs (QEMU and four laptops), and about 65 of them allow what Google's build-time check (neverallow) forbids. They are wider than
+- The rules come from logs (QEMU and 17 reports from seven laptops), and about 65 of them allow what Google's build-time check (neverallow) forbids. They are wider than
   they should be; still narrower than today, where everything is allowed.
 - `kernel` stays permissive: stage0's log writers keep running in it.
 - An app that was granted root through KernelSU is not held back: that is what root is for.
 - Not tried: any laptop; Wi-Fi, Bluetooth, camera, sound, sensors, fingerprint, sleep; KernelSU modules; Apps Lab.
 
-Tests: `tools/test_selinux_enforce.sh` (the logic); the QEMU runs are described in HANDOFF.md, 2026-12-22.
+Tests:
+- `tools/test_selinux_enforce.sh`: the logic (when it turns on and off).
+- `tools/qemu_selinux_test.py --usb TREE [--off] [--encrypt]`: the whole system in QEMU, with the same checks on and off: start, KernelSU, a broken app, WebView, Toolbox,
+  installing an app, password, restart. It writes the refusals and the list of services, so the two modes can be compared.
+- `tools/selinux_audit.py POLICY STOCK DIR...`: checks the refusals in laptops' reports against the rules, for the hardware QEMU does not have.

@@ -204,7 +204,7 @@ def build(usb, plain):
     os.chmod(p, 0o755)
     out = os.path.join(q.W, 'img')
     shutil.rmtree(out, ignore_errors=True)
-    env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET='DEBUG_LOGS=1 SKIP_SETUP=1', DESSERT_ENCRYPT_DATA='0' if plain else '1')
+    env = dict(os.environ, DESSERT_USB_SOURCE=tree, DESSERT_CFG_SET='DEBUG_LOGS=1 SKIP_SETUP=1 ' + os.environ.get('DESSERT_TEST_CFG', ''), DESSERT_ENCRYPT_DATA='0' if plain else '1')
     q.run(['sh', os.path.join(q.ROOT, 'tools', 'make_dessert86_image.sh'), '--type', 'looper', '--data-size', '16', out], env=env,
           stdout=open(os.path.join(q.W, 'image.log'), 'w'), stderr=subprocess.STDOUT)
     return sorted(os.path.join(out, f) for f in os.listdir(out) if f.endswith('.img'))[-1]

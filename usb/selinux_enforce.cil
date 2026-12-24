@@ -8,6 +8,8 @@
 (roletype r dessert)
 (typeattributeset domain (dessert))
 (typeattributeset mlstrustedsubject (dessert))
+; netd handles the sockets of everything that uses the network, our own services too
+(typeattributeset netdomain (dessert))
 (typepermissive dessert)
 (allow init dessert (process (transition siginh rlimitinh noatsecure sigchld sigkill sigstop signal signull getpgid setsched getattr)))
 (allow init dessert (process2 (nosuid_transition nnp_transition)))
@@ -46,6 +48,8 @@
 (allow domain rootfs (file (getattr open read map)))
 ;; hosted WebView's parent process: the overlay APKs, as for the apps.
 (allow webview_zygote tmpfs (file (getattr open read map)))
+; the same for the process starter apps bring themselves (Chrome): it reads our overlay apks
+(allow app_zygote tmpfs (file (getattr open read map)))
 ;; system.img's loop device was set up by stage0 (domain kernel): opening Google's own libraries uses its descriptor (HP Elite x2: graphics in every app).
 (allow domain kernel (fd (use)))
 (allow serviceability statsd_atoms_list_file (dir (getattr search open read)))
@@ -197,7 +201,7 @@
 (allow network_stack tmpfs (file (getattr)))
 (allow odrefresh vfat (file (execute getattr map open read)))
 (allow odsign vfat (file (execute getattr map open read)))
-(allow ota_recovery_updater vfat (file (execute getattr map open read)))
+(allow ota_recovery_updater vfat (file (execute execute_no_trans getattr map open read)))
 (allow pcc_component default_android_service (service_manager (find)))
 (allow pcc_component sysfs (file (getattr map open read)))
 (allow pcc_component tmpfs (file (getattr open)))
