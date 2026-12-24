@@ -83,7 +83,7 @@ public class CfgOptionsTest {
         check("check refuses 2 for a switch", CfgOptions.check(c, "2") != null);
 
         CfgOptions.Parsed r = CfgOptions.parse(read(a[1]));
-        check("usb/dessert.cfg: 46 options, none skipped", r.options.size() == 46 && r.skipped.isEmpty());
+        check("usb/dessert.cfg: 53 options, none skipped", r.options.size() == 53 && r.skipped.isEmpty());
         int flags = 0;
         for (CfgOptions.Option o : r.options) if (CfgOptions.isFlag(o)) flags++;
         check("usb/dessert.cfg: 6 options in the System flags tab, the others under Boot options", flags == 6 && !CfgOptions.isFlag(find(r, "DENSITY")));

@@ -103,6 +103,7 @@ rm -rf "$T/cpufreq"; mkdir -p "$T/cpufreq"; dessert_cpu_power balanced
 grep -q '^dessert-cpu: balanced: 0 cpufreq policies' "$KMSG" && ok "no cpufreq at all: nothing written, logged" || bad "no cpufreq: '$(cat "$KMSG")'"
 
 # ---------------------------------------------------------------- power mode (platform profile)
+block "$U/optimize.sh" "cpu limits" "end cpu limits"   # (dessert_power_mode calls it)
 block "$U/optimize.sh" "power mode" "end power mode"
 PROPS=$T/props; : > "$PROPS"
 getprop() { sed -n "s/^$1=//p" "$PROPS" | tail -n 1; }

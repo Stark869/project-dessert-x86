@@ -1,6 +1,6 @@
 # SELinux blocking (`SELINUX_ENFORCE=1`)
 
-Beta, **off by default**, tried only in QEMU. SELinux is Android's second line of defence: it says what each program may touch, even as root.
+Beta, **off by default**, tried in QEMU and on one laptop (Latitude 7320). SELinux is Android's second line of defence: it says what each program may touch, even as root.
 Project Dessert x86 loads Google's policy but has always run it in permissive mode: refusals are logged, nothing is blocked. This option blocks.
 
 ## What it does when it is on

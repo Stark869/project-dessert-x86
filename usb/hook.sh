@@ -700,6 +700,33 @@ dessert_configure_dock_login() {
   log "hook: DOCK_BEFORE_LOGIN=1: Thunderbolt devices allowed before the first login (less secure)"
 }
 
+# External NTFS drives (NTFS_DRIVES=ro, read-only, or rw, also writing; default off). Google's vold mounts only vfat and exfat:
+# patched/vold-ntfs-ro.patch or -rw.patch (tools/patch_vold_ntfs.py) is applied to a copy in memory and bound over /system/bin/vold, only when
+# the original is the exact file it was made for and the result has the expected sha256. The driver is kmod/dessert-ntfs.ko; a drive that was
+# not safely removed opens read-only with rw too. Android cannot start without vold, so on any doubt Google's own stays.
+dessert_ntfs() { # VOLD
+  DESSERT_NTFS_RC=
+  case "${NTFS_DRIVES:-0}" in ro) _nw="read-only";; rw) _nw="for reading and writing";; *) return 0;; esac
+  _np=$G/patched/vold-ntfs-$NTFS_DRIVES.patch; _nt=${DESSERT_NTFS_TMP:-/tmp}/dessert_vold
+  [ -f "$_np" ] && [ -f "$G/kmod/dessert-ntfs.ko" ] || { log "hook: NTFS_DRIVES=$NTFS_DRIVES but the patch or the driver is missing: NTFS drives not supported"; return 1; }
+  if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$(sed -n 's/^orig //p' "$_np")" ]; then
+    log "hook: NTFS_DRIVES: vold NOT patched (unexpected original, new Google build?): NTFS drives not supported"; return 1
+  fi
+  cp "$1" "$_nt" && chmod 755 "$_nt" && sed -n 's/^at //p' "$_np" | while read -r _no _nb; do
+    printf "$_nb" | dd of="$_nt" bs=1 seek="$_no" conv=notrunc 2>/dev/null || break
+  done
+  if [ "$(sha256sum "$_nt" 2>/dev/null | cut -d' ' -f1)" != "$(sed -n 's/^new //p' "$_np")" ]; then
+    rm -f "$_nt"; log "hook: NTFS_DRIVES: patching vold FAILED, Google's kept: NTFS drives not supported"; return 1
+  fi
+  if ! ${DESSERT_INSMOD:-insmod} "$G/kmod/dessert-ntfs.ko"; then
+    rm -f "$_nt"; log "hook: NTFS_DRIVES: dessert-ntfs.ko load FAILED: NTFS drives not supported"; return 1
+  fi
+  ${DESSERT_MOUNT:-mount} --bind "$_nt" "$1" || { log "hook: NTFS_DRIVES: vold bind FAILED: NTFS drives not supported"; return 1; }
+  # init starts vold in its own SELinux domain only when the file has vold's label, and the copy has none
+  DESSERT_NTFS_RC='    restorecon /system/bin/vold'
+  log "hook: NTFS_DRIVES=$NTFS_DRIVES: external NTFS drives open $_nw (vold patched, driver loaded)"
+}
+
 # App Cast (phone app streaming) attestation capture, default off. APPCAST_DEBUG=1 in dessert.cfg starts
 # dessert_appcast_log (its own filterspec, so DESSERT_LOGCAT_FILTER's keystore2:F does not suppress it) and
 # raises the multidevice/attestation tags to VERBOSE, so the certificate-chain failure lands in
@@ -1285,6 +1312,7 @@ dessert_charge_limit "${CHARGE_LIMIT:-}"
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
 dessert_configure_dock_login
+dessert_ntfs ${NEWROOT:-/new}/system/bin/vold
 dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
@@ -1548,6 +1576,37 @@ dessert_virtual_lid_config() {
   log "hook: virtual lid switch (open) queued: $_vl_why"
 }
 
+# --- cpu limits (tested by tools/test_cpu_limits.sh) ---
+# CPU_MAX_, CPU_TURBO_ and CPU_EPP_ with BATTERY or AC (dessert.cfg), for optimize.sh dessert_cpu_limits. Anything unknown counts as auto. With
+# all six on auto there is no property and no service.
+dessert_cpu_limits_set() { # MAX TURBO EPP -> the checked set
+  case "$1" in 30|40|50|60|70|80|90) _lm=$1 ;; *) _lm=auto ;; esac
+  case "$2" in off) _lt=off ;; *) _lt=auto ;; esac
+  case "$3" in performance|balance_performance|balance_power|power) _le=$3 ;; *) _le=auto ;; esac
+  echo "$_lm $_lt $_le"
+}
+dessert_cpu_limits_config() {
+  DESSERT_CPU_LIMITS_RC=
+  DESSERT_CPU_BATTERY=$(dessert_cpu_limits_set "${CPU_MAX_BATTERY:-}" "${CPU_TURBO_BATTERY:-}" "${CPU_EPP_BATTERY:-}")
+  DESSERT_CPU_AC=$(dessert_cpu_limits_set "${CPU_MAX_AC:-}" "${CPU_TURBO_AC:-}" "${CPU_EPP_AC:-}")
+  [ "$DESSERT_CPU_BATTERY/$DESSERT_CPU_AC" = "auto auto auto/auto auto auto" ] && return 0
+  DESSERT_CPU_LIMITS_RC="# The user's CPU limits (optimize.sh cpu-limits), after powertool's boot-time default; waits for the charger to be plugged in or out
+service dessert_cpu_limits /system/bin/sh /postinstall/dessert/optimize.sh cpu-limits watch
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+
+on property:vendor.powertool.init=1
+    start dessert_cpu_limits"
+  log "hook: CPU limits: battery '$DESSERT_CPU_BATTERY', plugged in '$DESSERT_CPU_AC' (max turbo EPP)"
+}
+dessert_cpu_limits_props() { # build.prop lines
+  [ -n "${DESSERT_CPU_LIMITS_RC:-}" ] || return 0
+  echo "ro.dessert.cpu_limits_battery=$DESSERT_CPU_BATTERY"
+  echo "ro.dessert.cpu_limits_ac=$DESSERT_CPU_AC"
+}
+# --- end cpu limits ---
 # --- pctool (tools/pctool/dessert_pctool.c; tested by tools/test_pctool.sh) ---
 # Fn keys: laptop keys the kernel does not know (brightness, microphone mute, display switch...) get their names from systemd's keyboard
 # database, as on Linux desktops. In stage0, so Android already finds them when it opens the keyboard. The 7320 Detachable is left as it
@@ -2060,6 +2119,7 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
   dessert_virtual_lid_config
   dessert_fn_keys
   dessert_pctool_config
+  dessert_cpu_limits_config
   dessert_sysupdate_rc
   dessert_thermal_hal_select
   dessert_gps_select
@@ -2312,6 +2372,7 @@ on early-init
     restorecon_recursive /dev/input
     restorecon_recursive /dev/dri
     restorecon_recursive /dev/snd
+$DESSERT_NTFS_RC
     setprop sys.dessert_dri_fixed 1
 $DESSERT_ROTATION_OVERRIDE_PROP
 on property:sys.dessert_dri_fixed=1
@@ -2401,6 +2462,8 @@ on property:vendor.powertool.init=1
 
 on property:vendor.powerhal.socslider=*
     start dessert_powermode
+
+$DESSERT_CPU_LIMITS_RC
 
 service dessert_optimize /system/bin/sh /postinstall/dessert/optimize.sh
     user root
@@ -2894,6 +2957,7 @@ esac
   # Read by optimize.sh (dessert_appcast): HIDE_APPCAST=0 keeps App Cast UI entries; DISABLE_PHONEHUB=1 disables com.google.ambient.streaming.
   [ "${HIDE_APPCAST:-1}" = 0 ] && echo "ro.dessert.hide_appcast=0"
   [ "${DISABLE_PHONEHUB:-0}" = 1 ] && echo "ro.dessert.disable_phonehub=1"
+  dessert_cpu_limits_props
   case "${POWER_MODE:-auto}" in auto|off|quiet|cool|balanced|performance) echo "ro.dessert.power_mode=${POWER_MODE:-auto}" ;; *) echo "ro.dessert.power_mode=auto" ;; esac
   if [ "$GPU_SW" = 1 ]; then
     echo "ro.surface_flinger.supports_background_blur=0"
