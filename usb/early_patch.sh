@@ -52,7 +52,10 @@ dessert_sysupdate_stage0() {
 # sysupdate.sh shows its progress screen (installer/bin/dessert-splash) when an update has work to do. A stage0 failure shell still
 # appears on tty1.
 dessert_quiet_console() {
-  [ "$$" = 1 ] && [ "${LEGACY_BOOT_SCREEN:-1}" = 0 ] || return 0
+  [ "$$" = 1 ] || return 0
+  # From the file, not the variable: dessert.cfg sources this script in its middle, and the Toolbox writes its settings at the end
+  # (so the switch never worked for a start until 2026-12-25, issue 168). Same reading as sysupdate.sh.
+  [ "$(sed -n 's/^LEGACY_BOOT_SCREEN=//p' "$G/dessert.cfg" 2>/dev/null | tail -n 1)" = 0 ] || return 0
   echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
   printf '\033[?25l\033[2J\033[H' > /dev/tty1 2>/dev/null
   log "boot screen: legacy text screen off (LEGACY_BOOT_SCREEN=0)"
