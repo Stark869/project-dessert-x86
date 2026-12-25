@@ -4,16 +4,26 @@
 # kernel tree in the dessert-ksrc volume (/build/out must be the kernel the stick runs: same Module.symvers), so the kernel itself and
 # usb/modules are unchanged. Output: DEST/virtio-gpu.ko, DEST/virtio_dma_buf.ko (default build/qemu-gpu).
 #   sh kernel/qemu-gpu/build.sh [DEST]
+# DESSERT_QEMU_MONITOR=1 makes the screen a DisplayPort monitor (Android then treats it as external, without copy protection); =hdcp also gives
+# it the content protection properties, which nothing ever answers, as kernel/stable/0020 does for a dock (tools/qemu_login_monitor_test.py).
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEST=${1:-$ROOT/build/qemu-gpu}
 mkdir -p "$DEST"
-docker run --rm -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$DEST":/dest dessert-kbuild sh -ec '
+docker run --rm -e MON="${DESSERT_QEMU_MONITOR:-}" -v ${DESSERT_KERNEL_VOLUME:-dessert-ksrc}:/build -v "$DEST":/dest dessert-kbuild sh -ec '
   C=$(ls -d /build/inputs/clang-r* | tail -n 1)
   export PATH=$C/bin:$PATH LD_LIBRARY_PATH=$C/lib:${LD_LIBRARY_PATH:-}
   W=/build/extmod-qemu-gpu; rm -rf $W; mkdir -p $W/gpu $W/dmabuf
   cp /build/src/drivers/gpu/drm/virtio/*.c /build/src/drivers/gpu/drm/virtio/*.h $W/gpu/
   cp /build/src/drivers/virtio/virtio_dma_buf.c $W/dmabuf/
+  if [ -n "$MON" ]; then
+    sed -i "s/DRM_MODE_CONNECTOR_VIRTUAL/DRM_MODE_CONNECTOR_DisplayPort/" $W/gpu/virtgpu_display.c
+    grep -q DRM_MODE_CONNECTOR_DisplayPort $W/gpu/virtgpu_display.c
+  fi
+  if [ "$MON" = hdcp ]; then
+    sed -i "s/^\tdrm_connector_helper_add(connector.*/&\n\tdrm_connector_attach_content_protection_property(connector, true);/; 1i #include <drm/display/drm_hdcp_helper.h>" $W/gpu/virtgpu_display.c
+    grep -q "^.drm_connector_attach_content_protection" $W/gpu/virtgpu_display.c
+  fi
   printf "virtio-gpu-y := virtgpu_drv.o virtgpu_kms.o virtgpu_gem.o virtgpu_vram.o virtgpu_display.o virtgpu_vq.o virtgpu_fence.o virtgpu_object.o virtgpu_debugfs.o virtgpu_plane.o virtgpu_ioctl.o virtgpu_prime.o virtgpu_trace_points.o virtgpu_submit.o\nobj-m += virtio-gpu.o\nccflags-y += -DCONFIG_DRM_VIRTIO_GPU_KMS=1 -I\$(src)\n" > $W/gpu/Kbuild
   printf "obj-m += virtio_dma_buf.o\n" > $W/dmabuf/Kbuild
   M="make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$(ls $C/bin/clang-[0-9]* | head -n 1)"
