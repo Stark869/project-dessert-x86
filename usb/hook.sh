@@ -3709,6 +3709,23 @@ dessert_audio_card() {
   done
   grep '\[' $_as/cards 2>/dev/null | grep -v -i -E 'hdmi|nvidia|HDA ATI|radeon' | head -n 1
 }
+# After a re-probe: wait up to 3 s for the card of PCI device $1, complete (its codec and a playback PCM), and print its line. The probe
+# goes on in the background after "bind" returns; until then only the microphone card of an AMD laptop is there, and taking "the first
+# card" left the IdeaPad 5 Pro 14ACN6 without sound (report d5e1f2bf: chosen 6 ms too early). SND_SYS= is only for the test.
+dessert_audio_wait() {
+  _as=${ASOUND:-/proc/asound}; _w=0
+  while [ "$_w" -lt 30 ]; do
+    for _d in ${SND_SYS:-/sys/class/sound}/card[0-9]*; do
+      _dv=$(readlink -f "$_d/device" 2>/dev/null); [ "${_dv##*/}" = "$1" ] || continue
+      _n=${_d##*/card}
+      grep -q '^Codec:' $_as/card$_n/codec#* 2>/dev/null || continue
+      grep -q "^0*$_n-[0-9]*:.* : playback [1-9]" $_as/pcm 2>/dev/null || continue
+      grep "^ *$_n \[" $_as/cards && return 0
+    done
+    sleep 0.1; _w=$((_w + 1))
+  done
+  return 1
+}
 # --- end audio card selection ---
 # --- speaker profile (tested by tools/test_audio_config.sh) ---
 # SPEAKER_PROFILE in dessert.cfg: speaker EQ + 3-band compressor that Google's audio HAL (dras) runs from <card dir>/dsp.ini
@@ -3753,13 +3770,7 @@ if [ -f $G/audio/dessert-hda-pch/audio_config.xml ]; then
     BDEV=$(readlink -f /sys/class/sound/card$BCNO/device 2>/dev/null); BDEV=${BDEV##*/}
     if [ -n "$BCNO" ] && [ -d $D/$MDEV ] && [ -d $D/$BDEV ] \
        && echo "$BDEV" > $D/unbind && echo "$MDEV" > $D/unbind && echo "$MDEV" > $D/bind; then
-      CARD=
-      _try=0
-      while [ -z "$CARD" ] && [ "$_try" -lt 20 ]; do
-        CARD=$(dessert_audio_card)
-        [ -n "$CARD" ] || sleep 0.1
-        _try=$((_try + 1))
-      done
+      CARD=$(dessert_audio_wait "$MDEV") || { CARD=$(dessert_audio_card); log "hook: audio card $MDEV did not come back within 3 s; using '$CARD'"; }
       CID=$(echo "$CARD" | sed -n 's/^ *[0-9]* \[\([^] ]*\) *\].*/\1/p'); CNAME=$(echo "$CARD" | sed -n 's/.* - //p')
       if [ -n "$CID" ]; then
         # Stage0 has no hotplug mdev daemon, so rebuild /dev/snd from the post-reprobe sysfs devices.
