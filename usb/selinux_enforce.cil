@@ -98,6 +98,8 @@
 (allow init dev_type (blk_file (relabelto)))
 (allow init dev_type (dir (relabelto)))
 (allow init tmpfs (dir (relabelfrom)))
+; hook.sh dessert_login_on_monitor: the patched copy of SystemUI is in the start-up memory disk (rootfs) and gets Google's label
+(allow init system_file (file (relabelto)))
 (allow ueventd dev_type (chr_file (relabelto)))
 (allow aconfigd vfat (file (execute getattr map open read)))
 (allow aconfigd_mainline vfat (file (execute getattr map open read)))

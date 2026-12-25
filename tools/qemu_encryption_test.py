@@ -48,13 +48,13 @@ def search(img, off, words):
 
 class Guest:
     """One start of the disk, with commands run as root inside Android."""
-    def __init__(self, disk, n, limit, extra=()):
+    def __init__(self, disk, n, limit, extra=(), gpu=''):
         self.n, self.port, self.k, self.up = n, 5640 + q.NAME.endswith('plain'), 0, False
         subprocess.run(['docker', 'rm', '-f', q.NAME], capture_output=True)
         self.t0 = time.time()
         q.run(['docker', 'run', '-d', '--name', q.NAME, '--device', '/dev/kvm', '-v', '%s:/q' % q.W, '-p', '127.0.0.1:%d:5555' % self.port,
                'dessert-qemu', 'qemu-system-x86_64',
-               '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '4608', '-smp', '4', '-vga', 'none', '-device', 'virtio-gpu-pci', '-display', 'none',
+               '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '4608', '-smp', '4', '-vga', 'none', '-device', 'virtio-gpu-pci,id=gpu' + gpu, '-display', 'none',
                '-drive', 'file=/q/%s,if=none,id=nv,format=raw' % os.path.basename(disk), '-device', 'nvme,drive=nv,serial=QEMU-NVME-0001',
                '-device', 'qemu-xhci', '-device', 'usb-kbd', '-device', 'usb-tablet', '-nic', 'none', '-kernel', '/q/BOOTX64.EFI',
                '-append', 'console=ttyS0,115200 loglevel=7', '-serial', 'file:/q/serial%d.log' % n, '-serial', 'tcp:0.0.0.0:5555,server,nowait',

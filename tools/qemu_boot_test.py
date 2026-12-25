@@ -58,11 +58,11 @@ def guest_file(img, off, path):
     return r.stdout.replace(b'\0', b'').decode('utf-8', 'replace')
 
 
-def screendump(png):
+def screendump(png, head=0):
     """QEMU monitor screendump (PPM) -> PNG; returns the share of non-black pixels."""
     ppm = os.path.join(W, 'screen.ppm')
     mon = ('use IO::Socket::UNIX; my $s = IO::Socket::UNIX->new(Peer => "/q/mon.sock") or die; sleep 1; '
-           'print $s "screendump /q/screen.ppm\\n"; sleep 2;')
+           'print $s "screendump /q/screen.ppm%s\\n"; sleep 2;' % (' gpu %d' % head if head else ''))
     subprocess.run(['docker', 'exec', NAME, 'perl', '-e', mon], capture_output=True)
     if not os.path.exists(ppm):
         return 0.0

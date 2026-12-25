@@ -728,8 +728,8 @@ dessert_ntfs() { # VOLD
 }
 
 # The PIN page on a monitor (LOGIN_ON_MONITOR, default on; 0 = Google's behaviour). SystemUI protects the lock screen's window while the PIN,
-# password or pattern page shows, and Android draws protected windows black on a monitor without copy protection (HDCP): with the lid closed,
-# or on a PC, nobody can log in (Latitude 7400 on a dock, 2026-12-25). patched/sysui-login.patch (tools/patch_sysui_login.py) is applied to a
+# password or pattern page shows, and Android draws protected windows black on a monitor without copy protection (HDCP): with the lid
+# closed nobody can log in (Latitude 7400 on a dock, 2026-12-25). A PC's only monitor counts as built in: not affected. patched/sysui-login.patch (tools/patch_sysui_login.py) is applied to a
 # copy in memory and bound over the app, only when the original is the exact file it was made for and the result has the expected sha256.
 # The cost: a screenshot or recording can then show that page. Other protected windows stay protected.
 dessert_login_on_monitor() { # APK
