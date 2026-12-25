@@ -161,8 +161,8 @@ if [ -z "$BUILD_TYPE" ]; then
   fi
 fi
 
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k120   # r26 = usb/modules of kernel #120 (6.18.70-dessert-whl)
-MODS=dessert86-modules-6.18.70-dessert-whl-r26.tar.xz;            MODS_SHA=e26748f444168926b4e5f5dfdb2436d9138ee08ee62d9c01f8cb872475d191ec
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k122   # r27 = usb/modules of kernel #122 (6.18.70-dessert-whl)
+MODS=dessert86-modules-6.18.70-dessert-whl-r27.tar.xz;            MODS_SHA=5180cdc33fb51dc77bd7305a29dcae5c0b50462a28675b20a1810771df07a671
 # Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
 # the earlier upstream file (sha256 unchanged).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
@@ -193,6 +193,10 @@ SWR=gbos86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e34535
 # binds it instead of SwiftShader, so the GPU draws (GPU_VULKAN=swiftshader goes back). patched/vulkan.radv.NOTICE.txt: source and licence.
 REL_RADV=https://github.com/Stark869/project-dessert-x86/releases/download/radv-r1
 RADV=dessert86-radv-r1.tar.xz;                             RADV_SHA=12cc47d4dfa539e02383e51dc2715753b6bf1c7caf3b8a5fffa5eab6cb302393
+# hasvk (Mesa's Vulkan driver for 4th/5th gen Intel graphics, Haswell and Broadwell; VK=intel_hasvk tools/radv-android/build.sh): hook.sh binds it
+# instead of SwiftShader there, so the GPU draws (GPU_VULKAN=swiftshader goes back). patched/vulkan.hasvk.NOTICE.txt: source, credits, licence.
+REL_HASVK=https://github.com/Stark869/project-dessert-x86/releases/download/hasvk-r1
+HASVK=dessert86-hasvk-r1.tar.xz;                           HASVK_SHA=a67add474958d08ba22ca88c5f2ef2a9156205d4e5974453f291a87216049983
 # The Google build comes from lapis/BUILD (one place to change when moving to a new build: see porting.md)
 . lapis/BUILD; GOOGLE=$URL
 PARTS="system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a"
@@ -212,6 +216,7 @@ have_mods() {
 }
 have_swr() { [ -f usb/patched/vulkan.swiftshader.so ]; }
 have_radv() { [ -f usb/patched/vulkan.radv.so ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' usb/patched/vulkan.radv.so; }
+have_hasvk() { [ -f usb/patched/vulkan.hasvk.so ] && grep -a -q 'DESSERT_HASVK=1' usb/patched/vulkan.hasvk.so; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
 have_parts() {
   [ -f build/super.img ] && [ -f build/super.layout ] && return 0
@@ -258,6 +263,7 @@ have_mods || NEED="$NEED\n  - $MODS (14 MB, from this project's GitHub release)"
 [ -f usb/firmware/intel/ipu/ipu6_fw.bin ] || NEED="$NEED\n  - Intel IPU6 camera firmware (ipu6_fw.bin, 1 MB, from Intel's ipu6-camera-bins on GitHub)"
 have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, from this project's GitHub release)"
 have_radv || NEED="$NEED\n  - $RADV (AMD Vulkan driver, RADV, 3 MB, from this project's GitHub release)"
+have_hasvk || NEED="$NEED\n  - $HASVK (Vulkan driver for 4th/5th gen Intel graphics, hasvk, 4 MB, from this project's GitHub release)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (21 MB, from the KernelSU release on GitHub)"
 [ -s usb/ipu6pub/root.tgz ] || NEED="$NEED\n  - $CAMPACK (Intel's public IPU6 camera pack, 30 MB, from this project's GitHub release)"
 [ -s usb/dessert86-updater.apk ] || NEED="$NEED\n  - $TOOLBOX_APK (the Dessert Toolbox app, 0.4 MB, from this project's GitHub release)"
@@ -330,6 +336,11 @@ if ! have_radv; then
   if ( fetch "$REL_RADV/$RADV" "build/dl/$RADV" "$RADV_SHA" ) && tar -xJf "build/dl/$RADV" -C usb; then :
   else printf '\nWARNING: no AMD Vulkan driver (RADV) in this image; AMD laptops will draw on the CPU (SwiftShader).\n'; fi
 else say "    AMD Vulkan driver (RADV): present"; fi
+if ! have_hasvk; then
+  # Only 4th/5th gen Intel laptops need it: a failed download is a warning (they fall back to SwiftShader, the CPU draws).
+  if ( fetch "$REL_HASVK/$HASVK" "build/dl/$HASVK" "$HASVK_SHA" ) && tar -xJf "build/dl/$HASVK" -C usb; then :
+  else printf '\nWARNING: no Vulkan driver for 4th/5th gen Intel graphics (hasvk) in this image; those laptops will draw on the CPU (SwiftShader).\n'; fi
+else say "    Vulkan driver for 4th/5th gen Intel (hasvk): present"; fi
 if ! have_ksu; then
   # KernelSU's userspace: the manager app (the kernel only accepts the official signature) and the daemon.
   mkdir -p usb/ksu

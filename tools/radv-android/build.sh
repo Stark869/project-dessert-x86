@@ -103,7 +103,7 @@ EOF
   ninja -C drm-b install >/w/drm-build.log 2>&1 || { tail -30 /w/drm-build.log; exit 1; }
   export PKG_CONFIG_PATH=/w/sys/lib/pkgconfig PKG_CONFIG_LIBDIR=/w/sys/lib/pkgconfig
   cd mesa
-  python3 /h/patch_mesa.py $VK
+  if [ $VK = intel_hasvk ]; then python3 /h/patch_mesa_hasvk.py; else python3 /h/patch_mesa.py $VK; fi
   CLC_ARGS=
   if [ $VK = intel_hasvk ]; then
     # Intel drivers compile internal OpenCL shaders at build time: build those compilers for this machine first (no Android

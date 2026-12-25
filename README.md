@@ -29,7 +29,7 @@ the system updated.
 
 | | |
 |---|---|
-| **Laptop** | 64-bit **Intel 6th gen (2015) or newer**, or **AMD Ryzen** (experimental, [details](docs/technical.md#amd-graphics-experimental-radv-or-software-rendering)). The CPU needs AVX2. Chromebooks need [MrChromebox](https://mrchromebox.tech) UEFI firmware |
+| **Laptop** | 64-bit **Intel 6th gen (2015) or newer**; **4th and 5th gen Core** (experimental, slower, [details](docs/technical.md#4th-and-5th-gen-intel-haswell-broadwell-experimental)), or **AMD Ryzen** (experimental, [details](docs/technical.md#amd-graphics-experimental-radv-or-software-rendering)). The CPU needs AVX2. Chromebooks need [MrChromebox](https://mrchromebox.tech) UEFI firmware |
 | **USB stick** | 16 GB or larger (32 GB for the persistent image) |
 | **PC to build on** | Windows, WSL, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
 | **Firmware settings** | Secure Boot **on or off**. With it on, enrol the Project Dessert key once at the first start ([docs/secure-boot.md](docs/secure-boot.md)); this also works on a locked BIOS. Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
@@ -160,6 +160,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 |---|---|---|
 | ✅ | Boot, Google's setup, sign-in, Play Store | From USB, NVMe, eMMC or SATA |
 | ✅ | Intel graphics | 6th gen (HD 520) to Core Ultra, through Google's own Intel driver |
+| 🧪 | 4th and 5th gen Intel graphics | HD 4200 to HD 6000 through Mesa's hasvk driver; not yet tried on such a laptop with this driver |
 | 🟡 | AMD Radeon graphics | Ryzen Vega, RDNA 2 and RDNA 3 through Mesa's RADV Vulkan driver (shipped since update 202612170836); the desktop runs on a Ryzen 5 7530U. Software rendering as the fallback |
 | ✅ | Wi-Fi and Bluetooth | Intel cards, Realtek (RTL8852BE and others) and MediaTek MT7922 confirmed. Drivers and firmware for MT7925, Qualcomm/Killer, Broadcom and Marvell are in too |
 | ✅ | Sound | Intel HDA laptops, the Latitude 7320 (Tiger Lake), Lunar Lake (Yoga Slim 7) and Ryzen laptops with Realtek codecs. SOF/SoundWire for more 10th-14th gen laptops, Cirrus and MAX98390 speaker amps: built in, not yet confirmed |

@@ -1,4 +1,4 @@
-/* Freestanding test: runs instructions Skylake (and, for ADX, Haswell) lacks and checks against known answers /
+/* Freestanding test: runs instructions Skylake (and, for ADX, RDSEED and CLFLUSHOPT, Haswell) lacks and checks against known answers /
  * native oracles. `run_qemu.py KERNEL Haswell` exercises the ADX emulation (QEMU's Skylake-Client has ADX). */
 #include <immintrin.h>
 #include <stdint.h>
@@ -223,6 +223,37 @@ void _start_c(void)
 		check("adcx r32 (ffffffff+0+CF = 0, CF=1)", w == 0 && cf == 1);
 		__asm__ volatile("stc\n adcx %[z],%k[x]\n setc %[cf]\n" : [x] "+r"(wide), [cf] "=m"(cf) : [z] "r"(0u) : "cc");
 		check("adcx r32 zero-extends into r64", wide == 0 && cf == 1);
+	}
+	/* RDSEED (Haswell lacks it) and CLFLUSHOPT (Haswell and Broadwell lack it), as raw bytes so the compiler flags do not matter */
+	{
+		uint64_t a = 0, b = 0, k = 0x1122334455667788ULL, w = ~0ULL;
+		unsigned char c1, c2, c3, c4, zf;
+		int try;
+		/* the real instruction may answer "nothing available" (CF=0): ask again */
+		for (try = 0, c1 = 0; !c1 && try < 1000; try++)
+			__asm__ volatile(".byte 0x48,0x0f,0xc7,0xf8\n setc %1" : "=a"(a), "=qm"(c1) : : "cc");	/* rdseed %rax */
+		for (try = 0, c2 = 0; !c2 && try < 1000; try++)
+			__asm__ volatile("mov $0,%%r9\n xor %%ecx,%%ecx\n .byte 0x49,0x0f,0xc7,0xf9\n setc %1\n setz %2\n mov %%r9,%0"	/* rdseed %r9 */
+				: "=r"(b), "=qm"(c2), "=qm"(zf) : : "cc", "rcx", "r9");
+		check("rdseed r64 (two different values, CF=1, ZF=0)", c1 && c2 && !zf && a && b && a != b);
+		for (try = 0, c3 = 0; !c3 && try < 1000; try++)
+			__asm__ volatile(".byte 0x66,0x0f,0xc7,0xf8\n setc %1" : "+a"(k), "=qm"(c3) : : "cc");	/* rdseed %ax */
+		check("rdseed r16 keeps the upper bits", c3 && k >> 16 == 0x112233445566ULL);
+		for (try = 0, c4 = 0; !c4 && try < 1000; try++)
+			__asm__ volatile(".byte 0x0f,0xc7,0xf8\n setc %1" : "+a"(w), "=qm"(c4) : : "cc");	/* rdseed %eax */
+		check("rdseed r32 zero-extends into r64", c4 && w >> 32 == 0);
+	}
+	{
+		static uint8_t line[256] __attribute__((aligned(64)));
+		int same = 1;
+
+		for (int i = 0; i < 256; i++) line[i] = i ^ 0x5a;
+		__asm__ volatile("mov %0,%%r8\n mov $64,%%ecx\n"
+			".byte 0x66,0x0f,0xae,0x3b\n"			/* clflushopt (rbx) */
+			".byte 0x66,0x41,0x0f,0xae,0x7c,0x08,0x05\n"	/* clflushopt 5(r8,rcx) */
+			"mfence\n" : : "b"(line) : "memory", "rcx", "r8");
+		for (int i = 0; i < 256; i++) same &= line[i] == (uint8_t)(i ^ 0x5a);
+		check("clflushopt (two addressing forms) keeps the data", same);
 	}
 	puts_(fails ? "ISA_EMU_TEST_FAIL\n" : "ISA_EMU_TEST_PASS\n");
 	sc3(169, 0xfee1dead, 0x28121969, 0x4321fedc); /* reboot(POWER_OFF) */
