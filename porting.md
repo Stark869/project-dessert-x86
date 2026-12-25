@@ -11,6 +11,7 @@ rm -rf lapis/parts && python3 tools/fetch_google_parts.py recovery.zip lapis/par
 tools/pin_parts.sh                  # lapis/parts.sha256: the partitions build.sh accepts (port_build.sh --write also does it)
 tools/port_build.sh --isa           # DRY RUN: re-patch, check anchors, scan for unsupported instructions. Touches nothing.
 tools/port_build.sh --write --product   # when it says 0 FAIL: writes usb/patched/*, usb/libkm_compat.so, usb/system_ext_manifest.xml, usb/patched/MANIFEST, lapis/parts.sha256
+tools/patch_sysui_login.py SystemUITitan.apk   # new SystemUI (port_build.sh warns): the PIN page on monitors without HDCP, usb/patched/sysui-login.patch
 sh tools/test_port_scripts.sh       # the boot scripts' patch logic under the stick's busybox: PORT_SCRIPTS_PASS
 tools/deploy_stick.sh               # then boot the stick, choose 1 (Update), read stage0-dmesg.txt (below)
 ```
