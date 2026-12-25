@@ -182,7 +182,7 @@ grep -q '! has_hda_controller; then' "$ROOT/usb/stage0_init.sh"
 
 # Quiet kernel console (P4): the generic command line is quiet, the debug one stays verbose.
 GEN=$(cat "$ROOT/kernel/isa_emu_patch/generic_cmdline.txt")
-case " $GEN " in *" loglevel=4 "*) ;; *) echo "generic cmdline lacks loglevel=4" >&2; exit 1;; esac
+case " $GEN " in *" loglevel=3 "*) ;; *) echo "generic cmdline lacks loglevel=3" >&2; exit 1;; esac
 case " $GEN " in *" ignore_loglevel "*|*" loglevel=8 "*) echo "generic cmdline is not quiet" >&2; exit 1;; esac
 grep -q ' loglevel=8 ignore_loglevel ' "$ROOT/kernel/isa_emu_patch/debug_cmdline.txt"
 # The screen reader silences the console and stop.sh restores the command line's levels (quiet stays quiet, debug stays verbose).

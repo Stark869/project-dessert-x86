@@ -31,7 +31,8 @@ mdev -s
 mknod -m 660 /dev/loop-control c 10 237 2>/dev/null
 for i in $(seq 0 15); do mknod -m 660 /dev/loop$i b 7 $i 2>/dev/null; done
 mkdir -p -m 0755 /dev/socket /dev/block /dev/pts /dev/dm-user /dev/mapper
-mknod -m 600 /dev/mapper/control c 10 236; mknod -m 600 /dev/device-mapper c 10 236
+# mdev -s has often made the first one already: "File exists" is no news, and it stood on the screen at every start (issue 168).
+mknod -m 600 /dev/mapper/control c 10 236 2>/dev/null; mknod -m 600 /dev/device-mapper c 10 236 2>/dev/null
 
 # eMMC is the internal disk of many small laptops: its controller driver is a module (the NVMe driver is built in), so load it before
 # looking for the volume. Silent if there is no such controller; coldplug (hwdetect) would otherwise only load it after boot.
