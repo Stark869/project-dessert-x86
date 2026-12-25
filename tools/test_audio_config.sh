@@ -495,6 +495,33 @@ selcheck "SoundWire card (no HDA codec files) falls back to the name rule" sofso
 mkcards $W/a6 "NVidia|HDA NVidia|-" "PCH|HDA Intel PCH|-"
 selcheck "no codec files at all: name rule" PCH $W/a6
 
+# ---- 7b. IdeaPad 5 Pro 14ACN6 (82L7, Ryzen 7 5800U), report d5e1f2bf: the ALC257 card is re-probed to get the id "Generic" and comes back
+# a moment after "bind" returned; until then only the microphone card "acp" is there ---------------------------------------------------
+L7=$W/l7; mkdir -p $L7/sys/card2 $L7/pci/0000:04:00.6 $L7/pci/acp $L7/as/card2; ln -s $L7/pci/acp $L7/sys/card2/device
+printf ' 2 [acp            ]: acp - acp\n                      LENOVO-82L7-IdeaPad5Pro14ACN6-LNVNB161216\n' > $L7/as/cards
+echo '02-00: DMIC capture dmic-hifi-0 :  : capture 1' > $L7/as/pcm
+selcheck "82L7 right after bind: only the microphone card is there (what the old loop took)" acp $L7/as
+( sleep 0.3; mkdir -p $L7/as/card0 $L7/sys/card0; ln -s $L7/pci/0000:04:00.6 $L7/sys/card0/device
+  printf ' 0 [Generic        ]: HDA-Intel - HD-Audio Generic\n                      HD-Audio Generic at 0xd05c0000 irq 62\n 2 [acp            ]: acp - acp\n                      LENOVO-82L7\n' > $L7/as/cards.n; mv $L7/as/cards.n $L7/as/cards
+  printf 'Codec: Realtek ALC257\nAddress: 0\n' > "$L7/as/card0/codec#0"; sleep 0.3
+  printf '00-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1\n02-00: DMIC capture dmic-hifi-0 :  : capture 1\n' > $L7/as/pcm.n; mv $L7/as/pcm.n $L7/as/pcm ) &
+got=$(ASOUND=$L7/as SND_SYS=$L7/sys dessert_audio_wait 0000:04:00.6)
+grep -q '^00-00: ALC257' $L7/as/pcm && done7=1 || done7=0; wait
+case "$done7:$got" in "1: 0 [Generic "*"HD-Audio Generic") ok "82L7: waits for the speaker card and its PCM";; *) bad "82L7: got '$got' (pcm there: $done7)";; esac
+got=$(ASOUND=$L7/as SND_SYS=$L7/sys dessert_audio_wait 0000:09:00.9) && bad "a card that never comes back: got '$got'" || ok "a card that never comes back: gives up after 3 s"
+grep -q 'CARD=$(dessert_audio_wait "$MDEV") ||' "$H" && ok "hook.sh waits for the re-probed card" || bad "hook.sh does not use dessert_audio_wait"
+cat > $L7/inputs <<'EOF2'
+N: Name="HD-Audio Generic Mic"
+N: Name="HD-Audio Generic Headphone"
+EOF2
+ASOUND=$L7/as INPUTS=$L7/inputs sh "$ROOT/usb/audio/gen_config.sh" "$ROOT/usb/audio/dessert-hda-pch" "$ROOT/usb/audio/audio_default.xml" $L7/out dessert-gen Generic "HD-Audio Generic" >/dev/null
+C=$L7/out/dessert-gen/audio_config.xml
+chk "82L7: speakers on the ALC257" "$C" "<PlaybackPCM>hw:Generic,0</PlaybackPCM>"
+chk "82L7: built-in microphone on the acp card" "$C" "<CapturePCM>hw:acp,0</CapturePCM>"
+chk "82L7: headset microphone on the ALC257" "$C" "<CapturePCM>hw:Generic,0</CapturePCM>"
+chk "82L7: headphone jack" "$C" "<JackDev>HD-Audio Generic Headphone</JackDev>"
+grep -q '<soundcard>Generic<' $L7/out/audio_default.xml && ok "82L7: dras looks for the card Generic" || bad "82L7: audio_default.xml"
+
 # ---- speaker profiles (dsp.ini) --------------------------------------------------------------------------------------------
 # The rules dras (Google's audio HAL, libdras EQ2/DRCParams::new_from_ini_sequence) applies: eq2 takes stages of 8 values, at
 # most 80; drc exactly 25; sections source -> eq2 -> drc -> sink, device=speaker. A file that breaks them is silently ignored.
