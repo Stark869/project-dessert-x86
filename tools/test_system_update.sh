@@ -658,6 +658,13 @@ check "report: the test picture is 781 bytes and arrives byte for byte" "[ \$(wc
 check "report: a picture over the size limit is left out and listed" "[ ! -e '$RX/logs/boot-9/front-1920x1080.ppm' ] && grep -q '^pictures_left_out: boot-9/front-1920x1080.ppm' '$RX/REPORT.md'"
 check "report: a text file named .ppm is still redacted" "grep -q 'not a picture MAC-' '$RX/logs/boot-9/fake.ppm'"
 check "report: zygote START lines are not native crashes" "grep -q '^- native crash: 1, first at logs/boot-9/logcat.txt.01:2' '$RX/REPORT.md'"
+# what Bluetooth was doing (SU_DUMPSYS: a fake dumpsys): only the lines about scans and links, no device names; never in an automatic report
+printf '#!/bin/sh\n[ "$1" = bluetooth_manager ] || exit 1\necho "  state: ON"\necho "    com.google.android.gms (Registered) LE scan duration 30000 ms"\necho "    name: Jane\x27s earbuds connected"\necho "    LeConnParams interval=36 latency=44 12:34:56:78:9a:bc"\necho "    unrelated line"\n' > "$T/rg/dumpsys"; chmod +x "$T/rg/dumpsys"
+rm -rf "$T/rg/b" "$RO"/*; SU_DUMPSYS=$T/rg/dumpsys RP > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz; RB=$(ls -d "$T/rg/b"/dessert86-report-*)/system/bluetooth.txt
+check "report: bluetooth.txt has scans and links" "grep -q 'LE scan duration' '$RB' && grep -q 'interval=36' '$RB' && ! grep -q unrelated '$RB'"
+check "report: bluetooth.txt has no device name and no address" "! grep -qE 'earbuds|12:34:56' '$RB'"
+rm -rf "$T/rg/b" "$RO"/*; SU_DUMPSYS=$T/rg/dumpsys RP --last 9 > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz
+check "report: no bluetooth.txt in an automatic error report" "[ -z \"\$(find '$T/rg/b' -name bluetooth.txt)\" ]"
 check "report: SHA256SUMS matches" "(cd '$RX' && sha256sum -c --quiet SHA256SUMS)"
 check "report: the id stays the same next time" "RP > '$T/rg/r2' && [ \"\$(grep '^id=' '$T/rg/r1')\" = \"\$(grep '^id=' '$T/rg/r2')\" ]"
 printf '#!/bin/sh\necho "[    9.6] FAT-fs (sdq2): Volume was not properly unmounted. Some data may be corrupt. Please run fsck."\n' > "$T/rg/dmesg"; chmod +x "$T/rg/dmesg"

@@ -24,6 +24,23 @@ def push(g, data, dst):
         g.sh('echo %s >> /data/local/tmp/b64' % b[i:i + 3000])
     g.sh('base64 -d /data/local/tmp/b64 > %s; chmod 755 %s' % (dst, dst))
 
+RING = ('$SIG{PIPE}="IGNORE"; use IO::Socket::UNIX; my $s = IO::Socket::UNIX->new(Peer => "/q/mon.sock") or die; '
+        'for my $i (0..600) { printf $s "screendump /q/ring%03d.ppm\\n", $i; $s->flush; select(undef, undef, undef, 0.25); }')
+
+
+def shutdown_text(n):
+    """Lit pixels in the last picture before the machine went off (None: no picture). The pictures are kept in shutdown<n>/."""
+    d = os.path.join(q.W, 'shutdown%d' % n); os.makedirs(d, exist_ok=True)
+    fs = sorted(f for f in os.listdir(q.W) if re.fullmatch(r'ring\d+\.ppm', f))
+    lit = None
+    for f in fs:
+        os.replace(os.path.join(q.W, f), os.path.join(d, f))
+        b = open(os.path.join(d, f), 'rb').read().split(b'\n', 3)
+        if len(b) == 4 and len(b[3]) >= 3 * int(b[1].split()[0]) * int(b[1].split()[1]):
+            lit = sum(1 for x in b[3][::7] if x > 24)
+    return lit
+
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -33,7 +50,7 @@ def main():
     mode = ('off' if a.off else 'on') + ('-enc' if a.encrypt else '')
     q.W = os.path.join(q.ROOT, 'build', 'qemu-selinux-' + mode); q.NAME = 'dessert-qemu-selinux'
     os.makedirs(q.W, exist_ok=True)
-    os.environ['DESSERT_TEST_CFG'] = '' if a.off else 'SELINUX_ENFORCE=1'
+    os.environ['DESSERT_TEST_CFG'] = 'LEGACY_BOOT_SCREEN=0' + ('' if a.off else ' SELINUX_ENFORCE=1')
     img, disk = a.image or t.build(a.usb, not a.encrypt), os.path.join(q.W, 'run.img')
     q.run(['cp', '--sparse=always', img, disk]); shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
     subprocess.run(['docker', 'run', '--rm', '-v', HERE + '/selinux_test:/s:ro', '-v', q.W + ':/o', 'dessert-kbuild', 'sh', '-c',
@@ -78,6 +95,10 @@ def main():
             ck('Dessert Toolbox talks to the updater', 'response.txt' in c and (a.off or 'u:r:dessert_app:' in c), c)
             c = g.sh('K=/postinstall/dessert/apps/dessert86-keytest.apk; cp $K /data/local/tmp/k.apk; P=$(pm list packages | grep -i keytest | sed "s/package://"); pm uninstall $P; pm install /data/local/tmp/k.apk; pm list packages | grep -ic keytest', 90)
             ck('an app can be removed and installed', c.count('Success') == 2 and c.endswith('1'), c)
+            # a report a person sends: its Bluetooth part asks system_server and the Bluetooth app, which must be able to answer into our pipe
+            c = g.sh('mkdir -p /data/local/tmp/rep; SU_REPORT_ID=/data/local/tmp/rep/id sh /postinstall/dessert/sysupdate.sh report /postinstall/dessert /data/local/tmp/rep --desc test 2>&1 | tail -4; '
+                     'cd /data/local/tmp/rep && tar xzf *.tar.gz; wc -l */system/bluetooth.txt; head -5 */system/bluetooth.txt; dumpsys bluetooth_manager 2>&1 | wc -l', 150)
+            m = re.search(r'^(\d+) \S*bluetooth.txt', c, re.M); ck('a report holds the Bluetooth part', m and int(m.group(1)) > 0, c)
             for app in ('com.android.settings', 'com.android.chrome', 'com.android.vending'):
                 g.sh('monkey --pct-syskeys 0 -p %s -c android.intent.category.LAUNCHER 1 2>&1 | tail -1' % app); time.sleep(8)
                 c = g.sh('pidof %s' % app); ck('%s opens' % app, c, g.sh('dumpsys window | grep mCurrentFocus'))
@@ -96,7 +117,13 @@ def main():
         den.write('refusals dropped by the log limit: %s\n' % g.sh('dmesg | grep -ao "audit_lost=[0-9]*" | tail -1')); den.flush()
         if n == 1:
             open(os.path.join(q.W, 'services.txt'), 'w').write(g.sh('service list | sed "s/^[0-9]*.//;s/:.*//" | sort; getprop | grep "init.svc\\." | grep -v pid | sort; pm list packages | sort') + '\n')
-        g.screen('end%d' % n); ck('shuts down by itself', g.off())
+        g.screen('end%d' % n)
+        c = g.sh('getprop ro.dessert.legacy_boot_screen; /system/bin/ps -AZ | grep -c "u:r:dessert:s0"')
+        ck('the black shutdown screen is on', c.startswith('0'), c)
+        g.sh('input keyevent KEYCODE_WAKEUP'); time.sleep(2)   # a sleeping display shows QEMU's own message
+        subprocess.run(['docker', 'exec', '-d', q.NAME, 'perl', '-e', RING])   # the last pictures before the machine is off: ring*.ppm
+        ck('shuts down by itself', g.off())
+        lit = shutdown_text(n); ck('no text while it shuts down', lit is not None and lit == 0, lit)
     print('QEMU_SELINUX_TEST_%s (%s)' % ('FAIL' if q.FAIL else 'PASS', mode))
     return 1 if q.FAIL else 0
 
