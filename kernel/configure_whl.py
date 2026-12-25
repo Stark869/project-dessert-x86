@@ -278,6 +278,10 @@ _y('X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF')
 _m('AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
    'IIO_CROS_EC_SENSORS_CORE', 'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP')
 
+# 4th/5th gen Intel (Haswell, Broadwell; experimental): the pins of their Lynx Point-LP / Wildcat Point-LP chipsets (ACPI INT33C7, INT3437).
+# The touchpad's interrupt is one of these pins on many of them. The I2C controllers (INTEL_LPSS, I2C_DESIGNWARE_PLATFORM) were on already.
+_y('PINCTRL_LYNXPOINT')
+
 # These must come out exactly as requested after olddefconfig.
 # Kernel #80 (docs/kernel-driver-audit-2026-12-17.md): Lunar Lake / Panther Lake cameras (IPU7, a staging driver) and the
 # Skylake/Kaby Lake audio DSP (AVS: built-in digital mics; upstream_fixes.py keeps Raptor Lake-M and Fatcat Lake on SOF).
@@ -304,7 +308,7 @@ REQUIRED = ['DRM_I915', 'DRM_SIMPLEDRM', 'DRM_FBDEV_EMULATION', 'FB_DEVICE', 'FR
             'STAGING_MEDIA', 'VIDEO_INTEL_IPU7', 'SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SENSORS_DELL_SMM',
             'X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF', 'AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
             'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP',
-            'DPM_WATCHDOG_TIMEOUT', 'DPM_WATCHDOG_WARNING_TIMEOUT']
+            'DPM_WATCHDOG_TIMEOUT', 'DPM_WATCHDOG_WARNING_TIMEOUT', 'PINCTRL_LYNXPOINT']
 
 
 def parse(text):

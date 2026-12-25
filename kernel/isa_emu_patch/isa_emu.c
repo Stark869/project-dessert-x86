@@ -2,7 +2,7 @@
 /*
  * Userspace emulation of x86 instructions that Skylake-family CPUs lack
  * (GFNI, AVX-VNNI(-INT8), SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA), and the ADX
- * instructions (ADCX/ADOX) that Haswell lacks.
+ * instructions (ADCX/ADOX) and RDSEED that Haswell lacks, and CLFLUSHOPT, which Haswell and Broadwell lack.
  * Entered from the #UD handler for user-mode faults. AVX-512 and AMX are not handled.
  */
 #include <linux/sched.h>
@@ -19,6 +19,8 @@
 #include <linux/sort.h>
 #include <linux/string.h>
 #include <linux/stddef.h>
+#include <linux/random.h>
+#include <asm/asm.h>
 #include <asm/insn.h>
 #include <asm/insn-eval.h>
 #include <asm/ptrace.h>
@@ -50,6 +52,7 @@ enum op_kind {
 	K_IFMA_L, K_IFMA_H, K_VAES, K_CLMUL,
 	K_SHA1NEXTE, K_SHA1MSG1, K_SHA1MSG2, K_SHA256RNDS2, K_SHA256MSG1, K_SHA256MSG2, K_SHA1RNDS4,
 	K_ADCX, K_ADOX,		/* general-purpose registers, handled by try_adx() */
+	K_RDSEED, K_CLFLUSHOPT,	/* handled by try_two_byte() */
 };
 
 struct op {
@@ -331,6 +334,81 @@ static int try_adx(struct insn *insn, struct pt_regs *regs)
 	return kind;
 }
 
+/* CLFLUSH on a user address; false when it is not mapped. CLFLUSH is in every x86-64 CPU. */
+static bool clflush_user(void __user *addr)
+{
+	if (!user_access_begin(addr, 1))
+		return false;
+	asm goto("1: clflush %0\n"
+		 _ASM_EXTABLE_UA(1b, %l[fault])
+		 : : "m" (*(const char __force *)addr) : : fault);
+	user_access_end();
+	return true;
+fault:
+	user_access_end();
+	return false;
+}
+
+/*
+ * RDSEED r16/r32/r64 = [66] [REX] 0F C7 /7, register form (F3 makes it RDPID, the memory form is VMPTRST)
+ * CLFLUSHOPT m8      = 66 [REX] 0F AE /7, memory form (without the 66 it is CLFLUSH, the register form is SFENCE)
+ * CLFLUSHOPT is CLFLUSH with weaker ordering, so CLFLUSH is a correct replacement.
+ * Returns the kind once the instruction was handled (emulated, or SIGSEGV sent), else K_NONE.
+ */
+static int try_two_byte(struct insn *insn, struct pt_regs *regs)
+{
+	insn_byte_t p;
+	u8 modrm, rex = 0;
+	bool opsize = false;
+	int i;
+
+	if (insn->vex_prefix.nbytes || insn->opcode.nbytes != 2 || insn->opcode.bytes[0] != 0x0f)
+		return K_NONE;
+	for_each_insn_prefix(insn, i, p) {
+		if (p == 0x66)
+			opsize = true;
+		else if (p == 0xf2 || p == 0xf3 || p == 0xf0)
+			return K_NONE;
+	}
+	if (insn->rex_prefix.nbytes) {
+		if (insn->rex_prefix.nbytes != 1)
+			return K_NONE;		/* REX2 (APX) */
+		rex = insn->rex_prefix.value;
+	}
+	modrm = insn->modrm.value;
+	if (X86_MODRM_REG(modrm) != 7)
+		return K_NONE;
+
+	if (insn->opcode.bytes[1] == 0xc7 && X86_MODRM_MOD(modrm) == 3) {
+		unsigned long *dst = gpr(regs, X86_MODRM_RM(modrm) + (X86_REX_B(rex) ? 8 : 0));
+		unsigned long v = get_random_long();
+
+		if (X86_REX_W(rex))
+			*dst = v;
+		else if (opsize)
+			*dst = (*dst & ~0xffffUL) | (v & 0xffff);
+		else
+			*dst = (u32)v;
+		regs->flags &= ~(X86_EFLAGS_OF | X86_EFLAGS_SF | X86_EFLAGS_ZF | X86_EFLAGS_AF | X86_EFLAGS_PF);
+		regs->flags |= X86_EFLAGS_CF;	/* a value was available */
+		regs->ip += insn->length;
+		return K_RDSEED;
+	}
+	if (insn->opcode.bytes[1] == 0xae && X86_MODRM_MOD(modrm) != 3 && opsize) {
+		void __user *addr = insn_get_addr_ref(insn, regs);
+
+		if (addr == (void __user *)-1L)
+			return K_NONE;
+		if (!clflush_user(addr)) {
+			force_sig_fault(SIGSEGV, SEGV_MAPERR, addr);
+			return K_CLFLUSHOPT;
+		}
+		regs->ip += insn->length;
+		return K_CLFLUSHOPT;
+	}
+	return K_NONE;
+}
+
 /* ---- profile: which (file, offset) traps most ---- */
 #define PROF_SLOTS 16384
 struct prof_ent {
@@ -450,6 +528,8 @@ bool isa_emu_handle_ud(struct pt_regs *regs)
 	if (nbuf <= 0 || !insn_decode_from_regs(&insn, regs, buf, nbuf))
 		return false;
 	kind = try_adx(&insn, regs);
+	if (kind == K_NONE)
+		kind = try_two_byte(&insn, regs);
 	if (kind != K_NONE) {
 		count_hit(ip, kind);
 		return true;

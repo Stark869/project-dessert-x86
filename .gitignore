@@ -71,8 +71,9 @@ __pycache__/
 # RADV Android HAL (13 MB): built by tools/radv-android/build.sh, copied to usb/patched/ by hand
 /usb/patched/vulkan.radv.so
 /usb/patched/vulkan.radv.NOTICE.txt
-# hasvk Android HAL (22 MB, Intel Gen 7.5/8): VK=intel_hasvk tools/radv-android/build.sh, copied to usb/patched/ by hand
+# hasvk Android HAL (22 MB, Intel Gen 7.5/8): fetched by build.sh from the GitHub release (VK=intel_hasvk tools/radv-android/build.sh builds it)
 /usb/patched/vulkan.hasvk.so
+/usb/patched/vulkan.hasvk.NOTICE.txt
 
 
 # KernelSU's userspace (19 MB): fetched by build.sh from the KernelSU release on GitHub

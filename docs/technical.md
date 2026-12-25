@@ -296,13 +296,25 @@ MSI Modern 15 B7M (Ryzen 5 7530U, Barcelo, RADV RENOIR), and video previews in P
 HEVC clips (the software HEVC decoder fails), the pointer renders as a red square, and the built-in touchpad is absent; AMD pinctrl/GPIO is enabled, and kernel #90 adds `X86_AMD_PLATFORM_DEVICE` (the clocks of AMD's I2C controllers, AMDI0010), the likely missing piece; still needs hardware verification. See `HANDOFF.md`.
 `tools/test_gpu_select.sh` tests only the driver-selection logic.
 
-**hasvk (Intel Haswell / Broadwell GPUs, experimental, never run on such a GPU).** Google's Intel driver (ANV) needs Gen 9 (Skylake) or newer,
-so Gen 7.5/8 GPUs fell back to SwiftShader (the CPU draws). `VK=intel_hasvk tools/radv-android/build.sh` builds Mesa's Vulkan driver for those
-(same Mesa commit and NDK; it first builds Mesa's OpenCL shader compilers for the host, with Debian's LLVM 19) into `build/hasvk/vulkan.hasvk.so`.
-Copy it to `usb/patched/`; with `GPU_VULKAN=auto` `hook.sh` binds it over `vulkan.intel.so` when `i915` drives a pre-Gen 9 GPU, and the CPU stays on
-Google's power default since the GPU draws. The rest of software-GPU mode (no blur, GL composition, `ro.hwui.use_vulkan=false`) stays as for RADV.
-`GPU_VULKAN=swiftshader` goes back. `tools/swiftshader-android/qemu/run.py build/hasvk/vulkan.hasvk.so --load-only` checks that it loads in
-Google's userspace (QEMU has no Intel GPU, so it finds no device there).
+### 4th and 5th gen Intel (Haswell, Broadwell; experimental)
+
+These laptops need three things the newer ones do not. **None of it has run on such a laptop with our build yet**; reports are welcome.
+
+- **Graphics: hasvk.** Google's Intel Vulkan driver (ANV) needs Gen 9 (Skylake) or newer, so these GPUs fell back to SwiftShader (the CPU draws).
+  `build.sh` now downloads Mesa's driver for them (`usb/patched/vulkan.hasvk.so`, release `hasvk-r1`), and with `GPU_VULKAN=auto` `hook.sh` binds it over
+  `vulkan.intel.so` when `i915` drives a pre-Gen 9 GPU. `VK=intel_hasvk tools/radv-android/build.sh` builds it (same Mesa commit and NDK as RADV; it first builds
+  Mesa's OpenCL shader compilers for the host, with Debian's LLVM 19), with the fixes of `tools/radv-android/patch_mesa_hasvk.py`: Android's late binding of
+  swapchain images, video buffers, buffer fencing (belgianwaves, gbos-x86 PR 76, run on a Haswell laptop), Vulkan 1.2/1.3 instead of 1.1, and two
+  buffer queries Chrome needs (found by project-churro on a Broadwell tablet). The CPU stays on Google's power default since the GPU draws. The rest of
+  software-GPU mode (no blur, GL composition, no camera effects, `ro.hwui.use_vulkan=false`) stays.
+  **Black screen: `GPU_VULKAN=swiftshader` in `dessert.cfg` goes back.** `tools/swiftshader-android/qemu/run.py build/hasvk/vulkan.hasvk.so --load-only`
+  checks that it loads in Google's userspace (QEMU has no Intel GPU, so it finds no device there).
+- **CPU: two more emulated instructions**, RDSEED (missing on Haswell) and CLFLUSHOPT (missing on both), besides ADCX/ADOX (Haswell). Google's files hardly use
+  them: CLFLUSHOPT sits in minigbm behind a "GPU does not share the CPU's cache" check these GPUs do not reach, RDSEED only in the Trusty VM we do not start. They are there for apps.
+- **Touchpad: the pin controller** of the Lynx Point-LP / Wildcat Point-LP chipset (`PINCTRL_LYNXPOINT`), whose pins carry the touchpad's interrupt on many of them.
+
+2nd and 3rd gen Core cannot work: they have no AVX2. Not done: hardware video decoding (needs Intel's older `i965` VA-API driver), CPU microcode for these
+generations, Atheros `ath9k` Wi-Fi and `ath3k` Bluetooth, common in laptops of those years.
 
 `GPU_SOFTWARE` in `dessert.cfg`: `auto` (default; never changes anything while an Intel GPU is present), `1` (force, for testing on Intel), `0` (never).
 Expect a working desktop; use a lower `RESOLUTION` if it crawls. The AMD CPU side (Ryzen) has been tested on one MSI Modern 15 B7M (Ryzen 5 7530U).
