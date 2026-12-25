@@ -1561,6 +1561,12 @@ cmd_report() {
   [ -n "$SU_TEST" ] || getprop 2>/dev/null | grep -E '^\[(ro\.(build|product|system|vendor|boot|hardware|kernel)|sys\.boot|persist\.sys\.(timezone|locale))' \
     | su_report_redact "$W/redact.map" > "$R/system/getprop.txt"
   [ -n "$SU_TEST" ] || { cat /proc/meminfo 2>/dev/null | head -n 5; echo; uptime 2>/dev/null; echo; df -k "$G" /data 2>/dev/null; } > "$R/system/now.txt"
+  # Bluetooth, only in a report a person sends: which app scans and how each link is set up (a mouse that crawls for 30 s after a wake,
+  # issue 125). Only those lines, and none with a device's name. SU_DUMPSYS: a fake dumpsys for the test.
+  if [ -z "$_rl" ] && { [ -z "$SU_TEST" ] || [ -n "$SU_DUMPSYS" ]; }; then
+    timeout 10 "${SU_DUMPSYS:-dumpsys}" bluetooth_manager 2>/dev/null | grep -a -iE 'scan|interval|latency|param|connect|state|enabled|crash|sniff|priority' \
+      | grep -a -viE 'name|alias' | head -n 1500 | su_report_redact "$W/redact.map" > "$R/system/bluetooth.txt"
+  fi
   # REPORT.md: front matter (facts), the user's words verbatim, the signals with their first file:line, the file list
   _k=$R/logs/$_cur/kmsg.log
   _dmi=$(grep -a -m1 -o 'DMI: .*' "$_k" 2>/dev/null | sed 's/^DMI: //')
@@ -1620,6 +1626,7 @@ cmd_report() {
     echo "- logs/boot-N/: the boot's folder exactly as on DESSERTSYS (dessert/logs/boot-N), the newest first above. Long logs keep their last 4 MiB."
     echo "- system/info.txt, audit.txt: sysupdate.sh info and audit (installed set, update state, modifications)."
     echo "- system/update-status.txt, update-history.txt, update-state: the updater's own records. dessert.cfg: this laptop's settings."
+    [ -f "$R/system/bluetooth.txt" ] && echo "- system/bluetooth.txt: Bluetooth scans and links when the report was made (from dumpsys bluetooth_manager, no device names)."
     echo "- system/manifest-head.txt: the installed set's header (seq, Google build, commit). getprop.txt, now.txt: build properties, memory, disk."
     echo
     echo "## Reading it"

@@ -276,6 +276,18 @@ dessert_touchpad_defaults() {
     echo "dessert-touchpad: defaults set:${_set:- none (already set)}" > "${KMSG:-/dev/kmsg}" 2>/dev/null
 }
 # --- end touchpad defaults ---
+# --- quiet shutdown (tested by tools/test_quiet_shutdown.sh) ---
+# When Android's display service stops, the text console comes back with whatever stage0 and the kernel wrote, and init's last steps
+# (sysrq) and "reboot: Power down" print there at any log level. With "Legacy boot screen" off (LEGACY_BOOT_SCREEN=0, hook.sh:
+# ro.dessert.legacy_boot_screen=0) make black that console's default text colour (ESC[8] stores it), so its text is black on black (issue 168).
+# Not the palette (ESC]P): the kernel ignores that while Android owns the display. Only once Android runs: stage0's failure menu, before
+# that, stays readable. A kernel crash is still saved to pstore. TTY1= is only for the test.
+dessert_quiet_shutdown() {
+    [ "$(getprop ro.dessert.legacy_boot_screen)" = 0 ] || return 0
+    printf '\033[0;30;40m\033[8]\033[?25l\033[2J\033[H' > "${TTY1:-/dev/tty1}" 2>/dev/null
+    return 0
+}
+# --- end quiet shutdown ---
 # --- radio keys (tested by tools/test_pctool.sh) ---
 # A laptop's airplane, Wi-Fi and Bluetooth keys, from dessert-pctool (hook.sh, RADIO_KEYS): the switches Quick Settings uses, so Android's
 # state and the radios stay the same. From CapivaOS's wifi/pc-radios.sh (Apache-2.0).
@@ -385,6 +397,7 @@ else
 fi
 dessert_touchpad_defaults
 dessert_battery_apps
+dessert_quiet_shutdown
 
 # ==============================================================================
 # 1. LOGGING
