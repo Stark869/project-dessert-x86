@@ -1,0 +1,142 @@
+Subject: [PATCH] drm/dp_mst: ask a hub again that did not answer the topology probe
+
+Written for Dessert. A Latitude 7400 on a WD19TBS dock started with a black monitor once (report bb527efb, 2026-12-25, kernel #116):
+"Sending link address failed with -5" 4 s after i915 found the dock, which was still starting. Nothing asks again after that ("FIXME:
+Actually do some real error handling here"): a hub reports only later changes, so its monitors stay unknown until it is plugged in
+again. Mainline 7.4 has the same code.
+
+Ask up to 5 more times, 2 s after each failure. Unplugging, sleep and removing the driver end it; plugging in and waking up start anew.
+Tested with a simulated hub: kernel/mst_retry_test.
+
+---
+--- a/drivers/gpu/drm/display/drm_dp_mst_topology.c
++++ b/drivers/gpu/drm/display/drm_dp_mst_topology.c
+@@ -2653,6 +2653,42 @@
+ 	return changed;
+ }
+ 
++/*
++ * A dock that is still starting up may not answer the first messages. Nothing
++ * else would ask it again: it only reports later changes, so its monitors would
++ * stay unknown until it is plugged in again.
++ */
++#define DRM_DP_MST_PROBE_RETRIES	5
++#define DRM_DP_MST_PROBE_RETRY_MS	2000
++
++static void drm_dp_mst_probe_done(struct drm_dp_mst_topology_mgr *mgr, int ret)
++{
++	mutex_lock(&mgr->lock);
++	if (mgr->probe_retries > DRM_DP_MST_PROBE_RETRIES) {
++		/* stopped: stays so until the hub is set up again */
++	} else if (ret >= 0) {
++		if (mgr->probe_retries)
++			drm_info(mgr->dev, "MST hub answered after %d more tries\n",
++				 mgr->probe_retries);
++		mgr->probe_retries = 0;
++	} else if (mgr->mst_state && mgr->mst_primary &&
++		   mgr->probe_retries < DRM_DP_MST_PROBE_RETRIES) {
++		mgr->probe_retries++;
++		queue_delayed_work(system_long_wq, &mgr->probe_retry_work,
++				   msecs_to_jiffies(DRM_DP_MST_PROBE_RETRY_MS));
++	}
++	mutex_unlock(&mgr->lock);
++}
++
++/* Stop asking again; the caller then flushes mgr->work */
++static void drm_dp_mst_probe_retry_stop(struct drm_dp_mst_topology_mgr *mgr)
++{
++	mutex_lock(&mgr->lock);
++	mgr->probe_retries = DRM_DP_MST_PROBE_RETRIES + 1;
++	mutex_unlock(&mgr->lock);
++	cancel_delayed_work_sync(&mgr->probe_retry_work);
++}
++
+ static void drm_dp_mst_link_probe_work(struct work_struct *work)
+ {
+ 	struct drm_dp_mst_topology_mgr *mgr =
+@@ -2699,6 +2735,7 @@
+ 	mutex_unlock(&mgr->probe_lock);
+ 	if (ret > 0)
+ 		drm_kms_helper_hotplug_event(dev);
++	drm_dp_mst_probe_done(mgr, ret);
+ }
+ 
+ static void drm_dp_mst_queue_probe_work(struct drm_dp_mst_topology_mgr *mgr)
+@@ -2706,6 +2743,18 @@
+ 	queue_work(system_long_wq, &mgr->work);
+ }
+ 
++static void drm_dp_mst_probe_retry_work(struct work_struct *work)
++{
++	struct drm_dp_mst_topology_mgr *mgr =
++		container_of(to_delayed_work(work), struct drm_dp_mst_topology_mgr,
++			     probe_retry_work);
++
++	mutex_lock(&mgr->lock);
++	if (mgr->mst_state && mgr->mst_primary)
++		drm_dp_mst_queue_probe_work(mgr);
++	mutex_unlock(&mgr->lock);
++}
++
+ static bool drm_dp_validate_guid(struct drm_dp_mst_topology_mgr *mgr,
+ 				 guid_t *guid)
+ {
+@@ -3687,6 +3736,7 @@
+ 		/* Write reset payload */
+ 		drm_dp_dpcd_clear_payload(mgr->aux);
+ 
++		mgr->probe_retries = 0;
+ 		drm_dp_mst_queue_probe_work(mgr);
+ 
+ 		ret = 0;
+@@ -3766,6 +3816,7 @@
+ 	drm_dp_dpcd_write_byte(mgr->aux, DP_MSTM_CTRL,
+ 			       DP_MST_EN | DP_UPSTREAM_IS_SRC);
+ 	mutex_unlock(&mgr->lock);
++	drm_dp_mst_probe_retry_stop(mgr);
+ 	flush_work(&mgr->up_req_work);
+ 	flush_work(&mgr->work);
+ 	flush_work(&mgr->delayed_destroy_work);
+@@ -3842,6 +3893,7 @@
+ 	 * state of our in-memory topology back into sync with reality. So,
+ 	 * restart the probing process as if we're probing a new hub
+ 	 */
++	mgr->probe_retries = 0;
+ 	drm_dp_mst_queue_probe_work(mgr);
+ 	mutex_unlock(&mgr->lock);
+ 
+@@ -5737,6 +5789,7 @@
+ 		return -ENOMEM;
+ 
+ 	INIT_WORK(&mgr->work, drm_dp_mst_link_probe_work);
++	INIT_DELAYED_WORK(&mgr->probe_retry_work, drm_dp_mst_probe_retry_work);
+ 	INIT_WORK(&mgr->tx_work, drm_dp_tx_work);
+ 	INIT_WORK(&mgr->delayed_destroy_work, drm_dp_delayed_destroy_work);
+ 	INIT_WORK(&mgr->up_req_work, drm_dp_mst_up_req_work);
+@@ -5772,6 +5825,7 @@
+ void drm_dp_mst_topology_mgr_destroy(struct drm_dp_mst_topology_mgr *mgr)
+ {
+ 	drm_dp_mst_topology_mgr_set_mst(mgr, false);
++	drm_dp_mst_probe_retry_stop(mgr);
+ 	flush_work(&mgr->work);
+ 	/* The following will also drain any requeued work on the WQ. */
+ 	if (mgr->delayed_destroy_wq) {
+--- a/include/drm/display/drm_dp_mst_helper.h
++++ b/include/drm/display/drm_dp_mst_helper.h
+@@ -765,6 +765,16 @@
+ 	 */
+ 	struct work_struct work;
+ 	/**
++	 * @probe_retry_work: Queues @work again a while after a hub did not
++	 * answer it.
++	 */
++	struct delayed_work probe_retry_work;
++	/**
++	 * @probe_retries: How often @work was queued again since it last
++	 * succeeded or the hub was connected. Protected by @lock.
++	 */
++	int probe_retries;
++	/**
+ 	 * @tx_work: Sideband transmit worker. This can nest within the main
+ 	 * @work worker for each transaction @work launches.
+ 	 */

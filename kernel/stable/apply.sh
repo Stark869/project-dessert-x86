@@ -10,6 +10,7 @@
 # 0001-0011 and 0017-0019 (MST, Thunderbolt, HDCP, btusb) came with 6.18.70.
 #   0021       Upstream 493daf5bf2 (7.4): 6.18.70 made debugfs_create_str() read-only without it, so Google's interconnect test client gave two
 #              kernel warnings at every start.
+#   0022       Ours: a dock that did not answer while it was starting is asked again (monitor black until replugged, same laptop, kernel #116).
 set -e
 P=${P:-/host/kernel/stable}
 SRC=${SRC:-/build/src}
