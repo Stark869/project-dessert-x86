@@ -11,7 +11,7 @@ The laptop has an RT721 jack codec (link 3) and RT1320 amp(s) (link 0); the BIOS
  2. soc_sdw_utils.c: DAI link names only get the DAI-type suffix (SimpleJack/SmartAmp/...) when one link carries several DAIs, but
     sof_sdw_get_tplg_files() maps links to the sof-sdca-*.tplg function topologies by that suffix: without it no analog PCM exists.
  3. soc_sdw_utils.c: skip BIOS-declared peripherals that never attached (the ghost RT1320); keep num_devs, which sof_sdw sized
-    codec_conf by, in step (else WARN_ON(codec_conf != card->codec_conf + card->num_configs)).
+    codec_conf by (one per endpoint since 6.18.70), in step (else WARN_ON(codec_conf != card->codec_conf + card->num_configs)).
 Not covered: the internal microphone array (RT1320 DMIC DAI + cfg-mics, see nierdal's patch in linux-surface #1710)."""
 import sys
 
@@ -45,7 +45,7 @@ edit(UTL,
      'always append the DAI type to link names')
 
 edit(UTL,
-     "int asoc_sdw_parse_sdw_endpoints(struct snd_soc_card *card,\n",
+     "int asoc_sdw_parse_sdw_endpoints(struct device *dev,\n",
      "/* Dessert: BIOS-declared SoundWire peripheral that never enumerated (ghost amp on Surface Laptop 7 Intel) */\n"
      "static bool asoc_sdw_peripheral_unattached(const char *name)\n"
      "{\n"
@@ -63,13 +63,13 @@ edit(UTL,
      "\treturn unattached;\n"
      "}\n"
      "\n"
-     "int asoc_sdw_parse_sdw_endpoints(struct snd_soc_card *card,\n",
+     "int asoc_sdw_parse_sdw_endpoints(struct device *dev,\n",
      'helper asoc_sdw_peripheral_unattached')
 
 edit(UTL,
-     "\t\t\tcodec_name = asoc_sdw_get_codec_name(dev, codec_info, adr_link, i);\n"
-     "\t\t\tif (!codec_name)\n"
-     "\t\t\t\treturn -ENOMEM;\n",
+     "\t\t\tctx->ignore_internal_dmic |= codec_info->ignore_internal_dmic;\n"
+     "\n"
+     "\t\t\tif (codec_info->count_sidecar",
      "\t\t\tcodec_name = asoc_sdw_get_codec_name(dev, codec_info, adr_link, i);\n"
      "\t\t\tif (!codec_name)\n"
      "\t\t\t\treturn -ENOMEM;\n"
@@ -77,8 +77,13 @@ edit(UTL,
      "\t\t\tif (asoc_sdw_peripheral_unattached(codec_name)) {\n"
      "\t\t\t\tdev_info(dev, \"dessert: %s is declared by the BIOS but not attached, skipping it\\n\",\n"
      "\t\t\t\t\t codec_name);\n"
-     "\t\t\t\t(*num_devs)--; /* keep the codec_conf count in step with what is really added */\n"
+     "\t\t\t\t/* the caller sizes codec_conf by endpoints: keep the count in step with what is really added */\n"
+     "\t\t\t\t*num_devs -= adr_dev->num_endpoints;\n"
      "\t\t\t\tcontinue;\n"
-     "\t\t\t}\n",
+     "\t\t\t}\n"
+     "\n"
+     "\t\t\tctx->ignore_internal_dmic |= codec_info->ignore_internal_dmic;\n"
+     "\n"
+     "\t\t\tif (codec_info->count_sidecar",
      'skip unattached peripherals when building DAI links')
 print('OK')

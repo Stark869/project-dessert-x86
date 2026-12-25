@@ -18,10 +18,10 @@ def sub(old, new):
     s = s.replace(old, new)
 
 # 1. enum
-sub("\tALC269VC_FIXUP_INFINIX_Y4_MAX,\n\tALC269VB_FIXUP_CHUWI_COREBOOK_XPRO,\n",
-    "\tALC269VC_FIXUP_INFINIX_Y4_MAX,\n\tALC269VB_FIXUP_INFINIX_INBOOK_X3_SLIM,\n\tALC269VB_FIXUP_CHUWI_COREBOOK_XPRO,\n")
+sub("\tALC269VB_FIXUP_CHUWI_COREBOOK_XPRO,\n\tALC255_",
+    "\tALC269VB_FIXUP_INFINIX_INBOOK_X3_SLIM,\n\tALC269VB_FIXUP_CHUWI_COREBOOK_XPRO,\n\tALC255_")
 
-# 2. fixup entry (before the CHUWI one, after Infinix Y4 Max)
+# 2. fixup entry (before the CHUWI one)
 sub("""	[ALC269VB_FIXUP_CHUWI_COREBOOK_XPRO] = {
 """, """	/* dessert: Infinix INBOOK X3 Slim, kernel/isa_emu_patch/alc269_infinix_inbook_x3.sh (upstream backport) */
 	[ALC269VB_FIXUP_INFINIX_INBOOK_X3_SLIM] = {

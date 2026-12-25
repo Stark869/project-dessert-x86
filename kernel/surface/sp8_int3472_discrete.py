@@ -21,7 +21,7 @@ if tag not in s:
         '\tcase INT3472_GPIO_TYPE_POWER_ENABLE:\n\tcase INT3472_GPIO_TYPE_HANDSHAKE:\n\tcase 0x08:\n\tcase 0x10:\n\t\tgpio = skl_int3472_gpiod_get_from_temp_lookup(')
     rep('\t\tdefault: /* Never reached */\n\t\t\tret = -EINVAL;\n',
         '\t\tcase 0x08:\n\t\t\tret = skl_int3472_register_regulator(int3472, gpio, enable_time_us, con_id, NULL);\n'
-        '\t\t\tif (ret)\n\t\t\t\terr_msg = "Failed to register regulator\\n";\n\t\t\tbreak;\n'
+        '\t\t\tif (ret)\n\t\t\t\tdev_err_probe(int3472->dev, ret, "Failed to register regulator\\n");\n\t\t\tbreak;\n'
         '\t\tcase 0x10:\n\t\t\tret = 0;\t/* the pin stays requested (driven inactive), as in PR #158 */\n\t\t\tbreak;\n'
         '\t\tdefault: /* Never reached */\n\t\t\tret = -EINVAL;\n')
     open(p, 'w').write(s)

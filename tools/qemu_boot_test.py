@@ -98,7 +98,9 @@ def main():
     img = a.image
     if not img:
         gpu = os.path.join(ROOT, 'build', 'qemu-gpu')
-        if not os.path.exists(os.path.join(gpu, 'virtio-gpu.ko')):
+        ko = os.path.join(gpu, 'virtio-gpu.ko')
+        # one built for another kernel does not load, and Android then hangs without a screen (2026-12-25)
+        if not os.path.exists(ko) or b'vermagic=' + rel.encode() + b' ' not in open(ko, 'rb').read():
             run(['sh', os.path.join(ROOT, 'kernel', 'qemu-gpu', 'build.sh'), gpu])
         tree = os.path.join(W, 'usb')
         if os.path.exists(tree):

@@ -51,6 +51,6 @@ index 982f698e98140f..25aca99682fdce 100644
 +		if (!new_conn_state || !new_conn_state->crtc)
 +			continue;
 +
- 		data->streams[data->k].stream_id =
- 			intel_conn_to_vcpi(state, connector);
- 		data->k++;
+ 		if (drm_WARN_ON(display->drm, data->k >= INTEL_NUM_PIPES(display)))
+ 			return -EINVAL;
+ 
