@@ -449,52 +449,7 @@ replace_function_once(
 )
 
 ov8856 = ROOT / "drivers/media/i2c/ov8856.c"
-insert_once(
-    ov8856,
-    "static int ov8856_power_on(struct device *dev)\n",
-    """/* Keep ACPI power sequencing limited to this reported 7320 device. */
-static bool ov8856_is_dessert_7320_device(struct device *dev)
-{
-\treturn dmi_match(DMI_SYS_VENDOR, "Dell Inc.") &&
-\t       dmi_match(DMI_PRODUCT_NAME, "Latitude 7320 Detachable") &&
-\t       !strcmp(dev_name(dev), "i2c-OVTI8856:00");
-}
-
-""",
-    "ov8856_is_dessert_7320_device",
-)
-replace_function_once(
-    ov8856,
-    "static int ov8856_power_on(struct device *dev)",
-    "static int ov8856_power_off(struct device *dev)",
-    """\tif (is_acpi_node(dev_fwnode(dev)))
-\t\treturn 0;""",
-    """\tif (is_acpi_node(dev_fwnode(dev)) &&
-\t    !ov8856_is_dessert_7320_device(dev))
-\t\treturn 0;
-
-""",
-    "dessert 7320 OV8856 ACPI power on",
-)
-replace_function_once(
-    ov8856,
-    "static int ov8856_power_off(struct device *dev)",
-    "static int ov8856_set_format(",
-    """\tif (is_acpi_node(dev_fwnode(dev)))
-\t\treturn 0;""",
-    """\tif (is_acpi_node(dev_fwnode(dev)) &&
-\t    !ov8856_is_dessert_7320_device(dev))
-\t\treturn 0;""",
-    "dessert 7320 OV8856 ACPI power off",
-)
-replace_function_once(
-    ov8856,
-    "static int ov8856_get_hwcfg(",
-    "static int ov8856_",
-    "\tif (!is_acpi_node(fwnode)) {",
-    "\tif (!is_acpi_node(fwnode) || ov8856_is_dessert_7320_device(dev)) {",
-    "dessert 7320 OV8856 ACPI resources",
-)
+# 6.18.70 (upstream 609a71568664) powers the sensor on ACPI laptops itself: the 7320-only switch for that is gone.
 replace_once(
     ov8856,
     """\tov8856 = devm_kzalloc(&client->dev, sizeof(*ov8856), GFP_KERNEL);
@@ -521,28 +476,26 @@ replace_once(
 )
 replace_once(
     ov8856,
-    """\t\tif (IS_ERR(ov8856->reset_gpio))
-\t\t\treturn PTR_ERR(ov8856->reset_gpio);
+    """\tif (IS_ERR(ov8856->reset_gpio))
+\t\treturn PTR_ERR(ov8856->reset_gpio);
 """,
-    """\t\tif (IS_ERR(ov8856->reset_gpio))
-\t\t\treturn dev_err_probe(dev, PTR_ERR(ov8856->reset_gpio),
-\t\t\t\t\t     "failed to get reset GPIO\\n");
+    """\tif (IS_ERR(ov8856->reset_gpio))
+\t\treturn dev_err_probe(dev, PTR_ERR(ov8856->reset_gpio),
+\t\t\t\t     "failed to get reset GPIO\\n");
 """,
     "failed to get reset GPIO",
 )
 replace_once(
     ov8856,
-    """\t\tret = devm_regulator_bulk_get(dev,
-\t\t\t\t\t      ARRAY_SIZE(ov8856_supply_names),
-\t\t\t\t\t      ov8856->supplies);
-\t\tif (ret)
-\t\t\treturn ret;
+    """\tret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ov8856_supply_names),
+\t\t\t\t      ov8856->supplies);
+\tif (ret)
+\t\treturn ret;
 """,
-    """\t\tret = devm_regulator_bulk_get(dev,
-\t\t\t\t\t      ARRAY_SIZE(ov8856_supply_names),
-\t\t\t\t\t      ov8856->supplies);
-\t\tif (ret)
-\t\t\treturn dev_err_probe(dev, ret, "failed to get regulators\\n");
+    """\tret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ov8856_supply_names),
+\t\t\t\t      ov8856->supplies);
+\tif (ret)
+\t\treturn dev_err_probe(dev, ret, "failed to get regulators\\n");
 """,
     "failed to get regulators",
 )

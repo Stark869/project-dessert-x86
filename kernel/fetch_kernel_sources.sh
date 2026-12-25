@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetch the kernel build inputs into the docker volume "dessert-ksrc":
 #
-#   /build/src                     AOSP kernel/common (android17-6.18) at the pinned commit
+#   /build/src                     AOSP kernel/common (android17-6.18-lts) at the pinned commit
 #   /build/inputs/clang-r584948b  AOSP clang prebuilt (same toolchain the shipped kernel used)
 #   /build/inputs/KernelSU        KernelSU sources (tiann/KernelSU, tag v3.3.2)
 #
@@ -11,10 +11,9 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
-VOL=dessert-ksrc
-KSRC_COMMIT=3938c8d97142d5cf31543aa96f864a2cf832dda0   # AOSP kernel/common android17-6.18
-KSRC_TAR=kernel-common-$KSRC_COMMIT.tar.gz
-KSRC_SHA=d078c2db2db1d2e47d74c59a31a5020774814655bfbe20bbb2286b9e430495c9
+VOL=${DESSERT_KERNEL_VOLUME:-dessert-ksrc}
+KSRC_COMMIT=8591b9b10dc02509971fa67932853ada7342e29a   # AOSP kernel/common android17-6.18-lts (6.18.70, 2026-12-22)
+KSRC_GIT=${KSRC_GIT:-https://android.googlesource.com/kernel/common}
 CLANG_TAG=android-17.0.0_r1        # AOSP prebuilts/clang/host/linux-x86
 CLANG_DIR=clang-r584948b           # the toolchain the shipped kernel #37 was built with
 KSU_TAG=v3.3.2
@@ -23,7 +22,6 @@ DL=$ROOT/build/dl
 mkdir -p "$DL"
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 command -v docker >/dev/null || die "docker is not installed"
 docker info >/dev/null 2>&1 || die "docker is installed but not running"
@@ -34,12 +32,14 @@ if docker run --rm -v "$VOL":/build debian:trixie test -f /build/src/Makefile; t
   say "kernel source: present in $VOL"
 else
   say "kernel source: android.googlesource.com kernel/common @ $KSRC_COMMIT"
-  [ -f "$DL/$KSRC_TAR" ] || curl -fL --retry 5 -o "$DL/$KSRC_TAR" \
-    "https://android.googlesource.com/kernel/common/+archive/$KSRC_COMMIT.tar.gz"
-  got=$(sha "$DL/$KSRC_TAR")
-  [ "$got" = "$KSRC_SHA" ] || die "sha256 mismatch for $KSRC_TAR ($got); delete it and retry"
+  # git checks the source itself: every file is part of the commit id (the +archive tarball had to be pinned by its own checksum).
+  [ -d "$DL/kernel-common.git" ] || git init -q --bare "$DL/kernel-common.git"
+  git -C "$DL/kernel-common.git" cat-file -e "$KSRC_COMMIT^{commit}" 2>/dev/null \
+    || git -C "$DL/kernel-common.git" fetch -q --depth 1 "$KSRC_GIT" "$KSRC_COMMIT"
+  git -C "$DL/kernel-common.git" archive --format=tar "$KSRC_COMMIT" > "$DL/kernel-common.tar"
   docker run --rm -v "$VOL":/build -v "$DL":/dl:ro debian:trixie \
-    bash -c "set -e; mkdir -p /build/src; tar -xzf /dl/$KSRC_TAR -C /build/src"
+    bash -c "set -e; mkdir -p /build/src; tar -xf /dl/kernel-common.tar -C /build/src --no-same-owner"
+  rm -f "$DL/kernel-common.tar"
 fi
 
 # --- 2. AOSP clang -----------------------------------------------------------------

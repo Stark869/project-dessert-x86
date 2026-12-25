@@ -97,13 +97,14 @@ static bool guard_filter(struct input_handle *handle, unsigned int type,
 static acpi_handle lid_acpi_handle(struct input_dev *dev)
 {
 	/*
-	 * drivers/acpi/button.c names its lid "PNP0C0D/button/input0" and parents
-	 * the input device on the acpi_device itself, whose dev.fwnode is unset,
-	 * so ACPI_HANDLE() would return NULL. Other lid switches are left alone.
+	 * drivers/acpi/button.c names its lid "PNP0C0D/button/input0". Since 6.18.70
+	 * it is a platform driver: the parent is the platform device, and its ACPI
+	 * companion the lid (before, the parent was the acpi_device itself). Other
+	 * lid switches are left alone.
 	 */
 	if (!dev->phys || !str_has_prefix(dev->phys, "PNP0C0D/") || !dev->dev.parent)
 		return NULL;
-	return to_acpi_device(dev->dev.parent)->handle;
+	return ACPI_HANDLE(dev->dev.parent);
 }
 
 static void recheck_fn(struct work_struct *work)

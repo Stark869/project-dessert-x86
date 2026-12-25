@@ -10,8 +10,7 @@
 #   0004  Bluetooth: no suspend while the controller loads its firmware (Latitude 7490: 22 s resumes in a loop).
 #   0005  pinctrl-intel: GPIO ownership of interrupt lines restored after S3 (I2C touchpad dead after sleep).
 #   0006  AMD: an RDRAND that fails the kernel's test is hidden from apps too (HP 14s, Athlon 3150U: keystore boot loop).
-#   0007  HD audio: no panic on a jack event of an unbound codec.
-#   0008  amdgpu: DDC pins owned by the AUX channel stay open (upstream e7ba638b8116).
+#   0007, 0008  (HD audio panic on an unbound codec, amdgpu DDC pins): in 6.18.70, dropped here.
 # From lineage-next at 94deb3af (2026-12-21), their numbers in brackets:
 #   0009  [0068] Realtek PCIe card reader: no wakeup event from its runtime resume during a system sleep, so suspend is no longer
 #         aborted ("active wakeup source: mmc0"). Backport of linux-next 2c9cc657e182.

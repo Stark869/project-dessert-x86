@@ -84,34 +84,16 @@ with tempfile.TemporaryDirectory() as tmp:
             assert "struct acpi_device *adev = ACPI_COMPANION(ov8856->dev);" in source
             assert "acpi_device_power_manageable(adev)" in source
             assert 'power-manageable=%d' in source
-            helper_start = source.index(
-                "static bool ov8856_is_dessert_7320_device")
-            helper_end = source.index("\n}\n", helper_start) + 3
-            helper = source[helper_start:helper_end]
-            assert 'dmi_match(DMI_SYS_VENDOR, "Dell Inc.")' in helper
-            assert 'dmi_match(DMI_PRODUCT_NAME, "Latitude 7320 Detachable")' in helper
-            assert '!strcmp(dev_name(dev), "i2c-OVTI8856:00")' in helper
-
-            power_start = source.index("static int ov8856_power_on")
-            power_end = source.index("static int ov8856_power_off", power_start)
-            power_on = source[power_start:power_end]
-            power_guard_start = power_on.index(
-                "\tif (is_acpi_node(dev_fwnode(dev))")
-            power_guard_end = power_on.index(
-                "\n\n\tret = clk_prepare_enable", power_guard_start)
-            power_guard = power_on[power_guard_start:power_guard_end]
-            assert "&&\n\t    !ov8856_is_dessert_7320_device(dev)" in power_guard
-
-            power_off_start = source.index("static int ov8856_power_off")
-            power_off_end = source.index("static int ov8856_get_hwcfg", power_off_start)
-            power_off = source[power_off_start:power_off_end]
-            assert "&&\n\t    !ov8856_is_dessert_7320_device(dev)" in power_off
-
+            # 6.18.70 powers the sensor on every ACPI laptop itself: nothing may switch that off again
+            for name_, next_ in (("power_on", "power_off"), ("power_off", "set_format")):
+                begin = source.index(f"static int ov8856_{name_}(")
+                body = source[begin:source.index(f"static int ov8856_{next_}(", begin)]
+                assert "is_acpi_node" not in body and "clk_" in body
             hwcfg_start = source.index("static int ov8856_get_hwcfg")
             hwcfg_end = source.index("static int ov8856_", hwcfg_start + 1)
             hwcfg = source[hwcfg_start:hwcfg_end]
-            assert ("if (!is_acpi_node(fwnode) || "
-                    "ov8856_is_dessert_7320_device(dev)) {") in hwcfg
+            assert "is_acpi_node" not in hwcfg
+            assert '"failed to get reset GPIO\\n"' in hwcfg and '"failed to get regulators\\n"' in hwcfg
             assert "devm_gpiod_get_optional(dev, \"reset\"" in hwcfg
             assert "devm_regulator_bulk_get(dev" in hwcfg
         harness = r"""
@@ -167,50 +149,6 @@ int main(void) {
         subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(cfile),
                         "-o", str(binary)], check=True)
         subprocess.run([binary], check=True)
-
-    helper_harness = r"""
-#include <stdbool.h>
-#include <string.h>
-#define DMI_SYS_VENDOR 1
-#define DMI_PRODUCT_NAME 2
-struct device { const char *name; int acpi; };
-static int vendor_ok, product_ok;
-static int dmi_match(int field, const char *value) {
-    if (field == DMI_SYS_VENDOR)
-        return vendor_ok && strcmp(value, "Dell Inc.") == 0;
-    return product_ok && strcmp(value, "Latitude 7320 Detachable") == 0;
-}
-static void *dev_fwnode(struct device *dev) { return dev; }
-static int is_acpi_node(void *node) {
-    return ((struct device *)node)->acpi;
-}
-static const char *dev_name(struct device *dev) { return dev->name; }
-""" + helper + r"""
-static int should_power_on(struct device *dev) {
-""" + power_guard + r"""
-    return 1;
-}
-int main(void) {
-    struct device dev = { .name = "i2c-OVTI8856:00", .acpi = 1 };
-    vendor_ok = product_ok = 1;
-    if (should_power_on(&dev) != 1) return 1;
-    product_ok = 0;
-    if (should_power_on(&dev) != 0) return 2;
-    product_ok = 1; vendor_ok = 0;
-    if (should_power_on(&dev) != 0) return 3;
-    vendor_ok = 1; dev.name = "i2c-other";
-    if (should_power_on(&dev) != 0) return 4;
-    dev.name = "i2c-OVTI8856:00"; dev.acpi = 0;
-    if (should_power_on(&dev) != 1) return 5;
-    return 0;
-}
-"""
-    cfile = pathlib.Path(tmp) / "ov8856-acpi-power-test.c"
-    binary = pathlib.Path(tmp) / "ov8856-acpi-power-test"
-    cfile.write_text(helper_harness)
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(cfile),
-                    "-o", str(binary)], check=True)
-    subprocess.run([binary], check=True)
 
     read_block = diagnostic[diagnostic.index(
         "\tif (ret != ARRAY_SIZE(msgs)) {"):]

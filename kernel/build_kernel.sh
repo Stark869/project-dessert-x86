@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Project Dessert x86 kernel: AOSP android17-6.18 + our patches + KernelSU, in the dessert-kbuild
+# Build the Project Dessert x86 kernel: AOSP android17-6.18-lts + our patches + KernelSU, in the dessert-kbuild
 # container, with the sources in the docker volume dessert-ksrc (kernel/fetch_kernel_sources.sh).
 #
 #   sh kernel/build_kernel.sh [BASE_CONFIG] [JOBS]

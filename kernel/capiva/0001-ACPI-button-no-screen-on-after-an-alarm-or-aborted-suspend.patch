@@ -1,26 +1,24 @@
 Subject: [PATCH] ACPI: button: no screen-on after an alarm, a charger event or an aborted suspend
 
-Written for this tree (6.18, acpi_driver based button.c) after CapivaOS's kernel patches 0016, 0038 and 0067
+Written for this tree (6.18.70, platform_driver based button.c) after CapivaOS's kernel patches 0016, 0038 and 0067
 (github.com/mateusseiboth/android_device_pc_x86_64, GPL-2.0), with one difference: when a suspend is aborted, a wakeup
 event of any other device (the Intel HID button array, where many laptops have their power button) still lights the
 screen. CapivaOS looks only at the ACPI button itself there, so a press that cancels the sleep would leave it dark.
 
 ---
-diff --git a/drivers/acpi/button.c b/drivers/acpi/button.c
-index 3c6dd9b..e27e58f 100644
---- a/drivers/acpi/button.c
-+++ b/drivers/acpi/button.c
-@@ -19,6 +19,9 @@
- #include <linux/slab.h>
+--- a/drivers/acpi/button.c	2026-12-25 13:11:36.502390352 +0000
++++ b/drivers/acpi/button.c	2026-12-25 13:11:36.514760409 +0000
+@@ -20,6 +20,9 @@
  #include <linux/acpi.h>
  #include <linux/dmi.h>
+ #include <linux/platform_device.h>
 +#include <linux/pm_wakeup.h>
 +#include <linux/rtc.h>
 +#include <linux/workqueue.h>
  #include <acpi/button.h>
  
  #define ACPI_BUTTON_CLASS		"button"
-@@ -150,12 +153,17 @@ static void acpi_button_remove(struct acpi_device *device);
+@@ -174,12 +177,17 @@
  
  #ifdef CONFIG_PM_SLEEP
  static int acpi_button_suspend(struct device *dev);
@@ -37,12 +35,12 @@ index 3c6dd9b..e27e58f 100644
 +	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(acpi_button_suspend_noirq, NULL)
 +};
  
- static struct acpi_driver acpi_button_driver = {
- 	.name = "button",
-@@ -177,6 +185,14 @@ struct acpi_button {
- 	ktime_t last_time;
+ static struct platform_driver acpi_button_driver = {
+ 	.probe = acpi_button_probe,
+@@ -203,6 +211,14 @@
  	bool suspended;
  	bool lid_state_initialized;
+ 	bool gpe_enabled;
 +#ifdef CONFIG_PM_SLEEP
 +	/* Wakeup events counted before suspend: the clock's alarms, and every other device's. */
 +	unsigned long clock_wakeups;
@@ -54,10 +52,10 @@ index 3c6dd9b..e27e58f 100644
  };
  
  static struct acpi_device *lid_device;
-@@ -458,6 +474,10 @@ static void acpi_button_notify(acpi_handle handle, u32 event, void *data)
- 	acpi_pm_wakeup_event(&device->dev);
+@@ -481,6 +497,10 @@
  
- 	button = acpi_driver_data(device);
+ 	acpi_pm_wakeup_event(&button->pdev->dev);
+ 
 +#ifdef CONFIG_PM_SLEEP
 +	if (button->suspended && event == ACPI_BUTTON_NOTIFY_STATUS)
 +		button->pressed = true;
@@ -65,7 +63,7 @@ index 3c6dd9b..e27e58f 100644
  	if (button->suspended || event == ACPI_BUTTON_NOTIFY_WAKE)
  		return;
  
-@@ -486,18 +506,127 @@ static u32 acpi_button_event(void *data)
+@@ -509,19 +529,128 @@
  }
  
  #ifdef CONFIG_PM_SLEEP
@@ -166,8 +164,7 @@ index 3c6dd9b..e27e58f 100644
 +
  static int acpi_button_suspend(struct device *dev)
  {
- 	struct acpi_device *device = to_acpi_device(dev);
- 	struct acpi_button *button = acpi_driver_data(device);
+ 	struct acpi_button *button = dev_get_drvdata(dev);
  
 +	if (button->type == ACPI_BUTTON_TYPE_POWER) {
 +		cancel_delayed_work_sync(&button->wake_work);
@@ -182,7 +179,7 @@ index 3c6dd9b..e27e58f 100644
 +/* The last step before the PC sleeps: an aborted suspend resumes the button without it. */
 +static int acpi_button_suspend_noirq(struct device *dev)
 +{
-+	struct acpi_button *button = acpi_driver_data(to_acpi_device(dev));
++	struct acpi_button *button = dev_get_drvdata(dev);
 +
 +	button->slept = true;
 +	return 0;
@@ -190,12 +187,14 @@ index 3c6dd9b..e27e58f 100644
 +
  static int acpi_button_resume(struct device *dev)
  {
+ 	struct acpi_button *button = dev_get_drvdata(dev);
+ 	struct acpi_device *device = ACPI_COMPANION(dev);
 -	struct input_dev *input;
- 	struct acpi_device *device = to_acpi_device(dev);
- 	struct acpi_button *button = acpi_driver_data(device);
  
-@@ -508,13 +637,9 @@ static int acpi_button_resume(struct device *dev)
- 		acpi_lid_initialize_state(device);
+ 	button->suspended = false;
+ 	if (button->type == ACPI_BUTTON_TYPE_LID) {
+@@ -530,13 +659,9 @@
+ 		acpi_lid_initialize_state(button);
  	}
  
 -	if (button->type == ACPI_BUTTON_TYPE_POWER) {
@@ -211,17 +210,17 @@ index 3c6dd9b..e27e58f 100644
  	return 0;
  }
  #endif
-@@ -550,6 +675,9 @@ static int acpi_button_add(struct acpi_device *device)
- 		return -ENOMEM;
+@@ -576,6 +701,9 @@
  
- 	device->driver_data = button;
+ 	button->pdev = pdev;
+ 	button->adev = device;
 +#ifdef CONFIG_PM_SLEEP
 +	INIT_DELAYED_WORK(&button->wake_work, acpi_button_wake_work);
 +#endif
- 
  	button->input = input = input_allocate_device();
  	if (!input) {
-@@ -688,6 +816,9 @@ static void acpi_button_remove(struct acpi_device *device)
+ 		error = -ENOMEM;
+@@ -735,6 +863,9 @@
  		break;
  	}
  	acpi_os_wait_events_complete();
@@ -229,5 +228,5 @@ index 3c6dd9b..e27e58f 100644
 +	cancel_delayed_work_sync(&button->wake_work);
 +#endif
  
- 	acpi_button_remove_fs(device);
+ 	acpi_button_remove_fs(button);
  	input_unregister_device(button->input);

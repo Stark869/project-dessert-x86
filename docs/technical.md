@@ -96,7 +96,7 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 
 ```
 UEFI firmware
- └─ EFI/BOOT/BOOTX64.EFI      our kernel (android17-6.18 + patches + KernelSU) with stage0 built in as initramfs
+ └─ EFI/BOOT/BOOTX64.EFI      our kernel (android17-6.18-lts + patches + KernelSU) with stage0 built in as initramfs
      └─ stage0 (usb/stage0_init.sh, busybox)
          ├─ finds the dessert volume: USB stick (FAT label DESSERT) or system volume (DESSERTSYS)
          ├─ loads i915, logs to dessert/logs/boot-N/
@@ -446,8 +446,8 @@ Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The
    `tools/lp_extract.py DISK.raw lapis/parts NAME...` (run it with just `DISK.raw` to list the names).
 2. **`super.img`:** `usb/make_super.py OUT/super.img OUT/super.layout system_a=... vendor_a=...`
    (system_a first). It must stay under 4 GB (FAT32).
-3. **Kernel source:** AOSP `kernel/common`, branch `android17-6.18`, commit
-   `3938c8d97142d5cf31543aa96f864a2cf832dda0`, and the AOSP clang prebuilt. `kernel/fetch_kernel_sources.sh`
+3. **Kernel source:** AOSP `kernel/common`, branch `android17-6.18-lts`, commit
+   `8591b9b10dc02509971fa67932853ada7342e29a` (6.18.70), and the AOSP clang prebuilt. `kernel/fetch_kernel_sources.sh`
    fetches all of it into the docker volume `dessert-ksrc` (`/build/{src,inputs,out}`): the kernel tree,
    `clang-r584948b` (LLVM 22.0.1, the toolchain the shipped kernel was built with; the AOSP prebuilts
    repo publishes the `b` build of that clang, not the `c` one) and the KernelSU sources

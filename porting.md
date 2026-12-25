@@ -86,7 +86,7 @@ hook: PATCH-STATUS 4 applied, 1 not applied
 2. First-stage init expectations of the new build (dm-linear layout, `super.layout`, bootdisk/vbmeta faking).
 3. New Trusty-backed or GSC-backed services that did not exist before (they show up as a hang waiting on one).
 4. Kernel: the vendor/system DLKMs are for Google's kernel and are not used, but the userspace may need newer kernel features
-   than our android17-6.18 tree (`port_build` prints Google's kernel version for comparison).
+   than our android17-6.18-lts tree (`port_build` prints Google's kernel version for comparison).
 
 Boot once, choose **1 (Update)** from the stick on the installed system to collect the logs, and read, in this order:
 `stage0-dmesg.txt` (`PATCH-STATUS`, `hook:` lines, `FATAL`), `kmsg.log` (confirm `Linux version ... #N`), `logcat.txt` (crash loops, `drmhwc`).
