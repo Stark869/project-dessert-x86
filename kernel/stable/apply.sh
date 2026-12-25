@@ -5,7 +5,7 @@
 #   0013-0016  Copy protection (HDCP) on a dock's monitor locked the dock's state through a lock context that no longer existed: the kernel
 #              crashed in modeset_lock, or the monitor went black (Latitude 7400 + WD19TBS, report bb527efb). From mainline; no 6.18.y has
 #              them (0016's context follows the stream limit check, which 6.18.70 has).
-#   0020       Ours: no copy protection on a dock's monitor with graphics older than display version 12 (up to Ice Lake): it cannot work there and
+#   0020       Ours: copy protection is never started on a dock's monitor with graphics older than display version 12 (up to Ice Lake): it cannot work there and
 #              kept the monitor black with red flashes (same laptop, kernel #110).
 # 0001-0011 and 0017-0019 (MST, Thunderbolt, HDCP, btusb) came with 6.18.70.
 #   0021       Upstream 493daf5bf2 (7.4): 6.18.70 made debugfs_create_str() read-only without it, so Google's interconnect test client gave two

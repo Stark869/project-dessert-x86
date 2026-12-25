@@ -727,6 +727,32 @@ dessert_ntfs() { # VOLD
   log "hook: NTFS_DRIVES=$NTFS_DRIVES: external NTFS drives open $_nw (vold patched, driver loaded)"
 }
 
+# The PIN page on a monitor (LOGIN_ON_MONITOR, default on; 0 = Google's behaviour). SystemUI protects the lock screen's window while the PIN,
+# password or pattern page shows, and Android draws protected windows black on a monitor without copy protection (HDCP): with the lid
+# closed nobody can log in (Latitude 7400 on a dock, 2026-12-25). A PC's only monitor counts as built in: not affected. patched/sysui-login.patch (tools/patch_sysui_login.py) is applied to a
+# copy in memory and bound over the app, only when the original is the exact file it was made for and the result has the expected sha256.
+# The cost: a screenshot or recording can then show that page. Other protected windows stay protected.
+dessert_login_on_monitor() { # APK
+  DESSERT_LOGIN_RC=
+  [ "${LOGIN_ON_MONITOR:-1}" = 0 ] && { log "hook: LOGIN_ON_MONITOR=0: the PIN page stays black on monitors without copy protection"; return 0; }
+  _lp=$G/patched/sysui-login.patch; _lt=${DESSERT_LOGIN_TMP:-/tmp}/dessert_sysui.apk
+  [ -f "$_lp" ] && [ -f "$1" ] || { log "hook: LOGIN_ON_MONITOR: the patch or SystemUI is missing: PIN page NOT patched"; return 1; }
+  if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$(sed -n 's/^orig //p' "$_lp")" ]; then
+    log "hook: LOGIN_ON_MONITOR: PIN page NOT patched (unexpected SystemUI, new Google build?)"; return 1
+  fi
+  cp "$1" "$_lt" && chmod 644 "$_lt" && sed -n 's/^at //p' "$_lp" | while read -r _lo _lb; do
+    printf "$_lb" | dd of="$_lt" bs=1 seek="$_lo" conv=notrunc 2>/dev/null || break
+  done
+  if [ "$(sha256sum "$_lt" 2>/dev/null | cut -d' ' -f1)" != "$(sed -n 's/^new //p' "$_lp")" ]; then
+    rm -f "$_lt"; log "hook: LOGIN_ON_MONITOR: patching SystemUI FAILED, Google's kept: PIN page NOT patched"; return 1
+  fi
+  touch -r "$1" "$_lt"   # Google's date: with a new one Android would take it for another version at every start
+  ${DESSERT_MOUNT:-mount} --bind "$_lt" "$1" || { rm -f "$_lt"; log "hook: LOGIN_ON_MONITOR: SystemUI bind FAILED: PIN page NOT patched"; return 1; }
+  # the copy has no SELinux label, and apps may read only files with SystemUI's
+  DESSERT_LOGIN_RC="    restorecon ${1#${NEWROOT:-/new}}"
+  log "hook: LOGIN_ON_MONITOR: the PIN page also shows on monitors without copy protection (SystemUI patched)"
+}
+
 # App Cast (phone app streaming) attestation capture, default off. APPCAST_DEBUG=1 in dessert.cfg starts
 # dessert_appcast_log (its own filterspec, so DESSERT_LOGCAT_FILTER's keystore2:F does not suppress it) and
 # raises the multidevice/attestation tags to VERBOSE, so the certificate-chain failure lands in
@@ -1313,6 +1339,7 @@ dessert_configure_boot_debug
 dessert_configure_appcast_debug
 dessert_configure_dock_login
 dessert_ntfs ${NEWROOT:-/new}/system/bin/vold
+dessert_login_on_monitor ${NEWROOT:-/new}/system_ext/priv-app/SystemUITitan/SystemUITitan.apk
 dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
@@ -2403,6 +2430,7 @@ on early-init
     restorecon_recursive /dev/dri
     restorecon_recursive /dev/snd
 $DESSERT_NTFS_RC
+$DESSERT_LOGIN_RC
     setprop sys.dessert_dri_fixed 1
 $DESSERT_ROTATION_OVERRIDE_PROP
 on property:sys.dessert_dri_fixed=1

@@ -299,6 +299,13 @@ def anchors(root):
         note('OK', 'anchor: system/bin/vold is the one patched/vold-ntfs-*.patch were made for (%s)' % want[:12])
     else:
         note('WARN', 'anchor: system/bin/vold is new: NTFS_DRIVES does nothing until tools/patch_vold_ntfs.py SITES has its addresses and the patches are made again')
+    # LOGIN_ON_MONITOR (hook.sh dessert_login_on_monitor): the same for SystemUI and the PIN page on monitors without copy protection
+    f, pf = os.path.join(base(root, 'system_ext'), 'priv-app/SystemUITitan/SystemUITitan.apk'), os.path.join(USB, 'patched', 'sysui-login.patch')
+    want = re.search(r'^orig ([0-9a-f]{64})$', open(pf).read(), re.M).group(1)
+    if os.path.isfile(f) and sha(f) == want:
+        note('OK', 'anchor: SystemUITitan.apk is the one patched/sysui-login.patch was made for (%s)' % want[:12])
+    else:
+        note('WARN', 'anchor: SystemUITitan.apk is new: the PIN page is black on monitors without HDCP until tools/patch_sysui_login.py has made the patch again')
     # sepolicy domains dessert.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
     note('INFO', 'anchor: not checkable here: SELinux types used by dessert.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
          'first-stage init expectations. Boot once and read stage0-dmesg.txt')
