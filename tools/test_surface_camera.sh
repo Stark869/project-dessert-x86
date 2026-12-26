@@ -1,4 +1,5 @@
 #!/bin/bash
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 # usb/surface/surface-camera.sh on a made-up Surface: folders instead of /sys, /dev and /data, and scripts instead of the commands.
 #   tools/test_surface_camera.sh          (SHELL_UNDER_TEST=mksh for Android's kind of shell)
 set -u
