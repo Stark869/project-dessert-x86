@@ -60,9 +60,6 @@ __pycache__/
 /usb/firmware/iwlwifi-*
 !/usb/firmware/iwlwifi-9000-pu-b0-jf-b0-46.ucode
 
-# website runtime data
-/website/data/
-
 # one-command build downloads
 /build/
 
