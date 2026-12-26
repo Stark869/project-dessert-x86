@@ -1881,7 +1881,7 @@ dessert_touchpads() {
 # FocalTech 2808:a99a and 2808:6553 (Galaxy Book4) (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
 # Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
 # runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher); Broadcom ControlVault 3 0a5c:5843 (Latitude 5420) runs dessert_fp_cv3
-# (controlvault.h, not yet tried on a real reader).
+# (controlvault.h; works on a 5420, report dessert86-3cda8f87).
 # USBDEVS is for regression tests.
 dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
