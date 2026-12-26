@@ -1,94 +1,113 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Dessert: the ashmem ioctls on memfd files in C.
+ * Dessert: a memfd that can be asked what an ashmem file can be asked.
  *
- * Android's libcutils makes shared memory with memfd if the kernel answers ASHMEM_GET_SIZE on such a file, and looks for /dev/ashmem
- * otherwise. The kernel's answer is ashmem_memfd_ioctl() in drivers/staging/android/ashmem.rs. Without Rust there is neither, and no
- * program can share a bitmap. This file does what that function does; the numbers are in ashmem.h and uapi/ashmem.h.
+ * Apps share memory through libcutils. It takes a memfd for that, but first tries whether the kernel answers ashmem's questions about one;
+ * older apps go on asking them. Google's kernel answers in Rust (ashmem.rs), which ours is built without. mm/shmem.c calls the function at
+ * the end for every ioctl on a memfd. Tested by kernel/isa_emu_test/run_ashmem_qemu.py.
  */
-#include <linux/capability.h>
-#include <linux/dcache.h>
 #include <linux/fs.h>
 #include <linux/memfd.h>
 #include <linux/mman.h>
-#include <linux/string.h>
 #include <linux/uaccess.h>
 #include "../drivers/staging/android/ashmem.h"
 
-/* ashmem's protection mask in terms of memfd: "not writable" is one of these seals. Reading and executing cannot be taken away. */
-#define READ_ONLY_SEALS (F_SEAL_WRITE | F_SEAL_FUTURE_WRITE)
+/*
+ * What does not depend on the file. ashmem lets the kernel take back memory that is not "pinned"; a memfd keeps all of it, so it is always
+ * pinned and never purged. Name and size are given when the memfd is made and cannot be set here.
+ */
+static const struct {
+	unsigned int cmd;
+	int answer;
+} same_for_all[] = {
+	{ ASHMEM_PIN,			ASHMEM_NOT_PURGED },
+	{ ASHMEM_UNPIN,			0 },
+	{ ASHMEM_GET_PIN_STATUS,	ASHMEM_IS_PINNED },
+	{ ASHMEM_SET_NAME,		-EINVAL },
+	{ ASHMEM_SET_SIZE,		-EINVAL },
+};
 
-static long get_prot(struct file *file)
+/* 32-bit programs have other numbers for the calls whose argument is shorter there. */
+static unsigned int number_for_64_bit(unsigned int cmd)
 {
-	long seals = memfd_fcntl(file, F_GET_SEALS, 0);
-
-	if (seals < 0)
-		return seals;
-	return seals & READ_ONLY_SEALS ? PROT_READ | PROT_EXEC : PROT_READ | PROT_EXEC | PROT_WRITE;
-}
-
-static long set_prot(struct file *file, unsigned long wanted)
-{
-	long now = get_prot(file), err;
-
-	if (now < 0)
-		return now;
-	if (!(now & PROT_WRITE))
-		return wanted & PROT_WRITE ? -EINVAL : 0;	/* a seal is for ever */
-	if (wanted & PROT_WRITE)
-		return 0;
-	err = memfd_fcntl(file, F_ADD_SEALS, F_SEAL_FUTURE_WRITE);
-	return err < 0 ? err : 0;
-}
-
-/* The name the file was made with; the kernel puts "memfd:" in front of it. */
-static long get_name(struct file *file, void __user *to)
-{
-	char name[ASHMEM_NAME_LEN] = {};
-	struct name_snapshot full;
-
-	take_dentry_name_snapshot(&full, file->f_path.dentry);
-	strscpy(name, full.name.name + (strstarts(full.name.name, "memfd:") ? strlen("memfd:") : 0));
-	release_dentry_name_snapshot(&full);
-	return copy_to_user(to, name, strlen(name) + 1) ? -EFAULT : 0;
-}
-
-long ashmem_memfd_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
-{
-	struct inode *inode = file_inode(file);
-
-	switch (cmd) {
-	case ASHMEM_GET_SIZE:
-		return i_size_read(inode);
-	case ASHMEM_GET_NAME:
-		return get_name(file, (void __user *)arg);
-	case ASHMEM_GET_PROT_MASK:
-		return get_prot(file);
-	case ASHMEM_SET_PROT_MASK:
 #ifdef CONFIG_COMPAT
-	case COMPAT_ASHMEM_SET_PROT_MASK:
+	if (cmd == COMPAT_ASHMEM_SET_SIZE)
+		return ASHMEM_SET_SIZE;
+	if (cmd == COMPAT_ASHMEM_SET_PROT_MASK)
+		return ASHMEM_SET_PROT_MASK;
+	if (cmd == COMPAT_ASHMEM_GET_FILE_ID)
+		return ASHMEM_GET_FILE_ID;
 #endif
-		return set_prot(file, arg);
-	case ASHMEM_GET_FILE_ID:
-		return put_user((unsigned long)inode->i_ino, (unsigned long __user *)arg);
-#ifdef CONFIG_COMPAT
-	case COMPAT_ASHMEM_GET_FILE_ID:
-		return put_user((u32)inode->i_ino, (u32 __user *)compat_ptr(arg));
-	case COMPAT_ASHMEM_SET_SIZE:
-#endif
-	/* libcutils gives name and size to memfd_create() and ftruncate(), so nobody has a reason to call these */
-	case ASHMEM_SET_SIZE:
-	case ASHMEM_SET_NAME:
+	return cmd;
+}
+
+/* 1: can be written, 0: sealed against it, or an error */
+static long writable(struct file *memfd)
+{
+	long seals = memfd_fcntl(memfd, F_GET_SEALS, 0);
+
+	return seals < 0 ? seals : !(seals & (F_SEAL_WRITE | F_SEAL_FUTURE_WRITE));
+}
+
+/* Only writing can be forbidden, and not allowed again: a seal stays. Memory that is mapped already can still be written, as with ashmem. */
+static long limit_access(struct file *memfd, bool keep_writable)
+{
+	long now = writable(memfd);
+
+	if (now < 0 || now == keep_writable)
+		return min(now, 0L);
+	if (keep_writable)
 		return -EINVAL;
-	/* memory of a memfd is never taken away: always "pinned", nothing is ever "purged" */
-	case ASHMEM_PIN:
-		return ASHMEM_NOT_PURGED;
-	case ASHMEM_UNPIN:
-		return 0;
-	case ASHMEM_GET_PIN_STATUS:
-		return ASHMEM_IS_PINNED;
-	case ASHMEM_PURGE_ALL_CACHES:
-		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
+	return min(memfd_fcntl(memfd, F_ADD_SEALS, F_SEAL_FUTURE_WRITE), 0L);
+}
+
+/* The name given to memfd_create(), without what the kernel put in front of it. ashmem's names are at most 255 characters long. */
+static long tell_name(struct file *memfd, char __user *to)
+{
+	struct name_snapshot whole;
+	const char *name;
+	size_t len;
+	long err;
+
+	take_dentry_name_snapshot(&whole, memfd->f_path.dentry);
+	name = whole.name.name;
+	name += str_has_prefix(name, "memfd:");
+	len = strnlen(name, ASHMEM_NAME_LEN - 1);
+	err = copy_to_user(to, name, len) || put_user('\0', to + len) ? -EFAULT : 0;
+	release_dentry_name_snapshot(&whole);
+	return err;
+}
+
+/* as wide as the caller's number says */
+static long tell_id(struct file *memfd, unsigned int width, void __user *to)
+{
+	unsigned long id = file_inode(memfd)->i_ino;
+
+	return width == sizeof(u32) ? put_user((u32)id, (u32 __user *)to) : put_user(id, (unsigned long __user *)to);
+}
+
+long ashmem_memfd_ioctl(struct file *memfd, unsigned int asked, unsigned long arg)
+{
+	unsigned int cmd = number_for_64_bit(asked);
+	long can_write;
+
+	for (int i = 0; i < ARRAY_SIZE(same_for_all); i++)
+		if (same_for_all[i].cmd == cmd)
+			return same_for_all[i].answer;
+
+	if (cmd == ASHMEM_GET_SIZE)
+		return i_size_read(file_inode(memfd));
+	if (cmd == ASHMEM_GET_NAME)
+		return tell_name(memfd, (char __user *)arg);
+	if (cmd == ASHMEM_GET_FILE_ID)
+		return tell_id(memfd, _IOC_SIZE(asked), (void __user *)arg);
+	if (cmd == ASHMEM_SET_PROT_MASK)
+		return limit_access(memfd, arg & PROT_WRITE);
+	if (cmd == ASHMEM_GET_PROT_MASK) {
+		can_write = writable(memfd);
+		return can_write < 0 ? can_write : PROT_READ | PROT_EXEC | (can_write ? PROT_WRITE : 0);
 	}
-	return -ENOTTY;
+	if (cmd == ASHMEM_PURGE_ALL_CACHES)		/* there are none, but not everyone may ask */
+		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
+	return -ENOTTY;					/* libcutils: "no ashmem here" */
 }
