@@ -1,7 +1,8 @@
 #!/system/bin/sh
-# DESSERT System, Performance, RAM and CPU Optimization
-# Configured for PC hardware running Project Dessert x86
+# Settings made while Android runs, that hook.sh cannot make in Google's files before.
 #   optimize.sh               dessert_optimize (dessert.rc), once after boot_completed
+#   optimize.sh setup-done    only dessert_setup_done: Google's setup assistant is over (SKIP_SETUP=1)
+#   optimize.sh talkback talkback  only dessert_talkback: the screen reader on, once (ACCESSIBILITY in dessert.cfg is the second word)
 #   optimize.sh cpu MODE      only dessert_cpu_power MODE (dessert.rc runs "cpu balanced" at boot_completed)
 #   optimize.sh cpu-limits [watch]  only dessert_cpu_limits; watch: again each time the charger is plugged in or out
 #   optimize.sh touchpad      only dessert_touchpad_defaults (dessert.rc, when user 10's storage is unlocked)
@@ -375,6 +376,41 @@ if [ "$1" = battery-apps ]; then
     dessert_battery_apps
     exit 0
 fi
+# --- setup done and screen reader (tested by tools/test_ui_defaults.sh) ---
+# User 0 is Android's own, without a screen; user 10 is the person at the computer.
+dessert_setup_done() {
+    sleep 1
+    for _u in 0 10; do settings put --user $_u secure user_setup_complete 1; done
+    # The assistant's own mark and Android's; windows that can be moved, for every app; and no attempts at Google's system updates.
+    for _s in device_provisioned=1 setup_wizard_has_run=1 enable_freeform_support=1 force_resizable_activities=1 \
+              ota_disable_automatic_update=1 auto_system_update=0; do
+        settings put global ${_s%=*} ${_s#*=}
+    done
+    setprop ro.setupwizard.mode DISABLED
+    am start --user 10 -a android.intent.action.MAIN -c android.intent.category.HOME
+}
+# Once for each /data: whoever switches it off in the settings afterwards must not hear it again after the next start. (Tried from the USB
+# stick, /data is new each time.)
+dessert_talkback() {
+    _tm=${DESSERT_TALKBACK_MARK:-/data/local/tmp/.dessert_talkback}
+    [ "$1" = talkback ] && [ ! -e "$_tm" ] || return 0
+    sleep 3
+    _ts=com.google.android.marvin.talkback
+    for _u in 0 10; do
+        settings put --user $_u secure enabled_accessibility_services $_ts/$_ts.TalkBackService
+        settings put --user $_u secure accessibility_enabled 1
+    done
+    touch "$_tm"
+}
+# --- end setup done and screen reader ---
+if [ "$1" = setup-done ]; then
+    dessert_setup_done
+    exit 0
+fi
+if [ "$1" = talkback ]; then
+    dessert_talkback "$2"
+    exit 0
+fi
 if [ "$1" = appcast ]; then
     dessert_appcast
     exit 0
@@ -399,101 +435,56 @@ dessert_touchpad_defaults
 dessert_battery_apps
 dessert_quiet_shutdown
 
-# ==============================================================================
-# 1. LOGGING
-# ==============================================================================
-# Left out on purpose (2026-11-25, first time this script is shipped; it had never run on hardware): forcing the
-# performance governor/EPP on every machine (battery, heat; now only in software rendering, dessert_cpu_power above), USB autosuspend off, rewriting every cpuset to all CPUs, and
-# "stop touchpad-inhibitor" (hook.sh: it must keep running, it inhibits the touchpad when the keyboard is folded).
-# Suppress drmhwc 60 FPS gamma log spam that causes SurfaceFlinger frame pacing jitter
-setprop log.tag.drmhwc WARN
-setprop persist.log.tag.drmhwc WARN
+# Not done here, although it looks like it would help: the CPU at full power for everybody (heat, battery), USB devices kept awake, or stopping
+# touchpad-inhibitor (it switches the touchpad off while the keyboard is folded away). Google's compressed swap stays too, 8 GB need it.
 
-# ==============================================================================
-# 2. DISABLE WINDOW BLURS & STREAMLINE ANIMATIONS
-# ==============================================================================
-# Only while the CPU composites (hook.sh sets ro.dessert.software_rendering=1 then). With a hardware GPU the animations and blur stay at
-# Google's defaults: forcing them off on every boot (builds from 2026-11-04) made the UI look broken and overrode the user's settings.
+# The screen service writes a line for every picture on Intel (HANDOFF.md); hook.sh sets this too, in vendor/build.prop.
+for _p in log.tag.drmhwc persist.log.tag.drmhwc; do setprop $_p WARN; done
+
+# --- animations and blur (tested by tools/test_ui_defaults.sh) ---
+# Off while the processor draws the screen (hook.sh: ro.dessert.software_rendering=1). A graphics card does them easily, and then they are the
+# user's to choose: Google's values are put back just once, on computers where our versions from 2026-11-04 had switched them off for everybody.
+dessert_animations() { # 1 or 0
+    settings put global disable_window_blurs $((1 - $1))
+    cmd window disable-blur $((1 - $1))
+    setprop persist.sys.sf.disable_blurs $((1 - $1))
+    for _a in window_animation transition_animation animator_duration; do settings put global ${_a}_scale $1; done
+}
 if [ "$(getprop ro.dessert.software_rendering)" = 1 ]; then
-    settings put global disable_window_blurs 1 2>/dev/null
-    cmd window disable-blur 1 2>/dev/null
-    setprop persist.sys.sf.disable_blurs 1 2>/dev/null
-    settings put global window_animation_scale 0 2>/dev/null
-    settings put global transition_animation_scale 0 2>/dev/null
-    settings put global animator_duration_scale 0 2>/dev/null
+    dessert_animations 0
 elif [ "$(getprop persist.dessert.anim_restored)" != 1 ]; then
-    # One-time repair for installs that already got the values above written into /data by the 2026-11-04 builds.
-    settings put global disable_window_blurs 0 2>/dev/null
-    cmd window disable-blur 0 2>/dev/null
-    setprop persist.sys.sf.disable_blurs 0 2>/dev/null
-    settings put global window_animation_scale 1 2>/dev/null
-    settings put global transition_animation_scale 1 2>/dev/null
-    settings put global animator_duration_scale 1 2>/dev/null
-    setprop persist.dessert.anim_restored 1 2>/dev/null
-fi
+    dessert_animations 1
+    setprop persist.dessert.anim_restored 1
+fi 2>/dev/null
+# --- end animations and blur ---
 
-# ==============================================================================
-# 3. SWAP: left alone. Google's zram swap and vm sysctls stay; turning zram off would mean more lmkd kills on 8 GB.
-# ==============================================================================
+# --- apps nobody uses ---
+# User 0 has no screen, but Google installs every app for it as well, and there they run and fill 2 to 3 GB of memory. Off for user 0 only.
+# Two that look alike must stay: TalkBack (dessert_talkback switches it on there), and the Play Store, whose copy for user 0 the one of user
+# 10 asks before each download. Versions of 2026-11-04 had it off, and updates stayed "Pending" (2026-11-17), so it is switched on again.
+pm enable --user 0 com.android.vending > /dev/null 2>&1
+_off() { am force-stop --user $1 $2; pm disable-user --user $1 $2; }
+for _p in com.android.chrome com.google.android.youtube com.google.android.keep com.google.android.aicore \
+          com.google.android.googlequicksearchbox com.google.android.apps.bard com.google.android.apps.photos \
+          com.google.android.apps.messaging com.google.android.apps.recorder; do
+    _off 0 $_p
+done > /dev/null 2>&1
+# For nobody: the demonstration for shops, statistics for Google, and what belongs to a phone.
+for _p in com.google.android.retaildemo com.google.android.federatedcompute com.google.android.ondevicepersonalization.services; do
+    _off 0 $_p; _off 10 $_p
+done > /dev/null 2>&1
+for _p in com.google.android.snapshotservice com.android.simappdialog com.android.emergency com.android.eyedropper; do
+    _off 10 $_p
+done > /dev/null 2>&1
 
-# ==============================================================================
-# 4. OPTIMIZE HEADLESS USER 0 (Frees 2.5 - 3.0 GB of RAM)
-# User 0 is headless (system only); User 10 is the interactive human user.
-# Disable duplicate client apps & Google services in User 0 ONLY.
-# User 10 remains 100% untouched so the user can run all apps normally.
-# NOT TalkBack: dessert_talkback (ACCESSIBILITY=talkback) turns it on in user 0 too.
-# NOT com.android.vending: Play Store in user 10 binds its MultiUserCoordinatorService in user 0 before every download, and with
-# the user-0 copy disabled every update and "system services" update stayed "Pending" (HANDOFF.md 2026-11-17).
-# ==============================================================================
-# Installs that ran this script from 2026-11-04 on keep the user-0 disable in /data, so undo it (no-op when already enabled).
-pm enable --user 0 com.android.vending >/dev/null 2>&1
-USER0_BLOAT="
-com.google.android.apps.messaging
-com.google.android.apps.photos
-com.google.android.youtube
-com.google.android.keep
-com.google.android.apps.recorder
-com.google.android.apps.bard
-com.google.android.retaildemo
-com.google.android.federatedcompute
-com.google.android.ondevicepersonalization.services
-com.google.android.aicore
-com.google.android.googlequicksearchbox
-com.android.chrome
-"
-for pkg in $USER0_BLOAT; do
-    am force-stop --user 0 "$pkg" 2>/dev/null
-    pm disable-user --user 0 "$pkg" 2>/dev/null
-done
-
-# ==============================================================================
-# 5. DISABLE GLOBAL SYSTEM BLOATWARE & TELEMETRY (For All Users)
-# Things that serve zero purpose on a laptop PC (retail demo, telemetry trackers)
-# ==============================================================================
-GLOBAL_BLOAT="
-com.google.android.retaildemo
-com.google.android.federatedcompute
-com.google.android.ondevicepersonalization.services
-com.google.android.snapshotservice
-com.android.simappdialog
-com.android.emergency
-com.android.eyedropper
-"
-for pkg in $GLOBAL_BLOAT; do
-    am force-stop "$pkg" 2>/dev/null
-    pm disable-user --user 10 "$pkg" 2>/dev/null
-done
-
-# ==============================================================================
-# 6. SUPPORT USER BACKGROUND PROCESSES & MULTITASKING (User 10)
-# ==============================================================================
-setprop persist.sys.max_cached_processes 64
+# More apps may stay open in the background than on a phone, and drawing goes before everything else.
 setprop ro.sys.fw.bg_apps_limit 64
+setprop persist.sys.max_cached_processes 64
 setprop sys.use_fifo_ui 1
 
 dessert_appcast
 if [ "$(getprop ro.dessert.disable_phonehub)" != 1 ]; then
-    pm grant --user 10 com.google.ambient.streaming android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
+    pm grant --user 10 com.google.ambient.streaming android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null   # finds the phone
 fi
 
 sync

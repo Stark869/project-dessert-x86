@@ -328,7 +328,7 @@ TM_INPUT_DEVICES=$T/devices-notouch; rm -f "$T/run/mode"; : > "$T/tablet-mode.tx
 if tm_has_touchscreen; then fail "touchscreen found without one"; fi
 GETEVENT_BITS=0002; tm_apply_mode detach
 [ ! -s "$S1/drvctl" ] && [ ! -e "$T/state/psmouse_ports" ] || fail "psmouse detached without a touchscreen"
-grep -q 'pointer: tablet: no touchscreen (INPUT_PROP_DIRECT) found; psmouse left on' "$T/tablet-mode.txt" || fail "no-touchscreen skip not logged"
+grep -q 'pointer: tablet: no touchscreen: touchpad and pointing stick stay on' "$T/tablet-mode.txt" || fail "no-touchscreen skip not logged"
 GETEVENT_BITS=0000; tm_apply_mode attach
 TM_INPUT_DEVICES=$T/devices
 tm_has_touchscreen || fail "touchscreen not found"
@@ -410,7 +410,7 @@ while kill -0 "$_pid" 2>/dev/null; do
   sleep 0.1
 done
 grep -q 'switch: no SW_TABLET_MODE device' "$T/tablet-mode.txt" || fail "missing switch device not logged"
-grep -q 'rotation: off; helper stops' "$T/tablet-mode.txt" || fail "stop not logged: $(cat "$T/tablet-mode.txt")"
+grep -q 'rotation: off; nothing left to watch' "$T/tablet-mode.txt" || fail "stop not logged: $(cat "$T/tablet-mode.txt")"
 
 # ---- usb/hwdetect.sh ------------------------------------------------------------------------------------------------
 log() { printf '%s\n' "$*" >> "$T/hwlog"; }

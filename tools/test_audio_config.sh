@@ -17,13 +17,13 @@ python3 "$ROOT/tools/test_audio_cards.py" && ok "all cards" || bad "test_audio_c
 for f in "$ROOT"/usb/audio/*.sh "$H"; do sh -n "$f" || bad "syntax of $f"; done
 
 # ---- hook.sh ------------------------------------------------------------------------------------------------------------------
-chk "PCH takes the files as they are"             "$H" 'ASRC=$G/audio/dessert-hda-pch; ADEF=$G/audio/audio_default.xml'
+chk "PCH takes the files as they are"             "$H" 'AC=dessert-hda-pch; [ "$CID" = PCH ] || AC=dessert-gen'
 chk "any other card gets its own"                 "$H" 'sh $G/audio/gen_config.sh'
-chk "no card: Google's files stay"                "$H" 'hook: no ALSA card; leaving vendor audio configuration untouched'
+chk "no card: Google's files stay"                "$H" 'hook: no sound card found: Google'"'"'s sound settings stay'
 # /tmp is gone once Android runs, so the files have to be copied out of it
-chk "the files are copied, not mounted"           "$H" 'cp -r $ASRC/. $A/$AC/'
-nochk "  from a /tmp that goes away"              "$H" 'mount --bind $ASRC $A/$AC'
-chk "new device nodes for a card that came back"  "$H" 'mknod -m 0660 "/dev/snd/$_snd_name" c "$_snd_major" "$_snd_minor"'
+chk "the files are copied, not mounted"           "$H" 'cp -r $_aw/$AC /new/vendor/etc/audio/'
+nochk "  from a /tmp that goes away"              "$H" 'dessert_over $_aw/$AC'
+chk "new device nodes for a card that came back"  "$H" 'node 660 /dev/snd/${_ad##*/} c $(tr : '"' ' < \$_an)"
 # other laptops have a card with the same id as these two
 chk "the Surface's controls only for the Surface" "$H" "grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name"
 chk "the Latitude's only for that board"          "$H" "grep -qi '0TNW0H' /sys/class/dmi/id/board_name"

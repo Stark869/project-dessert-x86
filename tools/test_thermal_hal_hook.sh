@@ -27,12 +27,12 @@ grep -q 'Google.s (THERMAL_HAL=0)' "$T/log" || bad "no log line for THERMAL_HAL=
 # unset (a laptop's dessert.cfg from before the key) with no binary: wants the open HAL, keeps Google's, loudly
 reset; unset THERMAL_HAL; dessert_thermal_hal_select; hide /new
 [ -z "$DESSERT_THERMAL_HAL_RC" ] && [ ! -s "$T/mounts" ] || bad "selected (unset) with no binary"
-grep -q 'dessert/dessert_thermal_hal is missing' "$T/log" || bad "unset THERMAL_HAL did not default to the open HAL"
+grep -q 'dessert_thermal_hal missing or not executable' "$T/log" || bad "unset THERMAL_HAL did not default to the open HAL"
 
 # 2. THERMAL_HAL=1 but no binary (or not executable): Google's HAL stays, loudly
 reset; THERMAL_HAL=1; dessert_thermal_hal_select; hide /new
 [ -z "$DESSERT_THERMAL_HAL_RC" ] && [ ! -s "$T/mounts" ] || bad "selected with no binary"
-grep -q 'THERMAL_HAL=1 but dessert/dessert_thermal_hal is missing' "$T/log" || bad "no log line for the missing binary"
+grep -q 'dessert_thermal_hal missing or not executable' "$T/log" || bad "no log line for the missing binary"
 : > "$G/dessert_thermal_hal"; chmod 644 "$G/dessert_thermal_hal"
 reset; dessert_thermal_hal_select
 [ -z "$DESSERT_THERMAL_HAL_RC" ] || bad "selected a non-executable binary"

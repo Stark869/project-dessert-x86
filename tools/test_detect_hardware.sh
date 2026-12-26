@@ -109,9 +109,19 @@ cp "$ROOT/usb/dessert.cfg" "$W/test.cfg"
 
 # 4. Test AVX2 check in hook.sh
 H="$ROOT/usb/hook.sh"
-grep -q "grep -qw avx2" "$H" && ok "hook.sh: verifies avx2 instruction support" || bad "hook.sh: missing avx2 check"
-grep -q "for _cpu_f in bmi1 abm" "$H" && ok "hook.sh: verifies bmi1/abm (tzcnt/lzcnt) on AVX2 CPUs" || bad "hook.sh: missing bmi1/abm check"
-grep -q "vpbroadcastb" "$H" && ok "hook.sh: explains AVX2 vpbroadcastb requirement" || bad "hook.sh: missing vpbroadcastb explanation"
+# dessert_cpu_check: AVX2, and BMI1 and ABM with it, or a plain word and no start
+cpu() { # NAME WORD_IN_THE_MESSAGE('' = passes) FLAGS
+  printf 'processor\t: 0\nmodel name\t: Some CPU @ 2 GHz\nflags\t\t: fpu sse4_2 %s ht\n' "$3" > "$W/cpuinfo"
+  _said=$(CPUINFO=$W/cpuinfo sh -c 'fail() { echo "$*"; }; eval "$(sed -n "/^dessert_cpu_check() {/,/^}/p" "$1")"; dessert_cpu_check' x "$H" 2>&1)
+  case "$2:$_said" in :) ok "hook.sh: $1: goes on" ;; :*) bad "hook.sh: $1: $_said" ;;
+    *:"Some CPU @ 2 GHz "*"$2"*) ok "hook.sh: $1: stops and says why" ;; *) bad "hook.sh: $1: said '$_said'" ;; esac
+}
+cpu "a processor with everything" "" "avx avx2 bmi1 bmi2 abm"
+cpu "no AVX2 (3rd generation)" "has no AVX2" "avx bmi1 abm"
+cpu "avx2 only as part of another word" "has no AVX2" "avx xavx2x bmi1 abm"
+cpu "a virtual machine without BMI1" "not bmi1" "avx avx2 abm"
+cpu "a virtual machine without ABM" "not abm" "avx avx2 bmi1"
+grep -q '^\[ "${REQUIRE_AVX:-1}" = 0 \] || dessert_cpu_check$' "$H" && ok "hook.sh: checks unless REQUIRE_AVX=0" || bad "hook.sh: does not check the processor"
 
 echo
 echo "$n checks, $fails failed"

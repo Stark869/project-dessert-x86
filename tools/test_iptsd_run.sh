@@ -152,7 +152,7 @@ awk '/^service dessert_iptsd /{f=1} f&&/oneshot/{print "yes"; exit} f&&/^$/{exit
 grep -qF 'start dessert_iptsd' "$H" && ok "hook: dessert_iptsd is started" || bad "hook: dessert_iptsd never started"
 sh -n "$R" && sh -n "$H" && ok "sh -n iptsd-run.sh hook.sh" || bad "syntax"
 
-grep -qF 'start dessert_surface_laptop1_touch_idc' "$H" && ok "hook: Surface Laptop 1 touchscreen IDC start is conditional" || bad "hook: SL1 touchscreen IDC start missing"
+grep -qF 'dessert_idc $L/touchscreen.idc 1b96 0979' "$H" && ok "hook: IDC for the first Surface Laptop's touch screen" || bad "hook: no IDC for the first Surface Laptop's touch screen"
 grep -qF 'touch.deviceType = touchScreen' "$H" && ok "hook: Android IDC marks IPTSD output as touchscreen" || bad "hook: touchscreen IDC content missing"
 
 echo "$n checks, $fail failed"

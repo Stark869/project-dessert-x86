@@ -9,6 +9,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 sed -n '/^dessert_configure_boot_debug() {/,/^}/p' "$HOOK" > "$TMP/functions.sh"
+sed -n '/^DESSERT_KVM_EVENTS=/,/"$/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_configure_kvm_trace() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_hide_boot_usb_from_vold() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_vold_boot_disk() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
@@ -136,7 +137,7 @@ if dessert_hide_boot_usb_from_vold "$(dessert_vold_boot_disk '' /dev/sda2)"; the
 awk 'BEGIN { exit !(length("dessert-data-mounted-by-stage0") > 16) }'
 grep -q 'VOLD_BOOT_DISK=$(dessert_vold_boot_disk "${STICK:-}" "${DEV:-}")' "$HOOK"
 grep -q 'dessert_hide_boot_usb_from_vold "$VOLD_BOOT_DISK"' "$HOOK"
-grep -q 'gscutil.rc' "$HOOK"
+grep -q '^  for _ir in gscd gscutil ' "$HOOK"
 grep -q '^DEBUG_LOGS=0$' "$CFG"
 grep -q '^KVM_TRACE=0$' "$CFG"
 grep -q '^    start dessert_crashlog$' "$HOOK"
@@ -164,7 +165,7 @@ for v in 0 1; do
   ( DRMHWC_VERBOSE=$v; DROP=x; eval "$(grep '^\[ "\${DRMHWC_VERBOSE' "$TMP/drop.sh")" || true; echo "$DROP" ) > "$TMP/drop.$v"
 done
 grep -q 'log.tag.drmhwc' "$TMP/drop.0" && ! grep -q 'log.tag.drmhwc' "$TMP/drop.1"
-[ "$(grep -c 'echo "log.tag.drmhwc=WARN"' "$HOOK")" = 1 ]
+[ "$(grep -c "printf '%slog.tag.drmhwc=WARN" "$HOOK")" = 1 ]
 grep -q '^#DRMHWC_VERBOSE=1$' "$CFG"
 
 # Stage0 screen reader: skipped only when no legacy HDA controller (PCI class 0x0403xx) exists.

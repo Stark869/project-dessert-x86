@@ -1,15 +1,12 @@
-# dessert pre-Android hook: sourced by stage0 just before switch_root (Android root at /new,
-# helpers log/fail/shell and $G=/dessert/dessert available). Edit freely, no kernel rebuild needed.
+# Fits Google's system to the computer it runs on. stage0_init.sh sources this last, right before Android starts: Android's files are
+# mounted read-only under /new, so a changed file is put over the original with "mount --bind"; nothing of Google's is ever written.
+# From there come G (the volume's dessert folder), L and N (this start's logs), DEV, FROM, STICK and log, fail, shell, dmctl.
+# Most settings of dessert.cfg are applied here. /tmp is gone once Android runs, but files bound from it stay usable (folders do not).
 
-# /dev/null must be the character device (1,3). Kernel #46's stage0 runs `echo ... > /proc/sys/kernel/printk 2>/dev/null` on the empty /dev
-# tmpfs BEFORE its `mknod /dev/null`: the redirect creates /dev/null as a REGULAR FILE and the mknod then fails with "File exists".
-# Android inherits that file: everything written to "/dev/null" piles up in it, and fds on it have moving offsets. zygote_next audits
-# every fd of each SpawnSubspecies child against what it saved at start (including the file offset of fds 0-2), rejects them, and the
-# child dies with "Reinitialization" / EBADF: Chrome's sandboxed processes and WebView renderers never start, system_server's
-# single process-start thread then stalls, and every app freezes (HANDOFF.md 2026-11-16). Our own logs showed it all along: every AVC
-# on /dev/null in the Vostro 3400 bundle has tclass=file (a character device is chr_file) and tcontext tmpfs, not null_device.
-# Found by itakosu55 (fork branch fix-zygote-next-dev-null). stage0_init.sh now creates the nodes first, but that needs a kernel
-# rebuild; this repairs it on every kernel. New node first, renamed over the file: if mknod fails, the old /dev/null stays.
+# /dev/null has to be the device. In kernels up to #46 the first stage redirected to it too early, which left an ordinary file that grew,
+# and whose place in it moved: Android 17's second zygote (zygote_next) compares its open files before each new process, and refused.
+# No Chrome tab and no web view opened, then everything hung (2026-11-16; found by itakosu55). Repaired here for old kernels: the new one is
+# made beside it and moved over, so there is always something there.
 if [ ! -c /dev/null ]; then
   rm -f /dev/.dessert-null
   if mknod -m 666 /dev/.dessert-null c 1 3 && mv -f /dev/.dessert-null /dev/null && [ -c /dev/null ]; then
@@ -23,11 +20,31 @@ fi
 # Updater lab test (branch lab/updater-test only, never on main): the published test update changes this number
 log "hook: Project Dessert x86 lab marker 91"
 
-# Reset one-shot MODE=live back to MODE=ask so subsequent boots prompt the user
-if [ -f "$G/dessert.cfg" ] && grep -q '^MODE=live' "$G/dessert.cfg" 2>/dev/null; then
-  sed -i 's/^MODE=live/MODE=ask/' "$G/dessert.cfg" 2>/dev/null || true
-  sync 2>/dev/null || true
-fi
+# --- helpers for Google's files ---
+# Each says in the log whether it worked, with WHAT; a file that this Google build does not have is no error.
+dessert_over() { # OURS GOOGLES WHAT
+  [ -e "$2" ] || return 1
+  if mount --bind "$1" "$2"; then log "hook: $3"; else log "hook: FAILED: $3 ($2)"; return 1; fi
+}
+dessert_off() { # INIT_FILE WHAT: a service that init must not start, by an empty file over its .rc
+  : > /tmp/empty.rc
+  dessert_over /tmp/empty.rc "$1" "$2"
+}
+dessert_undeclare() { # VINTF_FILE WHAT: an interface nobody should wait for, because its service can never answer here
+  echo '<manifest version="9.0" type="device"/>' > /tmp/empty_vintf.xml
+  dessert_over /tmp/empty_vintf.xml "$1" "$2"
+}
+dessert_open_dir() { # DIR [WITHOUT]: makes DIR changeable: an empty one over it, with everything of Google's (but for WITHOUT) back in its place
+  _od=/tmp/google$(echo $1 | tr / _); mkdir -p $_od
+  mount --bind $1 $_od && mount -t tmpfs -o mode=0755 tmpfs $1 || return 1
+  for _oe in $_od/*; do
+    _on=$1/${_oe##*/}
+    [ "${_oe##*/}" = "${2:-}" ] && continue
+    if [ -d $_oe ]; then mkdir $_on; else : > $_on; fi
+    mount --bind $_oe $_on || return 1
+  done
+}
+# --- end helpers ---
 
 # --- device name --- (tools/test_device_name.sh runs this part)
 # Device name (DEVICE_MODEL in dessert.cfg): "Model" and "Device name" in Settings > About, and the name other devices see.
@@ -91,70 +108,61 @@ if [ "$FROM" = nvme ] && [ -f $G/data_checkpoint.sh ] && . $G/data_checkpoint.sh
   dessert_dcp_arm
 fi
 
-# Library patches. patched/MANIFEST (written by tools/port_build.py) has one line per patch: kind, the path in the Android root
-# (/new/...), the sha256 of the exact original the patch was made from, and the patched file (relative to dessert/). A patch is
-# bound only over a file with that hash, so a new Google build never gets a stale patch: the line says "NOT patched" and shows
-# the hash it found, which is what tools/port_build.sh needs to regenerate the patch. kind "early" = also bound by early_patch.sh
-# before the first dmctl (then already mounted here), "apex" lines belong to apex_patch.sh.
+# Google's libraries with our patches. tools/port_build.py writes patched/MANIFEST, a line for each: kind, path (under /new), checksum of the
+# file it was made from, our file (in dessert/). Only that very file is replaced: after an update of Google's a patch is left out, not wrong,
+# and the log has the checksum that tools/port_build.sh asks for. "early" ones are needed sooner (early_patch.sh, before the first dmctl),
+# those of kind "apex" later (apex_patch.sh).
 dessert_bind_patches() {
-  gp_ok=0; gp_bad=0
   if [ ! -f $G/patched/MANIFEST ]; then
-    log "hook: PATCH-STATUS patched/MANIFEST missing: no library patches (SHA-NI/AVX-VNNI code will be emulated, very slow)"
+    log "hook: PATCH-STATUS patched/MANIFEST missing: Google's libraries stay as they are, on most CPUs very slow (the kernel emulates instructions)"
     return 0
   fi
-  while read -r gp_kind gp_target gp_want gp_file gp_rest; do
-    case $gp_kind in early|bind) ;; *) continue;; esac
-    if grep -q " $gp_target " /proc/mounts; then
-      log "hook: $gp_target already patched (early_patch.sh)"; gp_ok=$((gp_ok+1))
-    elif [ ! -f $G/$gp_file ]; then
-      log "hook: $gp_target NOT patched (missing $gp_file)"; gp_bad=$((gp_bad+1))
-    elif [ ! -f $gp_target ]; then
-      log "hook: $gp_target NOT patched (not in this Google build)"; gp_bad=$((gp_bad+1))
-    else
-      gp_have=$(sha256sum $gp_target | cut -d' ' -f1)
-      if [ "$gp_have" != "$gp_want" ]; then
-        log "hook: $gp_target NOT patched (original is $gp_have, patch was made for $gp_want: run tools/port_build.sh)"; gp_bad=$((gp_bad+1))
-      elif mount --bind $G/$gp_file $gp_target; then
-        log "hook: patched $gp_target ($gp_file) active"; gp_ok=$((gp_ok+1))
-      else
-        log "hook: $gp_target NOT patched (bind mount failed)"; gp_bad=$((gp_bad+1))
-      fi
+  _pyes=0 _pno=0
+  while read -r _pkind _ptarget _psum _pfile _prest; do
+    case $_pkind in early|bind) ;; *) continue ;; esac
+    if grep -q " $_ptarget " /proc/mounts; then
+      _pyes=$((_pyes+1)); log "hook: $_ptarget already patched (early_patch.sh)"
+      continue
     fi
+    _pwhy=
+    if [ ! -f $_ptarget ]; then _pwhy="not in this Google build"
+    elif [ ! -f $G/$_pfile ]; then _pwhy="missing $_pfile"
+    else
+      _phave=$(sha256sum $_ptarget); _phave=${_phave%% *}
+      if [ $_phave != $_psum ]; then _pwhy="original is $_phave, patch was made for $_psum: run tools/port_build.sh"
+      elif ! mount --bind $G/$_pfile $_ptarget; then _pwhy="bind mount failed"; fi
+    fi
+    if [ -n "$_pwhy" ]; then _pno=$((_pno+1)); log "hook: $_ptarget NOT patched ($_pwhy)"
+    else _pyes=$((_pyes+1)); log "hook: patched $_ptarget ($_pfile) active"; fi
   done < $G/patched/MANIFEST
-  log "hook: PATCH-STATUS $gp_ok applied, $gp_bad not applied"
+  log "hook: PATCH-STATUS $_pyes applied, $_pno not applied"
 }
-# Google's userspace needs AVX2: the dynamic linker and bionic libc (__linker_init: vxorps/vmovups ymm, vpbroadcastb)
-# use AVX2 instructions, and the kernel's emulator only covers the newer extensions (GFNI, VNNI, SHA-NI, ...),
-# not baseline AVX/AVX2. A CPU without AVX2 (Celeron/Pentium/Atom, or 2nd/3rd Gen Sandy/Ivy Bridge) kills init
-# with SIGILL (exitcode=0x00000004), leading to a kernel panic. Say so on screen instead.
-# REQUIRE_AVX=0 in dessert.cfg boots anyway.
-if [ "${REQUIRE_AVX:-1}" != 0 ]; then
-  if ! grep -qw avx2 ${CPUINFO:-/proc/cpuinfo}; then
-    log "CPU: $(grep -m1 'model name' ${CPUINFO:-/proc/cpuinfo})"
-    if ! grep -qw avx ${CPUINFO:-/proc/cpuinfo}; then
-      fail "this CPU has no AVX, so Google's init cannot run on it (not fixable by drivers). Power off, or type exit to try anyway (REQUIRE_AVX=0 in dessert.cfg skips this check)."
-    else
-      fail "this CPU lacks AVX2 instruction support (Sandy/Ivy Bridge 2nd/3rd Gen). Google's userspace executes AVX2 (vpbroadcastb) in init/linker64, requiring Intel 4th Gen Haswell / 6th Gen Skylake+ or AMD Zen. Power off, or type exit to try anyway (REQUIRE_AVX=0 in dessert.cfg skips this check)."
-    fi
-  fi
-  # tzcnt and lzcnt (BMI1, ABM) are encoded as rep bsf / rep bsr: a CPU without them runs the old instruction, with a wrong
-  # result and no SIGILL (NORD-LABS/gbos-tremont). Every real AVX2 CPU has both; a VM with a hand-picked CPU model may not.
-  grep -qw avx2 ${CPUINFO:-/proc/cpuinfo} && for _cpu_f in bmi1 abm; do
-    grep -qw "$_cpu_f" ${CPUINFO:-/proc/cpuinfo} || fail "this CPU (or VM CPU model) reports AVX2 but no $_cpu_f: Google's code would silently compute wrong results (tzcnt/lzcnt run as bsf/bsr). Use a full CPU model (QEMU: -cpu host or Haswell or newer), or type exit to try anyway (REQUIRE_AVX=0 in dessert.cfg skips this check)."
+
+# --- processor check ---
+# Google builds everything for processors with AVX2, down to the C library and the program loader. The kernel stands in for newer instructions
+# only (kernel/isa_emu_patch), so without AVX2 the very first program dies and the kernel stops with it. Better to say why.
+# Without BMI1 or ABM it is worse: their tzcnt and lzcnt run as older instructions with other results, and nothing reports it. Real processors
+# with AVX2 have both, a virtual machine's made-up one may not (found by NORD-LABS/gbos-tremont). REQUIRE_AVX=0 in dessert.cfg: no check.
+dessert_cpu_check() {
+  _cf=" $(grep -m1 '^flags' ${CPUINFO:-/proc/cpuinfo}) "
+  _cn=$(sed -n 's/^model name[^:]*: *//p' ${CPUINFO:-/proc/cpuinfo} | head -n 1)
+  _cx="Power off, or type exit to try all the same (REQUIRE_AVX=0 in dessert.cfg switches this check off)."
+  case $_cf in
+    *" avx2 "*) ;;
+    *) fail "$_cn has no AVX2, which all of Google's programs need: Intel from the 4th generation Core (Haswell) on, AMD from Ryzen on. No driver can change that. $_cx"
+       return ;;
+  esac
+  for _c in bmi1 abm; do
+    case $_cf in *" $_c "*) ;; *) fail "$_cn says it has AVX2 but not $_c: Google's programs would calculate wrong results. In a virtual machine choose a complete processor (QEMU: -cpu host, or Haswell and later). $_cx" ;; esac
   done
-fi
+}
+# --- end processor check ---
+[ "${REQUIRE_AVX:-1}" = 0 ] || dessert_cpu_check
 
-# zram is a module here (=m in Google's config too); mmd_setup aborts without /sys/block/zram0.
-modprobe zram && log "hook: zram loaded" || log "hook: modprobe zram FAILED"
+# The boot menu's screen reader (Speakup) must not look for a speech device while Android runs: on newer computers that stops the kernel.
+[ -e /sys/accessibility/speakup/synth ] && echo none > /sys/accessibility/speakup/synth
 
-# Speakup synth probing without serial hardware causes kernel panic on modern platforms: disable synth probe
-[ -e /sys/accessibility/speakup/synth ] && echo "none" > /sys/accessibility/speakup/synth 2>/dev/null
-
-# Generic hardware bring-up (Project Dessert x86 for any Intel gen6+ laptop): usb/hwdetect.sh binds the full module tree from
-# dessert/modules, coldplugs every device by modalias (Wi-Fi, Bluetooth, audio, input, hotkeys, backlight, ...),
-# with firmware from dessert/firmware, and writes hwdetect.txt. Falls back to the original Latitude 5300 sequence
-# (below) when a stick has no dessert/modules.
-FWP=/sys/module/firmware_class/parameters/path
+# Drivers: once more after stage0, now with time for Wi-Fi, Bluetooth and sound to come up (usb/hwdetect.sh, log hwdetect.txt).
 if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules ]; then
   . $G/hwdetect.sh
   dessert_hwdetect 15
@@ -162,41 +170,13 @@ if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules 
   dessert_lid_guard_load
   dessert_torch_load
   dessert_wwan_load
-  # zram (Android's mmd_setup aborts without it, see "zram setup failed" in crash.txt) must be loadable: when it is not in the
-  # initramfs the early modprobe above fails, and the module tree from the stick is mounted only now.
-  grep -q '^zram ' /proc/modules || { modprobe zram && log "hook: zram loaded (after hwdetect)" || log "hook: modprobe zram FAILED (after hwdetect)"; }
-  # Late firmware requests (after switch_root) see the stick as /postinstall.
-  echo -n /postinstall/dessert/firmware > $FWP
 else
-  # Wi-Fi: CNVi 9560/9462 (8086:9df0) needs iwlwifi-9000-pu-b0-jf-b0-46.ucode (linux-firmware), which
-  # Google's vendor image doesn't carry. Point the firmware loader at the stick, load the driver, and
-  # wait for the firmware so it isn't requested after switch_root (where /dessert no longer exists).
-  # Afterwards point it at the same folder as seen from Android (/postinstall = the stick).
-  FWP=/sys/module/firmware_class/parameters/path
-  if [ -f $G/firmware/iwlwifi-9000-pu-b0-jf-b0-46.ucode ]; then
-    echo -n $G/firmware > $FWP
-    modprobe iwlmvm && log "hook: iwlmvm loaded" || log "hook: modprobe iwlmvm FAILED"
-    i=0; while [ $i -lt 15 ] && ! dmesg | grep -q 'iwlwifi.*loaded firmware version'; do sleep 1; i=$((i+1)); done
-    log "hook: wifi after ${i}s: $(dmesg | grep -m1 -o 'iwlwifi.*loaded firmware version.*') ifaces: $(ls /sys/class/net | tr '\n' ' ')"
-    echo -n /postinstall/dessert/firmware > $FWP
-  fi
-
-  # Bluetooth: the 9560's Bluetooth is a USB device (8087:0aaa) and needs btusb, which Google's kernel
-  # (PCIe Bluetooth) doesn't build. dessert/kmod/ has btusb/btintel/btrtl from our tree; bluetooth and btbcm
-  # are in the initramfs. Firmware: intel/ibt-17-16-1.sfi/.ddc in dessert/firmware.
-  if [ -f $G/kmod/btusb.ko ]; then
-    [ -f $G/firmware/intel/ibt-17-16-1.sfi ] || log "hook: Bluetooth firmware intel/ibt-17-16-1.sfi missing"
-    # btintel loads the firmware during probe, i.e. right now: the loader must look on this volume
-    # ($G), not at /postinstall, which only exists after switch_root.
-    echo -n $G/firmware > $FWP
-    modprobe bluetooth && modprobe btbcm && insmod $G/kmod/btintel.ko && insmod $G/kmod/btrtl.ko \
-      && insmod $G/kmod/btusb.ko && log "hook: btusb loaded ($(ls /sys/class/bluetooth 2>/dev/null | tr '\n' ' '))" \
-      || log "hook: btusb load FAILED: $(dmesg | grep -iE 'btusb|btintel|bluetooth' | tail -2 | tr '\n' ' ')"
-    i=0; while [ $i -lt 20 ] && ! dmesg | grep -qE 'hci0: (Firmware loaded|Failed to load Intel firmware)'; do sleep 1; i=$((i+1)); done
-    log "hook: bluetooth: $(dmesg | grep -oE 'hci0: (Firmware loaded in [0-9]+ usecs|Failed to load Intel firmware[^)]*\)|Found device firmware: [^ ]+)' | tr '\n' ' ')"
-    echo -n /postinstall/dessert/firmware > $FWP
-  fi
+  log "hook: no hardware detection (HWDETECT=${HWDETECT:-1}, or no dessert/modules): only the drivers inside the kernel"
 fi
+# Google's memory manager (mmd_setup) gives up without a zram device, even though the swap on it is off here (ZRAM below).
+modprobe zram && log "hook: zram loaded" || log "hook: modprobe zram FAILED"
+# Firmware that is asked for later is found under Android's name for the volume.
+printf %s /postinstall/dessert/firmware > /sys/module/firmware_class/parameters/path
 
 # Optional compressed swap in RAM (zram). Off by default: Google's mmd (which would set up 24 GB zram plus disk writeback) is
 # removed below, so zram0 exists but nothing swaps on it. ZRAM in dessert.cfg: 0/empty off, 1 = half the RAM, N% of the RAM
@@ -859,26 +839,21 @@ dessert_generic_thermal_config() {
 }
 # Open thermal HAL (thermal/ in the repo, usb/dessert_thermal_hal on the stick), on unless THERMAL_HAL=0 in dessert.cfg (a laptop's own
 # dessert.cfg is never updated, so an install older than the key gets the default too). Google's Pixel
-# thermal HAL reads zones that don't exist on a PC and retried thousands of times per boot (HANDOFF.md 2026-12-03). The open
-# one answers from /sys/class/thermal and stays quiet when there is nothing to read. Both register android.hardware.thermal.
-# IThermal/default, so Google's service is switched off by emptying its .rc (dessert_thermal_hal_hide_google). Not a bind over
-# the binary: that .rc service has no seclabel and a stick file has no domain transition, so ours gets an explicit one, as soft_gk does.
-# dessert_thermal_hal_select sets DESSERT_THERMAL_HAL_RC (the dessert.rc service block) and leaves it empty when Google's HAL stays.
+# thermal HAL looks for zones only its own laptops have, thousands of times per boot (HANDOFF.md 2026-12-03). Ours reads whatever
+# /sys/class/thermal offers. There can only be one IThermal/default, so Google's is not started (dessert_thermal_hal_hide_google). Putting ours
+# over Google's program would not do: init has no SELinux domain for a file from the volume and starts it only with a seclabel line.
+# DESSERT_THERMAL_HAL_RC: our service for dessert.rc, empty when Google's stays.
 dessert_thermal_hal_select() {
   DESSERT_THERMAL_HAL_RC=
   [ "${THERMAL_HAL:-1}" = 0 ] && { log "hook: thermal HAL: Google's (THERMAL_HAL=0)"; return 0; }
-  if [ ! -x "$G/dessert_thermal_hal" ]; then
-    log "hook: THERMAL_HAL=1 but dessert/dessert_thermal_hal is missing or not executable: Google's thermal HAL stays"
-    return 0
-  fi
-  DESSERT_THERMAL_HAL_RC="# Open thermal HAL (thermal/thermal_hal.cpp) in place of Google's vendor.thermal-hal (hidden below).
-service dessert_thermal_hal /postinstall/dessert/dessert_thermal_hal
+  [ -x "$G/dessert_thermal_hal" ] || { log "hook: thermal HAL: dessert_thermal_hal missing or not executable, Google's stays"; return 0; }
+  DESSERT_THERMAL_HAL_RC="service dessert_thermal_hal /postinstall/dessert/dessert_thermal_hal
+    interface aidl android.hardware.thermal.IThermal/default
+    seclabel u:r:hal_thermal_default:s0
     class hal
     user system
     group system
-    priority -10
-    seclabel u:r:hal_thermal_default:s0
-    interface aidl android.hardware.thermal.IThermal/default"
+    priority -10"
   log "hook: thermal HAL: open dessert_thermal_hal selected (THERMAL_HAL=${THERMAL_HAL:-unset, default 1})"
 }
 # $1 = new root. Empties Google's thermal-service rc (its service and the property trigger that starts it). Its name
@@ -995,139 +970,104 @@ dessert_no_bluetooth() {
 # Dessert Linux (Linux containers, dessert-linuxd) and Dessert Linux apps were removed on 2026-12-18: Google's own Linux
 # development environment (Settings > Labs) covers them. apps_install.sh uninstalls the two apps where it installed them.
 
+# What a virtual machine leaves its processor for: every exit, what the kernel emulates for it, and its interrupts.
+DESSERT_KVM_EVENTS="kvm_exit kvm_userspace_exit kvm_emulate_insn kvm_inj_exception kvm_hypercall kvm_pio kvm_mmio kvm_fast_mmio
+  kvm_set_irq kvm_pic_set_irq kvm_ioapic_set_irq kvm_msi_set_irq kvm_inj_virq kvm_apic_accept_irq"
 dessert_configure_kvm_trace() {
   DESSERT_KVM_TRACE_SETUP=
   DESSERT_KVM_TRACE_ON=
   DESSERT_KVM_TRACE_STOP=
   if [ "${KVM_TRACE:-0}" = 1 ]; then
-    DESSERT_KVM_TRACE_SETUP='    write /sys/kernel/tracing/buffer_size_kb 8192
-    write /sys/kernel/tracing/events/kvm/kvm_inj_exception/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_emulate_insn/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_userspace_exit/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_exit/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_pio/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_mmio/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_hypercall/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_fast_mmio/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_inj_virq/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_pic_set_irq/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_ioapic_set_irq/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_msi_set_irq/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_set_irq/enable 1
-    write /sys/kernel/tracing/events/kvm/kvm_apic_accept_irq/enable 1'
+    DESSERT_KVM_TRACE_SETUP='    write /sys/kernel/tracing/buffer_size_kb 8192'
+    for _kv in $DESSERT_KVM_EVENTS; do DESSERT_KVM_TRACE_SETUP="$DESSERT_KVM_TRACE_SETUP
+    write /sys/kernel/tracing/events/kvm/$_kv/enable 1"; done
     DESSERT_KVM_TRACE_ON='    write /sys/kernel/tracing/tracing_on 1'
     DESSERT_KVM_TRACE_STOP='    write /sys/kernel/tracing/tracing_on 0'
   fi
 }
 
 # --- software rendering for GPUs Google's image has no driver for (AMD) -- dessert_gpu_* functions ---
-# Google's image renders through ANGLE -> Vulkan, and its only Vulkan driver is Intel's ANV (/vendor/lib64/hw/vulkan.intel.so);
-# buffers come from minigbm (gralloc, /vendor/lib64/libminigbm_gralloc.so), which has no amdgpu backend. On a laptop whose GPU
-# is not Intel's, "software GPU" mode swaps in (a) SwiftShader, a CPU Vulkan driver, over vulkan.intel.so (ro.hardware.vulkan=intel
-# keeps working, no prop change) and (b) a gralloc whose generic linear-buffer backend answers to DRM driver "amdgpu" and which
+# Google's system draws with Vulkan, and has one Vulkan driver: Intel's, for the 9th generation of graphics (Skylake) and later. Its memory
+# for pictures (minigbm: libminigbm_gralloc.so, libgbm.so) knows no AMD cards either. For all other computers this puts another Vulkan driver
+# over vulkan.intel.so, so no property has to change: RADV for AMD, hasvk for Intel's 7th and 8th generation, or SwiftShader, which draws on
+# the processor and works everywhere; and minigbm with plain memory for "amdgpu", which
 # lets the CPU driver lock any buffer (tools/patch_minigbm.py amdgpu; likewise libgbm.so).
-# GPU_SOFTWARE in dessert.cfg: auto (default: only when no Intel GPU is present and another GPU driver is bound, or Intel Gen <= 8
-# which lacks Vulkan support in Google's image), 1 (force, even on Intel), 0 (never). SYSFS= and NEWROOT= are only for tools/test_gpu_select.sh.
+# GPU_SOFTWARE in dessert.cfg: auto = as said above, 1 = always, 0 = never. tools/test_gpu_select.sh tests this part, with SYSFS= and
+# NEWROOT= instead of /sys and /new. The checksums are those of Google's files: another file is left alone.
 DESSERT_GRALLOC_SHA=d48536951fd0e9643e71a5c8843e90833ce3e212e182782185470e2fbbfad673
 DESSERT_LIBGBM_SHA=64a0f2537a5917822cb3f538dc74229e7ccf4ca45a30265bb97f742678ba294e
 # vulkan.intel.so is replaced whole (nothing of it is reused), so every Google build's copy is listed: 16833189, 17068098.
 # tools/port_build.py checks these three against a new build (FAIL when the new copy is not listed).
 DESSERT_VKINTEL_SHA="5c687450523ea9ed9e8d4d9cc98ef4fef6c8d592d46db4bf425ad571dc6f7c73 1fd3a1230c4bbd3815d958d305548b7dd2d74f6ad84e7dfa6f96819352dfa5b3"
-# "cardN driver" per DRM card (connectors like card0-eDP-1 are skipped); driver "none" = no driver bound.
-dessert_gpu_cards() {
-  for c in ${SYSFS:-/sys}/class/drm/card*; do
-    [ -e "$c" ] || continue
-    case ${c##*/} in card*-*) continue;; esac
-    d=$(readlink $c/device/driver 2>/dev/null); d=${d##*/}
-    echo "${c##*/} ${d:-none}"
+dessert_gpu_cards() { # a line "cardN driver" for each graphics card; the driver is "none" while there is none
+  for _gc in ${SYSFS:-/sys}/class/drm/card*; do
+    case ${_gc##*/} in *-*|'card*') continue ;; esac      # card0-eDP-1 is an output of card0
+    _gd=none; [ -e "$_gc/device/driver" ] && _gd=$(basename "$(readlink "$_gc/device/driver")")
+    echo "${_gc##*/} $_gd"
   done
 }
-# A driver that really drives a GPU, as opposed to the firmware framebuffer (simpledrm) or the virtual test driver (vkms).
-dessert_gpu_real() { case "$1" in none|simpledrm|simple-framebuffer|efifb|vesafb|vkms) return 1;; esac; return 0; }
-# PCI display controllers (class 0x03xxxx) by vendor: "yes" when one is Intel's.
-dessert_gpu_intel_pci() {
-  for d in ${SYSFS:-/sys}/bus/pci/devices/*; do
-    [ -e "$d/class" ] || continue
-    case "$(cat $d/class)" in 0x03*) [ "$(cat $d/vendor)" = 0x8086 ] && return 0;; esac
+# The firmware's picture and the kernel's test card are cards too, but nothing can draw with them.
+dessert_gpu_real() { case $1 in none|simpledrm|simple-framebuffer|efifb|vesafb|vkms) return 1 ;; esac; }
+dessert_gpu_intel_pci() { # PCI ids of Intel's graphics in this computer; fails when there is none
+  _gi=1
+  for _gp in ${SYSFS:-/sys}/bus/pci/devices/*; do
+    case "$(cat "$_gp/vendor" "$_gp/class" 2>/dev/null | tr '\n' ' ')" in
+      "0x8086 0x03"*) _gi=0; cat "$_gp/device" 2>/dev/null ;;
+    esac
   done
-  return 1
+  return $_gi
 }
-# Checks if an Intel GPU has native Vulkan hardware support in Google's image (Gen 9 Skylake+).
-# Older Intel GPUs (Gen 8 Broadwell, Haswell, Valleyview, Cherryview, Ivy Bridge, Sandy Bridge)
-# are rejected by Google's vulkan.intel.so (devinfo->ver < 9) and must fall back to SwiftShader.
+# Whether Google's driver takes this Intel graphics ($1 = its kernel driver, if any): not before the 9th generation. The kernel log says it,
+# or the PCI id does while no driver is loaded.
 dessert_gpu_intel_has_vulkan() {
   [ "${1:-}" = xe ] && return 0
-
-  # Check kernel dmesg for integrated display version (< 9 is Gen 8 or older)
-  _ver=$(dmesg 2>/dev/null | grep -m1 -o 'integrated display version [0-9]*' | awk '{print $4}')
-  if [ -n "$_ver" ] && [ "$_ver" -lt 9 ] 2>/dev/null; then return 1; fi
-  if dmesg 2>/dev/null | grep -qiE 'Found (broadwell|haswell|ivybridge|sandybridge|valleyview|cherryview)'; then return 1; fi
-
-  # Check PCI device IDs of Intel display controllers (legacy Gen <= 8)
-  for _d in ${SYSFS:-/sys}/bus/pci/devices/*; do
-    [ -e "$_d/class" ] || continue
-    case "$(cat "$_d/class" 2>/dev/null)" in 0x03*)
-      [ "$(cat "$_d/vendor" 2>/dev/null)" = 0x8086 ] || continue
-      _dev=$(cat "$_d/device" 2>/dev/null | tr '[A-Z]' '[a-z]')
-      case "$_dev" in
-        0x16*) return 1;; # Broadwell Gen 8
-        0x04*|0x0a*|0x0c*|0x0d*) return 1;; # Haswell Gen 7.5
-        0x0f*|0x22*) return 1;; # Valleyview / Cherryview
-        0x015*|0x016*) return 1;; # Ivy Bridge Gen 7
-        0x010*|0x011*|0x012*) return 1;; # Sandy Bridge Gen 6
-      esac
-      ;;
+  dmesg 2>/dev/null | grep -qiE 'integrated display version [1-8]([^0-9]|$)|found (sandybridge|ivybridge|valleyview|haswell|broadwell|cherryview)' && return 1
+  for _gv in $(dessert_gpu_intel_pci | tr A-F a-f); do
+    case $_gv in
+      0x010*|0x011*|0x012*|0x015*|0x016*) return 1 ;;      # 6th, 7th: Sandy Bridge, Ivy Bridge
+      0x04*|0x0a*|0x0c*|0x0d*|0x0f*) return 1 ;;           # 7th: Haswell, Bay Trail
+      0x16*|0x22*) return 1 ;;                             # 8th: Broadwell, Cherry Trail
     esac
   done
   return 0
 }
-# Sets GPU_SW=1 (software rendering wanted) or 0 and logs why. $1 = seconds to wait for a non-Intel driver to bind.
-dessert_gpu_decide() {
+# GPU_SW=1: Google's own driver cannot be used, take one of ours. Without any Intel graphics, wait SECONDS for the other card's driver: amdgpu
+# takes a while and loads some twenty firmware files.
+dessert_gpu_decide() { # SECONDS
   GPU_SW=0
-  case "${GPU_SOFTWARE:-auto}" in
-    0) log "hook: software rendering: off (GPU_SOFTWARE=0)"; return 0;;
-    1) GPU_SW=1; log "hook: software rendering: on (GPU_SOFTWARE=1, forced)"; return 0;;
+  case ${GPU_SOFTWARE:-auto} in
+    0) log "hook: software rendering: off (GPU_SOFTWARE=0)"; return 0 ;;
+    1) GPU_SW=1; log "hook: software rendering: on (GPU_SOFTWARE=1)"; return 0 ;;
   esac
-  w=0; real=; intel=
+  _gw=0
   while :; do
-    real=; intel=
-    for e in $(dessert_gpu_cards | tr ' ' ','); do
-      drv=${e#*,}
-      case "$drv" in i915|xe) intel=$drv;; *) dessert_gpu_real "$drv" && real="$real ${e%%,*}:$drv";; esac
-    done
-    # Intel (bound, or at least present on the PCI bus): check if supported by image Vulkan driver (Gen 9+)
-    if [ -n "$intel" ]; then
-      if dessert_gpu_intel_has_vulkan "$intel"; then
-        log "hook: software rendering: off (auto; Intel GPU driver $intel bound, Gen 9+ hardware Vulkan supported)"
-        return 0
+    _gintel= _gother=
+    while read -r _gn _gd; do
+      case $_gd in
+        i915|xe) _gintel=$_gd ;;
+        ?*) dessert_gpu_real $_gd && _gother="$_gother $_gn:$_gd" ;;
+      esac
+    done <<CARDS
+$(dessert_gpu_cards)
+CARDS
+    if [ -n "$_gintel" ] || dessert_gpu_intel_pci > /dev/null; then
+      if dessert_gpu_intel_has_vulkan "$_gintel"; then
+        log "hook: software rendering: off (Intel graphics${_gintel:+, $_gintel}: Google's driver)"
       else
-        GPU_SW=1
-        log "hook: software rendering: on (auto; Intel GPU driver $intel bound, but Gen <= 8 lacks Vulkan in image; hasvk or SwiftShader)"
-        return 0
+        GPU_SW=1; log "hook: software rendering: on (Intel graphics${_gintel:+, $_gintel} from before the 9th generation: hasvk or SwiftShader)"
       fi
+      return 0
     fi
-    if dessert_gpu_intel_pci; then
-      if dessert_gpu_intel_has_vulkan ""; then
-        log "hook: software rendering: off (auto; Intel display controller present)"
-        return 0
-      else
-        GPU_SW=1
-        log "hook: software rendering: on (auto; Intel display controller present, but Gen <= 8 lacks Vulkan in image; using SwiftShader)"
-        return 0
-      fi
-    fi
-    [ -n "$real" ] && break
-    [ $w -ge ${1:-0} ] && break
-    sleep 1; w=$((w+1))
+    [ -z "$_gother" ] && [ $_gw -lt ${1:-0} ] || break
+    sleep 1; _gw=$((_gw+1))
   done
-  if [ -n "$real" ]; then
-    GPU_SW=1; log "hook: software rendering: on (auto; no Intel GPU, DRM:$real, after ${w}s)"
+  if [ -n "$_gother" ]; then
+    GPU_SW=1; log "hook: software rendering: on (no Intel graphics;$_gother after ${_gw}s)"
   else
-    log "hook: software rendering: off (auto; no DRM GPU driver bound after ${w}s; cards: $(dessert_gpu_cards | tr '\n' ';'))"
+    log "hook: software rendering: off (no graphics driver after ${_gw}s; cards: $(dessert_gpu_cards | tr '\n' ' '))"
   fi
 }
-# Bind patched/$2 over $3 when it exists and $3 is the exact original ($4 = its sha256). $1 = what it is, for the log.
-dessert_gpu_bind() {
+dessert_gpu_bind() { # WHAT PATCHED_FILE GOOGLES_FILE ITS_SHA256...
   _gt=${GPU_BIND_TAG:-software rendering}
   if [ ! -f "$G/patched/$2" ]; then log "hook: $_gt: dessert/patched/$2 missing ($1 not replaced; stick too old?)"; return 1; fi
   case " $4 " in *" $(sha256sum "$3" | cut -d' ' -f1) "*) ;; *) false;; esac || { log "hook: $_gt: $1 NOT replaced (unexpected original, new Google build?)"; return 1; }
@@ -1137,19 +1077,19 @@ dessert_gpu_bind() {
 # it and amdgpu is bound; hasvk (Mesa's Vulkan driver for Intel Gen 7/7.5/8: Haswell, Broadwell; tools/radv-android/build.sh with
 # VK=intel_hasvk) when the stick has it and i915 drives an Intel GPU older than Gen 9; otherwise SwiftShader.
 dessert_gpu_vulkan() {
-  case "${GPU_VULKAN:-auto}" in
+  case ${GPU_VULKAN:-auto} in
     swiftshader|radv|hasvk) echo "$GPU_VULKAN"; return 0;;
   esac
   if [ -f "$G/patched/vulkan.radv.so" ] && dessert_gpu_cards | grep -q ' amdgpu$'; then echo radv
   elif [ -f "$G/patched/vulkan.hasvk.so" ] && dessert_gpu_cards | grep -q ' i915$' && ! dessert_gpu_intel_has_vulkan i915; then echo hasvk
   else echo swiftshader; fi
 }
-# (a) gralloc: minigbm gets a backend for DRM driver "amdgpu" (linear dumb buffers); libgbm (camera/codec HALs) likewise.
-# (b) SwiftShader over the Intel Vulkan driver. Without (a) or (b) nothing can draw, so any failure there cancels the prop changes.
+# Puts the files in place. Without memory for pictures or without a Vulkan driver nothing can be drawn: then GPU_SW goes back to 0 and Google's
+# properties stay. libgbm is for camera and video only, so its failure does not count.
 dessert_gpu_enable() {
   V=${NEWROOT:-/new}/vendor
-  dessert_gpu_bind "gralloc (libminigbm_gralloc, amdgpu backend)" libminigbm_gralloc.amdgpu.so $V/lib64/libminigbm_gralloc.so $DESSERT_GRALLOC_SHA || GPU_SW=0
-  dessert_gpu_bind "libgbm (amdgpu backend)" libgbm.amdgpu.so $V/lib64/libgbm.so $DESSERT_LIBGBM_SHA
+  dessert_gpu_bind "gralloc (minigbm for amdgpu)" libminigbm_gralloc.amdgpu.so $V/lib64/libminigbm_gralloc.so $DESSERT_GRALLOC_SHA || GPU_SW=0
+  dessert_gpu_bind "libgbm (minigbm for amdgpu)" libgbm.amdgpu.so $V/lib64/libgbm.so $DESSERT_LIBGBM_SHA
   # RADV or hasvk (Mesa, real GPU; see dessert_gpu_vulkan) when chosen and bindable; otherwise SwiftShader. GPU_VK says which one draws
   # (the CPU stays on Google's power default unless it is SwiftShader; only SwiftShader counts as software rendering for the UI:
   # ro.dessert.software_rendering below, optimize.sh turns the animations off only then; issue 53).
@@ -1179,10 +1119,7 @@ dessert_arl_gralloc() {
   GPU_ARL=0
   [ "${GPU_SW:-0}" = 1 ] && return 0
   dessert_gpu_cards | grep -q ' xe$' || return 0
-  for d in ${SYSFS:-/sys}/bus/pci/devices/*; do
-    [ "$(cat $d/vendor 2>/dev/null):$(cat $d/device 2>/dev/null)" = 0x8086:0x7d51 ] || continue
-    GPU_ARL=1; break
-  done
+  dessert_gpu_intel_pci | grep -qx 0x7d51 && GPU_ARL=1
   [ $GPU_ARL = 1 ] || return 0
   V=${NEWROOT:-/new}/vendor; GPU_BIND_TAG="Arrow Lake graphics"
   dessert_gpu_bind "gralloc (libminigbm_gralloc with 8086:7d51)" libminigbm_gralloc.arl.so $V/lib64/libminigbm_gralloc.so $DESSERT_GRALLOC_SHA || GPU_ARL=0
@@ -1191,12 +1128,11 @@ dessert_arl_gralloc() {
 }
 # --- end software rendering ---
 
-# Let the DRM driver (amdgpu probes for several seconds and loads ~20 firmware files) finish before deciding.
 dessert_gpu_decide ${GPU_WAIT:-25}
-[ "$GPU_SW" = 1 ] && dessert_gpu_enable
+if [ $GPU_SW = 1 ]; then dessert_gpu_enable; fi
 dessert_arl_gralloc
 GPU_UI_IS=gl
-if [ "$GPU_SW" = 1 ]; then
+if [ $GPU_SW = 1 ]; then
   GPU_UI_IS=$(dessert_gpu_ui "${GPU_VK:-none}" "$G/patched/vulkan.$GPU_VK.so")
   log "hook: UI drawing: Skia on $([ "$GPU_UI_IS" = vulkan ] && echo Vulkan || echo GL) (Vulkan driver ${GPU_VK:-none}, GPU_UI=${GPU_UI:-auto})"
 fi
@@ -1295,11 +1231,10 @@ dessert_nvidia_sleep "${NVIDIA_SLEEP:-auto}" "$G/logs" "$N"
 
 # Full CPU speed while Android boots, on every machine. Only for the boot: at boot_completed dessert.rc hands the CPUs back to Google's
 # powertool (optimize.sh cpu balanced, see dessert_cpu_power there), except in software rendering or with CPU_PERFORMANCE=1 in dessert.cfg.
-for _g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-  echo performance > "$_g" 2>/dev/null || true
-done
-for _e in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
-  echo performance > "$_e" 2>/dev/null || true
+for _cg in /sys/devices/system/cpu/cpu*/cpufreq; do
+  for _ce in scaling_governor energy_performance_preference; do
+    [ -w $_cg/$_ce ] && echo performance > $_cg/$_ce 2>/dev/null
+  done
 done
 
 # --- power button ---
@@ -1379,7 +1314,7 @@ dessert_configure_camera_debug
 dessert_configure_kvm_trace
 if [ "${DEBUG_LOGS:-0}" = 1 ]; then
   # KMS-only diagnostics during initial modesets; disabled again at boot_completed.
-  echo 0x04 > /sys/module/drm/parameters/debug 2>/dev/null && log "hook: drm.debug=0x04 (KMS) until boot_completed"
+  echo 4 > /sys/module/drm/parameters/debug && log "hook: the graphics driver logs each mode change until the start is complete"
 else
   log "hook: verbose diagnostics disabled (DEBUG_LOGS=0)"
 fi
@@ -1388,39 +1323,32 @@ fi
 # loop on the file itself kept it open for writing all boot, so the read-only remount at shutdown (stick_fat.sh) always failed with EBUSY
 # and the volume stayed dirty (HANDOFF.md 2026-11-18). The boot HAL's writes are not kept, as on a freshly written stick.
 # BOOTDISK_RAM=0 loops the file on the volume (the shutdown watcher then detaches it before the remount).
-if [ -f $G/bootdisk.img ]; then
+if [ -s $G/bootdisk.img ]; then
   _bdi=$G/bootdisk.img
   [ "${BOOTDISK_RAM:-1}" != 0 ] && mkdir -p /tmp && cp $G/bootdisk.img /tmp/bootdisk.img 2>/dev/null && _bdi=/tmp/bootdisk.img
   # The partitions appear within milliseconds; a fixed "sleep 1" cost a full second every boot (NVMe boot 30). At most 2 s.
   losetup -P /dev/loop6 $_bdi
   _w=0; while [ ! -e /sys/class/block/loop6p3 ] && [ $_w -lt 40 ]; do sleep 0.05; _w=$((_w+1)); done
   mdev -s
-  mknod -m 600 /dev/block/loop6 b 7 6 2>/dev/null
-  i=1
-  for n in misc vbmeta_a vbmeta_b; do
-    [ -e /dev/block/loop6p$i ] || mknod -m 600 /dev/block/loop6p$i b $(tr : ' ' < /sys/class/block/loop6p$i/dev)
-    ln -sf /dev/block/loop6p$i /dev/block/by-name/$n
-    i=$((i+1))
-  done
-  for b in boot_a boot_b vendor_boot_a vendor_boot_b init_boot_a init_boot_b; do
-    ln -sf /dev/block/loop6p1 /dev/block/by-name/$b
+  node 600 /dev/block/loop6 b 7 6
+  # by-name/PARTITION -> its number on the disk. Android also looks for the kernel's partitions, which nobody uses here: any one will do.
+  for _bp in misc:1 vbmeta_a:2 vbmeta_b:3 boot_a:1 boot_b:1 vendor_boot_a:1 vendor_boot_b:1 init_boot_a:1 init_boot_b:1; do
+    _bn=/dev/block/loop6p${_bp#*:}
+    [ -e $_bn ] || mknod -m 600 $_bn b $(tr : ' ' < /sys/class/block/${_bn##*/}/dev)
+    ln -sf $_bn /dev/block/by-name/${_bp%:*}
   done
   log "hook: bootdisk on loop6 ($_bdi): $(ls /sys/class/block | grep loop6p | tr '\n' ' ')"
 fi
 
-# SKIP_SETUP in dessert.cfg: 1 (the default) masks the SetupWizard APK directories so Android skips initial setup and launches Desktop directly
-# (no Google account is added, so features that need one, such as phone pairing, stay off); 0 runs Google's
-# SetupWizard. The masking was made unconditional in 9ab314c, which left SKIP_SETUP=0 without any effect; restored here.
-# A dessert.cfg without the line keeps the old behaviour (skip), and dessert.cfg ships SKIP_SETUP=1.
-if [ "${SKIP_SETUP:-1}" != 0 ]; then
-  mkdir -p /tmp/empty_suw
-  for suw_dir in /new/product/priv-app/*SetupWizard* /new/system_ext/priv-app/*SetupWizard* /new/product/priv-app/*setupwizard* /new/system_ext/priv-app/*setupwizard*; do
-    if [ -d "$suw_dir" ]; then
-      mount --bind /tmp/empty_suw "$suw_dir" && log "hook: masked $suw_dir with empty dir"
-    fi
-  done
+# Google's first-start assistant (SKIP_SETUP in dessert.cfg): 1, also when the line is missing, hides its folders and the desktop opens at once;
+# dessert_skip_setup in dessert.rc then says that the setup is done. No Google account is asked for that way, which phone features need. 0 = it runs.
+if [ "${SKIP_SETUP:-1}" = 0 ]; then
+  log "hook: SKIP_SETUP=0: Google's setup assistant runs"
 else
-  log "hook: SKIP_SETUP=0, Google's SetupWizard runs"
+  mkdir -p /tmp/no_setup
+  for _sd in /new/product/priv-app/*[Ss]etup[Ww]izard* /new/system_ext/priv-app/*[Ss]etup[Ww]izard*; do
+    [ ! -d "$_sd" ] || dessert_over /tmp/no_setup "$_sd" "setup assistant hidden: ${_sd#/new}"
+  done
 fi
 
 # Maker and promotional apps (tested by tools/test_oem_apps.sh). Google's image is the ASUS Googlebook's: it carries the MyASUS and
@@ -1464,20 +1392,19 @@ while read -r _od _op; do
 done < /tmp/dessert_oem_dirs
 DESSERT_OEM_PKGS=${DESSERT_OEM_PKGS# }
 
-# BLOCK_OTA in dessert.cfg (default 1): the OTA payload hosts resolve to nothing. A system update can never be installed here (no A/B
-# partitions), and the SetupWizard's "System update" step otherwise loops on the download (issue 24). The check-in host
-# (android.googleapis.com) is not touched, so sign-in and Play Services keep working. Bionic reads /system/etc/hosts, so a copy with
-# the extra lines is bind-mounted over it. BLOCK_OTA=0 leaves the hosts file alone. Host list: Google's Android Enterprise network
+# --- update hosts ---
+# Google's own system updates cannot be installed here (no partitions for them), but Play services downloads them all the same, and the setup
+# assistant waits for that forever (issue 24). BLOCK_OTA=1 (default) gives the servers they come from an address that leads nowhere, in
+# /system/etc/hosts. android.googleapis.com stays reachable: signing in needs it. The names are from Google's list of network
 # requirements (ota.googlezip.net and the ota-cacheN caches). On Google build 16833189 Play services' SystemUpdate found a package on
 # ota.googlezip.net and retried it (payload metadata only; update_engine refused it), 8 times in a 2-minute boot (7320, 2026-12-04).
 if [ "${BLOCK_OTA:-1}" != 0 ] && [ -f /new/system/etc/hosts ]; then
-  { cat /new/system/etc/hosts
-    for _h in ota.googlezip.net ota-cache1.googlezip.net ota-cache2.googlezip.net ota-cache3.googlezip.net; do
-      echo "0.0.0.0 $_h"; echo ":: $_h"
-    done; } > /tmp/dessert_hosts
-  chmod 644 /tmp/dessert_hosts
-  mount --bind /tmp/dessert_hosts /new/system/etc/hosts && log "hook: OTA hosts blocked (BLOCK_OTA=0 in dessert.cfg to allow)" || log "hook: OTA hosts block failed"
+  cp /new/system/etc/hosts /tmp/hosts
+  for _oh in ota ota-cache1 ota-cache2 ota-cache3; do printf '0.0.0.0 %s.googlezip.net\n:: %s.googlezip.net\n' $_oh $_oh; done >> /tmp/hosts
+  chmod 644 /tmp/hosts
+  dessert_over /tmp/hosts /new/system/etc/hosts "Google's update servers blocked (BLOCK_OTA=0 allows them)"
 fi
+# --- end update hosts ---
 
 # BLOCK_OTA also hides the offer itself. Google's SetupWizard (SetupWizardPrebuilt, OtaCheckTask / CompatCheckinAndUpdate; class keg
 # in build 16833189) shows its "System update" step when the first human user has both Gservices values update_url and
@@ -1490,38 +1417,31 @@ fi
 if [ "${BLOCK_OTA:-1}" != 0 ]; then DESSERT_GSERVICES_OTA_BIND="update_url:s: --bind update_required_setup:s:"
 else DESSERT_GSERVICES_OTA_BIND="update_url:n: --bind update_required_setup:n:"; fi
 
-# Fake crossystem (no ChromeOS firmware on this laptop)
-[ -f $G/crossystem ] && mount --bind $G/crossystem /new/vendor/bin/crossystem && log "hook: crossystem faked"
+# "crossystem" asks a Chromebook's firmware about the computer; ours answers for a PC.
+[ -f $G/crossystem ] && dessert_over $G/crossystem /new/vendor/bin/crossystem "crossystem answers for a PC"
 
-# Tablet mode (usb/tablet_mode.sh, log logs/boot-N/tablet-mode.txt): on-screen keyboard while the keyboard is folded away or
-# detached (TABLET_KEYBOARD=ime|unbind|0), on the Latitude 7320 Detachable and on any convertible, detachable or tablet: DMI
-# chassis type 30/31/32, or an input device with SW_TABLET_MODE (thinkpad_acpi "ThinkPad Extra Buttons" on the ThinkPad X380
-# Yoga, intel_hid/intel_vbtn switches). The EC keyboard stays an input device in tablet mode, so Android would hide the
-# on-screen keyboard (Googlebook's own DesktopDeviceStateProvider also reacts to SW_TABLET_MODE). On a tablet/detachable without a
-# switch (Panasonic FZ-G2) tablet_mode.sh takes "no keyboard attached besides the EC's i8042 one" as tablet mode. TABLET_POINTER=unbind|0: detach
-# the PS/2 touchpad/TrackPoint (psmouse) in tablet mode, which Android leaves on, pointer included (default unbind on a DMI
-# convertible, 0 on a notebook found only through its switch; never without a touchscreen).
+# Tablet mode (usb/tablet_mode.sh, log tablet-mode.txt), for computers whose keyboard folds away or comes off. Their built-in keyboard stays
+# listed while it cannot be reached, so Android would never show the one on the screen. Settings in dessert.cfg:
+#   TABLET_MODE=0                   nothing of this
+#   TABLET_KEYBOARD=ime|unbind|0    show the keyboard on the screen by Android's own setting, or by taking the driver off the built-in one
+#   TABLET_POINTER=unbind|0         take the driver off the PS/2 touchpad and pointing stick meanwhile. Default unbind, but 0 on a notebook of
+#                                   which only a switch says so; and never without a touchscreen
 # TABLET_EXT_KEYBOARD=desktop|0: desktop mode while the cover is off and a USB/Bluetooth keyboard is typed on.
-# With the Latitude rotation trial selected it also keeps fixed-to-user-rotation disabled through Google's
-# LaptopController resets. TABLET_MODE=0 turns the helper off.
+# With the 7320's rotation trial it also undoes what Google's LaptopController does to the rotation settings.
 # ROTATION_OVERRIDE=1 additionally sets config.override_forced_orient (read only by DisplayRotation.configure in
 # services.jar: "default" then stops meaning fixed on a PC, for every display, external monitors included).
-dessert_tablet_capable() { # $1 = sysfs root; prints why, returns 1 on a plain laptop or desktop
-  if [ "$(cat "$1/class/dmi/id/sys_vendor" 2>/dev/null)" = "Dell Inc." ] &&
-     [ "$(cat "$1/class/dmi/id/product_name" 2>/dev/null)" = "Latitude 7320 Detachable" ]; then
-    echo "Latitude 7320 Detachable"; return 0
-  fi
-  if [ "$(cat "$1/class/dmi/id/sys_vendor" 2>/dev/null)" = "Microsoft Corporation" ] &&
-     [ "$(cat "$1/class/dmi/id/product_name" 2>/dev/null)" = "Surface Pro 8" ]; then
-    echo "Surface Pro 8"; return 0
-  fi
-  _tc=$(cat "$1/class/dmi/id/chassis_type" 2>/dev/null)
-  case "$_tc" in 30|31|32) echo "chassis type $_tc"; return 0 ;; esac
-  # capabilities/sw is a hex bitmap (words separated by spaces); SW_TABLET_MODE is bit 1 of the last word.
-  for _tf in "$1"/class/input/input*/capabilities/sw; do
-    [ -f "$_tf" ] || continue
-    _tw=$(cat "$_tf" 2>/dev/null); _tw=${_tw##* }
-    case "$_tw" in *[2367abefABEF]) echo "SW_TABLET_MODE on $(cat "${_tf%/capabilities/sw}/name" 2>/dev/null)"; return 0 ;; esac
+dessert_tablet_capable() { # SYSFS: prints what makes it one, fails for an ordinary laptop or desktop
+  _td=$1/class/dmi/id
+  case "$(cat "$_td/sys_vendor" "$_td/product_name" 2>/dev/null | tr '\n' '|')" in
+    "Dell Inc.|Latitude 7320 Detachable|"|"Microsoft Corporation|Surface Pro 8|") cat "$_td/product_name"; return 0 ;;
+  esac
+  _tc=$(cat "$_td/chassis_type" 2>/dev/null)
+  case $_tc in 30|31|32) echo "chassis type $_tc"; return 0 ;; esac      # tablet, convertible, detachable
+  # The switches an input device has are bits of a hexadecimal number, lowest last. "Tablet mode" (SW_TABLET_MODE) is number 1, worth 2.
+  for _ts in "$1"/class/input/input*/capabilities/sw; do
+    case "$(cat "$_ts" 2>/dev/null)" in
+      *[2367aAbBeEfF]) _ts=${_ts%/capabilities/sw}; echo "SW_TABLET_MODE on $(cat "$_ts/name" 2>/dev/null)"; return 0 ;;
+    esac
   done
   return 1
 }
@@ -1530,7 +1450,7 @@ dessert_tablet_mode_config() {
   DESSERT_TABLET_MODE_SERVICE=
   DESSERT_ROTATION_OVERRIDE_PROP=
   _tm_sys=${SYSFS:-/sys}
-  _tm_why=$(dessert_tablet_capable "$_tm_sys") || return 0
+  _tm_why=$(dessert_tablet_capable $_tm_sys) || return 0
   if [ "${TABLET_MODE:-1}" = 0 ]; then
     log "hook: tablet mode helper disabled (TABLET_MODE=0)"
     return 0
@@ -1546,14 +1466,12 @@ dessert_tablet_mode_config() {
     ime|ime-inhibit|unbind|0) _tm_kbd=${TABLET_KEYBOARD:-$_tm_kdef} ;;
     *) log "hook: TABLET_KEYBOARD=$TABLET_KEYBOARD unknown, using ime"; _tm_kbd=ime ;;
   esac
-  # Default: detach the PS/2 touchpad only on a machine that is a convertible by DMI (or the Latitude). A plain notebook found
-  # only through its SW_TABLET_MODE switch may have firmware that reports tablet mode by mistake; there it stays on unless
-  # TABLET_POINTER=unbind is set. tablet_mode.sh also never detaches it without a touchscreen.
-  case "$_tm_why" in SW_TABLET_MODE*) _tm_ptr_def=0 ;; *) _tm_ptr_def=unbind ;; esac
-  case "${TABLET_POINTER:-}" in
+  # Some notebooks' firmware says "tablet mode" by mistake. If that switch is all there is, their touchpad stays on.
+  _tm_ptr=unbind; case $_tm_why in SW_TABLET_MODE*) _tm_ptr=0 ;; esac
+  case ${TABLET_POINTER:-default} in
+    default) ;;
     unbind|0) _tm_ptr=$TABLET_POINTER ;;
-    "") _tm_ptr=$_tm_ptr_def ;;
-    *) log "hook: TABLET_POINTER=$TABLET_POINTER unknown, using $_tm_ptr_def"; _tm_ptr=$_tm_ptr_def ;;
+    *) log "hook: TABLET_POINTER=$TABLET_POINTER unknown, using $_tm_ptr" ;;
   esac
   case "${TABLET_EXT_KEYBOARD:-desktop}" in
     desktop|0) _tm_ext=${TABLET_EXT_KEYBOARD:-desktop} ;;
@@ -1749,58 +1667,44 @@ on property:sys.dessert86.sysupdate=*
   fi
 }
 
-# Qualcomm ath11k_pci (e.g. QCA6390 on Dell XPS 13 9310): Google's wpa_supplicant config forces aggressive
-# roaming (android_force_roaming_enabled=1) and periodic bgscan, while Android's ClientModeImpl and s2idle
-# resume re-enable 802.11 power save and PCIe ASPM L1 substates, causing DISASSOC_LOW_ACK, 4WAY_HANDSHAKE_TIMEOUT,
-# and htt event stalls. Tune only when ath11k_pci is loaded.
+# --- ath11k Wi-Fi ---
+# Qualcomm's Wi-Fi 6 cards (ath11k: QCA6390 in the Dell XPS 13 9310) lose the connection when they save power: access points then throw them out
+# ("DISASSOC_LOW_ACK") and the key exchange times out, more so because Google's settings make them look for a better access point all the time.
+# So: no sleep states of their PCIe link, no search while connected, no power save (Android switches that on again, hence every 15 s).
+# WIFI_COUNTRY also goes to the driver. NEWROOT=, DESSERT_PROC_MODULES=, DESSERT_SYS_PCI= and DESSERT_TMP= are for tests.
 dessert_ath11k_wifi_tuning() {
-  _aw_root=${NEWROOT:-/new}
-  _aw_pm=${DESSERT_PROC_MODULES:-/proc/modules}
-  _aw_tmp=${DESSERT_TMP:-/tmp}
-  _aw_pci=${DESSERT_SYS_PCI:-/sys/bus/pci}/drivers/ath11k_pci
   DESSERT_ATH11K_PS_RC=
-  grep -q '^ath11k_pci ' "$_aw_pm" 2>/dev/null || return 0
-  for _aw_d in "$_aw_pci"/*; do
-    [ -d "$_aw_d/link" ] || continue
-    echo on > "$_aw_d/power/control" 2>/dev/null || true
-    for _aw_l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do
-      [ -w "$_aw_d/link/$_aw_l" ] && echo 0 > "$_aw_d/link/$_aw_l" 2>/dev/null || true
-    done
-    log "hook: ath11k_pci: disabled PCIe ASPM L1 substates and runtime PM on ${_aw_d##*/}"
+  grep -qs '^ath11k_pci ' "${DESSERT_PROC_MODULES:-/proc/modules}" || return 0
+  for _ak in "${DESSERT_SYS_PCI:-/sys/bus/pci}"/drivers/ath11k_pci/*/link; do
+    [ -d "$_ak" ] || continue
+    for _al in "$_ak"/l1*; do [ -w "$_al" ] && echo 0 > "$_al"; done
+    echo on > "${_ak%/link}/power/control"
+    _ak=${_ak%/link}; log "hook: ath11k: PCIe power saving off for ${_ak##*/}"
   done
-  _aw_conf=$_aw_root/vendor/etc/wifi/wpa_supplicant.conf
-  if [ -f "$_aw_conf" ]; then
-    sed -e 's/^android_force_roaming_enabled=1$/android_force_roaming_enabled=0/' \
-        -e 's/^bgscan_enabled=1$/bgscan_enabled=0/' "$_aw_conf" > "$_aw_tmp/wpa_supplicant.conf" \
-      && mount --bind "$_aw_tmp/wpa_supplicant.conf" "$_aw_conf" \
-      && log "hook: ath11k_pci: disabled forced roaming and bgscan in wpa_supplicant.conf"
+  _ac=${NEWROOT:-/new}/vendor/etc/wifi _at=${DESSERT_TMP:-/tmp}
+  if [ -f "$_ac/wpa_supplicant.conf" ]; then
+    sed 's/^\(android_force_roaming_enabled\|bgscan_enabled\)=1$/\1=0/' "$_ac/wpa_supplicant.conf" > "$_at/wpa_supplicant.conf"
+    dessert_over "$_at/wpa_supplicant.conf" "$_ac/wpa_supplicant.conf" "ath11k: no forced roaming"
   fi
-  _aw_ovl=$_aw_root/vendor/etc/wifi/wpa_supplicant_overlay.conf
-  if [ -f "$_aw_ovl" ]; then
-    grep -v '^bgscan=' "$_aw_ovl" > "$_aw_tmp/wpa_supplicant_overlay.conf" \
-      && mount --bind "$_aw_tmp/wpa_supplicant_overlay.conf" "$_aw_ovl" \
-      && log "hook: ath11k_pci: removed bgscan from wpa_supplicant_overlay.conf"
+  if [ -f "$_ac/wpa_supplicant_overlay.conf" ]; then
+    sed '/^bgscan=/d' "$_ac/wpa_supplicant_overlay.conf" > "$_at/wpa_supplicant_overlay.conf"
+    dessert_over "$_at/wpa_supplicant_overlay.conf" "$_ac/wpa_supplicant_overlay.conf" "ath11k: no search while connected"
   fi
-  _aw_reg=
-  case "${WIFI_COUNTRY:-}" in
-    [A-Z][A-Z]) _aw_reg="/vendor/bin/iw reg set $WIFI_COUNTRY; " ;;
-  esac
-  _aw_cmd="/system/bin/sh -c \"${_aw_reg}/vendor/bin/iw dev wlan0 set power_save off 2>/dev/null; while true; do sleep 15; /vendor/bin/iw dev wlan0 get power_save 2>/dev/null | grep -q 'Power save: on' && /vendor/bin/iw dev wlan0 set power_save off 2>/dev/null; done\""
-  DESSERT_ATH11K_PS_RC="service dessert_ath11k_ps $_aw_cmd
+  _ai=/vendor/bin/iw _ar=
+  case ${WIFI_COUNTRY:-} in [A-Z][A-Z]) _ar="$_ai reg set $WIFI_COUNTRY; " ;; esac
+  DESSERT_ATH11K_PS_RC="service dessert_ath11k_ps /system/bin/sh -c \"${_ar}while :; do $_ai dev wlan0 set power_save off; sleep 15; done > /dev/null 2>&1\"
     user root
-    group root net_admin
+    group net_admin
     seclabel u:r:shell:s0
     disabled
-
 on property:init.svc.wpa_supplicant=running
     start dessert_ath11k_ps
-
 on property:init.svc.wpa_supplicant_mainline=running
     start dessert_ath11k_ps
-
 on property:sys.boot_completed=1
     exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0"
 }
+# --- end ath11k Wi-Fi ---
 
 # Bundled third-party APKs (dessert/apps/*.apk, usb/apps_install.sh): install them with pm at boot_completed when the
 # folder holds any apk. Root init service (explicit seclabel; init refuses a service without one), oneshot/disabled,
@@ -1848,10 +1752,7 @@ service dessert_gamebar /system/bin/app_process -Djava.class.path=/data/dessert-
 }
 # --- end gamebar service ---
 
-# Logcat to the stick: expose the USB volume inside Android at /postinstall, and overlay
-# /system/etc/init with a copy plus dessert.rc (a logcat service writing to this boot's log dir).
-# "vid:pid" (lower-case hex, as in Android's IDC file names) of every touchpad that is not on USB, from /proc/bus/input/devices.
-# INPUTS= is only for tests.
+# --- Android's side: the volume at /postinstall and our services (dessert.rc) ---
 # init's copy builtin refuses a source file that is group- or world-writable ("Skipping insecure file"), which every file on the
 # FAT DESSERT partition is: until 2026-12-21 no touchpad IDC, Surface IDC or keyboard-wake layout was ever installed (reports
 # bb527efb boot-10, 60821991 boot-111). dessert_init_write_rc FILE DEST prints an init "write DEST CONTENT" line instead. CONTENT
@@ -1864,16 +1765,9 @@ dessert_init_write_rc() {
     awk '{ printf "%s\\n", $0 } END { printf "\n" }'
 }
 
-dessert_touchpads() {
-  awk -v RS= -F'\n' '{
-    bus = ""; v = ""; p = ""; name = ""
-    for (i = 1; i <= NF; i++) {
-      if ($i ~ /^I: /) { n = split($i, a, " "); for (j = 1; j <= n; j++) {
-        if (a[j] ~ /^Bus=/) bus = substr(a[j], 5); if (a[j] ~ /^Vendor=/) v = substr(a[j], 8); if (a[j] ~ /^Product=/) p = substr(a[j], 9) } }
-      if ($i ~ /^N: Name=/) name = tolower($i)
-    }
-    if (name ~ /touchpad|trackpad/ && bus != "0003" && v != "" && p != "") print tolower(v) ":" tolower(p)
-  }' ${INPUTS:-/proc/bus/input/devices} 2>/dev/null | sort -u
+dessert_touchpads() { # vendor:product, as in the names of Android's IDC files, of each touchpad that is not on USB (bus 3). INPUTS= is for tests.
+  awk -F '[ =]' '/^I:/ { bus = $3; id = tolower($5 ":" $7) }
+    /^N:/ && bus != "0003" && tolower($0) ~ /touchpad|trackpad/ { print id }' ${INPUTS:-/proc/bus/input/devices} | sort -u
 }
 
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
@@ -2004,31 +1898,24 @@ dessert_keyboard_wake_wanted() { # [SYSFS_ROOT]: 0 when KEYBOARD_WAKE (auto) say
 
 if mount --bind /dessert /new/postinstall; then
   dessert_postinstall_lockdown /new/postinstall "$L" "$N"
-  mkdir -p /tmp/sysinit && cp -a /new/system/etc/init/. /tmp/sysinit/
-if [ -f /tmp/sysinit/gscutil.rc ]; then
-  rm -f /tmp/sysinit/gscutil.rc && log "hook: gscutil disabled (no Google GSC; avoids /dev/tpm0 wait)"
-fi
-  rm -f /tmp/sysinit/gscd.rc   # gscd needs Google's security chip (/dev/tpm0); it only crash-loops here
-  rm -f /tmp/sysinit/timberslide.rc # timberslide needs ChromeOS EC (/dev/cros_ec); crash-loops on generic PCs
-  # check_tpm_clear asks Google's security chip (gscutil/gscd, removed above) whether the TPM was cleared: it always fails here
-  # ("HostGscdBusBinderInterfaceUnavailable", exit 76) after 5 s, every boot (Latitude 7320 boot 51), and the TPM is Windows' anyway.
-  rm -f /tmp/sysinit/check_tpm_clear.rc
-  rm -f /tmp/sysinit/udsattestation.rc # udsattestation needs Titan C security chip; loops on generic PCs
-  rm -f /tmp/sysinit/mmd.rc            # disable mmd & 24GB zram/8GB disk swap on pendrive
+  mkdir /tmp/sysinit && cp -a /new/system/etc/init/. /tmp/sysinit
+  # Google's services for chips that only its own laptops have; here they fail and start again for ever. Those of the security chip: gscd,
+  # gscutil (waits for /dev/tpm0), udsattestation, and check_tpm_clear, which asks it whether the TPM was emptied (5 s of each start for
+  # nothing, 7320 boot 51; the TPM is Windows' anyway). Of the ChromeOS controller: timberslide. And mmd, which sets up 24 GB of compressed
+  # swap plus 8 GB on the disk, too much for a stick.
+  for _ir in gscd gscutil udsattestation check_tpm_clear timberslide mmd; do
+    [ ! -f /tmp/sysinit/$_ir.rc ] || { rm /tmp/sysinit/$_ir.rc; log "hook: Google's service $_ir left out"; }
+  done
   # File encryption on /data for installs made with it (usb/data_encryption.sh); every other install: nothing
   if [ "$FROM" = nvme ] && [ -f $G/data_encryption.sh ] && . $G/data_encryption.sh; then dessert_enc_setup "$DEV" /tmp/sysinit; fi
-  # RESOLUTION in dessert.cfg: logical display size (e.g. 2400x1350) that SurfaceFlinger renders at and the
-  # display hardware scales to the 1920x1080 panel, so everything looks smaller with stock density.
-  case "$RESOLUTION" in [0-9]*x[0-9]*) WMSIZE=$RESOLUTION;; *) WMSIZE=reset;; esac
-  # Touchpad flicks: Android's touchpad gesture engine holds motion back for Change_Timeout (200 ms) after touchdown, so a quick flick
-  # (40-160 ms) never moves the cursor (Dell Inspiron 14 Plus 7440, Goodix 27C6:0D53, issue 17). Android reads a per-device IDC file
-  # from /data/system/devices/idc/Vendor_<vid>_Product_<pid>.idc: one is written for every non-USB touchpad found now, at post-fs-data.
-  # TOUCHPAD_FLICK=0 in dessert.cfg turns it off.
-  # The Trusty security VM never answers here (software KeyMint/Gatekeeper replace it) but spins one CPU core at 100%: stopped once
-  # booted. TRUSTY_VM=1 in dessert.cfg keeps it running (for debugging).
-  if [ "${TRUSTY_VM:-0}" = 1 ]; then TRUSTYSTOP="# dessert: Trusty VM kept (TRUSTY_VM=1)"; else TRUSTYSTOP="stop trusty_security_protected_vm_launcher"; fi
-  # dessert_skip_setup marks setup as done (user_setup_complete, device_provisioned, ro.setupwizard.mode=DISABLED): only with SKIP_SETUP=1.
-  if [ "${SKIP_SETUP:-1}" != 0 ]; then SKIPSETUP_START="    start dessert_skip_setup"; else SKIPSETUP_START="    # dessert: SetupWizard runs (SKIP_SETUP=0)"; fi
+  # RESOLUTION=WIDTHxHEIGHT in dessert.cfg: Android draws in that size and the screen scales it, so everything looks smaller or bigger.
+  WMSIZE=reset; case $RESOLUTION in [1-9]*x[1-9]*) WMSIZE=$RESOLUTION ;; esac
+  # The Trusty virtual machine has nothing to do here (we have our own KeyMint and Gatekeeper) and keeps one processor core busy: stopped when
+  # the start is complete, unless TRUSTY_VM=1 (to look into it).
+  TRUSTYSTOP="stop trusty_security_protected_vm_launcher"
+  [ "${TRUSTY_VM:-0}" != 1 ] || TRUSTYSTOP="# the Trusty machine keeps running (TRUSTY_VM=1)"
+  SKIPSETUP_START="    start dessert_skip_setup"
+  [ "${SKIP_SETUP:-1}" != 0 ] || SKIPSETUP_START="    # Google's setup assistant runs (SKIP_SETUP=0)"
   # CPU governor/EPP after boot (dessert_cpu_power in optimize.sh): with a hardware GPU, undo the boot-time "performance" at
   # boot_completed. exec, so it is done before powertool's own boot_completed exec (vendor rc), which then sets Google's default.
   # Software rendering or CPU_PERFORMANCE=1: kept at "performance" (optimize.sh re-applies it after powertool).
@@ -2070,13 +1957,10 @@ fi
   else
     INTELCAMSTART="# dessert: no Intel public camera pack (ipu6pub/) or CAMERA_INTEL_PUBLIC=0"
   fi
-  # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
-  # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
-  DESSERT_IPTS_IDC_START=
-  if grep -q 'Name="IPTS 1B96:0979 Touchscreen"' /proc/bus/input/devices 2>/dev/null; then
-    DESSERT_IPTS_IDC_START="    start dessert_surface_laptop1_touch_idc"
-    log "hook: Surface Laptop 1 IPTS touchscreen detected; Android touchscreen IDC queued"
-  fi
+  # Android takes notes about single input devices from /data/system/devices/idc/Vendor_VVVV_Product_PPPP.idc, read before it lists them.
+  # - Touchpads not on USB: Android's gesture code waits 200 ms after the finger comes down before it moves the pointer, so a quick flick
+  #   (40 to 160 ms) does nothing (Dell Inspiron 14 Plus 7440, issue 17). TOUCHPAD_FLICK=0 in dessert.cfg leaves that as it is.
+  # - Surface: the touchpad, and the touch screen that iptsd makes on the first Surface Laptop, which would count as an external one.
   IDCRC=
   KLRC=
   if dessert_keyboard_wake_wanted && grep -q 'N: Name="AT Translated Set 2 keyboard"' /proc/bus/input/devices 2>/dev/null; then
@@ -2097,25 +1981,25 @@ $(dessert_init_write_rc $L/AT_Translated_Set_2_keyboard.kl /data/system/devices/
   if [ "${KEYBOARD_WAKE:-auto}" = 0 ] || [ -z "$KLRC" ]; then
     KLRC="    rm /data/system/devices/keylayout/AT_Translated_Set_2_keyboard.kl"
   fi
+  dessert_idc() { # FILE VVVV PPPP WHAT
+    IDCRC="$IDCRC
+$(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
+    chown system system /data/system/devices/idc/Vendor_$2_Product_$3.idc
+    chmod 0644 /data/system/devices/idc/Vendor_$2_Product_$3.idc"
+    log "hook: input device $2:$3: IDC queued ($4)"
+  }
+  if grep -q 'Name="IPTS 1B96:0979 Touchscreen"' /proc/bus/input/devices; then
+    printf '%s\n' 'touch.deviceType = touchScreen' 'touch.orientationAware = 1' 'device.internal = 1' > $L/touchscreen.idc
+    dessert_idc $L/touchscreen.idc 1b96 0979 "built-in touch screen"
+  fi
   if [ "${TOUCHPAD_FLICK:-1}" != 0 ]; then
-    for tp in $(dessert_touchpads); do
-      IDCN=Vendor_${tp%:*}_Product_${tp#*:}.idc
-      printf 'device.internal = 1\ntouch.deviceType = touchPad\ngestureProp.Drumroll_Suppression_Enable = 0\ngestureProp.Change_Timeout = 0.02\n' > $L/$IDCN \
-        && IDCRC="$IDCRC
-$(dessert_init_write_rc $L/$IDCN /data/system/devices/idc/$IDCN)
-    chown system system /data/system/devices/idc/$IDCN
-    chmod 0644 /data/system/devices/idc/$IDCN" && log "hook: touchpad $tp: IDC with Change_Timeout=0.02 queued"
-    done
-    if [ -f $G/surface/Vendor_045e_Product_0c9f.idc ]; then
-      IDCRC="$IDCRC
-$(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/devices/idc/Vendor_045e_Product_0c9f.idc)
-    chown system system /data/system/devices/idc/Vendor_045e_Product_0c9f.idc
-    chmod 0644 /data/system/devices/idc/Vendor_045e_Product_0c9f.idc" && log "hook: Surface precision touchpad IDC queued"
-    fi
-    [ -n "$IDCRC" ] && IDCRC="    mkdir /data/system 0775 system system
+    printf '%s\n' 'touch.deviceType = touchPad' 'device.internal = 1' 'gestureProp.Change_Timeout = 0.02' 'gestureProp.Drumroll_Suppression_Enable = 0' > $L/touchpad.idc
+    for _tp in $(dessert_touchpads); do dessert_idc $L/touchpad.idc ${_tp%:*} ${_tp#*:} "touchpad, quick flicks"; done
+    [ ! -f $G/surface/Vendor_045e_Product_0c9f.idc ] || dessert_idc $G/surface/Vendor_045e_Product_0c9f.idc 045e 0c9f "Surface touchpad"
+  fi
+  [ -z "$IDCRC" ] || IDCRC="    mkdir /data/system 0775 system system
     mkdir /data/system/devices 0775 system system
     mkdir /data/system/devices/idc 0775 system system$IDCRC"
-  fi
   # Google's power HAL (libperfmgr) writes the GPU interrupt's CPU affinity through /dev/power/irq-by-name/xe, a link that
   # vendor's set_power_symlinks makes only for the xe driver. On i915 every write failed (1,374 "Failed to write to node" in
   # boot-5's logcat, 2026-11-22) and the media-playback IRQ hint never applied. Point the same name at i915's interrupt; the IRQ
@@ -2317,10 +2201,8 @@ on property:sys.boot_completed=1
     log "hook: dessert/run.sh present but ignored (RUN_SH_BACKCHANNEL is not 1 in dessert.cfg)"
   fi
   cat > /tmp/sysinit/dessert.rc <<RC
-# Rotate at 1 MB: on this stick, data written past ~4 MB of a file that stays open never reaches
-# the FAT cluster chain before power-off (fsck: "size ... should at most be 4046848"). Rotating
-# closes each file; logcat.txt is newest, then logcat.txt.1, .2, ...
-# Rotate at 1 MB, keep last 10 files to reduce USB flash drive write wear and I/O latency
+# The system log, in files of 1 MB: the newest is logcat.txt, then logcat.txt.1 to .10. One file that stays open would not do: of what is
+# written beyond about 4 MB nothing is found after switching off (the stick's file system learns the new length only when a file is closed).
 service dessert_logcat /system/bin/logcat -b all -v threadtime -r 1024 -n 10 -f /postinstall/dessert/logs/boot-$N/logcat.txt$DESSERT_LOGCAT_FILTER
     user root
     group root log
@@ -2334,7 +2216,7 @@ service dessert_logcat_boot /system/bin/timeout 600 /system/bin/logcat -b all -v
     seclabel u:r:shell:s0
     oneshot
 
-# Crash buffer only (FATAL EXCEPTION / native crashes): small, so it survives a hard power-off.
+# Crashes on their own: a small file, that is complete even when the computer is switched off hard.
 service dessert_crashlog /system/bin/logcat -b crash -v threadtime -f /postinstall/dessert/logs/boot-$N/crash.txt
     user root
     group root log
@@ -2363,15 +2245,15 @@ service dessert_appcast_log /system/bin/logcat -b all -v threadtime -r 1024 -n 2
     group root log
     seclabel u:r:shell:s0
 
-# The laptop is usually powered off by hand, so flush the logs to the stick every 5 s.
+# Logs reach the volume within 5 s, since many people simply switch the computer off.
 # DESSERT_RUN_SH is empty unless RUN_SH_BACKCHANNEL=1 (see above). hook.sh expands it here, so init never sees a property reference.
 service dessert_sync /system/bin/sh -c "while true; do sleep 5; ${DESSERT_RUN_SH}sync; done"
     user root
     group root
     seclabel u:r:shell:s0
 
-# Sound diagnostics, 60 s after boot: ALSA cards/PCMs/codec (incl. control names) and audioserver state.
-service dessert_audiodiag /system/bin/sh -c "sleep 60; cd /proc/asound; ( head -n 3000 cards pcm devices card*/id card*/codec*; ls -l /dev/snd; grep '^N: Name' /proc/bus/input/devices; dumpsys media.audio_flinger; dumpsys media.audio_policy ) > /postinstall/dessert/logs/boot-$N/audio.txt 2>&1; sh /postinstall/dessert/audio/mixdiag.sh $N"
+# DEBUG_LOGS=1: a minute after the start, the sound cards and what Android's sound services say.
+service dessert_audiodiag /system/bin/sh -c "sleep 60; cd /proc/asound; ( cat cards devices pcm; head -n 3000 card*/id card*/codec*; ls -l /dev/snd; grep '^N:' /proc/bus/input/devices; dumpsys media.audio_policy; dumpsys media.audio_flinger ) > /postinstall/dessert/logs/boot-$N/audio.txt 2>&1; sh /postinstall/dessert/audio/mixdiag.sh $N"
     user root
     group root audio
     seclabel u:r:shell:s0
@@ -2456,7 +2338,6 @@ service dessert_camera_capture /system/bin/sh /postinstall/dessert/installer/bin
     oneshot
     disabled
 
-# DRM card0 is configured directly in stage0_init before Android init starts.
 on early-init
     # /dev/input, /dev/dri and /dev/snd were made by stage0's mdev before Android, so they carry tmpfs instead of their policy
     # labels (input_device, gpu_device, audio_device): boot-5 (2026-11-22) logged denials for touchpad-inhibitor, the composer,
@@ -2475,7 +2356,6 @@ $DESSERT_GPU_IRQ_LINK
 on post-fs-data
 $IDCRC
 $KLRC
-$DESSERT_IPTS_IDC_START
 on boot
     setprop persist.zygote.zygote_next.start_on_boot false
     start dessert_nativezygote
@@ -2486,8 +2366,6 @@ on property:sys.boot_completed=1
     write /postinstall/dessert/logs/boot-$N/boot-completed 1
 $DESSERT_DRM_DEBUG_STOP
 $DESSERT_KVM_TRACE_STOP
-    # Speakup synth hardware probe causes kernel panic if unassigned
-    write /sys/accessibility/speakup/synth none
     # CPU governor/EPP back to Google's powertool (hardware GPU), see CPURC in hook.sh.
     $CPURC
     $TRUSTYSTOP
@@ -2532,16 +2410,14 @@ $DESSERT_GFXDIAG_START
 $DESSERT_DOCK_START
     start dessert_ksu
 
-# update_engine runs normally to satisfy GMS binder without crashing
-
-# Skip SetupWizard completely and launch desktop (animations/blur are handled by optimize.sh, software rendering only)
-service dessert_skip_setup /system/bin/sh -c "sleep 1; settings put --user 0 secure user_setup_complete 1; settings put --user 10 secure user_setup_complete 1; settings put secure user_setup_complete 1; settings put global device_provisioned 1; settings put global setup_wizard_has_run 1; settings put global force_resizable_activities 1; settings put global enable_freeform_support 1; settings put global ota_disable_automatic_update 1; settings put global auto_system_update 0; setprop ro.setupwizard.mode DISABLED; am start --user 10 -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null; am start -n com.google.android.apps.nexuslauncher/.NexusLauncherActivity -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null"
+# SKIP_SETUP=1: tells Android that its setup is done, and opens the desktop.
+service dessert_skip_setup /system/bin/sh /postinstall/dessert/optimize.sh setup-done
     user root
     group root
     seclabel u:r:shell:s0
     oneshot
+    disabled
 
-# DESSERT System, Gaming and RAM Optimization Service
 # Laptop power/fan mode (optimize.sh mode, dessert_power_mode): POWER_MODE in dessert.cfg. After powertool's boot-time default, and each time
 # Google's power HAL moves its SoC slider (Battery Saver on/off, boosts): the script reads the slider itself.
 service dessert_powermode /system/bin/sh /postinstall/dessert/optimize.sh mode
@@ -2575,9 +2451,7 @@ service dessert_touchpad /system/bin/sh /postinstall/dessert/optimize.sh touchpa
 on property:sys.user.10.ce_available=true
     start dessert_touchpad
 
-# Android 17 zygote_next (Native Framework Prototype): its subspecies children die in "Reinitialization" here, so isolated app processes
-# (Chrome GPU/sandboxed, WebView) never start: blank app windows. usb/native_zygote.sh keeps the framework flag off and logs zygote_next's
-# open fds to logs/boot-N/native-zygote.txt. The script runs for the whole boot (it re-applies the flag every minute), so it is oneshot.
+# Android's second zygote stays off, and is written down if it runs all the same (native-zygote.txt). Runs as long as Android does.
 service dessert_nativezygote /system/bin/sh /postinstall/dessert/native_zygote.sh $N
     user root
     group root
@@ -2585,48 +2459,16 @@ service dessert_nativezygote /system/bin/sh /postinstall/dessert/native_zygote.s
     oneshot
     disabled
 
-# AI diagnostics (Magic Pointer / AICore): usb/aidiag.sh writes logs/boot-N/ai-1.txt (90 s) and ai-2.txt (4 min).
-# The dessert_aidns_* services run one ping per app uid so aidiag can compare DNS as AICore (10107) with
-# as.oss (10118), the Private Compute Services app that does reach Google.
-service dessert_aidiag /system/bin/sh /postinstall/dessert/aidiag.sh $N
+# DEBUG_LOGS=1: what Google's AI services say, for "Gemini is not available" and the like (ai.txt).
+service dessert_aidiag /system/bin/sh /postinstall/dessert/aidiag.sh /postinstall/dessert/logs/boot-$N/ai.txt
     user root
     group root
     seclabel u:r:shell:s0
     oneshot
-
-service dessert_aidns_10107 /system/bin/sh -c "(ping -c 1 -W 5 www.google.com; ping -c 2 -W 5 ondevicesafety-pa.googleapis.com) > /dev/aidns_10107.txt 2>&1"
-    user 10107
-    group inet
-    seclabel u:r:shell:s0
-    oneshot
     disabled
 
-service dessert_aidns_10118 /system/bin/sh -c "(ping -c 1 -W 5 www.google.com; ping -c 2 -W 5 ondevicesafety-pa.googleapis.com) > /dev/aidns_10118.txt 2>&1"
-    user 10118
-    group inet
-    seclabel u:r:shell:s0
-    oneshot
-    disabled
-
-service dessert_aidns_10119 /system/bin/sh -c "(ping -c 1 -W 5 www.google.com; ping -c 2 -W 5 ondevicesafety-pa.googleapis.com) > /dev/aidns_10119.txt 2>&1"
-    user 10119
-    group inet
-    seclabel u:r:shell:s0
-    oneshot
-    disabled
-
-service dessert_aidns_2000 /system/bin/sh -c "(ping -c 1 -W 5 www.google.com; ping -c 2 -W 5 ondevicesafety-pa.googleapis.com) > /dev/aidns_2000.txt 2>&1"
-    user 2000
-    group inet
-    seclabel u:r:shell:s0
-    oneshot
-    disabled
-
-# KernelSU (the kernel part is built into the kernel, kernel/small_changes.py): the userspace
-# side is the daemon the kernel starts (/data/adb/ksud) and the manager app, which the kernel
-# only accepts with the official signing certificate. Both come from the stick (dessert/ksu/).
-# Started twice: at post-fs-data (ksud, before the kernel's init.rc runs it) and after
-# boot_completed (the manager app; pm needs the framework).
+# KernelSU (root for chosen apps): the kernel has its part built in (kernel/small_changes.py), the other two come from dessert/ksu. Its daemon
+# has to lie in /data/adb before the kernel starts it; the app that manages it can only be installed once Android runs. So this runs twice.
 service dessert_ksu /system/bin/sh /postinstall/dessert/ksu/install.sh $N ${KSU_MANAGER:-1}
     user root
     group root
@@ -2634,7 +2476,7 @@ service dessert_ksu /system/bin/sh /postinstall/dessert/ksu/install.sh $N ${KSU_
     oneshot
     disabled
 
-# Logical display size (RESOLUTION in dessert.cfg); "reset" = native 1920x1080.
+# RESOLUTION in dessert.cfg; "reset" is the screen's own size, also after another one was set before.
 service dessert_wmsize /system/bin/wm size $WMSIZE
     user root
     group root
@@ -2642,8 +2484,6 @@ service dessert_wmsize /system/bin/wm size $WMSIZE
     oneshot
     disabled
 
-# Display diagnostics, 70 s after boot (washed-out colours): DRM atomic state (CTM, gamma, Broadcast RGB,
-# colour pipeline), i915 pipe/dither/bpc info, panel EDID, and SurfaceFlinger/colour-mode settings.
 # CPU power and temperature, 90 s after boot: cpufreq driver/governor/EPP per policy (dessert_cpu_power in optimize.sh, then Google's
 # powertool), the thermal zones and their temperatures (millidegrees C), the dessert-cpu kernel log lines, the thermal/power properties
 # and what Android's thermal HAL reports. No shell variables here: init reads $ in an .rc line as a property.
@@ -2654,7 +2494,8 @@ service dessert_powerdiag /system/bin/sh -c "sleep 90; ( grep . /sys/devices/sys
     oneshot
     disabled
 
-service dessert_displaydiag /system/bin/sh -c "sleep 70; ( mount -t debugfs debugfs /sys/kernel/debug; head -n 20000 /sys/kernel/debug/dri/*/state /sys/kernel/debug/dri/*/i915_display_info /sys/kernel/debug/dri/*/i915_display_capabilities /sys/kernel/debug/dri/*/eDP-1/*; echo EDID; od -A x -t x1 /sys/class/drm/card*-eDP-1/edid; dumpsys SurfaceFlinger; dumpsys color_display; dumpsys display; settings list secure; settings list system ) > /postinstall/dessert/logs/boot-$N/display.txt 2>&1"
+# DEBUG_LOGS=1: the state of the screens in the kernel (modes, colours, planes), the panel's own data (EDID) and Android's view of them.
+service dessert_displaydiag /system/bin/sh -c "sleep 70; cd /sys/kernel/debug || exit; mount -t debugfs debugfs .; ( head -n 20000 dri/*/state dri/*/i915_display_info dri/*/i915_display_capabilities dri/*/eDP-1/*; xxd /sys/class/drm/card*-eDP-1/edid; dumpsys display; dumpsys SurfaceFlinger; dumpsys color_display; settings list system; settings list secure ) > /postinstall/dessert/logs/boot-$N/display.txt 2>&1"
     user root
     group root graphics
     seclabel u:r:shell:s0
@@ -2677,7 +2518,7 @@ service dessert_dock_login /system/bin/sh /postinstall/dessert/dock_login.sh /po
     oneshot
     disabled
 
-# Touchpad gestures on the Surface Laptop 7: iptsd (a fork) turns the touchpad's raw frames into a multitouch uinput device.
+# iptsd: touch screens and touchpads of Surfaces that send raw pictures of the fingers.
 # The script exits when surface/iptsd is missing (it logs that) or the machine has no such touchpad; oneshot so init does not restart it.
 service dessert_iptsd /system/bin/sh /postinstall/dessert/surface/iptsd-run.sh $N
     user root
@@ -2686,16 +2527,7 @@ service dessert_iptsd /system/bin/sh /postinstall/dessert/surface/iptsd-run.sh $
     oneshot
     disabled
 
-# The IPTSD uinput device uses the source HID vendor/product (1B96:0979). Create its
-# Android IDC at post-fs-data, before InputReader enumerates the virtual direct-touch device.
-service dessert_surface_laptop1_touch_idc /system/bin/sh -c "mkdir -p /data/system/devices/idc && echo 'device.internal = 1' > /data/system/devices/idc/Vendor_1b96_Product_0979.idc && echo 'touch.deviceType = touchScreen' >> /data/system/devices/idc/Vendor_1b96_Product_0979.idc && echo 'touch.orientationAware = 1' >> /data/system/devices/idc/Vendor_1b96_Product_0979.idc && chown system:system /data/system/devices/idc/Vendor_1b96_Product_0979.idc && chmod 0644 /data/system/devices/idc/Vendor_1b96_Product_0979.idc"
-    user root
-    group root
-    seclabel u:r:shell:s0
-    oneshot
-    disabled
-
-# Surface Laptop 7 IPU7 webcam bridge daemon
+# The camera of the Surface Laptop 7.
 service dessert_camera /system/bin/sh /postinstall/dessert/surface/surface-camera.sh $N
     user root
     group root
@@ -2733,7 +2565,7 @@ service dessert_tabletdiag /system/bin/sh -c "sleep 75; sh /postinstall/dessert/
     oneshot
     disabled
 
-# Surface Laptop 7 lid and sleep guard daemon
+# Surface laptops: lid, sleep and power profile.
 service dessert_sleep_guard /system/bin/sh /postinstall/dessert/surface/sleep-guard.sh
     user root
     group root
@@ -2782,10 +2614,8 @@ service dessert_oem_apps /system/bin/sh /postinstall/dessert/oem_apps.sh /postin
     oneshot
     disabled
 
-# ACCESSIBILITY=talkback in dessert.cfg: switch Google's TalkBack screen reader on (users 0 and 10, as dessert_skip_setup) so a blind user gets speech
-# from the first desktop on, without having to find the setting. Done once per /data (marker file), so turning TalkBack off in Settings
-# sticks; in live mode /data is tmpfs, so it is switched on every boot. No shell variables here: init reads $ in an .rc line as a property.
-service dessert_talkback /system/bin/sh -c "[ '$ACCESSIBILITY' = talkback ] || exit 0; [ -e /data/local/tmp/.dessert_talkback ] && exit 0; sleep 3; settings put --user 0 secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService; settings put --user 0 secure accessibility_enabled 1; settings put --user 10 secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService; settings put --user 10 secure accessibility_enabled 1; touch /data/local/tmp/.dessert_talkback"
+# ACCESSIBILITY=talkback in dessert.cfg: the screen reader speaks from the first desktop on.
+service dessert_talkback /system/bin/sh /postinstall/dessert/optimize.sh talkback $ACCESSIBILITY
     user root
     group root
     seclabel u:r:shell:s0
@@ -2840,13 +2670,13 @@ service dessert_devname /system/bin/sh /postinstall/dessert/device_name.sh "$DEV
     oneshot
     disabled
 
-# Software Gatekeeper (gatekeeper/soft_gk.c) in place of the Trusty one, which never answers.
+# Checks the screen lock's PIN (gatekeeper/), for Google's one, which needs the Trusty machine.
 service dessert_soft_gk /postinstall/dessert/soft_gk
+    interface aidl android.hardware.gatekeeper.IGatekeeper/default
+    seclabel u:r:hal_gatekeeper_default:s0
     class hal
     user system
     group system
-    seclabel u:r:hal_gatekeeper_default:s0
-    interface aidl android.hardware.gatekeeper.IGatekeeper/default
 
 $DESSERT_THERMAL_HAL_RC
 
@@ -2856,14 +2686,12 @@ $FPRC
 
 $DESSERT_ATH11K_PS_RC
 
-# Trusty security VM (KeyMint/Gatekeeper TEE) as a plain KVM VM: no pKVM on this laptop.
-# vendor/build.prop's protected_vm.supported=1 is hidden (see below), so the launcher falls back
-# to a non-protected VM; servicemanager starts it on demand for the KeyMint accessors.
+# Google keeps keys in a small virtual machine, Trusty, which only Google's kernel can protect from the rest. Our kernel runs it as an ordinary
+# one: "protected" is hidden from Android (vendor/build.prop, below), so the launcher takes it that way, whenever somebody asks for keys.
 on early-init
     setprop ro.boot.hypervisor.vm.supported 1
-    # libcutils only uses memfd for apps targeting SDK >= 37; older ones (SetupWizard) go to
-    # /dev/ashmem, which needs the Rust ashmem driver. Force memfd (kernel/ashmem_shim answers
-    # the ashmem ioctls on memfd).
+    # Shared memory by memfd for every app. For older apps (the setup assistant is one) Android would use /dev/ashmem, whose driver is not in
+    # our kernel; what they then ask of the memfd, the kernel answers (ashmem_shim).
     setprop sys.use_memfd true
     # Google's product/etc/build.prop sets remote_provisioning.{tee,strongbox}.rkp_only=1: keystore2 then fails every key
     # generation with an attestation challenge ("Trying to get IRPC name" / HARDWARE_TYPE_UNAVAILABLE: the RKP HAL is hidden
@@ -2883,7 +2711,7 @@ on init && property:trusty.security_vm.enabled=1
 # Start Trusty before clients can connect. KVM tracing is separately opt-in because it is noisy.
 on early-fs
 $DESSERT_KVM_TRACE_SETUP
-    # Boot the Trusty VM before any KeyMint/StrongBox client connects (vsock startup race).
+    # Before anybody can ask it for something: a question that comes too early is lost.
     start trusty_security_protected_vm_launcher
 $DESSERT_KVM_TRACE_ON
 
@@ -2897,64 +2725,48 @@ $DESSERT_APPCAST_START
 $DESSERT_CAMDEBUG_LOG
     start dessert_sync
     start dessert_crashlog
-    # KernelSU: the daemon has to be in /data/adb before the kernel's own init.rc runs it.
     start dessert_ksu
 RC
-  # Conscrypt (and identical) APEX libcrypto: the APEX is signed, so patch a copy and bind it over the
-  # original once apexd has activated every APEX (init.rc's "wait_for_prop apexd.status activated" is in
-  # on post-fs-data, before zygote-start). See apex_patch.sh.
-  if [ -f $G/apex_patch.sh ] && [ "$(grep -c '^    wait_for_prop apexd.status activated$' /tmp/sysinit/hw/init.rc)" = 1 ]; then
-    sed -i 's#^    wait_for_prop apexd.status activated$#&\n    exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/apex_patch.sh#' /tmp/sysinit/hw/init.rc \
-      && log "hook: init.rc runs apex_patch.sh after APEX activation"
+  # apex_patch.sh patches libraries inside Google's APEX packages. Those are signed, so that is done to a copy, after apexd has opened the
+  # packages and before the first app starts: right after the line of init.rc that waits for apexd.
+  _aw='    wait_for_prop apexd.status activated'
+  if [ -f $G/apex_patch.sh ] && [ "$(grep -cx "$_aw" /tmp/sysinit/hw/init.rc)" = 1 ]; then
+    sed -i "s#^$_aw\$#&\n    exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/apex_patch.sh#" /tmp/sysinit/hw/init.rc
+    log "hook: apex_patch.sh runs once the APEX packages are open"
   else
-    log "hook: apex_patch NOT installed (script missing or init.rc anchor not unique)"
+    log "hook: apex_patch NOT installed (no apex_patch.sh, or init.rc has no single line \"$_aw\")"
   fi
-  mount -t tmpfs -o mode=0755 tmpfs /new/system/etc/init && cp -a /tmp/sysinit/. /new/system/etc/init/ \
-    && log "hook: logcat -> dessert/logs/boot-$N/logcat.txt ($(ls /new/system/etc/init | wc -l) rc files)" \
-    || log "hook: init overlay FAILED"
+  if mount -t tmpfs -o mode=0755 tmpfs /new/system/etc/init && cp -a /tmp/sysinit/. /new/system/etc/init; then
+    log "hook: our services are in Android's init ($(ls /new/system/etc/init | wc -l) files); logs in dessert/logs/boot-$N"
+  else
+    log "hook: init overlay FAILED: Android starts without our services and logs"
+  fi
 else
-  log "hook: bind /dessert -> /postinstall FAILED"
+  log "hook: bind /dessert -> /postinstall FAILED: Android starts without our services and logs"
 fi
 
-# vendor/build.prop overrides. Hide protected_vm.supported=1 (no pKVM here). DENSITY in dessert.cfg
-# optionally replaces ro.sf.lcd_density (stock 260); unset keeps stock. To make things smaller without
-# touching density, use RESOLUTION instead (dessert_wmsize in dessert.rc above).
-# The Latitude's LG LP133WF6 is an sRGB panel, not wide-gamut/HDR like Google's: with these true,
-# SurfaceFlinger offers DISPLAY_BT2020 and drm_hwcomposer tags eDP as BT.2020 (pale colours; the
-# kernel side is fixed in i915_edp_colorspace.sh). Declare it sRGB-only.
-# Auto-detect optimal UI density from connected screen if unset or auto
-if [ "$DENSITY" = "auto" ] || [ -z "$DENSITY" ]; then
+# --- vendor/build.prop ---
+# Google's properties for its own laptop, with ours instead where this computer differs.
+# DENSITY in dessert.cfg: how big things are drawn (Google: 260). "auto" goes by the pixels of the first screen that is on.
+dessert_density() { # WIDTHxHEIGHT
+  _dw=${1%%x*} _dh=${1#*x}
+  if   [ $_dw -gt 2880 ]; then echo 320
+  elif [ $_dw -gt 2560 ]; then echo 240
+  elif [ $_dw -gt 1920 ]; then echo 220
+  elif [ $_dw -gt 1600 ] && [ $_dh -ge 1200 ]; then echo 180
+  elif [ $_dw -gt 1366 ]; then echo 160
+  else echo 140; fi
+}
+case ${DENSITY:-auto} in auto)
   DENSITY=
-  for _s in /sys/class/drm/card*-*/status; do
-    [ -f "$_s" ] || continue
-    if grep -q '^connected$' "$_s" 2>/dev/null; then
-      _d=$(dirname "$_s")
-      if [ -f "$_d/modes" ] && [ -s "$_d/modes" ]; then
-        _res=$(head -n1 "$_d/modes" 2>/dev/null | tr -d '\r\n')
-        if [ -n "$_res" ]; then
-          _w=$(echo "$_res" | cut -d'x' -f1)
-          _h=$(echo "$_res" | cut -d'x' -f2)
-          if [ "$_w" -le 1366 ]; then
-            DENSITY=140
-          elif [ "$_w" -le 1600 ]; then
-            DENSITY=160
-          elif [ "$_w" -le 1920 ]; then
-            [ "$_h" -ge 1200 ] && DENSITY=180 || DENSITY=160
-          elif [ "$_w" -le 2560 ]; then
-            DENSITY=220
-          elif [ "$_w" -le 2880 ]; then
-            DENSITY=240
-          else
-            DENSITY=320
-          fi
-          log "hook: auto-detected resolution ${_res}, calculated density: $DENSITY"
-          break
-        fi
-      fi
-    fi
-  done
-fi
-case "$DENSITY" in ''|*[!0-9]*) DENSITY=;; esac
+  for _dc in $(grep -lx connected /sys/class/drm/card*-*/status 2>/dev/null); do
+    _dm=$(sed -n '1s/^\([0-9]*x[0-9]*\).*/\1/p' ${_dc%status}modes)
+    [ -n "$_dm" ] || continue
+    DENSITY=$(dessert_density $_dm); log "hook: screen $_dm: density $DENSITY"
+    break
+  done ;;
+esac
+case "$DENSITY" in *[!0-9]*) DENSITY= ;; esac
 
 # DEVICE_SERIAL (dessert.cfg, opt-in): ro.serialno / ro.boot.serialno, which are otherwise unknown here. auto = the laptop's DMI serial.
 # Only letters and digits are kept. The serial itself is never logged (logs go into reports).
@@ -2968,7 +2780,9 @@ if [ "${DEVICE_SERIAL:-}" = "auto" ]; then
 else
   DEVICE_SERIAL=$(printf '%s' "${DEVICE_SERIAL:-}" | tr -cd 'A-Za-z0-9')
 fi
-DROP='^ro.boot.hypervisor.protected_vm.supported=|^ro.surface_flinger.has_wide_color_display=|^ro.surface_flinger.has_HDR_display='
+# DROP: the lines of Google's that go. Always: "protected" virtual machines (there are none here), and wide colours and HDR: with those Android
+# tells an ordinary sRGB screen that it gets BT.2020 colours, and everything looks pale (the kernel's side: i915_edp_colorspace).
+DROP="^ro.surface_flinger.has_(wide_color|HDR)_display=|^ro.boot.hypervisor.protected_vm.supported="
 [ "$GPU_SW" = 1 ] && DROP="$DROP|^ro.surface_flinger.supports_background_blur=|^persist.sys.sf.disable_blurs=|^ro.launcher.blur.appLaunch=|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.scale_with_gpu=|^vendor.hwc.drm.enable_color_pipeline=|^ro.hwui.use_vulkan=|^ro.surface_flinger.default_composition_pixel_format=|^debug.renderengine.backend=|^debug.renderengine.graphite=|^debug.renderengine.graphite_desktop_optin=|^debug.renderengine.vulkan=|^ro.hwui.render_ahead=|^ro.surface_flinger.max_frame_buffer_acquired_buffers=|^debug.sf.enable_gl_backpressure="   # blur on the CPU is far too slow
 # drm_hwcomposer logs at VERBOSE on every frame on i915 ("Missing optional LOG_GAMMA_LUT property, falling back to
 # GAMMA_LUT": 5,745 lines in two minutes on the Latitude 7320, the largest logcat source). WARN keeps its real warnings,
@@ -2997,14 +2811,52 @@ dessert_night_light_drop() {
 }
 dessert_night_light_props() {
   [ "$NL_I915" = 1 ] || return 0
-  echo "vendor.hwc.drm.enable_color_pipeline=false"
+  echo vendor.hwc.drm.enable_color_pipeline=false
   [ "$NL_OVERLAYS" = 1 ] || echo "ro.vendor.hwc.use_overlay_planes=false"
 }
 # --- end night light ---
+# What changes when Google's own graphics driver is not in use (dessert_gpu_enable). GPU_VK: which one is; GPU_UI_IS: what windows are drawn with.
+dessert_other_gpu_props() {
+  # optimize.sh switches animations off when the processor has to draw them; RADV and hasvk draw on the graphics card (issue 53).
+  case ${GPU_VK:-} in radv|hasvk) ;; *) echo ro.dessert.software_rendering=1 ;; esac
+  # Blur costs the most. Then: show a picture as soon as it is there, with two of them in the queue at most.
+  # default_composition_pixel_format 2 is RGBX: Intel's screens up to the 8th generation refuse a picture with transparency (RGBA), and then
+  # stay black ("could not create drm fb -22"). All others take RGBX as well.
+  # enable_color_pipeline: Google's screen service (drm_hwcomposer) would only use layers with the new colour settings, which amdgpu's do not
+  # have yet; it then finds no screen at all (Ryzen 3 3350U, boot 6).
+  cat <<PROPS
+ro.surface_flinger.supports_background_blur=0
+persist.sys.sf.disable_blurs=1
+ro.launcher.blur.appLaunch=0
+ro.surface_flinger.max_frame_buffer_acquired_buffers=2
+ro.hwui.render_ahead=0
+debug.sf.enable_gl_backpressure=0
+debug.sf.rounded_corner_opaque_optimization=true
+ro.surface_flinger.default_composition_pixel_format=2
+vendor.hwc.drm.enable_color_pipeline=false
+vendor.hwc.drm.use_overlay_planes=0
+PROPS
+  # The mouse pointer has a layer of its own on Intel. Without it every movement draws the whole screen again, which on the processor alone
+  # means seconds of delay. Other cards: one layer, and scaling by the graphics driver.
+  if dessert_gpu_cards | grep -qE ' (i915|xe)$'; then
+    echo ro.vendor.hwc.use_overlay_planes=true
+  else
+    printf '%s\n' ro.vendor.hwc.use_overlay_planes=false vendor.hwc.drm.scale_with_gpu=1
+  fi
+  # Windows and the screen are drawn with Vulkan only by a RADV that has two queues for it: Android asks for two and apps end without (Ryzen
+  # 3 3350U, more than 300 times). OpenGL (ANGLE, on the same driver) needs one, and builds fewer programs while it draws than Google's
+  # Graphite, which matters on the processor.
+  if [ "${GPU_UI_IS:-gl}" = vulkan ]; then
+    printf '%s\n' ro.hwui.use_vulkan=true debug.renderengine.vulkan=true
+  else
+    printf '%s\n' ro.hwui.use_vulkan=false debug.renderengine.vulkan=false debug.renderengine.backend=skiaglthreaded \
+      debug.renderengine.graphite=false debug.renderengine.graphite_desktop_optin=false
+  fi
+}
 dessert_night_light_drop
 [ "${GPU_ARL:-0}" = 1 ] && DROP="$DROP|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.enable_color_pipeline="
-[ -n "$DEVICE_MODEL" ] && DROP="$DROP|^ro.product.model=|^ro.product.vendor.model=|^ro.product.marketname=|^ro.product.vendor.marketname="
-[ -n "$DEVICE_SERIAL" ] && DROP="$DROP|^ro.serialno=|^ro.boot.serialno="
+[ -n "$DEVICE_MODEL" ] && DROP="$DROP|^ro.product.(vendor.)?(model|marketname)="
+[ -n "$DEVICE_SERIAL" ] && DROP="$DROP|^ro.(boot.)?serialno="
 # Monitors (issue 105, a desktop with 2x DP + HDMI and no eDP): Google's drm_hwcomposer reads
 # vendor.hwc.drm.internal_display_names (connectors it treats as the built-in, primary screen) and
 # vendor.hwc.drm.enable_external_displays; the vendor build.prop sets neither. DISPLAY_PRIMARY=DP-1 (DRM connector names,
@@ -3026,13 +2878,11 @@ esac
 { grep -v -E "$DROP" /new/vendor/build.prop
   [ -n "$HWC_PRIMARY" ] && echo "vendor.hwc.drm.internal_display_names=$HWC_PRIMARY"
   [ -n "$HWC_EXTERNAL" ] && echo "vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL"
-  echo "ro.surface_flinger.has_wide_color_display=false"
-  echo "ro.surface_flinger.has_HDR_display=false"
+  printf 'ro.surface_flinger.has_%s_display=false\n' wide_color HDR
   dessert_night_light_props
   [ "${GPU_ARL:-0}" = 1 ] && printf '%s\n' ro.vendor.hwc.use_overlay_planes=true vendor.hwc.drm.use_overlay_planes=0 vendor.hwc.drm.enable_color_pipeline=false
   if [ "${DRMHWC_VERBOSE:-0}" != 1 ]; then
-    echo "log.tag.drmhwc=WARN"
-    echo "persist.log.tag.drmhwc=WARN"
+    printf '%slog.tag.drmhwc=WARN\n' '' persist.
   fi
   # touchpad-inhibitor polls once a second for the detachable keyboard's touchpad and logs 3 lines each time it is absent
   # (2,142 of boot-5's logcat lines, 2026-11-22, pushing real logs out of the rotated files). It must keep running: it is what
@@ -3055,84 +2905,14 @@ esac
   [ "${DISABLE_PHONEHUB:-0}" = 1 ] && echo "ro.dessert.disable_phonehub=1"
   dessert_cpu_limits_props
   case "${POWER_MODE:-auto}" in auto|off|quiet|cool|balanced|performance) echo "ro.dessert.power_mode=${POWER_MODE:-auto}" ;; *) echo "ro.dessert.power_mode=auto" ;; esac
-  if [ "$GPU_SW" = 1 ]; then
-    echo "ro.surface_flinger.supports_background_blur=0"
-    # Read by optimize.sh: animations and window blur are only switched off while the CPU composites (hardware GPUs keep Google's defaults).
-    # Not with RADV: GPU_SW=1 also covers amdgpu with a hardware Vulkan driver (gralloc, HWC props), and setting this there zeroed the
-    # animation scales on every boot (issue 53, Ryzen AI 7 350 / Radeon 860M). Not with hasvk either (the Intel GPU draws).
-    case "$GPU_VK" in radv|hasvk) ;; *) echo "ro.dessert.software_rendering=1";; esac
-    echo "persist.sys.sf.disable_blurs=1"
-    echo "ro.launcher.blur.appLaunch=0"
-    # Hardware cursor & overlay planes:
-    # Intel KMS (i915/xe) has a dedicated hardware cursor plane (plane[44], format AR24).
-    # DO NOT disable overlay/cursor planes on Intel: disabling them forces drm_hwcomposer to
-    # composite the cursor in software via SwiftShader on CPU, pinning all cores at 100% and
-    # causing 3-4s mouse lag and ANRs. Non-Intel software rendering (e.g. AMD without overlay caps)
-    # stays on the primary plane.
-    is_intel_drm=0
-    if dessert_gpu_cards 2>/dev/null | grep -qE " (i915|xe)$"; then
-      is_intel_drm=1
-    fi
-    if [ "$is_intel_drm" = 1 ]; then
-      echo "ro.vendor.hwc.use_overlay_planes=true"
-      echo "vendor.hwc.drm.use_overlay_planes=0"
-    else
-      echo "ro.vendor.hwc.use_overlay_planes=false"
-      echo "vendor.hwc.drm.use_overlay_planes=0"
-      echo "vendor.hwc.drm.scale_with_gpu=1"
-    fi
-    # Google's vendor build.prop has vendor.hwc.drm.enable_color_pipeline=true: drm_hwcomposer then sets the DRM COLOR_PIPELINE client
-    # cap and rejects every plane without a COLOR_PIPELINE property ("Plane[N] does not support COLOR_PIPELINE. Rejecting", then
-    # "Primary plane for CRTC not found", "No pipelines available. Creating null-display for headless mode": SurfaceFlinger draws into
-    # nothing, black screen). amdgpu's planes (kernel 6.18) have none. Seen on a Ryzen 3 3350U, logcat boot-6.
-    echo "vendor.hwc.drm.enable_color_pipeline=false"
-    # Apps (HWUI) otherwise draw with Vulkan directly and abort at start-up on a driver with one queue per family:
-    # "Assertion failed: queueProps[i].queueFamilyProperties.queueCount < kRequestedQueueCount" (SIGABRT in RenderThread of setupwizard,
-    # systemui, launcher, 300+ times; SwiftShader reports queueCount=1, RADV too). OpenGL ES through ANGLE (-> the same Vulkan driver) is
-    # what SurfaceFlinger already uses successfully here. Seen on the Ryzen 3 3350U, second logs. A RADV with 2 graphics queues
-    # (GPU_UI_IS=vulkan, dessert_gpu_ui) runs both on Skia-Vulkan instead, as Google's stack does on Intel.
-    if [ "${GPU_UI_IS:-gl}" = vulkan ]; then echo "ro.hwui.use_vulkan=true"; else echo "ro.hwui.use_vulkan=false"; fi
-    # Default composition pixel format: PixelFormat::RGBX_8888 (2). Intel Gen <= 8 (Broadwell, Haswell, Ivybridge)
-    # primary display planes do NOT support DRM_FORMAT_ABGR8888 (AB24 / HAL_PIXEL_FORMAT_RGBA_8888), which causes
-    # drmModeAddFB2 to fail with -EINVAL (-22), producing "drmhwc: could not create drm fb -22" and "SurfaceFlinger:
-    # present failed for display: BAD_DISPLAY (2)" on every frame. RGBX_8888 maps to DRM_FORMAT_XBGR8888 (XB24),
-    # which is natively supported on all Intel display generations, AMD, and CPU rendering.
-    echo "ro.surface_flinger.default_composition_pixel_format=2"
-    # RenderEngine Skia backend:
-    # Google defaults to Graphite over Vulkan on desktop (debug.renderengine.graphite_desktop_optin=true).
-    # Graphite compiles Vulkan pipelines asynchronously at runtime, which saturates SwiftShader on CPU.
-    # Fall back to Ganesh (SkiaGL) via ANGLE: much lighter and 3-5x faster on 2-core / 4-thread CPUs.
-    # With GPU_UI_IS=vulkan (a real AMD GPU, RADV with 2 queues): RenderEngine on Vulkan with Google's backend defaults, as on Intel.
-    if [ "${GPU_UI_IS:-gl}" = vulkan ]; then
-      echo "debug.renderengine.vulkan=true"
-    else
-      echo "debug.renderengine.backend=skiaglthreaded"
-      echo "debug.renderengine.graphite=false"
-      echo "debug.renderengine.graphite_desktop_optin=false"
-      echo "debug.renderengine.vulkan=false"
-    fi
-    # Reduce frame queue latency: render immediately without 2-frame buffering
-    echo "ro.hwui.render_ahead=0"
-    echo "ro.surface_flinger.max_frame_buffer_acquired_buffers=2"
-    echo "debug.sf.enable_gl_backpressure=0"
-    echo "debug.sf.rounded_corner_opaque_optimization=true"
-  fi
-  if [ -n "$DENSITY" ]; then echo "ro.sf.lcd_density=$DENSITY"; fi
-  if [ -n "$DEVICE_MODEL" ]; then
-    echo "ro.product.model=$DEVICE_MODEL"
-    echo "ro.product.vendor.model=$DEVICE_MODEL"
-    echo "ro.product.marketname=$DEVICE_MODEL"
-    echo "ro.product.vendor.marketname=$DEVICE_MODEL"
-  fi
-  if [ -n "$DEVICE_SERIAL" ]; then
-    echo "ro.serialno=$DEVICE_SERIAL"
-    echo "ro.boot.serialno=$DEVICE_SERIAL"
-  fi
-  case "${WIFI_COUNTRY:-}" in
-    [A-Z][A-Z]) echo "ro.boot.wificountrycode=$WIFI_COUNTRY" ;;
-  esac
-} > /tmp/vendor.build.prop && mount --bind /tmp/vendor.build.prop /new/vendor/build.prop \
-  && log "hook: vendor build.prop: protected_vm.supported hidden, sRGB-only display, lcd_density=${DENSITY:-stock}, software GPU props=${GPU_SW:-0}"
+  [ "$GPU_SW" != 1 ] || dessert_other_gpu_props
+  [ -z "$DENSITY" ] || echo "ro.sf.lcd_density=$DENSITY"
+  [ -z "$DEVICE_MODEL" ] || for _pm in model marketname vendor.model vendor.marketname; do echo "ro.product.$_pm=$DEVICE_MODEL"; done
+  [ -z "$DEVICE_SERIAL" ] || for _pm in serialno boot.serialno; do echo "ro.$_pm=$DEVICE_SERIAL"; done
+  case ${WIFI_COUNTRY:-} in [A-Z][A-Z]) echo ro.boot.wificountrycode=$WIFI_COUNTRY ;; esac
+} > /tmp/vendor.build.prop
+dessert_over /tmp/vendor.build.prop /new/vendor/build.prop "vendor/build.prop: density ${DENSITY:-as Google has it}, other graphics driver ${GPU_SW:-0}"
+# --- end vendor/build.prop ---
 
 # powertool's SoC slider (tested by tools/test_power.sh): its rc runs powertool at every slider move, and powertool writes
 # platform-profile-0, which without Intel's slider is the laptop's own firmware profile (see dessert_soc_slider in optimize.sh).
@@ -3234,7 +3014,7 @@ fi
 # Berberis there. NATIVE_BRIDGE in dessert.cfg: auto (default), houdini, ndk or berberis (try the other one when an ARM app fails;
 # Houdini's freezes in some arm64 games on Intel are fixed by libnb below; Berberis remains the other choice).
 dessert_native_bridge_pick() {
-  case "${NATIVE_BRIDGE:-auto}" in
+  case ${NATIVE_BRIDGE:-auto} in
     houdini|libhoudini.so) echo houdini;;
     ndk|berberis|libndk_translation.so) echo ndk;;   # berberis: the name main's first version of this option used
     *) if grep -q 'AuthenticAMD' "${CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then echo ndk; else echo houdini; fi;;
@@ -3395,14 +3175,16 @@ dessert_grow_data() {
 }
 # --- end grow data ---
 [ "${FROM:-}" = nvme ] && dessert_grow_data
-# On non-Intel GPUs (GPU_SW=1, e.g. amdgpu), Intel VA-API (iHD_drv_video.so) cannot open the
-# DRM render node and libdesktop_camera_common panics with Option::unwrap() on None in
-# HardwareJpegDecoderVaapi. Disable hardware JPEG decoding so the USB camera HAL falls back
-# to software MJPEG decoding (mjpg_to_nv12).
-if [ "$GPU_SW" = 1 ] && [ -f /new/vendor/etc/camera/internal_usb_camera_info.txtpb ]; then
-  sed 's/^use_hardware_jpeg_decoder: true$/use_hardware_jpeg_decoder: false/' /new/vendor/etc/camera/internal_usb_camera_info.txtpb > /tmp/internal_usb_camera_info.txtpb \
-    && mount --bind /tmp/internal_usb_camera_info.txtpb /new/vendor/etc/camera/internal_usb_camera_info.txtpb \
-    && log "hook: USB camera: disabled VA-API hardware JPEG decoder (non-Intel GPU)"
+# Cameras without Google's graphics driver. It decodes JPEG pictures of USB cameras on Intel's graphics, and stops when there are none; it also
+# passes them through effects (VcEffects, CropRotate) that need Vulkan 1.2, and the camera does not open (error -38). So: both off.
+if [ $GPU_SW = 1 ]; then
+  _cc=/new/vendor/etc/camera
+  if [ -f $_cc/internal_usb_camera_info.txtpb ]; then
+    sed 's/\(use_hardware_jpeg_decoder\): true/\1: false/' $_cc/internal_usb_camera_info.txtpb > /tmp/usb_camera_info.txtpb
+    dessert_over /tmp/usb_camera_info.txtpb $_cc/internal_usb_camera_info.txtpb "USB camera: pictures decoded by the processor"
+  fi
+  echo '{ "stream_manipulators": [] }' > /tmp/effect_config_usb.json
+  dessert_over /tmp/effect_config_usb.json $_cc/effect_config_usb.json "USB camera: no effects"
 fi
 # --- built-in webcam as front camera (tested by tools/test_webcam_front.sh) ---
 # Google's USB camera HAL takes facing and lens data from internal_usb_camera_info.txtpb by USB id. It lists the 10 webcams of Google's own
@@ -3503,19 +3285,6 @@ dessert_webcam_front() {
 }
 # --- end built-in webcam as front camera ---
 dessert_webcam_front
-# Vulkan stream manipulators (VcEffects, StreamAdapter, CropRotate) fail on non-Intel Vulkan
-# (RADV/SwiftShader reporting Vulkan 1.1) because vulkano requires Vulkan 1.2 or
-# khr_image_format_list for ext_image_drm_format_modifier, aborting camera open (-38).
-# Disable stream_manipulators when GPU_SW=1 for direct USB camera passthrough.
-if [ "$GPU_SW" = 1 ] && [ -f /new/vendor/etc/camera/effect_config_usb.json ]; then
-  cat > /tmp/effect_config_usb.json << 'EOF'
-{
-    "stream_manipulators": []
-}
-EOF
-  mount --bind /tmp/effect_config_usb.json /new/vendor/etc/camera/effect_config_usb.json \
-    && log "hook: USB camera: disabled Vulkan stream_manipulators in effect_config_usb.json (non-Intel GPU)"
-fi
 # --- camera effects accelerator (tested by tools/test_firmware_lockdown.sh) ---
 # Google's video-call effects (background blur, portrait relight, face retouch: VcEffects) run their LiteRT models on the NPU
 # ("*_litert_accelerator": "Npu"), which only Googlebooks (Intel Meteor Lake and newer, /dev/accel) have; the Latitude 7320's
@@ -3553,39 +3322,24 @@ dessert_effects_mipi /new/vendor/etc/camera /tmp/vcam; case $? in
   0) log "hook: camera effects: effect_config_mipi.json added for the libcamera cameras ($(ls /new/vendor/etc/camera | wc -l) entries)" ;;
   2) log "hook: camera effects: effect_config_mipi.json NOT added (copy or mount failed)" ;;
 esac
-# Only one Trusty VM may own CID 200: drop the plain launcher's auto-start so the on-demand
-# (accessor-registering) launcher runs it, falling back to non-protected by itself.
-R=/new/system_ext/etc/init/desktop-trusty_security_vm_launcher.rc
-sed 's/^    start trusty_security_vm_launcher$/    # dessert: plain launcher disabled/' $R > /tmp/vm_launcher.rc \
-  && mount --bind /tmp/vm_launcher.rc $R \
-  && log "hook: plain trusty launcher disabled ($(grep -c 'dessert: plain launcher disabled' $R) triggers)"
-# Software KeyMint: Trusty's TEE KeyMint needs Google's security chip for its root of trust and
-# hangs without it. Hide the Trusty KeyMint/RKP/SecureClock declarations so keystore2 uses
-# km_compat, and use a libkm_compat patched to serve its software KeyMint for every security level.
-# All library patches (this one, libz, libcrypto) are bound here from patched/MANIFEST: see dessert_bind_patches above.
+# --- what needs Google's security chip or the Trusty machine ---
+# Two services want to start the Trusty machine, under the same number; the one that starts it when it is asked for keys is enough.
+_tl=/new/system_ext/etc/init/desktop-trusty_security_vm_launcher.rc
+sed 's/^ *start trusty_security_vm_launcher$/    # &/' $_tl > /tmp/vm_launcher.rc
+dessert_over /tmp/vm_launcher.rc $_tl "Trusty starts on demand only"
+# Its KeyMint asks the security chip and then waits for ever. libkm_compat, Google's KeyMint in software for old devices, takes its place for
+# every level once patched (patched/MANIFEST) and once Trusty's one is no longer announced (system_ext_manifest.xml).
 dessert_bind_patches
-[ -f $G/system_ext_manifest.xml ] && mount --bind $G/system_ext_manifest.xml /new/system_ext/etc/vintf/manifest.xml \
-  && log "hook: Trusty KeyMint VINTF declarations hidden"
-# StrongBox KeyMint (vendor APEX) needs the security chip too, and keystore2 aborts boot when a
-# declared KeyMint won't accept module info. Overlay /vendor/apex without that one APEX.
-mkdir -p /tmp/vapex && mount --bind /new/vendor/apex /tmp/vapex \
-  && mount -t tmpfs -o mode=0755 tmpfs /new/vendor/apex && for f in /tmp/vapex/*; do
-    n=${f##*/}; case $n in com.android.hardware.keymint.strongbox.desktop.apex) continue;; esac
-    touch /new/vendor/apex/$n && mount --bind $f /new/vendor/apex/$n
-  done && log "hook: vendor apex without strongbox: $(ls /new/vendor/apex | tr '\n' ' ')"
-# Weaver is Trusty/GSC-backed and only starts with protected_vm.supported=1 (hidden above), but
-# its VINTF declaration stays, so LockSettingsService waits on it forever and the Watchdog kills
-# system_server ("System process not responding"). Undeclared, LSS goes without Weaver.
-W=/new/vendor/etc/vintf/manifest/android.hardware.weaver-service.android-desktop.xml
-[ -f $W ] && echo '<manifest version="9.0" type="device"/>' > /tmp/weaver.xml \
-  && mount --bind /tmp/weaver.xml $W && log "hook: Weaver VINTF declaration hidden"
-# Secretkeeper is Trusty-backed too (VSOCK:200) and never answers. virtualizationservice waits for it
-# in allocateInstanceId, so the Linux Terminal's VM never starts. Undeclared, AVF goes without it.
-SK=/new/vendor/etc/vintf/manifest/android.hardware.security.secretkeeper.trusty.xml
-[ -f $SK ] && echo '<manifest version="9.0" type="device"/>' > /tmp/secretkeeper.xml \
-  && mount --bind /tmp/secretkeeper.xml $SK && : > /tmp/empty.rc \
-  && mount --bind /tmp/empty.rc /new/vendor/etc/init/android.hardware.security.secretkeeper.trusty.desktop.rc \
-  && log "hook: Secretkeeper VINTF declaration hidden"
+[ -f $G/system_ext_manifest.xml ] && dessert_over $G/system_ext_manifest.xml /new/system_ext/etc/vintf/manifest.xml "Trusty's KeyMint no longer announced"
+# StrongBox is the chip's own KeyMint, a package in /vendor/apex: keystore2 ends, and Android with it, when it does not answer.
+dessert_open_dir /new/vendor/apex com.android.hardware.keymint.strongbox.desktop.apex \
+  && log "hook: StrongBox left out" || log "hook: FAILED: StrongBox could not be left out"
+# Weaver (keeps the screen lock's secret) and Secretkeeper (that of virtual machines) live in Trusty too. While they are announced, the lock
+# settings wait for Weaver until Android's watchdog ends the system, and the Linux terminal never starts. Android does without either.
+_vm=/new/vendor/etc/vintf/manifest
+dessert_undeclare $_vm/android.hardware.weaver-service.android-desktop.xml "Weaver no longer announced"
+dessert_undeclare $_vm/android.hardware.security.secretkeeper.trusty.xml "Secretkeeper no longer announced"
+dessert_off /new/vendor/etc/init/android.hardware.security.secretkeeper.trusty.desktop.rc "Secretkeeper not started"
 # Leave com.google.android.snapshot.xml (ISnapshot, IAqueduct) and com.android.desktop.video_chat.xml (IVideoChatManager)
 # alone: system_server implements all three (desktop-services.jar: SnapshotSystemService, DesktopVideoChatManager) and
 # servicemanager refuses to register an undeclared VINTF service. Hiding them (2026-11-17 to 11-22) made system_server's
@@ -3602,18 +3356,10 @@ dessert_latitude_thermal_config /new "$G/thermal/latitude7320_thermal_info_confi
 dessert_thermal_hal_hide_google /new
 dessert_gps_mounts /new
 dessert_no_bluetooth /new /sys
-# Gatekeeper is Trusty-backed (VSOCK:200) and enroll never returns, so setting a lock-screen
-# password hangs LockSettingsService (and every Settings screen waiting on it). Keep the VINTF
-# declaration but don't start the Trusty service: dessert_soft_gk (dessert.rc above) registers
-# IGatekeeper/default instead. Without soft_gk on the stick, hide the declaration so enroll fails fast.
-GK=/new/vendor/etc/vintf/manifest/android.hardware.gatekeeper-service.trusty.xml
-: > /tmp/empty.rc && mount --bind /tmp/empty.rc /new/vendor/etc/init/android.hardware.gatekeeper-service.trusty.rc
-if [ -x $G/soft_gk ]; then
-  log "hook: Trusty Gatekeeper replaced by software Gatekeeper (soft_gk)"
-else
-  echo '<manifest version="9.0" type="device"/>' > /tmp/gatekeeper.xml && mount --bind /tmp/gatekeeper.xml $GK \
-    && log "hook: Trusty Gatekeeper hidden, no soft_gk (no lock-screen password)"
-fi
+# Gatekeeper checks the PIN. Trusty's never answers, so setting one hangs. Ours (dessert_soft_gk) answers under the same name; without it there is
+# no screen lock, and Android has to know.
+dessert_off /new/vendor/etc/init/android.hardware.gatekeeper-service.trusty.rc "Trusty's Gatekeeper not started"
+[ -x $G/soft_gk ] || dessert_undeclare /new/vendor/etc/vintf/manifest/android.hardware.gatekeeper-service.trusty.xml "no soft_gk: no screen lock with PIN"
 # Vold's generic USB rule must not see the DESSERT stick: its fsck_msdos can "repair" the FAT while
 # stage0 has it mounted. Hide only that disk's sysfs block node before Android coldplugs devices;
 # this leaves other USB disks visible to vold. If we cannot identify and hide the boot disk,
@@ -3726,24 +3472,24 @@ if [ "$VOLD_USB_OK" != 1 ] && [ "$FSTAB_OVERLAY_OK" != 1 ]; then
   log "FATAL: neither DESSERT USB masking nor fstab exclusion succeeded; stopping before Android"
   while :; do shell "USB storage safety could not be established; power off or reboot"; done
 fi
-# Audio: the audio HAL (dras) needs a config whose <soundcard> equals the ALSA card id. Google ships only its SOF
-# SoundWire card; dessert/audio/dessert-hda-pch is the legacy-HDA one (card id PCH, true for nearly every Intel PCH HDA
-# laptop). For any other main card (SOF: sof-hda-dsp, sof-rt5682, ...) a copy is generated with that card's id and
-# name and the PCM numbers / mic / jack devices read from /proc/asound and /proc/bus/input/devices (usb/audio/gen_config.sh,
-# tools/test_audio_config.sh); the mixer controls are still a best-effort guess (they differ per codec).
 # --- audio card selection (tested by tools/test_audio_config.sh) ---
-# The main sound card = the first one with a codec that is not HDMI/DisplayPort audio. A laptop with a GPU registers the GPU's
-# HDMI/DP audio as card 0 (AMD: "HD-Audio Generic" id Generic, codec "ATI R6xx HDMI"; NVIDIA: "HDA NVidia"), so the name is no
-# guide. Cards without HDA codec files (SoundWire/ASoC) fall back to the first card whose name is not HDMI/GPU audio.
-# ASOUND= is only for the test.
-dessert_audio_card() {
+# Google's sound service (dras) plays on the card whose short name (id) its settings give, and Google's settings are for its own laptop. Ours are
+# in dessert/audio: dessert-hda-pch fits the usual Intel card, id PCH; for others gen_config.sh writes a set from what the card has.
+dessert_audio_card() { # the line of /proc/asound/cards of the built-in sound. ASOUND= is for tests.
   _as=${ASOUND:-/proc/asound}
-  for _n in $(sed -n 's/^ *\([0-9][0-9]*\) \[.*/\1/p' $_as/cards 2>/dev/null); do
-    if cat $_as/card$_n/codec#* 2>/dev/null | grep '^Codec:' | grep -q -v -i -E 'hdmi|displayport'; then
-      grep "^ *$_n \[" $_as/cards; return 0
-    fi
+  # Graphics cards bring sound cards for their monitors, often as the first one. A card with a codec that is not for HDMI or DisplayPort is
+  # the right one. Newer kinds (SOF, SoundWire) have no codec files: then go by the names.
+  for _ac in "$_as"/card[0-9]*; do
+    grep -hs '^Codec:' "$_ac"/codec#* | grep -qviE 'hdmi|displayport' || continue
+    grep "^ *${_ac##*/card} \[" "$_as/cards"; return 0
   done
-  grep '\[' $_as/cards 2>/dev/null | grep -v -i -E 'hdmi|nvidia|HDA ATI|radeon' | head -n 1
+  grep '\]: ' "$_as/cards" 2>/dev/null | grep -viE 'hdmi|nvidia|radeon|HDA ATI' | head -n 1
+}
+dessert_audio_names() { # takes CARD apart: " 0 [PCH            ]: HDA-Intel - HDA Intel PCH" -> CNO=0, CID=PCH, CNAME="HDA Intel PCH"
+  CNO= CID= CNAME=
+  case $CARD in *\[*\]:*) ;; *) return 1 ;; esac
+  CID=${CARD%%]*}; CNO=$(echo ${CID%%"["*}); CID=$(echo ${CID#*"["})
+  case $CARD in *" - "*) CNAME=${CARD##* - } ;; esac
 }
 # After a re-probe: wait up to 3 s for the card of PCI device $1, complete (its codec and a playback PCM), and print its line. The probe
 # goes on in the background after "bind" returns; until then only the microphone card of an AMD laptop is there, and taking "the first
@@ -3761,6 +3507,28 @@ dessert_audio_wait() {
     sleep 0.1; _w=$((_w + 1))
   done
   return 1
+}
+# dras takes letters and digits only. "Generic_1" is what an AMD laptop's card is called when the one for its monitors came first and is "Generic":
+# take the drivers off both, and give the built-in one its driver back first. The monitors' sound stays off, there is no use for it here.
+dessert_audio_rename() {
+  _ah=/sys/bus/pci/drivers/snd_hda_intel _abad=
+  for _ac in /proc/asound/card[0-9]*; do
+    [ ${_ac##*/card} != $CNO ] && grep -hs '^Codec:' $_ac/codec#* | grep -qiE 'hdmi|displayport' && { _abad=$(readlink -f /sys/class/sound/${_ac##*/}/device); break; }
+  done
+  MDEV=$(readlink -f /sys/class/sound/card$CNO/device); MDEV=${MDEV##*/} _abad=${_abad##*/}
+  if [ -z "$_abad" ] || [ ! -e $_ah/$MDEV ] || [ ! -e $_ah/$_abad ]; then
+    log "hook: sound card $CID: no second card to take the name from; monitors or speakers may stay silent"
+    return 0
+  fi
+  echo $_abad > $_ah/unbind; echo $MDEV > $_ah/unbind; echo $MDEV > $_ah/bind
+  CARD=$(dessert_audio_wait "$MDEV") || { CARD=$(dessert_audio_card); log "hook: audio card $MDEV did not come back within 3 s; using '$CARD'"; }
+  dessert_audio_names
+  # The cards have new numbers, and with them /dev/snd (nobody makes these files between stage0 and Android).
+  mkdir -p /dev/snd; rm -f /dev/snd/*
+  for _an in /sys/class/sound/*/dev; do
+    _ad=${_an%/dev}; node 660 /dev/snd/${_ad##*/} c $(tr : ' ' < $_an) || log "hook: /dev/snd/${_ad##*/} could not be made"
+  done
+  log "hook: sound for monitors is off; the built-in card is now '$CARD'"
 }
 # --- end audio card selection ---
 # --- speaker profile (tested by tools/test_audio_config.sh) ---
@@ -3788,76 +3556,33 @@ dessert_speaker_dsp() {
   cp "$2/dsp/$_sp_pre$_sp.ini" "$3/dsp.ini" && chmod 0644 "$3/dsp.ini" && echo "speaker profile $_sp ($_sp_pre$_sp.ini)"
 }
 # --- end speaker profile ---
-A=/new/vendor/etc/audio
-AC=dessert-hda-pch
-if [ -f $G/audio/dessert-hda-pch/audio_config.xml ]; then
-  CARD=$(dessert_audio_card)
-  CID=$(echo "$CARD" | sed -n 's/^ *[0-9]* \[\([^] ]*\) *\].*/\1/p'); CNAME=$(echo "$CARD" | sed -n 's/.* - //p')
-  # Free the first id by leaving the GPU HDMI audio unbound, then re-probe the internal card.
-  case "$CID" in *[!A-Za-z0-9]*)
-    CNO=$(echo "$CARD" | sed -n 's/^ *\([0-9][0-9]*\) \[.*/\1/p')
-    BCNO=
-    for _cn in $(sed -n 's/^ *\([0-9][0-9]*\) \[.*/\1/p' /proc/asound/cards); do
-      [ "$_cn" = "$CNO" ] && continue
-      if grep -h '^Codec:' /proc/asound/card$_cn/codec#* 2>/dev/null | grep -qiE 'HDMI|DisplayPort'; then BCNO=$_cn; break; fi
-    done
-    D=/sys/bus/pci/drivers/snd_hda_intel
-    MDEV=$(readlink -f /sys/class/sound/card$CNO/device 2>/dev/null); MDEV=${MDEV##*/}
-    BDEV=$(readlink -f /sys/class/sound/card$BCNO/device 2>/dev/null); BDEV=${BDEV##*/}
-    if [ -n "$BCNO" ] && [ -d $D/$MDEV ] && [ -d $D/$BDEV ] \
-       && echo "$BDEV" > $D/unbind && echo "$MDEV" > $D/unbind && echo "$MDEV" > $D/bind; then
-      CARD=$(dessert_audio_wait "$MDEV") || { CARD=$(dessert_audio_card); log "hook: audio card $MDEV did not come back within 3 s; using '$CARD'"; }
-      CID=$(echo "$CARD" | sed -n 's/^ *[0-9]* \[\([^] ]*\) *\].*/\1/p'); CNAME=$(echo "$CARD" | sed -n 's/.* - //p')
-      if [ -n "$CID" ]; then
-        # Stage0 has no hotplug mdev daemon, so rebuild /dev/snd from the post-reprobe sysfs devices.
-        mkdir -p /dev/snd
-        rm -f /dev/snd/*
-        _snd_ok=1
-        for _snd in /sys/class/sound/*; do
-          [ -r "$_snd/dev" ] || continue
-          _snd_name=${_snd##*/}
-          case "$_snd_name" in card[0-9]*) continue;; esac
-          _snd_dev=$(cat "$_snd/dev")
-          _snd_major=${_snd_dev%:*}; _snd_minor=${_snd_dev#*:}
-          case "$_snd_major:$_snd_minor" in *[!0-9:]*|:*) _snd_ok=0; continue;; esac
-          mknod -m 0660 "/dev/snd/$_snd_name" c "$_snd_major" "$_snd_minor" || _snd_ok=0
-        done
-        [ "$_snd_ok" = 1 ] || log "hook: failed to recreate some /dev/snd nodes from sysfs"
-        log "hook: HDMI audio left unbound; internal audio card is '$CARD'"
-      else
-        log "hook: internal audio card did not register after HDMI audio unbind and re-probe"
-      fi
-    else
-      [ -n "$MDEV" ] && [ -d "$D/$MDEV" ] || { [ -n "$MDEV" ] && echo "$MDEV" > $D/bind; }
-      log "hook: could not re-probe internal audio card; HDMI audio may be unavailable"
-    fi;;
-  esac
-  if [ -z "$CID" ]; then
-    log "hook: no ALSA card; leaving vendor audio configuration untouched"
-  else
-  mkdir -p /tmp/dessert-audio
-  if [ -n "$CID" ] && [ "$CID" != PCH ]; then
-    AC=dessert-gen
-    # gen_config.sh also remaps PCM numbers, the internal mic (SOF: the DMIC PCM) and the jack input devices to what this card has
-    if [ -f $G/audio/gen_config.sh ] && AMSG=$(sh $G/audio/gen_config.sh $G/audio/dessert-hda-pch $G/audio/audio_default.xml /tmp/dessert-audio $AC "$CID" "$CNAME" 2>&1); then
+CARD=$(dessert_audio_card)
+if [ ! -f $G/audio/dessert-hda-pch/audio_config.xml ]; then
+  log "hook: no dessert/audio: Google's sound settings stay"
+elif ! dessert_audio_names; then
+  log "hook: no sound card found: Google's sound settings stay"
+else
+  case $CID in *[!A-Za-z0-9]*) dessert_audio_rename ;; esac
+  # The settings are put together in /tmp and copied from there: /tmp is gone once Android runs.
+  AC=dessert-hda-pch; [ "$CID" = PCH ] || AC=dessert-gen
+  _aw=/tmp/dessert-audio; mkdir -p $_aw/$AC
+  _aplain() { # our usual set, under the name of this card
+    cp -r $G/audio/dessert-hda-pch/. $_aw/$AC/
+    sed "s/dessert-hda-pch/$AC/; s/<soundcard>PCH/<soundcard>$CID/" $G/audio/audio_default.xml > $_aw/audio_default.xml
+  }
+  if [ $AC = dessert-gen ]; then
+    if AMSG=$(sh $G/audio/gen_config.sh $G/audio/dessert-hda-pch $G/audio/audio_default.xml $_aw $AC "$CID" "$CNAME" 2>&1); then
       log "hook: audio $AMSG"
-      cat /tmp/dessert-audio/$AC/audio_config.xml > $L/audio_config.generated.xml 2>/dev/null
+      cp $_aw/$AC/audio_config.xml $L/audio_config.generated.xml
     else
-      log "hook: audio gen_config.sh missing or failed (${AMSG:-no output}), plain card id/name substitution"
-      rm -rf /tmp/dessert-audio/$AC; cp -r $G/audio/dessert-hda-pch /tmp/dessert-audio/$AC
-      sed -i "s/HDA Intel PCH/$CNAME/g; s/PCH/$CID/g" /tmp/dessert-audio/$AC/*.xml
-      sed "s/<soundcard>PCH/<soundcard>$CID/; s#dessert-hda-pch#$AC#" $G/audio/audio_default.xml > /tmp/dessert-audio/audio_default.xml
+      log "hook: audio gen_config.sh failed (${AMSG:-no output}): the usual settings under this card's name"
+      _aplain; sed -i "s/HDA Intel PCH/$CNAME/g; s/PCH/$CID/g" $_aw/$AC/*.xml
     fi
-    # Machine-specific mixer routes: the HDA template's controls do not exist on SoundWire cards. Keyed by DMI as well as the card id,
-    # because other SoundWire laptops also have the card id sofsoundwire.
-    if [ "$CID" = sofsoundwire ] && [ -f $G/audio/mixer_paths_surface_laptop_7.xml ] \
-       && grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name 2>/dev/null; then
-      cp $G/audio/mixer_paths_surface_laptop_7.xml /tmp/dessert-audio/$AC/mixer_paths.xml \
-        && log "hook: audio mixer_paths for the Surface Laptop 7 (RT1320/RT721) installed"
-      if [ -f $G/audio/audio_config_surface_laptop_7.xml ]; then
-        cp $G/audio/audio_config_surface_laptop_7.xml /tmp/dessert-audio/$AC/audio_config.xml \
-          && log "hook: audio audio_config for the Surface Laptop 7 installed"
-      fi
+    # SoundWire cards have controls of their own, and all have the same id: two laptops with settings made for them.
+    if [ "$CID" = sofsoundwire ] && grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name; then
+      for _af in mixer_paths audio_config; do
+        cp $G/audio/${_af}_surface_laptop_7.xml $_aw/$AC/$_af.xml && log "hook: audio: $_af for the Surface Laptop 7"
+      done
     fi
     if [ "$CID" = sofsoundwire ] && [ -f $G/audio/mixer_paths_latitude_7320.xml ] \
        && grep -qi 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name 2>/dev/null \
@@ -3879,38 +3604,26 @@ if [ -f $G/audio/dessert-hda-pch/audio_config.xml ]; then
     fi
     SPMSG=$(dessert_speaker_dsp "${SPEAKER_PROFILE:-auto}" $G/audio /tmp/dessert-audio/$AC "$(cat /sys/class/dmi/id/product_name 2>/dev/null)")
     [ -n "$SPMSG" ] && log "hook: audio $SPMSG"
-    # ASRC lives in /tmp of the initramfs, which switch_root deletes: a bind mount of it is empty in Android (dras: "Failed to read
-    # /vendor/etc/audio/dessert-gen/audio_config.xml"), so the files are copied into the tmpfs over /vendor/etc/audio below.
-    ASRC=/tmp/dessert-audio/$AC; ADEF=/tmp/dessert-audio/audio_default.xml
   else
-    ASRC=$G/audio/dessert-hda-pch; ADEF=$G/audio/audio_default.xml
-    # The template's Master volume 87 is the usual Realtek maximum. A codec with another step count (ALC298: 127, issues 31/32)
-    # gets a copy with its own maxima (usb/audio/volmax.sh); the shipped files stay as they are.
-    CNO=$(echo "$CARD" | sed -n 's/^ *\([0-9][0-9]*\) \[.*/\1/p')
-    if [ -n "$CNO" ] && [ -f $G/audio/volmax.sh ] && rm -rf /tmp/dessert-audio/$AC && cp -r $ASRC /tmp/dessert-audio/$AC; then
-      VMSG=$(sh $G/audio/volmax.sh /proc/asound/card$CNO /tmp/dessert-audio/$AC/mixer_paths.xml) && ASRC=/tmp/dessert-audio/$AC
-      log "hook: audio $VMSG"
-    fi
-    # The template's jack device "HDA Intel PCH Headphone Mic" is the Latitude 5300's combo jack. A board with separate jacks
-    # (desktop OptiPlex 3020: "Front Headphone", "Front Mic"; issue 88) has no such device, and dras then gives no sound at all.
-    # jacks.sh names the devices this card has (usb/audio/jacks.sh, the same choice gen_config.sh makes for other cards).
-    if [ -f $G/audio/jacks.sh ]; then
-      [ "$ASRC" = /tmp/dessert-audio/$AC ] || { rm -rf /tmp/dessert-audio/$AC && cp -r $ASRC /tmp/dessert-audio/$AC && ASRC=/tmp/dessert-audio/$AC; }
-      [ "$ASRC" = /tmp/dessert-audio/$AC ] && JMSG=$(sh $G/audio/jacks.sh $ASRC/audio_config.xml "$CNAME") && log "hook: audio $JMSG"
-    fi
+    _aplain
+    # This card's own loudest volume (a codec may have other steps, issues 31 and 32) and its own sockets (issue 88: a desktop with one for
+    # headphones and one for a microphone had no sound at all).
+    VMSG=$(sh $G/audio/volmax.sh /proc/asound/card$CNO $_aw/$AC/mixer_paths.xml); log "hook: audio $VMSG"
+    JMSG=$(sh $G/audio/jacks.sh $_aw/$AC/audio_config.xml "$CNAME") && log "hook: audio $JMSG"
   fi
-  mkdir -p /tmp/vaudio && mount --bind $A /tmp/vaudio && mount -t tmpfs -o mode=0755 tmpfs $A \
-    && for f in /tmp/vaudio/*; do n=${f##*/}; { [ -d $f ] && mkdir -p $A/$n || touch $A/$n; } && mount --bind $f $A/$n; done \
-    && mkdir -p $A/$AC && cp -r $ASRC/. $A/$AC/ \
-    && mount --bind $ADEF /new/vendor/etc/data/hal_configs/audio_default.xml \
-    && log "hook: audio config $AC (card id ${CID:-none}, name ${CNAME:-none}) active"
+  if dessert_open_dir /new/vendor/etc/audio && cp -r $_aw/$AC /new/vendor/etc/audio/; then
+    dessert_over $_aw/audio_default.xml /new/vendor/etc/data/hal_configs/audio_default.xml "audio config $AC (card id $CID, name ${CNAME:-none}) active"
+  else
+    log "hook: FAILED: sound settings"
   fi
 fi
-# apgetty (UART shell) has no UART configured here and crash-loops
-: > /tmp/empty.rc && mount --bind /tmp/empty.rc /new/system_ext/etc/init/apgetty.rc && log "hook: apgetty disabled"
-mount --bind /tmp/empty.rc /new/vendor/etc/init/hal_desktop_charge_control_default.rc 2>/dev/null && log "hook: charge_control disabled"
-mount --bind /tmp/empty.rc /new/vendor/etc/init/suspend_notification_service.rc 2>/dev/null && log "hook: suspend_notification disabled"
-mount --bind /tmp/empty.rc /new/vendor/etc/init/suspend_diagnostics.rc 2>/dev/null && log "hook: suspend_diagnostics disabled"
+
+# --- services that have nothing to do on a PC ---
+# apgetty: a console on a serial port that is not there. The others talk to the ChromeOS controller.
+dessert_off /new/system_ext/etc/init/apgetty.rc "apgetty not started"
+for _so in hal_desktop_charge_control_default suspend_notification_service suspend_diagnostics; do
+  dessert_off /new/vendor/etc/init/$_so.rc "$_so not started"
+done
 # --- pstore release (tested by tools/test_firmware_lockdown.sh) ---
 # efi_pstore keeps every oops/panic record in the firmware's EFI variable store (NVRAM) until someone deletes it; nothing did,
 # so records piled up across crashes, and a full NVRAM upsets some firmware (no boot entries saved, settings lost). stage0 copies
@@ -4016,7 +3729,7 @@ dessert_firmware_lockdown() {
 # --- end firmware lockdown ---
 : > /tmp/empty.rc
 dessert_firmware_lockdown /new | while read -r _fl_l; do log "hook: firmware lockdown: $_fl_l"; done
-log "hook: kvm: $(ls /sys/class/misc | grep -E 'kvm|vhost' | tr '\n' ' ')"
+log "hook: virtual machines: $(cd /dev; ls -d kvm vhost* 2>/dev/null | tr '\n' ' ')"
 
 # KVM trace -> kvmtrace.txt is opt-in; it can write tens of megabytes while Trusty starts.
 if [ "${KVM_TRACE:-0}" = 1 ]; then
@@ -4024,13 +3737,13 @@ if [ "${KVM_TRACE:-0}" = 1 ]; then
   if mount -t tracefs tracefs "$T"; then
     E=$T/events/kvm
     echo 8192 > "$T/buffer_size_kb"
-    for ev in kvm_inj_exception kvm_emulate_insn kvm_userspace_exit kvm_exit kvm_pio kvm_mmio kvm_hypercall kvm_fast_mmio kvm_inj_virq kvm_pic_set_irq kvm_ioapic_set_irq kvm_msi_set_irq kvm_set_irq kvm_apic_accept_irq; do
+    for ev in $DESSERT_KVM_EVENTS; do
       [ -d "$E/$ev" ] && echo 1 > "$E/$ev/enable"
     done
     ( exec 4<"$T/trace_pipe"; /dessert/busybox dd bs=4096 count=8000 iflag=fullblock <&4 >> "$L/kvmtrace.txt" 2>/dev/null ) &
-    log "hook: kvm tracing (all exits) -> kvmtrace.txt"
+    log "hook: KVM trace in kvmtrace.txt"
   else
-    log "hook: tracefs mount FAILED"
+    log "hook: no KVM trace: tracefs does not mount"
   fi
 else
   log "hook: KVM tracing disabled (KVM_TRACE=0)"
