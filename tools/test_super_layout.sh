@@ -29,15 +29,15 @@ if python3 -I "$T/win.py" "$ROOT/usb/make_super.py" "$T/super.img" "$T/super.lay
 else bad "make_super.py failed"; cat "$T/log"; fi
 
 # 2. stage0's own dmctl loop, given a CRLF and an LF layout: the same clean numbers reach dmctl
-sed -n '/^  while read n start len; do/,/^  done < \$G\/super.layout$/p' "$ROOT/usb/stage0_init.sh" > "$T/loops.sh"
-[ "$(grep -c '^  while read' "$T/loops.sh")" = 2 ] || bad "stage0_init.sh: the two super.layout loops were not found"
+sed -n '/^map_partitions() {/,/^}/p' "$ROOT/usb/stage0_init.sh" > "$T/loops.sh"
+[ -s "$T/loops.sh" ] || bad "stage0_init.sh: map_partitions was not found"
 for kind in lf crlf; do
   mkdir -p "$T/$kind"; e='\n'; [ $kind = crlf ] && e='\r\n'
   printf "system_a 2048 2221608${e}vendor_a 2224128 925528${e}" > "$T/$kind/super.layout"
-  ( G=$T/$kind; i=0; eval "$(grep '^CR=' "$ROOT/usb/stage0_init.sh")"
-    target() { echo "$T/mnt"; }; losetup() { :; }; mount() { :; }; fail() { echo "fail $*"; }; log() { :; }
+  ( G=$T/$kind; eval "$(grep '^CR=' "$ROOT/usb/stage0_init.sh")"
+    log() { :; }
     dmctl() { echo "$*" >&3; }
-    . "$T/loops.sh" ) 3> "$T/$kind/calls" > /dev/null 2>&1
+    . "$T/loops.sh"; map_partitions ) 3> "$T/$kind/calls" > /dev/null 2>&1
 done
 printf 'create system_a -ro linear 0 2221608 /dev/block/loop7 2048\ncreate vendor_a -ro linear 0 925528 /dev/block/loop7 2224128\n' > "$T/want"
 cmp -s "$T/want" "$T/lf/calls" && ok "stage0: LF layout" || { bad "stage0: LF layout"; cat "$T/lf/calls"; }

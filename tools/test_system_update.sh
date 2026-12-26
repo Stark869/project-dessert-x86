@@ -31,7 +31,7 @@ check "early_patch.sh calls the updater hook" "grep -qx 'dessert_sysupdate_stage
 check "early_patch.sh runs the engine with a clean environment" "grep -q 'env -i PATH=/bin:/sbin sh \"\$1\" boot' '$ROOT/usb/early_patch.sh'"
 check "the hook only acts in stage0 (PID 1) on the installed system" "grep -q '\[ \"\$\$\" = 1 \] && \[ -z \"\$DESSERT_SYSUPDATE_RAN\" \] && \[ \"\$FROM\" = nvme \]' '$ROOT/usb/early_patch.sh'"
 check "dessert.cfg sources early_patch.sh" "grep -q '^\[ -f /dessert/dessert/early_patch.sh \] && \. /dessert/dessert/early_patch.sh' '$ROOT/usb/dessert.cfg'"
-_l1=$(grep -n '^\[ \$FROM = nvme \] && MODE=boot$' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
+_l1=$(grep -n '^if \[ \$START = install \]; then MODE=install' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
 _l2=$(grep -n 'DESSERT_SYSUPDATE_RAN' "$ROOT/usb/stage0_init.sh" | tail -n 1 | cut -d: -f1)
 _l3=$(grep -n '^if \[ "\$HWDETECT" != 0 \]' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
 check "stage0_init.sh fallback hook sits after FROM/MODE and before hwdetect" "[ -n '$_l1' ] && [ -n '$_l2' ] && [ -n '$_l3' ] && [ $_l1 -lt ${_l2:-0} ] && [ ${_l2:-0} -lt ${_l3:-0} ]"

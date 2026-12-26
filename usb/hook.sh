@@ -1207,38 +1207,42 @@ CPUPERF=0
 if { [ "$GPU_SW" = 1 ] && [ "${GPU_VK:-}" != hasvk ]; } || [ "${CPU_PERFORMANCE:-0}" = 1 ]; then CPUPERF=1; fi
 log "hook: CPU after boot: $([ $CPUPERF = 1 ] && echo "performance (software rendering=${GPU_SW:-0}, CPU_PERFORMANCE=${CPU_PERFORMANCE:-0})" || echo "Google's powertool default")"
 
-# Set up DRM device nodes cleanly before switch_root
-dessert_drm_setup() {
-  mkdir -p -m 0755 /dev/dri
-  for _c in /sys/class/drm/card[0-9]* /sys/class/drm/renderD[0-9]*; do
-    [ -f "$_c/dev" ] || continue
-    _name=${_c##*/}
-    _dev=$(cat "$_c/dev")
-    [ -c "/dev/dri/$_name" ] || mknod -m 0666 "/dev/dri/$_name" c ${_dev%:*} ${_dev#*:}
-  done
-  _prim=
-  for _s in /sys/class/drm/card*-*/status; do
-    [ -f "$_s" ] || continue
-    if grep -q '^connected' "$_s" 2>/dev/null; then
-      _prim=${_s%/status}; _prim=${_prim##*/}; _prim=${_prim%%-*}; break
-    fi
-  done
-  if [ -z "$_prim" ]; then
-    for _c in /sys/class/drm/card[0-9]*; do
-      case ${_c##*/} in card*-*) continue;; esac
-      _drv=$(readlink "$_c/device/driver" 2>/dev/null); _drv=${_drv##*/}
-      case "$_drv" in i915|xe|amdgpu|nouveau|radeon) _prim=${_c##*/}; break;; esac
+# --- main screen (tested by tools/test_main_screen.sh) ---
+# /dev/dri: every graphics card gets its nodes, and the card with a screen on it becomes card0, the only one Android's composer opens.
+# The firmware's plain screen (simpledrm) or a second card can have taken that name. A connected output decides, else the first card with a
+# real driver. DESSERT_SYSFS_ROOT= and DESSERT_DRI= are for tests.
+dessert_main_card() { # prints cardN, or nothing
+  _md=${DESSERT_SYSFS_ROOT:-/sys}/class/drm
+  _mc=$(grep -ls '^connected' $_md/card*-*/status | head -n 1)
+  if [ -z "$_mc" ]; then
+    for _ml in $_md/card*/device/driver; do
+      case ${_ml#$_md/} in *-*/device/driver) continue ;; esac
+      case $(basename "$(readlink "$_ml")") in i915|xe|amdgpu|radeon|nouveau) _mc=$_ml; break ;; esac
     done
   fi
-  if [ -n "$_prim" ] && [ "$_prim" != "card0" ] && [ -f "/sys/class/drm/$_prim/dev" ]; then
-    _pdev=$(cat "/sys/class/drm/$_prim/dev")
-    rm -f /dev/dri/card0
-    mknod -m 0666 /dev/dri/card0 c ${_pdev%:*} ${_pdev#*:}
-    log "hook: primary display on $_prim ($_pdev), mapped to /dev/dri/card0"
-  fi
-  chmod 0666 /dev/dri/* 2>/dev/null || true
+  _mc=${_mc#$_md/}
+  echo "${_mc%%[-/]*}"
 }
-dessert_drm_setup
+dessert_drm_node() { # SYSFS_NAME NODE_NAME
+  [ -e "$_mdri/$2" ] || mknod -m 666 "$_mdri/$2" c $(tr : ' ' < "${DESSERT_SYSFS_ROOT:-/sys}/class/drm/$1/dev")
+}
+dessert_drm_nodes() {
+  _mdri=${DESSERT_DRI:-/dev/dri}
+  mkdir -p "$_mdri"
+  for _mn in ${DESSERT_SYSFS_ROOT:-/sys}/class/drm/*/dev; do
+    [ -e "$_mn" ] || continue
+    _mn=${_mn%/dev}; dessert_drm_node ${_mn##*/} ${_mn##*/}
+  done
+  _mn=$(dessert_main_card)
+  if [ -n "$_mn" ] && [ $_mn != card0 ]; then
+    rm -f "$_mdri/card0"
+    dessert_drm_node $_mn card0 && log "hook: the screen is on $_mn, now also /dev/dri/card0"
+  fi
+  chmod 666 "$_mdri"/* 2>/dev/null
+  return 0
+}
+# --- end main screen ---
+dessert_drm_nodes
 
 # --- NVIDIA sleep (tested by tools/test_nvidia_sleep.sh) ---
 # A second, NVIDIA GPU has no Android driver, and a PCI device without a driver stays fully powered: 38.5 W instead of 19 W at idle on a
