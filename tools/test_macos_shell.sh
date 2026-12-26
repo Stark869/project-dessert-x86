@@ -13,7 +13,7 @@ cat > "$T/mac/sed" <<EOF
 for a in "\$@"; do
   case \$a in
     -i) echo 'sed: -i without an ending: macOS takes the next word for it' >&2; exit 1;;
-    -*) ;;
+    -*|s'|'*) ;;            # s|...|: there it only means |
     *'\\|'*) echo "sed: macOS does not know \\\\|: \$a" >&2; exit 1;;
   esac
 done
