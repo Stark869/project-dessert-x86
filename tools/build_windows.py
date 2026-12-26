@@ -642,10 +642,6 @@ def main():
                     args.data_size = int(s)
 
     os.chdir(ROOT)
-    for d in ('.', 'dist', 'build', 'lapis', 'usb'):
-        if os.path.isdir(d) and not os.access(d, os.W_OK):
-            die('%s belongs to somebody else%s' % (os.path.abspath(d), '' if WINDOWS else
-                ' (./build.sh with docker does that). This gives it to you:\n  sudo chown -R "$(id -u)" "%s"' % os.path.abspath(d)))
     usb = os.path.join(ROOT, 'usb')
     pins = build_sh_pins()
     lb = lapis_build()
@@ -710,6 +706,10 @@ def main():
     if args.dry_run:
         print('(dry run: nothing changed)')
         return
+    for d in ('.', 'dist', 'build', 'lapis', 'usb'):
+        if os.path.isdir(d) and not os.access(d, os.W_OK):
+            die('no permission to write in %s%s' % (os.path.abspath(d), '' if WINDOWS else
+                ' (after ./build.sh with docker it belongs to root). This gives it to you:\n  sudo chown -R "$(id -u)" "%s"' % os.path.abspath(d)))
     if need and not args.yes:
         if input('\nContinue? [y/N] ').strip().lower() not in ('y', 'yes'):
             sys.exit(1)
