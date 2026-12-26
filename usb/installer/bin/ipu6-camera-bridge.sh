@@ -8,10 +8,7 @@
 # libcamera HAL) over a frame channel instead, which serves any stream size the app asks for.
 set -u
 
-BOOT_ID=${1:-unknown}
-case "$BOOT_ID" in
-    ''|*[!0-9]*) BOOT_ID=unknown ;;
-esac
+BOOT_ID=$(echo "${1:-}" | grep -x '[0-9][0-9]*') || BOOT_ID=unknown
 LOGDIR=/postinstall/dessert/logs/boot-$BOOT_ID
 mkdir -p "$LOGDIR" || exit 1
 LOG=$LOGDIR/camera-bridge-setup.txt
@@ -25,10 +22,12 @@ REAR_USB_PID=0001
 CAMERA_INFO=/vendor/etc/camera/internal_usb_camera_info.txtpb
 echo "=== Latitude 7320 IPU6 camera bridge $(date) ==="
 
-if ! grep -qxE 'Latitude 7320 Detachable|Surface Pro 8' /sys/class/dmi/id/product_name 2>/dev/null; then
-    echo "Not Latitude 7320 Detachable; refusing to start"
-    exit 0
-fi
+FRONT_OPTIONS=       # by itself the bridge takes the Latitude's sensor
+case $(cat /sys/class/dmi/id/product_name 2>/dev/null) in
+    "Latitude 7320 Detachable") REAR_SENSOR=ov8856 ;;
+    "Surface Pro 8") FRONT_OPTIONS="--sensor ov5693"; REAR_SENSOR=ov13858 ;;
+    *) echo "Neither a Latitude 7320 Detachable nor a Surface Pro 8: nothing to do"; exit 0 ;;
+esac
 
 # dessert.cfg is read for a few keys only (sourcing it would let its names clash with this script's).
 # DESSERT_CAMERA_USB_FALLBACK=1 (set when this script restarts itself after the libcamera cameras
@@ -77,18 +76,17 @@ if [ "$REAR" = 1 ] && { [ "$LC_MODE" = 1 ] || [ "$LC_MODE" = both ] || [ "$LC_MO
     [ "$LC_MODE" = test ] || LC_REAR=1
     echo "rear USB camera: off while CAMERA_LIBCAMERA=$(cfg CAMERA_LIBCAMERA) (its ID would clash with the libcamera camera)"
 fi
-REAR_ROTATION=$(cfg CAMERA_REAR_ROTATION)
-case "$REAR_ROTATION" in
-    ''|0) REAR_ROTATION=0 ;;
-    180) ;;
-    *) echo "WARNING: CAMERA_REAR_ROTATION=$REAR_ROTATION is not 0 or 180; using 0"; REAR_ROTATION=0 ;;
-esac
-FRONT_ROTATION=$(cfg CAMERA_FRONT_ROTATION)
-case "$FRONT_ROTATION" in
-    ''|0) FRONT_ROTATION= ;;
-    180) ;;
-    *) echo "WARNING: CAMERA_FRONT_ROTATION=$FRONT_ROTATION is not 0 or 180; using 0"; FRONT_ROTATION= ;;
-esac
+rotation() {  # rotation KEY: 180 or 0
+    turn=$(cfg "$1")
+    case $turn in
+        180) echo 180; return ;;
+        ''|0) ;;
+        *) echo "WARNING: $1=$turn: a camera can be turned by 180 or 0, taking 0" >&2 ;;
+    esac
+    echo 0
+}
+REAR_ROTATION=$(rotation CAMERA_REAR_ROTATION)
+[ "$(rotation CAMERA_FRONT_ROTATION)" = 0 ] || FRONT_OPTIONS="$FRONT_OPTIONS --rotate 180"
 if [ "$REAR" = 1 ] && [ ! -s "$REAR_DESC" ]; then
     echo "WARNING: missing rear UVC descriptor $REAR_DESC; rear camera off"
     REAR=0
@@ -249,71 +247,39 @@ prepare_node() {  # prepare_node NR
     chcon u:object_r:video_device:s0 "/dev/video$1" 2>/dev/null || true
 }
 
-# uvc_uevent VID PID (4 hex digits each): the fake UVC interface's uevent. PRODUCT is hex
-# without leading zeros (vid/pid/bcdDevice), as the kernel writes it; MODALIAS keeps all digits.
-strip_zeros() {
-    v=$1
-    while [ "${#v}" -gt 1 ] && [ "${v#0}" != "$v" ]; do v=${v#0}; done
-    echo "$v"
-}
+# uvc_uevent VID PID: what the kernel says of a USB camera. It writes the numbers without zeros in front in one place, and with four digits
+# in capitals in the other.
 uvc_uevent() {
-    echo DRIVER=uvcvideo
-    echo "PRODUCT=$(strip_zeros "$1")/$(strip_zeros "$2")/100"
-    echo TYPE=239/2/1
-    echo INTERFACE=14/1/0
-    echo "MODALIAS=usb:v$(echo "$1" | tr a-f A-F)p$(echo "$2" | tr a-f A-F)d0100dcEFdsc02dp01ic0Eisc01ip00in00"
+    printf 'DRIVER=uvcvideo\nPRODUCT=%x/%x/100\nTYPE=239/2/1\nINTERFACE=14/1/0\n' "0x$1" "0x$2"
+    printf 'MODALIAS=usb:v%04Xp%04Xd0100dcEFdsc02dp01ic0Eisc01ip00in00\n' "0x$1" "0x$2"
 }
 
-# expose_uvc NR DESCRIPTOR FAKE_DIR VID PID: give /sys/devices/virtual/video4linux/videoNR a
-# fake USB parent (descriptors + uevent) so the USB camera HAL treats it as a UVC camera.
-# Returns 2 if the fake tree cannot be built, 1 if only the sysfs bind mount failed.
+# expose_uvc NR DESCRIPTOR FOLDER VID PID: Android's USB camera HAL asks sysfs which USB device a video node belongs to. videoNR belongs to
+# none, so it is shown a copy of its sysfs folder, made in FOLDER, that does. 2: no copy could be made; 1: it could not be shown.
 expose_uvc() {
-    nr=$1 desc=$2 fake=$3 vid=$4 pid=$5
-    video_sys=/sys/devices/virtual/video4linux/video$nr
-    node_dir=$fake/usb_dev/intf/video4linux/video$nr
-    mkdir -p "$node_dir" || return 2
-    chmod 755 /data/local/tmp "$fake" "$fake/usb_dev" \
-        "$fake/usb_dev/intf" "$fake/usb_dev/intf/video4linux" "$node_dir"
-    cp "$desc" "$fake/descriptors" || return 2
-    chmod 644 "$fake/descriptors"
-    ln -sf ../descriptors "$fake/usb_dev/descriptors"
-    ln -sf ../../descriptors "$fake/usb_dev/intf/descriptors"
-    uvc_uevent "$vid" "$pid" > "$fake/usb_dev/intf/uevent" || return 2
-    chmod 644 "$fake/usb_dev/intf/uevent"
-    for attr in "$video_sys"/*; do
-        [ -f "$attr" ] && cp -f "$attr" "$node_dir/"
-    done
-    rm -f "$node_dir/device"
-    ln -sf "$fake/usb_dev/intf" "$node_dir/device"
-    if ! grep -q "$video_sys" /proc/mounts; then
-        mount -o bind "$node_dir" "$video_sys" || {
-            echo "WARNING: could not expose the virtual UVC sysfs interface for video$nr"
-            return 1
-        }
-    fi
-    return 0
+    shown=/sys/devices/virtual/video4linux/video$1
+    interface=$3/usb_dev/intf copy=$3/usb_dev/intf/video4linux/video$1
+    mkdir -p "$copy" && cp "$2" "$3/descriptors" || return 2
+    uvc_uevent "$4" "$5" > "$interface/uevent" || return 2
+    find "$shown/" -maxdepth 1 -type f -exec cp -f {} "$copy/" \; 2>/dev/null
+    ln -sfn "$interface" "$copy/device"
+    ln -sfn "$3/descriptors" "$3/usb_dev/descriptors"
+    ln -sfn "$3/descriptors" "$interface/descriptors"
+    chmod 755 /data/local/tmp "$3" "$3/usb_dev" "$interface" "$interface/video4linux" "$copy"
+    chmod 644 "$3/descriptors" "$interface/uevent"
+    grep -q "$shown" /proc/mounts || mount -o bind "$copy" "$shown" && return 0
+    echo "WARNING: video$1 cannot be shown as a USB camera"
+    return 1
 }
 
-# Facing: the HAL takes lens data and facing for built-in cameras from $CAMERA_INFO by USB id
-# (one camera per facing). Google's copy lists front cameras only, so bind-mount a copy with
-# the rear entry added. Focal length and pixel size: OV8856_0BA801T3 tuning file record 13
-# (283 = 2.83 mm, 1.12 um pixels); the aperture is not known and 2.0 is assumed.
+# The HAL has a list of built-in cameras by USB number, with the side they are on. Google's has only front cameras: the rear one is added to a
+# copy, which takes its place. The numbers are from the sensor's tuning file (OV8856_0BA801T3, record 13: 2.83 mm, 1.12 um per pixel); the
+# aperture is a guess.
 add_rear_facing() {
-    if grep -q " $CAMERA_INFO " /proc/mounts; then
-        echo "rear facing: $CAMERA_INFO already replaced"
-        return 0
-    fi
-    if [ ! -r "$CAMERA_INFO" ]; then
-        echo "WARNING: $CAMERA_INFO missing; the rear camera will be listed as external"
-        return 1
-    fi
-    if grep -q "\"$REAR_USB_VID:$REAR_USB_PID\"" "$CAMERA_INFO"; then
-        echo "rear facing: $CAMERA_INFO already lists $REAR_USB_VID:$REAR_USB_PID"
-        return 0
-    fi
-    info=$REAR_FAKE/internal_usb_camera_info.txtpb
-    cp "$CAMERA_INFO" "$info" || return 1
-    cat >> "$info" <<'EOF'
+    ! grep -q " $CAMERA_INFO " /proc/mounts || return 0       # done before
+    if grep -q "\"$REAR_USB_VID:$REAR_USB_PID\"" "$CAMERA_INFO" 2>/dev/null; then return 0; fi
+    list=$REAR_FAKE/internal_usb_camera_info.txtpb
+    if cat "$CAMERA_INFO" - > "$list" <<'EOF' && chmod 644 "$list"
 camera_modules {
   key: "1209:0001" # Dessert: Latitude 7320 Detachable rear OV8856 (0BA801T3) via ipu6-loopback
   value {
@@ -343,13 +309,15 @@ camera_modules {
   }
 }
 EOF
-    chmod 644 "$info"
-    chcon u:object_r:vendor_configs_file:s0 "$info" 2>/dev/null || true
-    mount -o bind "$info" "$CAMERA_INFO" || {
-        echo "WARNING: could not bind-mount $CAMERA_INFO; the rear camera will be listed as external"
-        return 1
-    }
-    echo "rear facing: $REAR_USB_VID:$REAR_USB_PID added to $CAMERA_INFO as FACING_BACK"
+    then
+        chcon u:object_r:vendor_configs_file:s0 "$list" 2>/dev/null || true
+        if mount -o bind "$list" "$CAMERA_INFO"; then
+            echo "rear camera $REAR_USB_VID:$REAR_USB_PID: Android knows that it is at the back"
+            return 0
+        fi
+    fi
+    echo "WARNING: $CAMERA_INFO cannot be changed; Android will take the rear camera for an external one"
+    return 1
 }
 
 # libcamera plugins: Google's vendor image has a libcamera-based camera HAL (service
@@ -530,9 +498,7 @@ if [ "$INTEL_FRONT" = 1 ]; then
     fi
 fi
 if [ "$INTEL_FRONT" != 1 ]; then
-    FRONT_SENSOR=
-    grep -qx "Surface Pro 8" /sys/class/dmi/id/product_name 2>/dev/null && FRONT_SENSOR=ov5693
-    "$BRIDGE" ${FRONT_SENSOR:+--sensor "$FRONT_SENSOR"} ${FRONT_ROTATION:+--rotate "$FRONT_ROTATION"} /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
+    "$BRIDGE" $FRONT_OPTIONS /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
         >> "$LOGDIR/camera-bridge-runtime.txt" 2>&1 &
     BRIDGE_PID=$!
     echo "Started bridge pid=$BRIDGE_PID ($BRIDGE)"
@@ -543,7 +509,7 @@ if [ "$INTEL_FRONT" != 1 ] && ! wait_active "$LOGDIR/camera-bridge-runtime.txt" 
     kill "$BRIDGE_PID" 2>/dev/null || true
     wait "$BRIDGE_PID" 2>/dev/null || true
     BRIDGE=$BRIDGE_CPU
-    "$BRIDGE" ${FRONT_SENSOR:+--sensor "$FRONT_SENSOR"} ${FRONT_ROTATION:+--rotate "$FRONT_ROTATION"} /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
+    "$BRIDGE" $FRONT_OPTIONS /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
         >> "$LOGDIR/camera-bridge-runtime.txt" 2>&1 &
     BRIDGE_PID=$!
     echo "Started bridge pid=$BRIDGE_PID ($BRIDGE)"
@@ -590,8 +556,6 @@ fi
 # --- end of rear bridge choice ---
 if [ "$REAR" = 1 ] || [ "$LC_REAR" = 1 ]; then
     [ "$REAR" = 1 ] && prepare_node 65
-    REAR_SENSOR=ov8856
-    grep -qx "Surface Pro 8" /sys/class/dmi/id/product_name 2>/dev/null && REAR_SENSOR=ov13858
     "$REAR_BRIDGE" --sensor "$REAR_SENSOR" --rotate "$REAR_ROTATION" /dev/media0 "$REAR_OUT" ${CAL:+"$CAL"} \
         > "$REAR_LOG" 2>&1 &
     REAR_PID_RUN=$!
@@ -603,7 +567,7 @@ if [ "$REAR" = 1 ] || [ "$LC_REAR" = 1 ]; then
         wait "$REAR_PID_RUN" 2>/dev/null || true
         "$INTEL_HAL" --release-links ov8856
         REAR_BRIDGE=$REAR_LOOP
-        "$REAR_BRIDGE" --sensor ov8856 --rotate "$REAR_ROTATION" /dev/media0 "$REAR_OUT" ${CAL:+"$CAL"} \
+        "$REAR_BRIDGE" --sensor "$REAR_SENSOR" --rotate "$REAR_ROTATION" /dev/media0 "$REAR_OUT" ${CAL:+"$CAL"} \
             >> "$REAR_LOG" 2>&1 &
         REAR_PID_RUN=$!
         echo "Started rear bridge pid=$REAR_PID_RUN ($REAR_BRIDGE, output $REAR_OUT)"
@@ -633,8 +597,8 @@ if ! add_libcamera_plugins && [ "$LC_FRONT" = 1 ]; then
     done
     DESSERT_CAMERA_USB_FALLBACK=1 exec /system/bin/sh "$0" "$BOOT_ID"
 fi
-killall -9 android.hardware.camera.provider-usb-service.android-desktop 2>/dev/null || true
-killall -9 cameraserver 2>/dev/null || true
+# They only look for cameras when they start; init starts them again
+killall -9 android.hardware.camera.provider-usb-service.android-desktop cameraserver 2>/dev/null || true
 echo "Bridge ready; supervising pid=$BRIDGE_PID${REAR_PID_RUN:+ and rear pid=$REAR_PID_RUN}"
 
 # Supervise both bridges. A bridge exits when it gets no good IPU6 frame for 10 s (or on a
@@ -658,13 +622,13 @@ EXIT_IDLE_FAILED=4
 FRONT_IDLE_STOP=$IDLE_STOP
 REAR_IDLE_STOP=$IDLE_STOP
 start_front() {
-    "$BRIDGE" ${FRONT_SENSOR:+--sensor "$FRONT_SENSOR"} ${FRONT_ROTATION:+--rotate "$FRONT_ROTATION"} --idle-stop "$FRONT_IDLE_STOP" /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
+    "$BRIDGE" $FRONT_OPTIONS --idle-stop "$FRONT_IDLE_STOP" /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"} \
         >> "$LOGDIR/camera-bridge-runtime.txt" 2>&1 &
     BRIDGE_PID=$!
     FRONT_SINCE=$(date +%s)
 }
 start_rear() {
-    "$REAR_BRIDGE" --sensor "${REAR_SENSOR:-ov8856}" --rotate "$REAR_ROTATION" --idle-stop "$REAR_IDLE_STOP" /dev/media0 "$REAR_OUT" ${CAL:+"$CAL"} \
+    "$REAR_BRIDGE" --sensor "$REAR_SENSOR" --rotate "$REAR_ROTATION" --idle-stop "$REAR_IDLE_STOP" /dev/media0 "$REAR_OUT" ${CAL:+"$CAL"} \
         >> "$REAR_LOG" 2>&1 &
     REAR_PID_RUN=$!
     REAR_SINCE=$(date +%s)

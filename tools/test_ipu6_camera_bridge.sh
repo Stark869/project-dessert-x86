@@ -2,6 +2,7 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+FRONT_OPTIONS= REAR_SENSOR=ov8856
 BRIDGE=$ROOT/usb/installer/bin/ipu6-camera-bridge.sh
 
 sh -n "$BRIDGE"
@@ -30,7 +31,7 @@ set -- video_nr=64,65 "card_label=$LOOPBACK_LABEL,$REAR_LABEL" exclusive_caps=1,
 [ "$2" = card_label=DESSERT_IPU6_Camera,DESSERT_IPU6_Rear_Camera ]
 # The rear bridge runs the OV8856 profile on video65; the front command line is unchanged.
 grep -Fq '"$REAR_BRIDGE" --sensor "$REAR_SENSOR" --rotate "$REAR_ROTATION" /dev/media0 "$REAR_OUT"' "$BRIDGE"
-grep -Fq '"$BRIDGE" ${FRONT_SENSOR:+--sensor "$FRONT_SENSOR"} ${FRONT_ROTATION:+--rotate "$FRONT_ROTATION"} /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"}' "$BRIDGE"
+grep -Fq '"$BRIDGE" $FRONT_OPTIONS /dev/media0 "$FRONT_OUT" ${CAL:+"$CAL"}' "$BRIDGE"
 grep -Fq 'REAR_LOG=$LOGDIR/camera-bridge-rear-runtime.txt' "$BRIDGE"
 # Order: the rear starts only after the front streams, and the HAL restart comes after both.
 front_ready=$(grep -n 'wait_active "$LOGDIR/camera-bridge-runtime.txt" "$BRIDGE_PID"' "$BRIDGE" | tail -n 1 | cut -d: -f1)
@@ -142,15 +143,15 @@ grep -Fq 'expose_uvc 64 "$FRONT_DESC" "$FAKE_DIR" 0408 4052' "$BRIDGE"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 # Pull the launcher's own helper functions out and run them here.
-for fn in strip_zeros uvc_uevent cfg add_rear_facing ran_long; do
+for fn in uvc_uevent cfg add_rear_facing ran_long; do
     # A function ends at the first "}" line outside a here-document (the facing entry has some).
     awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) \\{" { on = 1 }
         on { print }
-        on && /<<.EOF.$/ { doc = 1; next }
+        on && /<<.EOF./ { doc = 1; next }
         doc && /^EOF$/ { doc = 0; next }
         on && !doc && /^}/ { exit }' "$BRIDGE"
 done > "$tmp/functions.sh"
-[ "$(grep -c '^[a-z_]*() {' "$tmp/functions.sh")" -eq 5 ]
+[ "$(grep -c '^[a-z_]*() {' "$tmp/functions.sh")" -eq 4 ]
 . "$tmp/functions.sh"
 
 # ran_long: 300 s or more since the start counts as healthy; less does not.
@@ -184,7 +185,7 @@ sup_out=$(
     set +e  # as in the launcher (set -u only)
     sleep() { :; }
     FAKE_ARGS=$tmp/args; export FAKE_ARGS
-    BRIDGE=$tmp/fake-bridge LOGDIR=$tmp REAR_LOG=$tmp/rear.log CAL= REAR_ROTATION=0 IDLE_STOP=15 FRONT_OUT=/dev/video64
+    BRIDGE=$tmp/fake-bridge LOGDIR=$tmp REAR_LOG=$tmp/rear.log CAL= REAR_ROTATION=0 IDLE_STOP=15 FRONT_OUT=/dev/video64 FRONT_OPTIONS=
     BRIDGE_CPU=$tmp/fake-bridge BRIDGE_GPU=$tmp/no-gpu-build
     sh -c 'exit 4' & BRIDGE_PID=$!
     REAR_PID_RUN=
@@ -212,7 +213,7 @@ echo "$sup_out" | grep -q 'GPU bridge exited; restarts use the CPU converter'
 ! grep -q '^GPU' "$tmp/args"
 [ "$(grep -c '^--idle-stop 0 /dev/media0 /dev/video64' "$tmp/args")" = 3 ]
 # The rear gets its own switch; the front's setting is untouched by it.
-grep -Fq '"$REAR_BRIDGE" --sensor "${REAR_SENSOR:-ov8856}" --rotate "$REAR_ROTATION" --idle-stop "$REAR_IDLE_STOP" /dev/media0 "$REAR_OUT"' "$BRIDGE"
+grep -Fq '"$REAR_BRIDGE" --sensor "$REAR_SENSOR" --rotate "$REAR_ROTATION" --idle-stop "$REAR_IDLE_STOP" /dev/media0 "$REAR_OUT"' "$BRIDGE"
 # A rear GPU bridge that exits is restarted with its CPU build, and keeps its output (here the
 # libcamera frame channel); the front's choice is not touched.
 : > "$tmp/args"
@@ -264,7 +265,7 @@ grep -Fq 'WARNING: GPU bridge did not reach streaming state; using the CPU conve
 plugin_fn=$(awk '/^(add_libcamera_plugins|libcamera_service_stable)\(\) \{/ { on = 1 } on { print } on && /^}/ { on = 0 }' "$BRIDGE")
 [ "$(echo "$plugin_fn" | grep -c '^[a-z_]*() {')" = 2 ]
 echo "$plugin_fn" | grep -q 'mount -o bind "$LIBCAMERA_COPY" "$LIBCAMERA_PIPE"'
-[ "$(grep -n '^if ! add_libcamera_plugins' "$BRIDGE" | cut -d: -f1)" -lt "$(grep -n 'killall -9 cameraserver' "$BRIDGE" | cut -d: -f1)" ]
+[ "$(grep -n '^if ! add_libcamera_plugins' "$BRIDGE" | cut -d: -f1)" -lt "$(grep -n 'killall -9 .* cameraserver' "$BRIDGE" | cut -d: -f1)" ]
 mkdir -p "$tmp/pipe" "$tmp/plugins"
 echo google > "$tmp/pipe/camera.libipu7_hal_fatcat.so"
 echo ours > "$tmp/plugins/dessert_test.so"
@@ -376,7 +377,7 @@ eval "$(grep -E '^REAR_USB_(VID|PID)=' "$BRIDGE")"
 uvc_uevent "$REAR_USB_VID" "$REAR_USB_PID" > "$tmp/rear.uevent"
 grep -qx 'PRODUCT=1209/1/100' "$tmp/rear.uevent"
 grep -qx 'MODALIAS=usb:v1209p0001d0100dcEFdsc02dp01ic0Eisc01ip00in00' "$tmp/rear.uevent"
-[ "$(strip_zeros 0000)" = 0 ] && [ "$(strip_zeros 0abc)" = abc ]
+uvc_uevent 0000 0abc | grep -qx "PRODUCT=0/abc/100"
 
 # Rear descriptor: the front's with only idVendor/idProduct replaced by the rear id.
 FRONT_DESC=$ROOT/usb/surface/latitude_fake_uvc_desc.bin
@@ -415,12 +416,12 @@ grep -Fq 'available_focal_lengths: 2.83' "$merged"
 opens=$(tr -cd '{' < "$merged" | wc -c)
 closes=$(tr -cd '}' < "$merged" | wc -c)
 [ "$opens" -eq "$closes" ]
-grep -q 'could not bind-mount' "$tmp/facing.log"
+grep -q 'cannot be changed' "$tmp/facing.log"
 # A table that already lists the rear id is left alone (no duplicate key for the HAL to reject).
 cp "$merged" "$tmp/info.txtpb"
 rm -f "$merged"
 add_rear_facing > "$tmp/facing2.log" 2>&1
-grep -q 'already lists 1209:0001' "$tmp/facing2.log"
+[ ! -s "$tmp/facing2.log" ]
 [ ! -e "$merged" ]
 
 # dessert.cfg keys are read one at a time; the last value wins and CRs are dropped.

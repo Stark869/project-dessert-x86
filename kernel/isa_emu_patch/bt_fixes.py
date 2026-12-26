@@ -9,7 +9,7 @@ Only bluetooth.ko and btusb.ko change (and a quirk number in hci.h). Idempotent;
    reply ("le_read_buffer_size_v2_handler: Complete view is invalid"): Bluetooth never turns on. Follow Linux's rule there too: clear the
    bit in the Read Local Supported Commands reply when the controller has no ISO, so the stack uses v1. Nothing else changes.
    The LE features are known by then: the user channel can only be opened after the kernel's own first setup of the controller.
-   From sherazp995/gbos-x86 e4abf61 (works on their ThinkPad X13 Gen 2 AMD). CapivaOS fixes the same in its own Bluetooth stack
+   Found by sherazp995 on a ThinkPad X13 Gen 2 AMD; written anew here. CapivaOS fixes the same in its own Bluetooth stack
    (ed81b5b15, confirmed there on an IdeaPad with the 9560); ours is Google's, closed.
 2. btusb: Barrot dongles (33fa:*) have no remote wakeup and do not answer HCI Reset after an autosuspend until they are replugged
    ("Opcode 0x1003 tx timeout"). Leave autosuspend off for that vendor only (CapivaOS 5a9fe178c turns it off for every adapter).
@@ -48,36 +48,39 @@ def edit(path, changes):
 
 edit('net/bluetooth/hci_core.c', ('hide LE Read Buffer Size v2 without ISO', [
     ('static void hci_rx_work(struct work_struct *work)\n{',
-     '''/* dessert: hide LE Read Buffer Size v2 without ISO from the user channel. The Intel 9560 and WCN6855 list the command, refuse it,
- * and Android's stack aborts. Linux itself only uses it with ISO.
- */
-static void hci_user_channel_fix_commands(struct hci_dev *hdev, struct sk_buff *skb)
+     '''/* The answer to a command, if SKB is that and has at least SIZE bytes after its status; else NULL. */
+static u8 *hci_user_channel_answer(struct sk_buff *skb, u16 opcode, size_t size)
 {
-	const size_t octet41 = HCI_EVENT_HDR_SIZE + sizeof(struct hci_ev_cmd_complete) + 1 + 41;
+	const size_t status = HCI_EVENT_HDR_SIZE + sizeof(struct hci_ev_cmd_complete);
 
-	if (hci_skb_pkt_type(skb) != HCI_EVENT_PKT || skb->len <= octet41 ||
-	    skb->data[0] != HCI_EV_CMD_COMPLETE ||
-	    get_unaligned_le16(skb->data + HCI_EVENT_HDR_SIZE + 1) != HCI_OP_READ_LOCAL_COMMANDS ||
-	    iso_capable(hdev) || !(skb->data[octet41] & 0x20))
-		return;
-	skb->data[octet41] &= ~0x20;
-	bt_dev_info(hdev, "hiding LE Read Buffer Size v2 from the user channel (no LE ISO support)");
+	if (hci_skb_pkt_type(skb) != HCI_EVENT_PKT || skb->len < status + 1 + size || skb->data[0] != HCI_EV_CMD_COMPLETE)
+		return NULL;
+	if (get_unaligned_le16(skb->data + HCI_EVENT_HDR_SIZE + 1) != opcode)
+		return NULL;
+	return skb->data + status + 1;
+}
+
+/* dessert: hide LE Read Buffer Size v2 without ISO from the user channel. Some controllers list it and then refuse it, which Android's
+ * stack does not survive; Linux only uses it with ISO.
+ */
+static void hci_user_channel_no_iso(struct hci_dev *hdev, struct sk_buff *skb)
+{
+	u8 *commands = hci_user_channel_answer(skb, HCI_OP_READ_LOCAL_COMMANDS, 42);
+
+	if (commands && (commands[41] & BIT(5)) && !iso_capable(hdev)) {
+		commands[41] &= ~BIT(5);
+		bt_dev_info(hdev, "no LE ISO: the user channel is not told of LE Read Buffer Size v2");
+	}
 }
 
 static void hci_rx_work(struct work_struct *work)
 {'''),
     ('''		if (atomic_read(&hdev->promisc)) {
-			/* Send copy to the sockets */
-			hci_send_to_sock(hdev, skb);
-		}
 ''', '''		if (hci_dev_test_flag(hdev, HCI_USER_CHANNEL) &&
 		    !test_bit(HCI_INIT, &hdev->flags))
-			hci_user_channel_fix_commands(hdev, skb);
+			hci_user_channel_no_iso(hdev, skb);
 
 		if (atomic_read(&hdev->promisc)) {
-			/* Send copy to the sockets */
-			hci_send_to_sock(hdev, skb);
-		}
 '''),
 ]))
 
@@ -100,26 +103,23 @@ edit('net/bluetooth/hci_core.c', ('hide the commands a CSR clone never answers',
  */
 static void hci_user_channel_csr_clone(struct hci_dev *hdev, struct sk_buff *skb)
 {
-	const size_t octet0 = HCI_EVENT_HDR_SIZE + sizeof(struct hci_ev_cmd_complete) + 1;
+	u8 *commands = hci_user_channel_answer(skb, HCI_OP_READ_LOCAL_COMMANDS, 19);
 
-	if (!hci_test_quirk(hdev, HCI_QUIRK_BROKEN_READ_VOICE_SETTING) ||
-	    hci_skb_pkt_type(skb) != HCI_EVENT_PKT || skb->len <= octet0 + 18 ||
-	    skb->data[0] != HCI_EV_CMD_COMPLETE ||
-	    get_unaligned_le16(skb->data + HCI_EVENT_HDR_SIZE + 1) != HCI_OP_READ_LOCAL_COMMANDS)
+	if (!commands || !hci_test_quirk(hdev, HCI_QUIRK_BROKEN_READ_VOICE_SETTING))
 		return;
-	skb->data[octet0 + 6] &= ~0x80;
-	skb->data[octet0 + 9] &= ~0x04;
-	skb->data[octet0 + 13] &= ~0x01;
-	skb->data[octet0 + 18] &= ~0x0c;
+	commands[6] &= ~0x80;
+	commands[9] &= ~0x04;
+	commands[13] &= ~0x01;
+	commands[18] &= ~0x0c;
 	bt_dev_info(hdev, "CSR clone: hiding the commands it never answers from the user channel");
 }
 
 static void hci_rx_work(struct work_struct *work)
 {'''),
     ('''		    !test_bit(HCI_INIT, &hdev->flags))
-			hci_user_channel_fix_commands(hdev, skb);
+			hci_user_channel_no_iso(hdev, skb);
 ''', '''		    !test_bit(HCI_INIT, &hdev->flags)) {
-			hci_user_channel_fix_commands(hdev, skb);
+			hci_user_channel_no_iso(hdev, skb);
 			hci_user_channel_csr_clone(hdev, skb);
 		}
 '''),
@@ -171,15 +171,13 @@ edit('net/bluetooth/hci_core.c', ('hide LL Privacy where it crashes', [
  */
 static void hci_user_channel_ll_privacy(struct hci_dev *hdev, struct sk_buff *skb)
 {
-	const size_t status = HCI_EVENT_HDR_SIZE + sizeof(struct hci_ev_cmd_complete);
+	u8 *features = hci_user_channel_answer(skb, HCI_OP_LE_READ_LOCAL_FEATURES, 1);
 
-	if (!hci_test_quirk(hdev, HCI_QUIRK_BROKEN_LL_PRIVACY) ||
-	    hci_skb_pkt_type(skb) != HCI_EVENT_PKT || skb->len <= status + 1 ||
-	    skb->data[0] != HCI_EV_CMD_COMPLETE ||
-	    get_unaligned_le16(skb->data + HCI_EVENT_HDR_SIZE + 1) != HCI_OP_LE_READ_LOCAL_FEATURES ||
-	    skb->data[status] || !(skb->data[status + 1] & HCI_LE_LL_PRIVACY))
+	/* features[-1]: the status, 0 is success */
+	if (!features || features[-1] || !(features[0] & HCI_LE_LL_PRIVACY) ||
+	    !hci_test_quirk(hdev, HCI_QUIRK_BROKEN_LL_PRIVACY))
 		return;
-	skb->data[status + 1] &= ~HCI_LE_LL_PRIVACY;
+	features[0] &= ~HCI_LE_LL_PRIVACY;
 	bt_dev_info(hdev, "hiding LL Privacy from the user channel (it crashes this controller)");
 }
 

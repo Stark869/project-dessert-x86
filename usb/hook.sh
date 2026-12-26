@@ -1497,69 +1497,56 @@ dessert_tablet_mode_config() {
   log "hook: tablet mode helper queued ($_tm_why; rotation=$_tm_rot keyboard=$_tm_kbd pointer=$_tm_ptr external_keyboard=$_tm_ext override_forced_orient=${ROTATION_OVERRIDE:-0})"
 }
 
-# Desktop PCs (issue 105): Google's desktop framework (DesktopDeviceStatePolicy in desktop-services.jar) takes the lid state from
-# InputManager's SW_LID. With no input device that has the switch, the state is unknown, and InputManager reports that as closed
-# ("DesktopDeviceStateProvider: Receive updated lidOpen: false"). With a monitor connected Android then treats the PC as a laptop
-# folded shut and turns off the composer's display 0 (the first connected monitor, reported as "Built-in Screen"): one monitor
-# stays black, and after a hot-plug the next one takes its place. A uinput device that has SW_LID, created by Android's own
-# uinput command (/system/bin/uinput) at "on boot", before system_server asks, reports the lid open (a new switch reads 0 = open).
-# VIRTUAL_LID=auto (default: only without a built-in panel connector (eDP, LVDS, DSI), or on a desktop by its DMI chassis type, and
-# without a lid switch), 1 always, 0 never. The chassis type covers all-in-ones and mini PCs whose firmware announces an eDP connector
-# (gbOS86 PR 142).
-# The device description goes to /dev/dessert-virtual-lid.json (stage0's /dev moves into Android); log logs/boot-N/virtual-lid.txt.
+# --- virtual lid (tested by tools/test_virtual_lid.sh) ---
+# Android's desktop mode asks whether the lid is open. A desktop PC has no lid, nobody answers, and Android takes that for closed: it switches
+# off one of the monitors, as on a folded laptop at a desk (issue 105). So a PC without a lid gets one that is always open: Android's own
+# program "uinput" makes an input device that has nothing but this switch, before the system server starts.
+# VIRTUAL_LID in dessert.cfg: 1 always, 0 never, else by itself.
+
+# Why this computer needs one; nothing if it does not
+dessert_lid_reason() {
+  _lid_sys=${SYSFS:-/sys}
+  # The switches of an input device are a number in hex whose last bit is the lid
+  if grep -qi '^B: SW=.*[13579bdf]$' "${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}" 2>/dev/null; then return; fi
+  _lid_sockets=$(cd "$_lid_sys/class/drm" 2>/dev/null && ls -d card*-* 2>/dev/null | grep -v Writeback) ||
+    { log "hook: virtual lid: no screen sockets, so left alone"; return; }
+  # What the maker says this is (SMBIOS): 3-7 desktop or tower, 13 all-in-one, 15 and 16 small ones, 17, 23 and 24 servers, 35 mini, 36 stick.
+  # That counts more than the sockets: some desktops have one for a built-in screen and no screen on it.
+  _lid_type=$(cat "$_lid_sys/class/dmi/id/chassis_type" 2>/dev/null)
+  case " 3 4 5 6 7 13 15 16 17 23 24 35 36 " in *" ${_lid_type:-none} "*) echo "a desktop (chassis type $_lid_type)"; return;; esac
+  echo "$_lid_sockets" | grep -qE 'eDP|LVDS|DSI' || echo "no built-in screen"
+}
+
 dessert_virtual_lid_config() {
-  DESSERT_VIRTUAL_LID_START=
-  DESSERT_VIRTUAL_LID_SERVICE=
-  _vl_sys=${SYSFS:-/sys}
-  _vl_input=${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}
-  _vl_json=${DESSERT_VIRTUAL_LID_JSON:-/dev/dessert-virtual-lid.json}
-  case "${VIRTUAL_LID:-auto}" in
-    0) log "hook: virtual lid off (VIRTUAL_LID=0)"; return 0 ;;
-    1) _vl_why="VIRTUAL_LID=1" ;;
-    auto)
-      # SMBIOS: 3-7 desktops and towers, 13 all-in-one, 15/16 space-saving and lunch box, 17/23/24 servers, 35 mini PC, 36 stick PC.
-      _vl_type=$(cat "$_vl_sys/class/dmi/id/chassis_type" 2>/dev/null) || _vl_type=
-      case "$_vl_type" in 3|4|5|6|7|13|15|16|17|23|24|35|36) _vl_desk=1 ;; *) _vl_desk=0 ;; esac
-      _vl_conn=0; _vl_why="no built-in panel connector, no lid switch"
-      for _vl_c in "$_vl_sys"/class/drm/card*-*; do
-        [ -e "$_vl_c" ] || continue
-        case "${_vl_c##*/}" in
-          card*-eDP-*|card*-LVDS-*|card*-DSI-*)
-            [ $_vl_desk = 1 ] || return 0
-            _vl_conn=$((_vl_conn + 1)); _vl_why="desktop chassis (type $_vl_type), no lid switch" ;;
-          card*-Writeback-*) ;;
-          *) _vl_conn=$((_vl_conn + 1)) ;;
-        esac
-      done
-      if [ "$_vl_conn" = 0 ]; then
-        log "hook: virtual lid: no display connectors found, skipped"
-        return 0
-      fi
-      # "B: SW=" is a hex bitmap; SW_LID is bit 0, so an odd last digit means the device has a lid switch.
-      if grep -q -i '^B: SW=.*[13579bdf]$' "$_vl_input" 2>/dev/null; then
-        return 0
-      fi ;;
-    *) log "hook: VIRTUAL_LID='$VIRTUAL_LID' ignored (auto, 1 or 0)"; return 0 ;;
+  DESSERT_VIRTUAL_LID_START= DESSERT_VIRTUAL_LID_SERVICE=
+  case ${VIRTUAL_LID:-auto} in
+    0) return;;
+    1) _lid_why="VIRTUAL_LID=1";;
+    auto) _lid_why=$(dessert_lid_reason);;
+    *) log "hook: VIRTUAL_LID=$VIRTUAL_LID means nothing (1, 0 or auto): auto"; _lid_why=$(dessert_lid_reason);;
   esac
-  if [ ! -f "${DESSERT_NEW_ROOT:-/new}/system/bin/uinput" ]; then
-    log "hook: virtual lid: /system/bin/uinput missing, skipped"
+  [ -n "$_lid_why" ] || return 0
+  _lid_file=${DESSERT_VIRTUAL_LID_JSON:-/dev/dessert-virtual-lid.json}      # stage0's /dev becomes Android's
+  # event type 5 is a switch, switch 0 the lid; a new one is open
+  if [ ! -f "${DESSERT_NEW_ROOT:-/new}/system/bin/uinput" ] || ! cat > "$_lid_file" <<'LID'
+{"id": 1, "command": "register", "name": "Dessert lid", "vid": 6353, "pid": 1, "bus": "host",
+ "configuration": [{"type": "UI_SET_EVBIT", "data": [5]}, {"type": "UI_SET_SWBIT", "data": [0]}]}
+LID
+  then
+    log "hook: virtual lid: wanted ($_lid_why), but there is no uinput program or no place for its file"
     return 0
-  fi
-  # EV_SW = 5, SW_LID = 0 (numbers rather than labels; the command accepts both).
-  if ! echo '{"id":1,"command":"register","name":"dessert virtual lid","vid":6353,"pid":1,"bus":"host","configuration":[{"type":"UI_SET_EVBIT","data":[5]},{"type":"UI_SET_SWBIT","data":[0]}]}' > "$_vl_json"; then
-    log "hook: virtual lid: cannot write $_vl_json, skipped"
-    return 0
-  fi
-  chmod 0644 "$_vl_json" 2>/dev/null
+  fi 2>/dev/null
+  chmod 644 "$_lid_file"
   DESSERT_VIRTUAL_LID_START="    start dessert_virtual_lid"
-  # The pipe stays open (sleep), so uinput keeps the device until shutdown.
-  DESSERT_VIRTUAL_LID_SERVICE="service dessert_virtual_lid /system/bin/sh -c \"(cat /dev/dessert-virtual-lid.json; exec sleep 2147483647) | /system/bin/uinput - > /postinstall/dessert/logs/boot-$N/virtual-lid.txt 2>&1\"
+  # The device is there as long as uinput waits for more commands: sleep never sends one
+  DESSERT_VIRTUAL_LID_SERVICE="service dessert_virtual_lid /system/bin/sh -c \"{ cat /dev/dessert-virtual-lid.json; exec sleep 2000000000; } | /system/bin/uinput - >/postinstall/dessert/logs/boot-$N/virtual-lid.txt 2>&1\"
+    disabled
     user root
     group root input
-    seclabel u:r:shell:s0
-    disabled"
-  log "hook: virtual lid switch (open) queued: $_vl_why"
+    seclabel u:r:shell:s0"
+  log "hook: virtual lid: $_lid_why"
 }
+# --- end virtual lid ---
 
 # --- cpu limits (tested by tools/test_cpu_limits.sh) ---
 # CPU_MAX_, CPU_TURBO_ and CPU_EPP_ with BATTERY or AC (dessert.cfg), for optimize.sh dessert_cpu_limits. Anything unknown counts as auto. With
@@ -1927,35 +1914,29 @@ if mount --bind /dessert /new/postinstall; then
   # Software rendering or CPU_PERFORMANCE=1: kept at "performance" (optimize.sh re-applies it after powertool).
   if [ "${CPUPERF:-0}" = 1 ]; then CPURC="# dessert: CPU kept at performance (software rendering or CPU_PERFORMANCE=1), see optimize.sh"
   else CPURC="exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/dessert/optimize.sh cpu balanced"; fi
-  # The Surface sleep guard is a daemon and must not be restarted on other laptops. The Latitude camera bridge is opt-in.
-  if grep -qi 'Surface' /sys/class/dmi/id/product_name 2>/dev/null; then
-    SURFACESTART="start dessert_camera
-    start dessert_sleep_guard"
-  elif grep -qx 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name 2>/dev/null &&
-       [ "${CAMERA_BRIDGE:-0}" = 1 ]; then
-    SURFACESTART="start dessert_camera"
-  else
-    SURFACESTART="# dessert: no DMI-approved camera bridge or Surface sleep guard"
-  fi
-  # IPU3 cameras (Skylake/Kaby Lake CIO2 8086:9d32; gbOS86 PR #45, Latitude 5290 2-in-1): the sensors give raw Bayer, so
-  # device/ipu3-webcam debayers and feeds v4l2loopback for Android's USB camera HAL. It replaces the Surface camera bridge there.
-  # The autorotate daemon (device/dessert-autorotate) only on the Latitude 5290 2-in-1, where it was tested.
-  CAMSTART="# dessert: no IPU3 camera receiver"; AUTOROTATESTART="# dessert: no autorotate daemon"; TABLETDIAGSTART=
-  for d in ${DESSERT_PCI:-/sys/bus/pci/devices}/*; do
-    [ "$(cat $d/vendor 2>/dev/null):$(cat $d/device 2>/dev/null)" = 0x8086:0x9d32 ] || continue
-    if [ "${CAMERA:-1}" != 0 ] && [ -x "$G/device/ipu3-webcam" ]; then
+  # Services for single laptops: init gets "start ..." lines, or a comment. The Surface's sleep guard is a daemon and stays off others; the
+  # Latitude 7320's camera bridge has to be wanted (CAMERA_BRIDGE).
+  _model=$(cat "${DESSERT_DMI:-/sys/class/dmi/id}/product_name" 2>/dev/null)
+  SURFACESTART="# dessert: neither a Surface nor a Latitude 7320 with CAMERA_BRIDGE=1"
+  case $_model in
+    *[Ss][Uu][Rr][Ff][Aa][Cc][Ee]*) SURFACESTART=$(printf 'start dessert_camera\n    start dessert_sleep_guard');;
+    "Latitude 7320 Detachable") [ "${CAMERA_BRIDGE:-0}" != 1 ] || SURFACESTART="start dessert_camera";;
+  esac
+  # Intel's IPU3 of the 6th to 8th generation (8086:9d32) only hands on what the camera sensor sees: device/ipu3-webcam makes pictures of it for
+  # Android's USB camera HAL, in the place of the bridge above. The rotation daemon is for the one tablet it was tested on.
+  CAMSTART="# dessert: no IPU3 camera" AUTOROTATESTART="# dessert: no rotation daemon" TABLETDIAGSTART=
+  if [ "${CAMERA:-1}" != 0 ] && [ -x "$G/device/ipu3-webcam" ]; then
+    for _pci in "${DESSERT_PCI:-/sys/bus/pci/devices}"/*; do
+      case "$(cat "$_pci/vendor" "$_pci/device" 2>/dev/null | tr '\n' :)" in 0x8086:0x9d32:) ;; *) continue;; esac
       CAMSTART="start dessert_ipu3cam"
       SURFACESTART=$(printf '%s\n' "$SURFACESTART" | sed '/^ *start dessert_camera$/d')
-      log "hook: IPU3 CIO2 found (${d##*/}): camera bridge dessert_ipu3cam queued"
-    fi
-    break
-  done
-  if [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/sys_vendor 2>/dev/null)" = "Dell Inc." ] &&
-     [ "$(cat ${DESSERT_DMI:-/sys/class/dmi/id}/product_name 2>/dev/null)" = "Latitude 5290 2-in-1" ] &&
-     [ "${AUTOROTATE:-tablet}" != 0 ] && [ -x "$G/device/dessert-autorotate" ]; then
-    AUTOROTATESTART="start dessert_autorotate"
+      log "hook: IPU3 camera at ${_pci##*/}: starting dessert_ipu3cam"
+      break
+    done
   fi
-  case "$CAMSTART$AUTOROTATESTART" in *start*) TABLETDIAGSTART="start dessert_tabletdiag" ;; esac
+  if [ "$_model" = "Latitude 5290 2-in-1" ] && [ "${AUTOROTATE:-tablet}" != 0 ] && [ -x "$G/device/dessert-autorotate" ] &&
+     [ "$(cat "${DESSERT_DMI:-/sys/class/dmi/id}/sys_vendor" 2>/dev/null)" = "Dell Inc." ]; then AUTOROTATESTART="start dessert_autorotate"; fi
+  case "$CAMSTART $AUTOROTATESTART" in *"start dessert_"*) TABLETDIAGSTART="start dessert_tabletdiag";; esac
   # MIPI cameras through Intel's public IPU6 pack (installer/bin/ipu6-intel-camera.sh; first: Galaxy Book4 Pro OV02C10): queued
   # when the pack is on the stick; the script itself checks the platform, the sensor and CAMERA_INTEL_PUBLIC, and skips the 7320.
   if [ -s "$G/ipu6pub/root.tgz" ] && [ -f "$G/installer/bin/ipu6-intel-camera.sh" ] && [ "${CAMERA_INTEL_PUBLIC:-auto}" != 0 ]; then
@@ -2145,15 +2126,12 @@ $(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
         FPLOG=$(dessert_system_log fingerprint.txt)
         case "$FPDEV" in
           138a:*|06cb:009a)
-            # Validity 9x derives its pre-TLS key from DMI product_name + product_serial; product_serial is root-only,
-            # so hand both to dessert_fp (uid system) in a file only it can read (validity.h VALIDITY_DMI_FILE).
-            _fp_dmi=${DESSERT_DMI:-/sys/class/dmi/id}
-            _fp_prod=$(cat "$_fp_dmi/product_name" 2>/dev/null || true)
-            _fp_ser=$(cat "$_fp_dmi/product_serial" 2>/dev/null || true)
-            if [ -n "$_fp_prod" ] && [ -n "$_fp_ser" ]; then
-              ( umask 077; printf '%s\n%s\n' "$_fp_prod" "$_fp_ser" > "${DESSERT_DEV:-/dev}/dessert-fp-dmi" ) 2>/dev/null &&
-                chown 1000:1000 "${DESSERT_DEV:-/dev}/dessert-fp-dmi" 2>/dev/null &&
-                chmod 0400 "${DESSERT_DEV:-/dev}/dessert-fp-dmi" 2>/dev/null || true
+            # These Validity readers are paired with the laptop: their key is made of its model and serial number. Only root can read the serial
+            # number, and the fingerprint service is not root: it gets both in a file for itself alone (validity.h VALIDITY_DMI_FILE).
+            _fp_file=${DESSERT_DEV:-/dev}/dessert-fp-dmi
+            _fp_id=$(cd "${DESSERT_DMI:-/sys/class/dmi/id}" 2>/dev/null && cat product_name product_serial 2>/dev/null)
+            if [ "$(echo "$_fp_id" | grep -c .)" = 2 ]; then
+              ( umask 077; echo "$_fp_id" > "$_fp_file" && chown 1000:1000 "$_fp_file"; chmod 400 "$_fp_file" ) 2>/dev/null
             fi
             ;;
         esac
@@ -2875,27 +2853,30 @@ dessert_night_light_drop
 [ "${GPU_ARL:-0}" = 1 ] && DROP="$DROP|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.enable_color_pipeline="
 [ -n "$DEVICE_MODEL" ] && DROP="$DROP|^ro.product.(vendor.)?(model|marketname)="
 [ -n "$DEVICE_SERIAL" ] && DROP="$DROP|^ro.(boot.)?serialno="
-# Monitors (issue 105, a desktop with 2x DP + HDMI and no eDP): Google's drm_hwcomposer reads
-# vendor.hwc.drm.internal_display_names (connectors it treats as the built-in, primary screen) and
-# vendor.hwc.drm.enable_external_displays; the vendor build.prop sets neither. DISPLAY_PRIMARY=DP-1 (DRM connector names,
-# comma-separated, as in hwdetect.txt without "card1-") and DISPLAY_EXTERNAL=1|0 pass them on. Unset: Google's defaults.
-HWC_PRIMARY=; HWC_EXTERNAL=
-case "${DISPLAY_PRIMARY:-}" in
+# --- monitors (tested by tools/test_monitor_settings.sh) ---
+# Which sockets Google's screen program (drm_hwcomposer) takes for the built-in screen, and whether it uses more screens than that. Google
+# sets neither. DISPLAY_PRIMARY: names from hwdetect.txt without "card1-", with commas. DISPLAY_EXTERNAL: 1 or 0.
+HWC_PROPS=
+dessert_hwc_prop() { # NAME VALUE SETTING
+  DROP="$DROP|^vendor.hwc.drm.$1="
+  HWC_PROPS="${HWC_PROPS}vendor.hwc.drm.$1=$2
+"
+  log "hook: monitors: $1=$2 ($3)"
+}
+case ${DISPLAY_PRIMARY:-} in
   '') ;;
-  *[!A-Za-z0-9,_-]*) log "hook: DISPLAY_PRIMARY='$DISPLAY_PRIMARY' ignored (connector names such as DP-1 or HDMI-A-1, comma-separated)" ;;
-  *) HWC_PRIMARY=$DISPLAY_PRIMARY; DROP="$DROP|^vendor.hwc.drm.internal_display_names="
-     log "hook: vendor.hwc.drm.internal_display_names=$HWC_PRIMARY (DISPLAY_PRIMARY)" ;;
+  *[!A-Za-z0-9,_-]*) log "hook: monitors: DISPLAY_PRIMARY=$DISPLAY_PRIMARY is not a list like DP-1,HDMI-A-1";;
+  *) dessert_hwc_prop internal_display_names "$DISPLAY_PRIMARY" DISPLAY_PRIMARY;;
 esac
-case "${DISPLAY_EXTERNAL:-}" in
+case ${DISPLAY_EXTERNAL:-} in
   '') ;;
-  1) HWC_EXTERNAL=true; DROP="$DROP|^vendor.hwc.drm.enable_external_displays=" ;;
-  0) HWC_EXTERNAL=false; DROP="$DROP|^vendor.hwc.drm.enable_external_displays=" ;;
-  *) log "hook: DISPLAY_EXTERNAL='$DISPLAY_EXTERNAL' ignored (1 or 0)" ;;
+  0) dessert_hwc_prop enable_external_displays false DISPLAY_EXTERNAL;;
+  1) dessert_hwc_prop enable_external_displays true DISPLAY_EXTERNAL;;
+  *) log "hook: monitors: DISPLAY_EXTERNAL=$DISPLAY_EXTERNAL is neither 1 nor 0";;
 esac
-[ -n "$HWC_EXTERNAL" ] && log "hook: vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL (DISPLAY_EXTERNAL)"
+# --- end monitors ---
 { grep -v -E "$DROP" /new/vendor/build.prop
-  [ -n "$HWC_PRIMARY" ] && echo "vendor.hwc.drm.internal_display_names=$HWC_PRIMARY"
-  [ -n "$HWC_EXTERNAL" ] && echo "vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL"
+  printf %s "$HWC_PROPS"
   printf 'ro.surface_flinger.has_%s_display=false\n' wide_color HDR
   dessert_night_light_props
   dessert_bt_link_props
@@ -3618,13 +3599,11 @@ else
       if AMSG=$(sh $G/audio/laptop.sh $G/audio/laptop_$_al.txt $G/audio/dessert-hda-pch $_aw/$AC "$CID" "$CNAME" 2>&1); then log "hook: audio: the settings for $_al"
       else log "hook: audio: laptop.sh failed for $_al ($AMSG): the settings from the card's own names stay"; fi
     fi
-    # Cirrus CS42L43 SoundWire codec (Lenovo Yoga Slim 7 14ILL10 and other Lunar/Meteor Lake machines): its muxes start at None, so
-    # nothing is heard until they are routed. With "sidecar" CS35L56 amps (spi-cs35l56-left/right on the codec's SPI bus) the speaker
-    # goes out on the codec's ASP to the amps; without them the codec drives the speaker itself.
-    if [ "$CID" = sofsoundwire ] && [ -n "$(readlink /sys/bus/soundwire/devices/sdw:*:01fa:4243:*/driver 2>/dev/null)" ]; then
-      if [ -e /sys/bus/spi/devices/spi-cs35l56-left ]; then CSMP=mixer_paths_sdw_cs42l43_bridge.xml; else CSMP=mixer_paths_sdw_cs42l43.xml; fi
-      [ -f $G/audio/$CSMP ] && cp $G/audio/$CSMP /tmp/dessert-audio/$AC/mixer_paths.xml \
-        && log "hook: audio mixer_paths for the CS42L43 installed ($CSMP)"
+    # A Cirrus CS42L43 (01fa:4243) connects nothing by itself, so its paths come from a file of ours. In some laptops it only passes the sound on
+    # to two CS35L56 amplifiers, which it has as SPI devices.
+    if [ "$CID" = sofsoundwire ] && ls -d /sys/bus/soundwire/devices/sdw:*:01fa:4243:*/driver >/dev/null 2>&1; then
+      _cs=mixer_paths_sdw_cs42l43; [ ! -e /sys/bus/spi/devices/spi-cs35l56-left ] || _cs=${_cs}_bridge
+      if cp $G/audio/$_cs.xml $_aw/$AC/mixer_paths.xml; then log "hook: audio: Cirrus CS42L43, paths from $_cs.xml"; fi
     fi
     SPMSG=$(dessert_speaker_dsp "${SPEAKER_PROFILE:-auto}" $G/audio /tmp/dessert-audio/$AC "$(cat /sys/class/dmi/id/product_name 2>/dev/null)")
     [ -n "$SPMSG" ] && log "hook: audio $SPMSG"

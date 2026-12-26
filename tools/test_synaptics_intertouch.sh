@@ -1,58 +1,31 @@
 #!/bin/sh
-# Host test for dessert_synaptics_intertouch (usb/hwdetect.sh): on the ThinkPad X1 Extreme Gen 2 psmouse's built-in
-# synaptics_intertouch parameter is set to 0 in sysfs before coldplug (rmi_smbus Oopses on its touchpad, HANDOFF.md
-# 2026-12-09); MODOPTS="psmouse.synaptics_intertouch=N" wins on any laptop; other laptops are left alone.
-# Fake sysfs tree, no root, nothing touches the machine. Prints SYNAPTICS_INTERTOUCH_TEST_PASS.
-#   sh tools/test_synaptics_intertouch.sh        (also: busybox sh tools/test_synaptics_intertouch.sh)
-set -eu
-
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT HUP INT TERM
-fail() { echo "FAIL: $*" >&2; exit 1; }
-
-log() { printf '%s\n' "$*" >> "$T/hwlog"; }
-. "$ROOT/usb/hwdetect.sh"
-log() { printf '%s\n' "$*" >> "$T/hwlog"; }
-DESSERT_SYSFS_ROOT=$T/sys
-P=$T/sys/module/psmouse/parameters/synaptics_intertouch
-mkdir -p "$T/sys/class/dmi/id" "${P%/*}"
-dmi() { echo "$1" > "$T/sys/class/dmi/id/sys_vendor"; echo "$2" > "$T/sys/class/dmi/id/product_version"; }
-run() { echo -1 > "$P"; : > "$T/hwlog"; dessert_synaptics_intertouch; }
-
-MODOPTS=
-dmi LENOVO "ThinkPad X1 Extreme 2nd"
-run
-[ "$(cat "$P")" = 0 ] || fail "X1 Extreme Gen 2: synaptics_intertouch not set to 0"
-grep -q 'psmouse synaptics_intertouch=0 (ThinkPad X1 Extreme Gen 2' "$T/hwlog" || fail "X1 Extreme Gen 2: not logged"
-
-MODOPTS="mt7921_common.disable_clc=1 psmouse.synaptics_intertouch=1"
-run
-[ "$(cat "$P")" = 1 ] || fail "MODOPTS override not respected on the X1 Extreme Gen 2"
-grep -q 'synaptics_intertouch=1 (from MODOPTS)' "$T/hwlog" || fail "MODOPTS override not logged"
-
-dmi LENOVO "ThinkPad T480"
-MODOPTS="mt7921_common.disable_clc=1"
-run
-[ "$(cat "$P")" = -1 ] || fail "parameter written on another ThinkPad"
-[ ! -s "$T/hwlog" ] || fail "logged on another ThinkPad"
-
-dmi "Dell Inc." "ThinkPad X1 Extreme 2nd"
-run
-[ "$(cat "$P")" = -1 ] || fail "parameter written for another vendor"
-
-MODOPTS="psmouse.synaptics_intertouch=0"
-run
-[ "$(cat "$P")" = 0 ] || fail "MODOPTS not applied on another laptop"
-
-rm -f "$P"; rmdir "${P%/*}"
-MODOPTS=; dmi LENOVO "ThinkPad X1 Extreme 2nd"; : > "$T/hwlog"
-dessert_synaptics_intertouch
-grep -q 'psmouse has no such parameter' "$T/hwlog" || fail "missing parameter not logged"
-
-# Runs after dessert_modopts and before coldplug (the re-probe that hands the touchpad to rmi_smbus comes from coldplug's i2c_i801).
-sed -n '/^dessert_hwdetect() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | awk '
-  /dessert_modopts; then/ { m=NR } /dessert_synaptics_intertouch$/ { s=NR } /dessert_coldplug;/ { c=NR }
-  END { exit !(m && s && c && m < s && s < c) }' || fail "dessert_synaptics_intertouch not called between dessert_modopts and dessert_coldplug"
-
-echo SYNAPTICS_INTERTOUCH_TEST_PASS
+# hwdetect.sh's setting for Synaptics touchpads, with a made-up /sys: only the ThinkPad whose kernel crashes gets it, or who asks for it.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d) || exit 1; trap 'rm -rf "${T:?}"' EXIT
+sed -n '/^dessert_synaptics_intertouch() {/,/^}/p' "$HERE/usb/hwdetect.sh" > "$T/part.sh"; . "$T/part.sh"
+log() { echo "$*" >> "$T/log"; }
+DESSERT_SYSFS_ROOT=$T bad=0
+FILE=$T/module/psmouse/parameters/synaptics_intertouch
+mkdir -p "$T/class/dmi/id" "${FILE%/*}"
+is() { # WANTED MAKER MODEL MODOPTS      -1 is what the driver starts with
+  echo "$2" > "$T/class/dmi/id/sys_vendor"; echo "$3" > "$T/class/dmi/id/product_version"; echo -1 > "$FILE"; : > "$T/log"
+  MODOPTS=$4; dessert_synaptics_intertouch
+  lines=1; [ "$1" != -1 ] || lines=0
+  if [ "$(cat "$FILE")" = "$1" ] && [ "$(wc -l < "$T/log")" = $lines ]; then echo "PASS $2 $3 ${4:+($4) }gets $1"
+  else echo "FAIL $2 $3 ($4): $(cat "$FILE") instead of $1; $(cat "$T/log")"; bad=1; fi
+}
+X1="ThinkPad X1 Extreme 2nd"
+is 0 LENOVO "$X1" ""
+is 1 LENOVO "$X1" "a.b=1 psmouse.synaptics_intertouch=1"
+is 0 LENOVO "$X1" "a.b=1"
+is -1 LENOVO "ThinkPad T480" "a.b=1"
+is -1 "Dell Inc." "$X1" ""
+is 0 "Dell Inc." "Latitude" "psmouse.synaptics_intertouch=0"
+is 1 LENOVO "ThinkPad T480" "psmouse.synaptics_intertouch=0 psmouse.synaptics_intertouch=1"
+DESSERT_SYSFS_ROOT=$T/old-kernel; mkdir -p "$DESSERT_SYSFS_ROOT/module/psmouse/parameters"; cp -r "$T/class" "$DESSERT_SYSFS_ROOT/"; : > "$T/log"
+MODOPTS="psmouse.synaptics_intertouch=0"; dessert_synaptics_intertouch
+if [ -z "$(ls "$DESSERT_SYSFS_ROOT/module/psmouse/parameters")" ] && [ "$(wc -l < "$T/log")" = 1 ]; then echo "PASS a kernel without the setting"
+else echo "FAIL a kernel without the setting"; bad=1; fi
+order=$(sed -n '/^dessert_hwdetect() {/,/^}/p' "$HERE/usb/hwdetect.sh" | grep -oE '(dessert_modopts|dessert_synaptics_intertouch|dessert_coldplug)\b' | xargs)
+if [ "$order" = "dessert_modopts dessert_synaptics_intertouch dessert_coldplug" ]; then echo "PASS before coldplug"; else echo "FAIL order: $order"; bad=1; fi
+[ $bad = 0 ] && echo SYNAPTICS_INTERTOUCH_TEST_PASS || { echo SYNAPTICS_INTERTOUCH_TEST_FAIL; exit 1; }

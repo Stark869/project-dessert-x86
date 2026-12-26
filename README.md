@@ -229,7 +229,7 @@ features or anything from Google, and the project stays free whether you give or
 ## 🍬 Credits
 
 **[gbOS86](https://github.com/linuxkid473/gbos-x86)** served as the base of Project Dessert x86. Its code has been rewritten since;
-a few small parts and data files of theirs are still in use. Thanks to its maintainer and to
+what is left of theirs are parts under open licences, named at the top of each file (texts in [`LICENSES/`](LICENSES)). Thanks to its maintainer and to
 [everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
 
 Also used, with thanks:
@@ -239,6 +239,9 @@ Also used, with thanks:
 - [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid) (MIT): the Phone Hub fix
 - [VigneshVijayK/gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix) (MIT): the Night Light fix
 - [SGNight/libnb](https://github.com/SGNight/libnb): the loader that keeps ARM-only apps from freezing
+- Fingerprint readers: [libfprint](https://gitlab.freedesktop.org/libfprint/libfprint) and [goodix53x5-libfprint](https://github.com/seaweeduk/goodix53x5-libfprint) (LGPL-2.1 or later), [python-validity](https://github.com/uunicorn/python-validity) (GPL-3.0 or later); brought to Android by paelsam (Validity), Rabkaps (FocalTech) and faintdsi (Synaptics)
+- Kernel patches (GPL-2.0, like the kernel): [linux-surface](https://github.com/linux-surface/linux-surface), and [vitovt](https://github.com/vitovt/dell-5290-camera-kernel) and Thierry Chatard for the Latitude 5290's cameras
+- [alsa-ucm-conf](https://github.com/alsa-project/alsa-ucm-conf) (BSD-3-Clause): how sound chips are connected
 - [KernelSU](https://github.com/tiann/KernelSU): root for apps
 - [rEFInd](https://www.rodsbooks.com/refind/) by Roderick W. Smith: the startup menu
 - Intel: the [IPU6 camera HAL](https://github.com/intel/ipu6-camera-hal) (Apache-2.0), [camera libraries and firmware](https://github.com/intel/ipu6-camera-bins) and the [PSYS driver](https://github.com/intel/ipu6-drivers)

@@ -1,180 +1,142 @@
 #!/bin/sh
-# Test of tools/install_dualboot.sh's partition part (issue 145) against a fake disk: no real disk, no root needed, nothing on the
-# machine is touched. The script runs as a copy with "[ -b" turned into "[ -e" so plain files stand in for the disk and its
-# partitions, and with stubs on PATH for sgdisk, lsblk, blkid, mkfs.*, partprobe, udevadm, findmnt, id, mount and umount.
-# The mount stub fails, so every run ends right after formatting (before the EFI, NVRAM and GRUB steps).
-#   - first install: sgdisk's new partitions are found by their GPT name, although they have no filesystem label yet
-#   - the same without udev (lsblk reports no LABEL/PARTTYPE, as under WSL): the ESP is found by its GPT type code EF00
-#   - a second run on a finished install: nothing is created or formatted, and no serial is asked for
-#   - the three empty partitions an aborted run left: found by GPT name, formatted (after the serial), no new ones created
-#   - a leftover DESSERTSYS alone: three new partitions, the leftover is not touched
-#   - a wrong serial: nothing is written; --reformat asks for the serial and formats all three
-#   - a second DESSERTSYS filesystem (this disk or another): stopped before anything is written, since stage0 boots the first it finds
-# Run: sh tools/test_install_dualboot.sh
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-FAIL=0; N=0
-ok() { N=$((N + 1)); echo "ok   $1"; }
-bad() { N=$((N + 1)); FAIL=$((FAIL + 1)); echo "FAIL $1"; }
+# tools/install_dualboot.sh on a made-up disk: which partitions it makes and formats, and when it stops. Nothing real is touched: the disk is a
+# folder of empty files, and every program that could write to a disk is replaced by the one below. It stops at the first "mount".
+exec python3 - "$(cd "$(dirname "$0")/.." && pwd)" <<'P'
+import json, os, pathlib, re, subprocess, sys, tempfile
 
-mkdir -p "$W/tools" "$W/bin"
-sed 's/\[ -b /[ -e /g' "$ROOT/tools/install_dualboot.sh" > "$W/tools/install_dualboot.sh"
-grep -q '\[ -b ' "$W/tools/install_dualboot.sh" && bad "copy still has [ -b"
+ROOT = pathlib.Path(sys.argv[1])
+OURS = ['DESSERTSYS', 'DESSERT_META', 'DESSERT_DATA']
+WINDOWS = [['EF00', 'EFI system partition', 'SYSTEM'], ['0C01', 'Microsoft reserved partition', ''], ['0700', 'Basic data partition', 'Windows'],
+           *[['2700', 'Basic data partition', '']] * 4]
 
-# Stubs. State of the fake disk in $S (set per case): gpt (number start end code name...), fs/<part> (filesystem label),
-# log (every write). UDEV=0 makes lsblk report no labels and no partition types.
-cat > "$W/bin/sgdisk" <<'EOF'
-#!/bin/sh
-eval "disk=\${$#}"; d=${disk##*/}
-if [ "$1" = -p ]; then
-  echo "Disk $disk: 1000215216 sectors, 476.9 GiB"
-  echo "Number  Start (sector)    End (sector)  Size       Code  Name"
-  sort -n "$S/gpt" | while read -r n s e c name; do printf '%4s %15s %15s   1.0 GiB    %s  %s\n' "$n" "$s" "$e" "$c" "$name"; done
-  exit 0
-fi
-echo "sgdisk $*" >> "$S/log"
-while [ $# -gt 1 ]; do
-  case "$1" in
-    -c) name=${2#0:}; n=1; while grep -q "^$n " "$S/gpt"; do n=$((n + 1)); done
-        echo "$n 0 0 $code $name" >> "$S/gpt"; : > "$S/dev/$d$n"; shift 2 ;;
-    -t) code=${2#0:}; shift 2 ;;
-    *) shift ;;
-  esac
-done
-EOF
-cat > "$W/bin/lsblk" <<'EOF'
-#!/bin/sh
-eval "disk=\${$#}"; d=${disk##*/}
-# names that the installer turns into /dev/NAME = /dev/../<fake disk dir>/NAME, i.e. the fake partition files
-pre=../${S#/}/dev/
-case "$*" in
-  *-dno\ SERIAL*) echo "S123 456"; exit 0 ;;
-  *NAME,LABEL*) col=label ;;
-  *NAME,PARTTYPE*) col=type ;;
-  *) sort -n "$S/gpt" | while read -r n s e c name; do echo "$pre$d$n $name"; done; exit 0 ;;
-esac
-echo "$pre$d "
-sort -n "$S/gpt" | while read -r n s e c name; do
-  v=
-  if [ "${UDEV:-1}" = 1 ]; then
-    if [ $col = label ]; then v=$(cat "$S/fs/$d$n" 2>/dev/null); elif [ "$c" = EF00 ]; then v=c12a7328-f81f-11d2-ba4b-00a0c93ec93b; fi
-  fi
-  echo "$pre$d$n $v"
-done
-EOF
-cat > "$W/bin/blkid" <<'EOF'
-#!/bin/sh
-case "$*" in
-  *-t\ LABEL=*) l=${*#*-t LABEL=}; l=${l%% *}; r=2
-    for f in "$S/fs/"*; do [ -f "$f" ] && [ "$(cat "$f")" = "$l" ] && { echo "$S/dev/${f##*/}"; r=0; }; done
-    [ -f "$S/otherfs" ] && while read -r d dl; do [ "$dl" = "$l" ] && { echo "$d"; r=0; }; done < "$S/otherfs"
-    exit $r ;;
-esac
-eval "p=\${$#}"; [ -f "$S/fs/${p##*/}" ] || exit 2; cat "$S/fs/${p##*/}"
-EOF
-cat > "$W/bin/mkfs.vfat" <<'EOF'
-#!/bin/sh
-eval "p=\${$#}"; while [ $# -gt 1 ]; do [ "$1" = -n ] && l=$2; shift; done
-echo "mkfs.vfat $p $l" >> "$S/log"; echo "$l" > "$S/fs/${p##*/}"
-EOF
-cat > "$W/bin/mkfs.ext4" <<'EOF'
-#!/bin/sh
-eval "p=\${$#}"; v=; while [ $# -gt 1 ]; do [ "$1" = -L ] && l=$2; [ "$1" = verity ] && v=" verity"; shift; done
-echo "mkfs.ext4 $p $l$v" >> "$S/log"; echo "$l" > "$S/fs/${p##*/}"
-EOF
-printf '#!/bin/sh\necho "mount $*" >> "$S/log"; exit 1\n' > "$W/bin/mount"
-printf '#!/bin/sh\nexit 0\n' > "$W/bin/umount"
-printf '#!/bin/sh\nexit 0\n' > "$W/bin/partprobe"
-printf '#!/bin/sh\nexit 0\n' > "$W/bin/udevadm"
-printf '#!/bin/sh\necho /dev/nvme9n1p2\n' > "$W/bin/findmnt"
-printf '#!/bin/sh\necho 0\n' > "$W/bin/id"
-chmod +x "$W/bin/"*
+# Every program: reads and changes the disk in state.json, {number: [type, name in the table, file system label]}
+PROGRAM = r'''#!/usr/bin/env python3
+import json, os, sys
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+folder = os.environ['FAKE']
+state = json.load(open(folder + '/state.json'))
+disk, parts = state['disk'], state['parts']
+up = '..' + disk            # lsblk gives names, and the installer puts /dev/ in front
+after = lambda option: args[args.index(option) + 1]
+wrote = None
+if name == 'sgdisk' and args[0] == '-p':
+    print('Number  Start (sector)    End (sector)  Size       Code  Name')
+    for number, (kind, title, _) in parts.items():
+        print(f'{number:>4} {int(number) * 9000:>15} {int(number) * 9000 + 8999:>15}   4.4 MiB     {kind}  {title}')
+elif name == 'sgdisk':
+    kinds = [args[i + 1][2:] for i, arg in enumerate(args) if arg == '-t']
+    titles = [args[i + 1][2:] for i, arg in enumerate(args) if arg == '-c']
+    for kind, title in zip(kinds, titles):
+        number = next(str(n) for n in range(1, 129) if str(n) not in parts)
+        parts[number] = [kind, title, '']
+        open(disk + number, 'w').close()
+    wrote = 'new ' + ' '.join(titles) if titles else 'attribute'
+elif name == 'lsblk' and 'SERIAL' in args:
+    print('S123 456')
+elif name == 'lsblk':
+    column = next((arg[5:] for arg in args if arg.startswith('NAME,')), '')
+    for number, (kind, title, label) in parts.items():
+        value = {'LABEL': label, 'PARTTYPE': 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' if kind == 'EF00' else 'x'}.get(column, '')
+        print(up + number, value if state['udev'] else '')
+elif name == 'blkid' and '-t' in args:
+    want = after('-t').split('=')[1]
+    print('\n'.join([disk + number for number, part in parts.items() if part[2] == want] + [d for d, label in state['others'] if label == want]))
+elif name == 'blkid':
+    label = parts[args[-1][args[-1].rindex(disk) + len(disk):]][2]
+    print(label) if label else sys.exit(2)
+elif name.startswith('mkfs'):
+    number = args[-1][args[-1].rindex(disk) + len(disk):]
+    parts[number][2] = after('-n' if name == 'mkfs.vfat' else '-L')
+    wrote = f'{name} {number} {parts[number][2]}' + (' verity' if 'verity' in args else '')
+elif name == 'findmnt':
+    print('/dev/other-disk2')
+elif name == 'id':
+    print(0)
+elif name == 'mount':
+    print('mount ' + args[0][args[0].rindex(disk) + len(disk):], file=open(folder + '/wrote', 'a'))
+    sys.exit(1)
+if wrote:
+    print(wrote, file=open(folder + '/wrote', 'a'))
+    json.dump(state, open(folder + '/state.json', 'w'))
+'''
+failed = 0
 
-# newdisk CASE: the reporter's disk (issue 145): ESP, MSR, Windows, four recovery partitions, free space
-newdisk() {
-  S=$W/$1; export S; mkdir -p "$S/dev" "$S/fs"; : > "$S/log"
-  cat > "$S/gpt" <<'EOF'
-1 2048 526335 EF00 EFI system partition
-2 526336 559103 0C01 Microsoft reserved partition
-3 559104 607000000 0700 Basic data partition
-4 607000001 607500000 2700 Basic data partition
-5 607500001 608000000 2700 Basic data partition
-6 608000001 608500000 2700 Basic data partition
-7 608500001 609000000 2700 Basic data partition
-EOF
-  : > "$S/dev/sde"; for n in 1 2 3 4 5 6 7; do : > "$S/dev/sde$n"; done
-  echo SYSTEM > "$S/fs/sde1"
-}
-# leftover NUMBER NAME: a partition with this GPT name and no filesystem
-leftover() { echo "$1 0 0 8300 $2" >> "$S/gpt"; : > "$S/dev/sde$1"; }
-# run ANSWER [ARGS]: the installer on the fake disk; ANSWER is typed at the serial prompt
-run() {
-  _ans=$1; shift
-  echo "$_ans" | PATH="$W/bin:$PATH" sh "$W/tools/install_dualboot.sh" --target "$S/dev/sde" --data-size 128G --allow-internal "$@" > "$S/out" 2>&1
-}
-has() { grep -q -- "$1" "$S/log"; }   # patterns match the path end: /dev/sdeN, or /dev/../<dir>/dev/sdeN through lsblk
 
-# 1. first install with udev: the new partitions have a GPT name but no filesystem label yet
-newdisk c1; run "S123456"
-grep -q 'Could not resolve' "$S/out" && bad "first install: $(tail -2 "$S/out")" || ok "first install: new partitions resolved"
-has "mkfs.vfat .*/dev/sde8 DESSERTSYS" && has "mkfs.ext4 .*/dev/sde9 DESSERT_META" && has "mkfs.ext4 .*/dev/sde10 DESSERT_DATA verity" &&
-  ok "first install: sde8/9/10 formatted as DESSERTSYS, DESSERT_META, DESSERT_DATA (verity)" || bad "first install mkfs: $(cat "$S/log")"
-has "mount .*/dev/sde8" && ok "first install: reaches mounting DESSERTSYS" || bad "first install did not reach mount: $(tail -3 "$S/out")"
-grep -q 'EFI partition: .*/sde1$' "$S/out" && ok "ESP found (PARTTYPE)" || bad "ESP: $(grep -i efi "$S/out")"
+def check(what, good, detail=''):
+    global failed
+    failed += not good
+    print('PASS' if good else 'FAIL', what, '' if good else detail)
 
-# 2. a second run on that disk: nothing to create or format, no serial asked for
-run ""
-[ "$(grep -c 'sgdisk -n' "$S/log")" = 1 ] && [ "$(grep -c "mount .*/dev/sde8" "$S/log")" = 2 ] && ok "second run: no new partitions, DESSERTSYS mounted again" ||
-  bad "second run: $(cat "$S/log")"
-[ "$(grep -c '^mkfs' "$S/log")" = 3 ] && ok "second run: nothing formatted" || bad "second run formatted: $(grep '^mkfs' "$S/log")"
-grep -q 'serial number' "$S/out" && bad "second run asked for the serial" || ok "second run: no serial prompt"
-grep -q 'Found existing Project Dessert x86 partitions' "$S/out" && ok "second run: existing partitions found" || bad "second run: $(tail -3 "$S/out")"
 
-# 3. without udev (WSL): no LABEL, no PARTTYPE from lsblk
-newdisk c3; UDEV=0 run "S123456"; export UDEV=1
-grep -q 'EFI partition: .*/sde1$' "$S/out" && ok "no udev: ESP found by GPT code EF00" || bad "no udev ESP: $(tail -2 "$S/out")"
-has "mkfs.ext4 .*/dev/sde10 DESSERT_DATA verity" && has "mount .*/dev/sde8" && ok "no udev: partitions resolved and formatted" ||
-  bad "no udev: $(tail -2 "$S/out") $(cat "$S/log")"
-UDEV=0 run ""; export UDEV=1
-[ "$(grep -c '^mkfs' "$S/log")" = 3 ] && ! grep -q 'serial number' "$S/out" && ok "no udev, second run: found by GPT name and label, not formatted" ||
-  bad "no udev second run: $(grep '^mkfs' "$S/log") $(tail -2 "$S/out")"
+class Disk:
+    def __init__(self, folder, more=(), udev=True, others=()):
+        self.folder = pathlib.Path(folder)
+        self.disk = str(self.folder / 'sdx')
+        parts = {str(n): list(part) for n, part in enumerate(WINDOWS, 1)} | {str(n): ['8300', title, label] for n, title, label in more}
+        for number in ['', *parts]:
+            open(self.disk + number, 'w').close()
+        (self.folder / 'state.json').write_text(json.dumps({'disk': self.disk, 'parts': parts, 'udev': udev, 'others': others}))
+        (self.folder / 'bin').mkdir()
+        for name in 'sgdisk lsblk blkid mkfs.vfat mkfs.ext4 findmnt id mount umount partprobe udevadm efibootmgr update-grub'.split():
+            program = self.folder / 'bin' / name
+            program.write_text(PROGRAM)
+            program.chmod(0o755)
+        script = (ROOT / 'tools/install_dualboot.sh').read_text().replace('[ -b ', '[ -e ')     # files, not block devices
+        self.script = self.folder / 'tools' / 'install_dualboot.sh'
+        self.script.parent.mkdir()
+        self.script.write_text(script)
 
-# 4. the state the reporter's first run left: three named partitions without a filesystem
-newdisk c4; leftover 9 DESSERTSYS; leftover 10 DESSERT_META; leftover 11 DESSERT_DATA; run "S123456"
-has "mount .*/dev/sde9" && ! has "sgdisk -n" && ok "leftovers: no new partitions, DESSERTSYS sde9 mounted" ||
-  bad "leftovers: $(tail -2 "$S/out") $(cat "$S/log")"
-has "mkfs.vfat .*/dev/sde9 DESSERTSYS" && has "mkfs.ext4 .*/dev/sde10 DESSERT_META" && has "mkfs.ext4 .*/dev/sde11 DESSERT_DATA verity" &&
-  ok "leftovers: sde9/10/11 formatted" || bad "leftovers mkfs: $(cat "$S/log")"
-grep -q 'This formats the Project Dessert x86 partition(s) .*sde9 .*sde10 .*sde11' "$S/out" && grep -q 'serial number' "$S/out" &&
-  ok "leftovers: serial asked, the partitions to erase are named" || bad "leftovers prompt: $(grep -i 'formats\|serial' "$S/out")"
+    def install(self, typed='', *options):
+        """What it wrote to the disk, and what it said."""
+        (self.folder / 'wrote').write_text('')
+        env = os.environ | {'PATH': f'{self.folder}/bin:' + os.environ['PATH'], 'FAKE': str(self.folder)}
+        run = subprocess.run(['sh', self.script, '--target', self.disk, '--allow-internal', *options], input=typed + '\n', capture_output=True, text=True, env=env)
+        return [line for line in (self.folder / 'wrote').read_text().splitlines() if line != 'attribute'], run.stdout + run.stderr
 
-# 5. only a DESSERTSYS leftover: three new partitions, the leftover untouched
-newdisk c5; leftover 9 DESSERTSYS; run "S123456"
-has "sgdisk -n" && ok "one leftover: partitions created" || bad "one leftover: no sgdisk"
-has "mkfs.vfat .*/dev/sde8 DESSERTSYS" && has "mkfs.ext4 .*/dev/sde10 DESSERT_META" && has "mkfs.ext4 .*/dev/sde11 DESSERT_DATA verity" &&
-  ok "one leftover: the new sde8/10/11 formatted" || bad "one leftover mkfs: $(cat "$S/log")"
-has "mount .*/dev/sde8" && ! has ".*/dev/sde9 " && ok "one leftover: the old sde9 untouched, the new sde8 mounted" ||
-  bad "one leftover: $(tail -2 "$S/out") $(cat "$S/log")"
 
-# 6. a wrong serial writes nothing; --reformat asks for the serial and formats all three
-newdisk c6; run "wrong"
-grep -q 'Cancelled. Nothing was written' "$S/out" && [ ! -s "$S/log" ] && ok "wrong serial: nothing written" || bad "wrong serial: $(cat "$S/log")"
-run "S123456"; : > "$S/log"; run "wrong" --reformat
-grep -q 'Cancelled' "$S/out" && [ ! -s "$S/log" ] && ok "--reformat with a wrong serial: nothing written" || bad "--reformat wrong serial: $(cat "$S/log")"
-run "S123456" --reformat
-[ "$(grep -c '^mkfs' "$S/log")" = 3 ] && ok "--reformat: all three formatted" || bad "--reformat: $(cat "$S/log")"
+def formatted(*numbers):
+    kinds = ['mkfs.vfat {} DESSERTSYS', 'mkfs.ext4 {} DESSERT_META', 'mkfs.ext4 {} DESSERT_DATA verity']
+    return [kind.format(number) for kind, number in zip(kinds, numbers)]
 
-# 7. a formatted DESSERTSYS without DESSERT_META/DESSERT_DATA (an earlier attempt): a new set would make two DESSERTSYS, so stop before writing
-newdisk c7; leftover 9 DESSERTSYS; echo DESSERTSYS > "$S/fs/sde9"; run "S123456"
-grep -q 'Another filesystem is already labelled DESSERTSYS: .*sde9' "$S/out" && [ ! -s "$S/log" ] &&
-  ok "second DESSERTSYS on the disk: stopped, nothing written" || bad "second DESSERTSYS on the disk: $(tail -2 "$S/out") $(cat "$S/log")"
 
-# 8. a finished install, and another disk with a DESSERTSYS filesystem: the second run stops too; alone it goes on
-newdisk c8; run "S123456"; echo "/dev/nvme0n1p5 DESSERTSYS" > "$S/otherfs"; : > "$S/log"; run ""
-grep -q 'labelled DESSERTSYS: /dev/nvme0n1p5\.' "$S/out" && ! grep -q 'sde8\.' "$S/out" && [ ! -s "$S/log" ] &&
-  ok "DESSERTSYS on another disk: stopped, only that one named" || bad "DESSERTSYS on another disk: $(tail -2 "$S/out") $(cat "$S/log")"
+NEW = 'new ' + ' '.join(OURS)
+SERIAL = 'S123456'
+with tempfile.TemporaryDirectory() as top:
+    def disk(name, **options):
+        folder = pathlib.Path(top, name)
+        folder.mkdir()
+        return Disk(folder, **options)
 
-sh -n "$ROOT/tools/install_dualboot.sh" && ok "sh -n" || bad "syntax"
-echo "$N checks, $FAIL failed"
-[ $FAIL = 0 ] && echo INSTALL_DUALBOOT_TEST_PASS
-[ $FAIL = 0 ]
+    for udev in (True, False):          # without udev (WSL) lsblk knows neither labels nor types
+        how = 'with udev' if udev else 'without udev'
+        d = disk(how.replace(' ', '-'), udev=udev)
+        wrote, said = d.install(SERIAL)
+        check(f'first time, {how}: three partitions, formatted, and Windows left alone', wrote == [NEW, *formatted(8, 9, 10), 'mount 8'], (wrote, said))
+        check(f'first time, {how}: the EFI partition is found', re.search(r'EFI partition: \S*sdx1$', said, re.M), said)
+        wrote, said = d.install()
+        check(f'second time, {how}: nothing is made or formatted, no question', wrote == ['mount 8'] and 'serial' not in said and 'Found existing' in said, (wrote, said))
+        check(f'--dry-run, {how}: nothing at all', d.install('', '--dry-run')[0] == [])
+        check(f'--reformat, {how}, wrong serial number: nothing', d.install('S123', '--reformat')[0] == [])
+        wrote, said = d.install(SERIAL, '--reformat')
+        check(f'--reformat, {how}: the same three', wrote == [*formatted(8, 9, 10), 'mount 8'], (wrote, said))
+
+    for typed in ('', 's123456', 'yes', 'sdx'):
+        wrote, said = disk(f'wrong-{typed}').install(typed)
+        check(f'"{typed}" for the serial number: nothing is written', wrote == [] and 'Nothing was written' in said, (wrote, said))
+
+    names = [[n, title, ''] for n, title in enumerate(OURS, 9)]
+    wrote, said = disk('interrupted', more=names).install(SERIAL)
+    check('three partitions without a file system, from a run that broke off: used again', wrote == [*formatted(9, 10, 11), 'mount 9'], (wrote, said))
+    check('and named before the question', re.search(r'formats .*sdx9 .*sdx10 .*sdx11.*serial', said, re.S), said)
+    wrote, said = disk('one', more=names[:1]).install(SERIAL)
+    check('one such partition: three new ones, and it is left alone', wrote == [NEW, *formatted(8, 10, 11), 'mount 8'], (wrote, said))
+
+    wrote, said = disk('second-system', more=[[9, 'DESSERTSYS', 'DESSERTSYS']]).install(SERIAL)
+    check('a DESSERTSYS with a file system but without the others: stops', wrote == [] and re.search(r'already labelled DESSERTSYS: \S*sdx9\.', said), (wrote, said))
+    d = disk('other-disk', more=[[n, title, title] for n, title in enumerate(OURS, 8)], others=[['/dev/other5', 'DESSERTSYS']])
+    wrote, said = d.install()
+    check('a DESSERTSYS on another disk: stops and names only that one', wrote == [] and re.search('already labelled DESSERTSYS: /dev/other5\\.', said), (wrote, said))
+
+print('INSTALL_DUALBOOT_TEST_' + ('FAIL' if failed else 'PASS'))
+sys.exit(failed != 0)
+P

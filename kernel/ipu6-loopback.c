@@ -182,9 +182,8 @@ static const struct sensor_profile sensor_profiles[] = {
 	{ "ov5675", "front OV5678 (ov5675 driver)", "ov5678", 1 },
 	/* Rear: OV8856 (module 0BA801T3), GRBG10 Bayer at 3280x2464 (HANDOFF 2026-11-17). */
 	{ "ov8856", "rear OV8856", "ov8856", 0 },
-	/* Surface Pro 8 front OV5693 (INT33BE): standard 10-bit Bayer */
+	/* the two of the Surface Pro 8 (INT33BE, OVTID858) */
 	{ "ov5693", "front OV5693", "ov5693", 0 },
-	/* Surface Pro 8 rear OV13858 (OVTID858): standard 10-bit Bayer */
 	{ "ov13858", "rear OV13858", "ov13858", 0 },
 };
 
@@ -2957,6 +2956,22 @@ static void frame_meta(struct ipu6_channel_frame *m, const struct ae_state *ae, 
 	m->wb_gain_b = wb_last_gain_q12[2] ? wb_last_gain_q12[2] / 4096.0f : 1.0f;
 }
 
+/* What is wrong with a frame, or NULL. */
+static const char *frame_problem(const struct v4l2_buffer *b, const struct v4l2_pix_format *pix, size_t room, const char *sensor)
+{
+	const uint64_t whole = (uint64_t)pix->bytesperline * pix->height;
+	const uint64_t two_lines = 2 * (uint64_t)pix->bytesperline;
+
+	if (b->bytesused > room)
+		return b->flags & V4L2_BUF_FLAG_ERROR ? "error-marked" : "short";
+	/* The OV5693 may leave out its last two lines, and the driver then marks a good picture as an error. */
+	if (!strcmp(sensor, "ov5693") && b->bytesused < whole && whole > two_lines && b->bytesused >= whole - two_lines)
+		return NULL;
+	if (b->flags & V4L2_BUF_FLAG_ERROR)
+		return "error-marked";
+	return b->bytesused < whole ? "short" : NULL;
+}
+
 static int capture_to_loopback(const char *media_dev, const char *out_dev,
 			       const struct sensor_profile *profile)
 {
@@ -3193,15 +3208,7 @@ static int capture_to_loopback(const char *media_dev, const char *out_dev,
 			fflush(stdout);
 			continue;
 		}
-		int ov5693_short_ok = !strcmp(profile->entity, "ov5693") &&
-			video.fmt.pix.height > 2 &&
-			b.bytesused >= (uint64_t)video.fmt.pix.bytesperline * (video.fmt.pix.height - 2) &&
-			b.bytesused < (uint64_t)video.fmt.pix.bytesperline * video.fmt.pix.height &&
-			b.bytesused <= buffers[b.index].length;
-		const char *bad = ov5693_short_ok ? NULL :
-			(b.flags & V4L2_BUF_FLAG_ERROR) ? "error-marked" :
-			b.bytesused < (uint64_t)video.fmt.pix.bytesperline * video.fmt.pix.height ||
-			b.bytesused > buffers[b.index].length ? "short" : NULL;
+		const char *bad = frame_problem(&b, &video.fmt.pix, buffers[b.index].length, profile->entity);
 		if (bad) {
 			int give_up = frame_health_bad(&health, monotonic_s(), bad, b.flags, b.bytesused);
 			/* Keep the consumer fed with the last picture rather than nothing. */

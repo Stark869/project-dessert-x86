@@ -204,7 +204,7 @@ Tests: `tools/test_gpu_select.sh` for the choice, `tools/vulkan-test/run.py` for
 These have AVX2, but not enough for Google's graphics driver. **Nobody has reported a start on one with this build yet.**
 
 - **Graphics:** Mesa's hasvk, from the same source as RADV (`VK=intel_hasvk tools/radv-android/build.sh`), with corrections for Android and Chrome in
-  `tools/radv-android/patch_mesa_hasvk.py`; part of them by belgianwaves and project-churro. Black screen: `GPU_VULKAN=swiftshader`.
+  `tools/radv-android/patch_mesa_hasvk.py`, made after Mesa's own driver for newer Intel graphics; `tools/vulkan-test/run_hasvk.py` tests them. Black screen: `GPU_VULKAN=swiftshader`.
 - **Processor:** the kernel also does RDSEED, CLFLUSHOPT, ADCX and ADOX for them.
 - **Touchpad:** their chipset's driver for the pin that reports a touch (`PINCTRL_LYNXPOINT`).
 
