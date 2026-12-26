@@ -76,7 +76,7 @@ Close Ubuntu, run `wsl --shutdown` in PowerShell, open Ubuntu again, then build:
 ```bash
 git clone https://github.com/Stark869/project-dessert-x86 ~/project-dessert-x86
 cd ~/project-dessert-x86
-./build.sh --standard
+./build.sh --standard      # the stick with the installer
 ```
 
 Copy the image to Windows to flash it (replace `YOU` with your Windows user name):
@@ -119,9 +119,9 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 
 | Key | Choice | |
 |---|---|---|
-| **1** | Live from USB | Runs from RAM. Nothing is saved |
-| **2** | Install or update on the internal disk | Dual-boot, full install, or update an existing install |
-| **3** | Boot the installed system | Default once an install exists |
+| **1** | Try it from this USB stick | Nothing is saved |
+| **2** | Install or update it on this computer | Dual-boot, full install, or update an existing install |
+| **3** | Start the installed system | Default once an install exists |
 
 ### Step 4: install next to Windows (dual boot)
 
