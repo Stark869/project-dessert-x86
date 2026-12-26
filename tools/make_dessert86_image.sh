@@ -96,10 +96,11 @@ if [ -d "$STAGE/dessert/refind" ] && [ -n "$_th" ] && [ -f "$_th/theme.conf" ]; 
   _id=icons; [ -d "$_th/icons128" ] && _id=icons128
   _win=; for _i in os_win11 os_win os_win8 os_windows; do [ -f "$_th/$_id/$_i.png" ] && { _win=$_i; break; }; done
   _ds=; for _i in os_dessert86 os_android os_chrome; do [ -f "$_th/$_id/$_i.png" ] && { _ds=$_i; break; }; done
-  { printf 'include themes/%s/theme.conf\n\n' "$_tn"; cat "$_rc"; } > "$_rc.new"
-  _ip="\\\\EFI\\\\refind\\\\themes\\\\$_tn\\\\$_id\\\\"
-  [ -n "$_win" ] && sed -i "s#^\( *icon  *\).*\\\\os_win[^\\\\]*\.png *\$#\1$_ip$_win.png#" "$_rc.new"
-  [ -n "$_ds" ] && sed -i "s#^\( *icon  *\).*\\\\os_\(chrome\|android\|dessert86\)\.png *\$#\1$_ip$_ds.png#" "$_rc.new"
+  # No sed -i and no \| here: the sed of macOS has neither (its -i takes the next word as a file ending).
+  _to="\\\\EFI\\\\refind\\\\themes\\\\$_tn\\\\$_id\\\\"
+  { printf 'include themes/%s/theme.conf\n\n' "$_tn"
+    sed -E -e "${_win:+s#^( *icon +).*[\\\\]os_win[^\\\\]*[.]png *\$#\\1$_to$_win.png#}" \
+           -e "${_ds:+s#^( *icon +).*[\\\\]os_(chrome|android|dessert86)[.]png *\$#\\1$_to$_ds.png#}" "$_rc"; } > "$_rc.new"
   mv "$_rc.new" "$_rc"
   echo "   rEFInd theme: $_tn (icons: ${_win:-default} ${_ds:-default})"
 else

@@ -104,7 +104,7 @@ detect_host_hardware() {
 # hw_set CFG NAME VALUE: replace the line, also a commented one, or add it
 hw_set() {
   hw_value=$(printf '%s' "$3" | sed 's/[\\&|]/\\&/g')
-  if grep -q "^#*$2=" "$1"; then sed -i "s|^#*$2=.*|$2=$hw_value|" "$1"; else printf '%s=%s\n' "$2" "$3" >> "$1"; fi
+  if grep -q "^#*$2=" "$1"; then sed -i.bak "s|^#*$2=.*|$2=$hw_value|" "$1" && rm -f "$1.bak"; else printf '%s=%s\n' "$2" "$3" >> "$1"; fi
 }
 
 apply_hardware_config() {
