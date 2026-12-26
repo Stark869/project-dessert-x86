@@ -40,7 +40,7 @@ can't be shared.
 ### Step 1: build the USB image
 
 <details open>
-<summary><b>🪟 Windows (no WSL, no Docker)</b></summary>
+<summary><b>🪟 Windows</b></summary>
 
 1. Download the repository (**Code → Download ZIP**, then extract it) or `git clone` it.
 2. Double-click **`build.cmd`**. No admin rights needed. If the PC has no Python, it offers to install it from python.org for
