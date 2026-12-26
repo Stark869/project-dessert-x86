@@ -961,6 +961,37 @@ dessert_gps_mounts() {
   log "hook: gps: IGnss/default version 6 declared (vendor vintf dessert-gnss.xml), $_gfm"
 }
 # --- end gps service ---
+# --- no Bluetooth chip (tested by tools/test_no_bluetooth.sh) ---
+# Without a Bluetooth chip Google's HAL reports a failed start and com.google.android.bluetooth aborts, again and again (hci_backend_aidl.cc
+# initializationComplete; OptiPlex 3060 report 27e74f68). SystemServer starts no Bluetooth where the feature is not there, so take it away.
+# dessert_bt_possible SYS: 0 when there is or may be a chip: an hci device, a Bluetooth interface on USB, PCI, a serial port or SDIO, or an
+# internal Wi-Fi card (its Bluetooth half can be switched off by a wireless key and be missing at startup; such laptops keep Bluetooth).
+# A USB adapter plugged in later works after a restart. BLUETOOTH_CHECK=0 in dessert.cfg = always leave Bluetooth in.
+dessert_bt_possible() {
+  for _bp in "$1"/class/bluetooth/hci* "$1"/bus/serial/devices/* "$1"/bus/sdio/devices/*; do [ -e "$_bp" ] && return 0; done
+  for _bp in "$1"/bus/usb/devices/*:*; do
+    case "$(cat "$_bp/bInterfaceClass" "$_bp/bInterfaceSubClass" "$_bp/bInterfaceProtocol" 2>/dev/null | tr -d '\n')" in e001*|ff0101) return 0;; esac
+  done
+  for _bp in "$1"/bus/pci/devices/*; do
+    case "$(cat "$_bp/class" 2>/dev/null)" in 0x0280*|0x0d11*) return 0;; esac
+  done
+  return 1
+}
+# $1 = new root, $2 = sysfs, $3 = staging file.
+dessert_no_bluetooth() {
+  [ "${BLUETOOTH_CHECK:-1}" = 0 ] && { log "hook: Bluetooth check off (BLUETOOTH_CHECK=0)"; return 0; }
+  [ -d "${2:-/sys}/bus/pci/devices" ] || return 0
+  dessert_bt_possible "${2:-/sys}" && return 0
+  _nb=$1/system/etc/permissions/features.xml; _nt=${3:-/tmp/dessert-no-bluetooth.xml}
+  if grep -q '</permissions>' "$_nb" 2>/dev/null \
+     && sed 's|</permissions>|    <unavailable-feature name="android.hardware.bluetooth" />\n    <unavailable-feature name="android.hardware.bluetooth_le" />\n</permissions>|' "$_nb" > "$_nt" \
+     && chmod 0644 "$_nt" && mount --bind "$_nt" "$_nb"; then
+    log "hook: no Bluetooth chip and no internal Wi-Fi card: Bluetooth left out of Android for this start"
+  else
+    log "hook: no Bluetooth chip, but the feature could not be taken away"
+  fi
+}
+# --- end no Bluetooth chip ---
 # Dessert Linux (Linux containers, dessert-linuxd) and Dessert Linux apps were removed on 2026-12-18: Google's own Linux
 # development environment (Settings > Labs) covers them. apps_install.sh uninstalls the two apps where it installed them.
 
@@ -3566,6 +3597,7 @@ dessert_latitude_thermal_config /new "$G/thermal/latitude7320_thermal_info_confi
   "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" || dessert_generic_thermal_config /new
 dessert_thermal_hal_hide_google /new
 dessert_gps_mounts /new
+dessert_no_bluetooth /new /sys
 # Gatekeeper is Trusty-backed (VSOCK:200) and enroll never returns, so setting a lock-screen
 # password hangs LockSettingsService (and every Settings screen waiting on it). Keep the VINTF
 # declaration but don't start the Trusty service: dessert_soft_gk (dessert.rc above) registers
