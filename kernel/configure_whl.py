@@ -138,6 +138,9 @@ GENERIC['SERIAL_8250_RUNTIME_UARTS'] = '4'
 # SURFACE_GPE: lid wake (Pro 5 is in surface_gpe.c's DMI table); SOC_BUTTON_ARRAY + SURFACE_PRO3_BUTTON: power/volume buttons;
 # HID_IPTS: touchscreen + pen (drivers/hid/ipts, added by kernel/surface/apply.sh; iptsd in usb/surface reads it).
 _m('SURFACE_ACPI_NOTIFY', 'SURFACE_GPE', 'INPUT_SOC_BUTTON_ARRAY', 'SURFACE_PRO3_BUTTON', 'HID_IPTS')
+# Tablet mode of the Surfaces with an Aggregator (keyboard cover off or folded back, Laptop Studio's screen down): SW_TABLET_MODE for
+# usb/tablet_mode.sh. Reported to work on a Surface Pro 9 in gbOS86's pull request 189.
+_m('SURFACE_AGGREGATOR_TABLET_SWITCH')
 # Surface Pro 8 / 9: touchscreen + pen on the Intel Touch Host Controller (drivers/hid/ithc, added by kernel/surface/apply.sh; iptsd
 # reads its hidraw node like IPTS's). Confirmed on a Surface Pro 9 (issue 103).
 _m('HID_ITHC')
@@ -308,7 +311,7 @@ REQUIRED = ['DRM_I915', 'DRM_SIMPLEDRM', 'DRM_FBDEV_EMULATION', 'FB_DEVICE', 'FR
             'STAGING_MEDIA', 'VIDEO_INTEL_IPU7', 'SND_SOC_INTEL_AVS', 'SND_SOC_INTEL_AVS_MACH_DMIC', 'SENSORS_DELL_SMM',
             'X86_AMD_PLATFORM_DEVICE', 'AMD_WBRF', 'AMD_SFH_HID', 'SENSORS_K10TEMP', 'I2C_PIIX4',
             'IIO_CROS_EC_SENSORS', 'IIO_CROS_EC_SENSORS_LID_ANGLE', 'CROS_EC_ISHTP',
-            'DPM_WATCHDOG_TIMEOUT', 'DPM_WATCHDOG_WARNING_TIMEOUT', 'PINCTRL_LYNXPOINT']
+            'DPM_WATCHDOG_TIMEOUT', 'DPM_WATCHDOG_WARNING_TIMEOUT', 'PINCTRL_LYNXPOINT', 'SURFACE_AGGREGATOR_TABLET_SWITCH']
 
 
 def parse(text):
