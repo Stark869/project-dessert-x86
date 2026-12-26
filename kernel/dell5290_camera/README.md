@@ -1,6 +1,6 @@
 # Dell Latitude 5290 2-in-1 cameras (kernel side)
 
-Applied by `kernel/build_kernel.sh` after `camera_7320.py`, through `apply.sh` (idempotent, order in `series`).
+Applied by `kernel/patch_tree.sh` after `camera_7320.py`, order in `series`.
 
 | Part | Chip | ACPI HID | Kernel driver |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Applied by `kernel/build_kernel.sh` after `camera_7320.py`, through `apply.sh` (
 
 Without these patches nothing binds: `int3472-tps68470 ... No board-data found for this model`, and I2C4 (`INT3446`, rear camera bus) fails
 with `-EBUSY` because the BIOS's `GEXP` device declares an MMIO range that overlaps it (also needs `MFD_INTEL_LPSS_ACPI`, which Google's
-config leaves off). The config symbols are in `kernel/configure_whl.py` (GENERIC).
+config leaves off). The config symbols are in `kernel/options.txt`.
 
 | Patch | What |
 |---|---|
@@ -41,4 +41,4 @@ The OV5670 and OV8858 cannot stream at the same time (shared PMIC, the rear sens
 Userspace: the sensors give raw Bayer only (no ISP is used), so `kernel/ipu3-webcam.c` debayers it and feeds Android's USB camera HAL
 through v4l2loopback; see `usb/device/README.md`.
 
-Dessert: the patches are refreshed against this tree (exact context, so `apply.sh` uses `git apply`; the build container has no `patch`).
+Dessert: the patches are refreshed against this tree (exact context, so `patch_tree.sh` uses `git apply`; the build container has no `patch`).

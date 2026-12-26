@@ -2618,7 +2618,7 @@ service dessert_aidns_2000 /system/bin/sh -c "(ping -c 1 -W 5 www.google.com; pi
     oneshot
     disabled
 
-# KernelSU (the kernel part is built into the kernel, kernel/kernelsu/apply.sh): the userspace
+# KernelSU (the kernel part is built into the kernel, kernel/small_changes.py): the userspace
 # side is the daemon the kernel starts (/data/adb/ksud) and the manager app, which the kernel
 # only accepts with the official signing certificate. Both come from the stick (dessert/ksu/).
 # Started twice: at post-fs-data (ksud, before the kernel's init.rc runs it) and after

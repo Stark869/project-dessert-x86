@@ -1,57 +1,55 @@
 #!/usr/bin/env python3
-"""run_hwdetect.py KERNEL -- boot KERNEL in QEMU (q35 + Intel HDA + e1000e + USB) with usb/modules and usb/hwdetect.sh
-in the initramfs, run dessert_hwdetect, print hwdetect.txt. Checks that modalias coldplug loads the right drivers."""
-import pathlib, subprocess, sys, tempfile
-repo = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(repo / 'lapis/qemu'))
-from cpio_tree import pack
-# the one release in usb/modules (6.18.21-dessert-whl through kernel #96, 6.18.39-dessert-whl from #98)
-module_root = next((d.parent for d in (repo / 'usb/modules/lib/modules').glob('*/modules.dep')), repo / 'usb/modules/lib/modules/none')
-sensor_modules = ('kernel/drivers/hid/hid-sensor-hub.ko',
-                  'kernel/drivers/iio/common/hid-sensors/hid-sensor-iio-common.ko',
-                  'kernel/drivers/iio/common/hid-sensors/hid-sensor-trigger.ko',
-                  'kernel/drivers/iio/accel/hid-sensor-accel-3d.ko',
-                  'kernel/drivers/iio/orientation/hid-sensor-rotation.ko')
-missing = [name for name in sensor_modules if not (module_root / name).is_file()]
-if missing:
-    raise SystemExit(f'dessert module payload is missing HID sensor drivers: {missing}')
-aliases = (module_root / 'modules.alias').read_text()
-for alias in ('alias platform:HID-SENSOR-200073 hid_sensor_accel_3d',
-              'alias platform:HID-SENSOR-20008a hid_sensor_rotation'):
-    if alias not in aliases:
-        raise SystemExit(f'dessert module aliases are missing {alias}')
-init = b'''#!/bin/busybox sh
-/bin/busybox --install -s /bin
-mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev
-G=/dessert/dessert; L=/tmp/L; mkdir -p $L
+"""run_hwdetect.py [KERNEL] -- usb/hwdetect.sh with the modules of usb/modules on a virtual computer: the drivers of its hardware get
+loaded and the report has its sections. The report is left in kernel/isa_emu_test/last_hwdetect.log."""
+import pathlib
+import re
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'tools'))
+import guest  # noqa: E402
+
+USB = guest.ROOT / 'usb'
+check = guest.Checks()
+
+releases = [d.parent for d in (USB / 'modules/lib/modules').glob('*/modules.dep')]
+if len(releases) != 1:
+    sys.exit(f'usb/modules has the modules of {len(releases)} kernels, expected one')
+# the rotation sensor's chain, which no virtual computer has: hub -> trigger -> accelerometer and rotation, found by their aliases
+aliases = (releases[0] / 'modules.alias').read_text()
+for usage, module in ('200073', 'hid_sensor_accel_3d'), ('20008a', 'hid_sensor_rotation'):
+    check(f'alias platform:HID-SENSOR-{usage} {module}' in aliases, f'{module} is found by its alias')
+needs = (releases[0] / 'modules.dep').read_text()
+accel = re.search(r'^\S*/hid-sensor-accel-3d\.ko:(.*)', needs, re.M)
+for module in 'hid-sensor-hub', 'hid-sensor-iio-common', 'hid-sensor-trigger':
+    check(accel and f'/{module}.ko' in accel[1], f'{module} comes with it')
+
+SCRIPT = guest.SHELL + '''G=/dessert L=/tmp/log; mkdir -p $L
 log() { echo "LOG: $*"; }
 . $G/hwdetect.sh
 dessert_hwdetect 6
-echo ==== REPORT; cat $L/hwdetect.txt | head -120
-echo HWDETECT_TEST_DONE
+echo "MODULES: $(cut -d" " -f1 /proc/modules | tr "\\n" " ")"
+cat $L/hwdetect.txt
+echo GUEST_END
 poweroff -f
 '''
-with tempfile.TemporaryDirectory() as tmp:
-    t = pathlib.Path(tmp)
-    (t / 'dessert/dessert').mkdir(parents=True)
-    (t / 'dessert/dessert/modules').symlink_to(repo / 'usb/modules')  # os.walk below follows via copy
+with tempfile.TemporaryDirectory(prefix='hwdetect-') as work:
+    # the module tree through a second read-only disk would need drivers first, so it is in the initramfs too
+    tree = pathlib.Path(work) / 'tree'
+    (tree / 'dessert').mkdir(parents=True)
+    (tree / 'dessert/modules').mkdir()
     import shutil
-    shutil.rmtree(t / 'dessert'); shutil.copytree(repo / 'usb/modules', t / 'dessert/dessert/modules')
-    shutil.copy(repo / 'usb/hwdetect.sh', t / 'dessert/dessert/hwdetect.sh')
-    extra = [('init', 0o100755, init, 0, 0), ('dev', 0o40755, b'', 0, 0), ('proc', 0o40755, b'', 0, 0), ('sys', 0o40755, b'', 0, 0)]
-    rd = t / 'rd.cpio'; rd.write_bytes(pack(str(t / 'dessert').rsplit('/dessert', 1)[0] if False else str(t), extra=extra))
-    cmd = ['qemu-system-x86_64', '-machine', 'q35', '-cpu', 'Skylake-Client', '-m', '2048', '-smp', '2', '-nographic', '-no-reboot',
-           '-nic', 'user,model=e1000e', '-device', 'intel-hda', '-device', 'hda-duplex', '-device', 'qemu-xhci', '-device', 'usb-kbd',
-           '-kernel', sys.argv[1], '-initrd', str(rd), '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=4 rdinit=/init']
-    r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=900)
-out = r.stdout + r.stderr
-open('hwdetect_last.log', 'w').write(out)
-preload = out.find('LOG: hwdetect: SoundWire codec modules requested (before coldplug)')
-coldplug = out.find('LOG: hwdetect: coldplug pass 1:')
-if preload < 0 or coldplug < 0 or preload > coldplug:
-    raise SystemExit('SoundWire codec modules were not requested before coldplug')
-for section in ('== iio devices', '== HID sensor platform devices', '== i2c devices',
-                '== media devices', '== video devices (cameras)'):
-    if section not in out:
-        raise SystemExit(f'hwdetect report is missing {section}')
-print('\n'.join(l for l in out.splitlines() if 'warning: TCG' not in l)[-6000:])
+    shutil.copytree(USB / 'modules/lib', tree / 'dessert/modules/lib')
+    text = guest.boot(work, sys.argv[1] if len(sys.argv) > 1 else guest.KERNEL,
+                      guest.initramfs({'init': SCRIPT, 'dessert/hwdetect.sh': (USB / 'hwdetect.sh').read_bytes()}, folder=tree),
+                      ['-device', 'e1000e', '-device', 'intel-hda', '-device', 'hda-duplex', '-device', 'qemu-xhci', '-device', 'usb-kbd'],
+                      cmdline='loglevel=4', kvm=pathlib.Path('/dev/kvm').exists(), memory=3072)
+(pathlib.Path(__file__).parent / 'last_hwdetect.log').write_text(text)
+check('GUEST_END' in text, 'the script came to its end')
+loaded = (re.search(r'^MODULES: (.*)', text, re.M) or ['', ''])[1].split()
+check('e1000e' in loaded, 'the network driver is loaded')
+order = [text.find('LOG: hwdetect: ' + part) for part in ('SoundWire codec modules requested (before coldplug)', 'coldplug pass 1:')]
+check(-1 not in order and order == sorted(order), 'the SoundWire chips are asked for before the first round')
+for section in 'iio devices', 'HID sensor platform devices', 'i2c devices', 'media devices', 'video devices (cameras)':
+    check(f'== {section}' in text, f'the report has "{section}"')
+check.finish('HWDETECT_TEST')

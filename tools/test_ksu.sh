@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test of the KernelSU integration: the userspace script (usb/ksu/install.sh), the hook.sh service
 # that runs it, the manager APK's signing certificate (the kernel only accepts the official one) and
-# the kernel-side options (kernel/configure_whl.py).
+# the kernel-side options (kernel/options.txt).
 # Run: sh tools/test_ksu.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -126,13 +126,11 @@ grep -qF "start dessert_ksu" "$H" && ok "hook: dessert_ksu is started" || bad "h
 sh -n "$H" && ok "sh -n hook.sh" || bad "syntax error in hook.sh"
 
 # --- 4. the kernel side ---------------------------------------------------------------------------
-C=$ROOT/kernel/configure_whl.py
-grep -q "'KSU': 'y'" "$C" && ok "configure_whl.py: CONFIG_KSU=y" || bad "configure_whl.py: CONFIG_KSU is not set"
-grep -q "'KSU_X86_PATCH_SYSCALL_DISPATCHER': 'y'" "$C" && ok "configure_whl.py: the x86_64 dispatcher patch is on" \
-  || bad "configure_whl.py: CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER is not set"
-grep -q "kernelsu" "$ROOT/kernel/kernelsu/apply.sh" && ok "kernel/kernelsu/apply.sh links the sources in" || bad "kernel/kernelsu/apply.sh looks wrong"
-sh -n "$ROOT/kernel/kernelsu/apply.sh" && ok "sh -n kernel/kernelsu/apply.sh" || bad "syntax error in kernel/kernelsu/apply.sh"
-sh -n "$ROOT/kernel/fetch_kernel_sources.sh" && ok "sh -n kernel/fetch_kernel_sources.sh" || bad "syntax error in kernel/fetch_kernel_sources.sh"
+grep -qE '^y: .*!KSU( |$)' "$ROOT/kernel/options.txt" && ok "options.txt: KernelSU is needed" || bad "options.txt: KernelSU is not a needed option"
+grep -qE '^y: .*KSU_X86_PATCH_SYSCALL_DISPATCHER' "$ROOT/kernel/options.txt" && ok "options.txt: the x86_64 dispatcher patch is on" \
+  || bad "options.txt: no KSU_X86_PATCH_SYSCALL_DISPATCHER"
+grep -q "inputs/KernelSU" "$ROOT/kernel/small_changes.py" && ok "small_changes.py links the sources in" || bad "small_changes.py: no KernelSU"
+bash -n "$ROOT/kernel/fetch_kernel_sources.sh" && ok "bash -n kernel/fetch_kernel_sources.sh" || bad "syntax error in kernel/fetch_kernel_sources.sh"
 # the manager package name the kernel looks for
 grep -q "me.weishu.kernelsu" "$S" && ok "the script knows the manager's package name" || bad "package name missing"
 

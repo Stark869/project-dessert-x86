@@ -1205,7 +1205,7 @@ dessert_hw_report() {
 # Entries are "[hwCxDy:]NID=CONFIG", space separated, e.g. HDA_PINS="0x14=0x411111f0 0x1b=0x90170110" (0x14 unused, 0x1b internal
 # speaker). Without a hwCxDy: prefix an entry applies to every codec that is not an HDMI/DP one (Intel, AMD, NVIDIA vendor ids).
 # The pins go to the codec's user_pin_configs and the codec is re-probed ("reconfig"), which only works while nothing has the card
-# open: stage0, before Android's audio HAL starts. Needs CONFIG_SND_HDA_RECONFIG + CONFIG_SND_HDA_HWDEP (kernel/configure_whl.py).
+# open: stage0, before Android's audio HAL starts. Needs CONFIG_SND_HDA_RECONFIG + CONFIG_SND_HDA_HWDEP (kernel/options.txt).
 # Tests: DESSERT_HDA_SYS replaces /sys/class/sound, DESSERT_HDA_STATE the marker directory; dessert_hda_write is the only sysfs write.
 dessert_hda_write() { echo "$2" > "$1"; }
 dessert_hda_entry_ok() { # NID=CONFIG, both numbers (CONFIG as 0x + 1-8 hex digits)

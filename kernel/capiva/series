@@ -1,7 +1,6 @@
-#!/bin/sh
 # Laptop fixes from CapivaOS (LineageOS 24 for PCs, github.com/mateusseiboth/android_device_pc_x86_64, kernel/patches at b432e43f,
 # 2026-12-19), applied to the kernel source root (default /build/src). Run inside dessert-kbuild, after upstream_fixes.py (both change
-# intel-hid). Idempotent: a stamp per patch in .dessert-capiva/.
+# intel-hid).
 #
 #   0001  ACPI power button: no KEY_WAKEUP (Android lights the screen) after a wake alarm or an aborted suspend. Our own version,
 #         see the patch. dessert-lid-guard knows that the key now comes 250 ms after the resume.
@@ -31,16 +30,18 @@
 # Not taken: their 0071 (static card name freed with its device): 6.18 keeps topology_shortname in the card itself, no such bug here.
 # Left out on purpose: 0057 (a power press that comes with a wake notification is dropped). One AMD desktop needs it, and on a laptop
 # whose firmware sends both for a real press the power button would stop working.
-set -e
-P=${P:-/host/kernel/capiva}
-SRC=${SRC:-/build/src}
-cd "$SRC"
-STAMP=.dessert-capiva
-mkdir -p $STAMP
-for p in "$P"/0*.patch; do
-  n=$(basename "$p")
-  if [ -f "$STAMP/$n" ]; then echo "capiva: already applied $n"; continue; fi
-  git apply -p1 "$p"
-  : > "$STAMP/$n"
-  echo "capiva: applied $n"
-done
+0001-ACPI-button-no-screen-on-after-an-alarm-or-aborted-suspend.patch
+0002-platform-x86-intel-hid-hold-a-volume-button-to-repeat.patch
+0003-platform-x86-intel-hid-hold-the-power-button-for-a-long-press.patch
+0004-Bluetooth-hci_sync-no-suspend-in-the-middle-of-a-firmware-load.patch
+0005-pinctrl-intel-restore-HOSTSW_OWN-of-IRQ-locked-GPIO-lines.patch
+0006-x86-cpu-hide-a-failed-RDRAND-from-userspace-on-AMD.patch
+0009-misc-rtsx-avoid-wakeup-events-from-runtime-resume-during-system-sleep.patch
+0010-ASoC-Intel-sof_es8336-no-HDMI-links-without-an-iDisp-codec.patch
+0011-ASoC-Intel-sof_es8336-release-the-headphone-GPIO.patch
+0012-ASoC-Intel-sof_es8336-fix-missing-GPIO-mapping-terminator.patch
+0013-HID-amd_sfh-report-the-SFH-1.1-accelerometer-in-the-units-its-descriptor-declares.patch
+0014-HID-i2c-hid-bring-a-device-that-does-not-answer-after-resume-up-as-at-probe.patch
+0015-ASoC-Intel-sof_es8336-speakers-back-on-when-a-stream-restarts.patch
+0016-mwifiex-pcie-suspend-when-host-sleep-does-not-activate.patch
+0017-Bluetooth-btusb-CSR-clone-wait-for-the-USB-core-before-the-forced-suspend.patch

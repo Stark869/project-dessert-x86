@@ -1,83 +1,53 @@
 #!/usr/bin/env python3
-"""run_a11y_qemu.py KERNEL [--keep DIR] -- test the stage0 screen reader (usb/a11y/, Speakup + espeakup) on an emulated Intel HDA card.
+"""run_a11y_qemu.py [KERNEL] -- the boot menu's screen reader (usb/a11y): with a virtual sound card that records, the menu is spoken; with
+A11Y=0 in dessert.cfg nothing is. Both computers run at the same time; about a minute and a half."""
+import array
+import concurrent.futures
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
 
-Boots KERNEL (with the stage0 initramfs inside) in QEMU with a stick that has MODE=ask and the real usb/a11y/ folder, an `intel-hda` +
-`hda-duplex` sound card whose output is recorded to a WAV file, and checks:
-  1. kmsg.log on the stick has "a11y: espeakup running" (Speakup in the kernel, /dev/softsynth, sound card found, mixer, espeakup started)
-  2. the recorded audio is not silence (the boot menu was spoken)
-  3. with A11Y=0 in dessert.cfg the reader is not started and the audio is silent (the opt-out works)
-Prints ISA_EMU_A11Y_PASS on success. Needs qemu-system-x86_64, mkfs.fat and mtools (Homebrew). Does not need the Android images."""
-import os, pathlib, shutil, subprocess, sys, tempfile, time
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'tools'))
+import guest  # noqa: E402
 
-repo = pathlib.Path(__file__).resolve().parents[2]
-usb = repo / 'usb'
-args = sys.argv[1:]
-keep = None
-if '--keep' in args:
-    i = args.index('--keep'); keep = pathlib.Path(args[i + 1]); del args[i:i + 2]
-kernel = pathlib.Path(args[0]).resolve()
-work = keep or pathlib.Path(tempfile.mkdtemp(prefix='dessert-a11y-'))
-work.mkdir(parents=True, exist_ok=True)
-FAIL = []
-def check(ok, msg):
-    print(('PASS ' if ok else 'FAIL ') + msg, flush=True)
-    if not ok: FAIL.append(msg)
-def run(cmd, **kw): return subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)
-MIB = 1 << 20
+KERNEL = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else guest.KERNEL)
+LOUD = 500          # of 32767
+SECONDS = 80
 
-def make_stick(path, cfg):
-    t = work / 'tree'; shutil.rmtree(t, ignore_errors=True); (t / 'dessert').mkdir(parents=True)
-    shutil.copytree(usb / 'a11y', t / 'dessert/a11y')
-    (t / 'dessert/dessert.cfg').write_text(cfg)
-    # busybox is copied from the initramfs by stage0 itself; nothing else is needed to reach the menu.
-    path.write_bytes(b''); os.truncate(path, 96 * MIB)
-    r = run(['mkfs.fat', '-F', '32', '-n', 'DESSERT', str(path)]); assert r.returncode == 0, r.stderr
-    r = run(['mcopy', '-s', '-i', str(path)] + [str(x) for x in sorted(t.iterdir())] + ['::/']); assert r.returncode == 0, r.stderr
 
-def boot(stick, wav, secs):
-    cmd = ['qemu-system-x86_64', '-machine', 'q35', '-cpu', 'Skylake-Client', '-m', '2048', '-smp', '2', '-display', 'none',
-           '-serial', f'file:{work}/serial.log', '-monitor', 'stdio', '-no-reboot', '-nic', 'none',
-           '-audiodev', f'wav,id=snd0,path={wav}', '-device', 'intel-hda', '-device', 'hda-duplex,audiodev=snd0',
-           '-drive', f'if=none,id=stick,file={stick},format=raw', '-device', 'qemu-xhci', '-device', 'usb-storage,drive=stick',
-           '-kernel', str(kernel), '-append', 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=7 rdinit=/init ignore_loglevel speakup.synth=soft']
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(secs)
-    try: p.stdin.write(b'quit\n'); p.stdin.flush()
-    except Exception: pass
-    try: p.wait(timeout=20)
-    except subprocess.TimeoutExpired: p.kill(); p.wait()
+def fat(work, script):
+    """mtools in a small container; the stick is /w/stick"""
+    return subprocess.run(['docker', 'run', '--rm', '-i', '-v', f'{work}:/w', 'alpine', 'sh', '-ec',
+                           'apk add -q dosfstools mtools > /dev/null 2>&1; cd /w; ' + script], capture_output=True, check=True).stdout
 
-def kmsg(stick):
-    r = run(['mtype', '-i', str(stick), '::dessert/logs/boot-1/kmsg.log'])
-    return r.stdout
 
-def loud_samples(wav):
-    # QEMU only fills in the WAV header's sizes on a clean exit, so read the 16-bit stereo samples after the 44-byte header by hand.
-    try: raw = pathlib.Path(wav).read_bytes()[44:]
-    except OSError: return -1
-    import array
-    a = array.array('h'); a.frombytes(raw[:len(raw) // 2 * 2])
-    return sum(1 for x in a if abs(x) > 500)
+def listen(work, config):
+    """Start a stick with this dessert.cfg; -> (its kernel log, number of loud samples)"""
+    work = pathlib.Path(work)
+    shutil.copytree(guest.ROOT / 'usb/a11y', work / 'dessert/a11y')
+    (work / 'dessert/dessert.cfg').write_text(config)
+    fat(work, 'truncate -s 96M stick; mkfs.fat -F 32 -n DESSERT stick > /dev/null; mcopy -s -i stick dessert ::/; chmod 666 stick')
+    guest.boot(work, KERNEL, options=['-audiodev', f'wav,id=sound,path={work}/sound.wav', '-device', 'intel-hda',
+                                      '-device', 'hda-duplex,audiodev=sound', '-device', 'qemu-xhci',
+                                      '-drive', f'if=none,id=stick,file={work}/stick,format=raw', '-device', 'usb-storage,drive=stick'],
+               cmdline='speakup.synth=soft', kvm=pathlib.Path('/dev/kvm').exists(), memory=1536, seconds=SECONDS)
+    log = fat(work, 'mtype -i stick ::dessert/logs/boot-1/kmsg.log').decode('utf-8', 'replace')
+    raw = ((work / 'sound.wav').read_bytes()[44:] if (work / 'sound.wav').exists() else b'')
+    samples = array.array('h', raw[:len(raw) & ~1])
+    return log, sum(abs(s) > LOUD for s in samples)
 
-for label, cfg, want in (('on', 'MODE=ask\n', True), ('off', 'MODE=ask\nA11Y=0\n', False)):
-    stick = work / f'stick-{label}.img'; wav = work / f'out-{label}.wav'
-    make_stick(stick, cfg)
-    print(f'-- A11Y {label}: booting ...', flush=True)
-    boot(stick, wav, 90)
-    log = kmsg(stick)
-    n = loud_samples(wav)
-    print(f'   audio samples above the noise floor: {n}')
-    if want:
-        check('a11y: espeakup running' in log, 'kmsg.log has "a11y: espeakup running"')
-        check(n > 2000, f'the recorded audio is not silent ({n} loud samples)')
-    else:
-        check('a11y: starting the screen reader' not in log, 'A11Y=0: the screen reader was not started')
-        check(n <= 0 or n < 200, f'A11Y=0: the audio is silent ({n} loud samples)')
-    if not want or FAIL:
-        print('--- a11y lines in kmsg.log:'); print('\n'.join(l for l in log.splitlines() if 'a11y' in l or 'speakup' in l.lower())[:2000])
 
-print(f'work dir: {work}')
-if FAIL:
-    print('FAILED: ' + '; '.join(FAIL)); sys.exit(1)
-print('ISA_EMU_A11Y_PASS')
-if not keep: shutil.rmtree(work, ignore_errors=True)
+check = guest.Checks()
+with tempfile.TemporaryDirectory(prefix='a11y-on-') as on, tempfile.TemporaryDirectory(prefix='a11y-off-') as off:
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        spoken, silent = pool.submit(listen, on, 'MODE=ask\n'), pool.submit(listen, off, 'MODE=ask\nA11Y=0\n')
+        (log, loud), (log_off, loud_off) = spoken.result(), silent.result()
+check('a11y: espeakup running' in log, 'the reader runs')
+check(loud > 2000, f'the menu is spoken ({loud} loud samples)')
+check('dessert' in log_off.lower() and 'a11y: starting the screen reader' not in log_off, 'A11Y=0: the reader is not started')
+check(loud_off < 200, f'A11Y=0: silence ({loud_off} loud samples)')
+if check.failed:
+    print(*(line for line in log.splitlines() if 'a11y' in line or 'speakup' in line.lower()), sep='\n')
+check.finish('ISA_EMU_A11Y')

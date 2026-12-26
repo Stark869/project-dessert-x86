@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HP Elite x2 1012 G2: power the rear OV8858, without risking the front camera.
 
-  hp1012_rear_camera.py /build/src        (after dell5290_camera/apply.sh and ipu_bridge_skip.py)
+  hp1012_rear_camera.py /build/src        (after the dell5290_camera patches and ipu_bridge_skip.py)
 
 The rear OV8858 (INT3477) hangs on the TPS68470 INT3472:05. HP's Windows driver (SP95479, HANDOFF 2026-12-18) gives its rails and, for the
 board designs CRD-G (sensor_card_sku 0x30) and CRD-G2 (0x50), its pins: GPIO 9 = reset, 7 = powerdown. The design is only known at boot, from

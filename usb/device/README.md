@@ -30,7 +30,7 @@ once: the bridges hold a shared lock (`/data/local/tmp/ipu3-webcam.lock`), and a
 at once when the other camera is asked for. Size requests below 1280 wide use a 1280-class mode, the mode is never lowered while
 streaming, and a size change only switches mode after it has held for 300 ms (apps ask for 320x240 for an instant while switching).
 
-Kernel side (drivers, Dell board data, quirks): `kernel/dell5290_camera/`, config in `kernel/configure_whl.py`.
+Kernel side (drivers, Dell board data, quirks): `kernel/dell5290_camera/`, config in `kernel/options.txt`.
 
 ## dessert.cfg
 
