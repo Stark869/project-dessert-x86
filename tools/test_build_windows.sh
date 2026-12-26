@@ -60,6 +60,11 @@ if build standard 0; then
     && mcopy -n -i "$T/p1.fat" ::/EFI/BOOT/mmx64.efi "$T/mm" && cmp -s "$T/mm" "$ROOT/usb/secureboot/mmx64.efi" \
     && ok "standard: shim and MokManager on the EFI partition" || bad "standard: shim chain missing"
   rm -rf "$T/out"; mkdir "$T/out"; mcopy -s -n -i "$T/p2.fat" ::/ "$T/out/" 2>"$T/mcopy.err" || { bad "mcopy -s"; cat "$T/mcopy.err"; }
+  for d in "$T/out/refind" "$T/out/dessert/refind"; do   # the startup menu next to Windows; install.sh takes the second one
+    [ -s "$d/refind_x64.efi" ] && [ -s "$d/themes/dessert-m3/theme.conf" ] && head -n 1 "$d/refind.conf" | grep -qx 'include themes/dessert-m3/theme.conf' \
+      && [ "$(grep -c '^ *icon .*themes.dessert-m3.icons.os_\(win\|dessert86\)\.png$' "$d/refind.conf")" = 2 ] \
+      && ok "standard: ${d#"$T/out/"}: startup menu with the theme" || bad "standard: ${d#"$T/out/"}: startup menu"
+  done
   cmp -s "$T/out/dessert/super.img" "$T/super.img" && ok "standard: super.img intact (300 MB, mostly holes)" || bad "super.img differs"
   [ "$(od -An -c "$T/out/dessert/super.layout" | tr -d ' \n')" = 'system_a20481000\n' ] \
     && ok "standard: CRLF super.layout converted to LF" || bad "super.layout still has CR"

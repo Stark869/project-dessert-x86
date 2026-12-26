@@ -10,16 +10,17 @@ repository: the build gets it from Google.
 
 | Computer | Needs | Command |
 |---|---|---|
-| Linux, macOS | docker (running), python3, curl | `./build.sh` |
+| Linux | Python 3.8 or newer; it offers to install it | `./build-linux.sh` |
 | Windows | Python 3.8 or newer; it offers to install it | `build.cmd` |
+| macOS, and Linux for the options only it has | docker (running), python3, curl | `./build.sh` |
 
-Without options both ask what to build:
+Without options they ask what to build:
 
 | Option | Result in `dist/` | For |
 |---|---|---|
 | `--standard` | `Dessert86-DATE.img` | A stick with the installer that also runs Android without saving anything |
 | `--looper` | `Dessert86-looper-DATE.img` | A stick that is an installation: apps, accounts and settings stay on it. `--data-size N` for more than 8 GB at first |
-| `--auto` (not on Windows) | as `--looper` | The same, set up for the computer it is built on |
+| `--auto` (only `build.sh`) | as `--looper` | The same, set up for the computer it is built on |
 | `--dry-run` | nothing | Shows what would be downloaded and how large it is |
 
 What is downloaded: six partitions out of Google's recovery image (they are read from the middle of the 7.7 GB file, which is never
@@ -28,8 +29,8 @@ Every file is compared with a checksum in this repository.
 
 Write the image with Rufus (**DD mode**), balenaEtcher or `dd`, and start the computer from the stick.
 
-`build.cmd` runs `tools/build_windows.py`, which needs nothing but Python: `tools/imgfs.py` writes the partition table and the FAT32 and
-ext4 file systems. It works on Linux and macOS as well. The Linux build knows two things more: `--dualboot`, and the motion sensor
+`build.cmd` and `build-linux.sh` run `tools/build_windows.py`, which needs nothing but Python: `tools/imgfs.py` writes the partition table and the FAT32 and
+ext4 file systems. The image has the same files as the one from `build.sh`. `build.sh` knows two things more: `--dualboot`, and the motion sensor
 program of the Latitude 7320. On Fedora and other systems with SELinux the docker mounts get their label from the scripts; leave SELinux on.
 
 ## Status
