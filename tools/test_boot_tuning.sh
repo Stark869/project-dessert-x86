@@ -418,6 +418,7 @@ done
 
 # Qualcomm ath11k_pci Wi-Fi tuning: disables ASPM L1 substates, forced roaming, bgscan, and keeps 802.11 PS off only when ath11k_pci is loaded.
 sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p' "$HOOK" > "$TMP/ath11k_wifi.sh"
+sed -n '/^dessert_over() {/,/^}/p' "$HOOK" >> "$TMP/ath11k_wifi.sh"
 . "$TMP/ath11k_wifi.sh"
 AW_ROOT="$TMP/awroot"; AW_TMP="$TMP/awtmp"; AW_PCI="$TMP/awpci"
 command mkdir -p "$AW_ROOT/vendor/etc/wifi" "$AW_TMP" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power"
@@ -439,12 +440,12 @@ for _l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do [ "$(cat "$AW_PC
 grep -qx 'android_force_roaming_enabled=0' "$AW_TMP/wpa_supplicant.conf"
 grep -qx 'bgscan_enabled=0' "$AW_TMP/wpa_supplicant.conf"
 ! grep -q '^bgscan=' "$AW_TMP/wpa_supplicant_overlay.conf"
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw dev wlan0 set power_save off'
+printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "while :; do /vendor/bin/iw dev wlan0 set power_save off'
 printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx 'on property:init.svc.wpa_supplicant_mainline=running'
 printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'
 ! printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    oneshot'
 WIFI_COUNTRY=US NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw reg set US; /vendor/bin/iw dev wlan0 set power_save off'
+printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw reg set US; while :; do /vendor/bin/iw dev wlan0 set power_save off'
 unset -f mount
 
 echo "BOOT_TUNING_TEST_PASS"
