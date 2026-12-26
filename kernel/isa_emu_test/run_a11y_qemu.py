@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """run_a11y_qemu.py [KERNEL] -- the boot menu's screen reader (usb/a11y): with a virtual sound card that records, the menu is spoken; with
-A11Y=0 in dessert.cfg nothing is. Both computers run at the same time; about a minute and a half."""
+A11Y=0 in dessert.cfg nothing is. Both computers run at the same time; about a minute and a half.
+DESSERT_TEST_INIT=usb/stage0_init.sh uses this first stage instead of the one inside the kernel."""
 import array
 import concurrent.futures
+import os
 import pathlib
 import shutil
 import subprocess
@@ -15,6 +17,7 @@ import guest  # noqa: E402
 KERNEL = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else guest.KERNEL)
 LOUD = 500          # of 32767
 SECONDS = 80
+INIT = os.environ.get('DESSERT_TEST_INIT')
 
 
 def fat(work, script):
@@ -29,7 +32,7 @@ def listen(work, config):
     shutil.copytree(guest.ROOT / 'usb/a11y', work / 'dessert/a11y')
     (work / 'dessert/dessert.cfg').write_text(config)
     fat(work, 'truncate -s 96M stick; mkfs.fat -F 32 -n DESSERT stick > /dev/null; mcopy -s -i stick dessert ::/; chmod 666 stick')
-    guest.boot(work, KERNEL, options=['-audiodev', f'wav,id=sound,path={work}/sound.wav', '-device', 'intel-hda',
+    guest.boot(work, KERNEL, initrd=guest.initramfs({'init': pathlib.Path(INIT).read_bytes()}, busybox=False) if INIT else None, options=['-audiodev', f'wav,id=sound,path={work}/sound.wav', '-device', 'intel-hda',
                                       '-device', 'hda-duplex,audiodev=sound', '-device', 'qemu-xhci',
                                       '-drive', f'if=none,id=stick,file={work}/stick,format=raw', '-device', 'usb-storage,drive=stick'],
                cmdline='speakup.synth=soft', kvm=pathlib.Path('/dev/kvm').exists(), memory=1536, seconds=SECONDS)

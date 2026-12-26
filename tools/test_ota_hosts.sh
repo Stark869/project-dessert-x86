@@ -8,10 +8,10 @@ fails=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-hb=$(sed -n '/^if \[ "${BLOCK_OTA:-1}" != 0 \] && \[ -f \/new\/system\/etc\/hosts \]; then$/,/^fi$/p' "$H" | grep -v 'mount --bind\|chmod 644')
+hb=$(sed -n '/^if \[ "${BLOCK_OTA:-1}" != 0 \] && \[ -f \/new\/system\/etc\/hosts \]; then$/,/^fi$/p' "$H" )
 [ -n "$hb" ] || { echo "FAIL: BLOCK_OTA hosts block not found in usb/hook.sh"; exit 1; }
 mkdir -p "$T/new/system/etc"; printf '127.0.0.1 localhost\n::1 ip6-localhost\n' > "$T/new/system/etc/hosts"
-( BLOCK_OTA=1; log() { :; }; eval "$(echo "$hb" | sed "s|/new/|$T/new/|g; s|/tmp/dessert_hosts|$T/hosts|g")" )
+( BLOCK_OTA=1; dessert_over() { :; }; log() { :; }; eval "$(echo "$hb" | sed "s|/new/|$T/new/|g; s|/tmp/hosts|$T/hosts|g")" )
 cp "$T/hosts" "$T/hosts.blocked"; ln "$T/hosts" "$T/hosts.link"
 su() { SU_HOSTS=$T/hosts SU_HOSTSREC=$T/rec/ota-hosts-open SU_KMSG=/dev/null sh "$ROOT/usb/sysupdate.sh" ota-hosts "$@"; }
 [ "$(grep -c googlezip "$T/hosts")" = 8 ] && ok "hook's hosts file blocks 4 hosts (v4 + v6)" || bad "hook hosts: $(cat "$T/hosts")"

@@ -217,8 +217,8 @@ awk '/^service /{s=$0; w=0; u=""} /^service .*\/postinstall\/dessert\/logs/{w=1}
 grep -q '^        FPLOG=$(dessert_system_log fingerprint.txt)$' "$H" && grep -q '^service dessert_fp /postinstall/dessert/$FPBIN$FPARGS --log $FPLOG$' "$H" \
   && ok "dessert_fp's --log comes from dessert_system_log" || bad "dessert_fp --log is not from dessert_system_log"
 # the Android-side scripts' log variables point into logs/boot-N
-for d in 'ksu/install.sh:^LOG=\$G/logs/boot-\$N/' 'surface/iptsd-run.sh:^exec >> \$G/logs/boot-\$1/iptsd.txt 2>&1$' 'audio/mixdiag.sh:^L=\${DESSERT_AUDIO_DIAG_LOG_ROOT:-\$G/logs/boot-\$N}$' \
-         'aidiag.sh:^L=/postinstall/dessert/logs/boot-\$N$' 'native_zygote.sh:^L=\${DESSERT_NZ_LOGDIR:-/postinstall/dessert/logs/boot-\$N}$' \
+for d in 'ksu/install.sh:^exec > \$G/logs/boot-\$N/ksu.txt 2>&1$' 'surface/iptsd-run.sh:^exec >> \$G/logs/boot-\$1/iptsd.txt 2>&1$' 'audio/mixdiag.sh:^L=\${DESSERT_AUDIO_DIAG_LOG_ROOT:-\$G/logs/boot-\$N}$' \
+         'native_zygote.sh:^dir=\${DESSERT_NZ_LOGDIR:-/postinstall/dessert/logs/boot-\$1}$' \
          'installer/bin/ipu6-camera-bridge.sh:^LOGDIR=/postinstall/dessert/logs/boot-\$BOOT_ID$'; do
   grep -qE "${d#*:}" "$ROOT/usb/${d%%:*}" && ok "${d%%:*} logs into logs/boot-N" || bad "${d%%:*}: log path changed (${d#*:})"
 done

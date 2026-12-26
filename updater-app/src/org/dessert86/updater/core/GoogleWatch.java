@@ -16,7 +16,7 @@ import java.util.zip.GZIPOutputStream;
 /**
  * Has Google released a newer Googlebook OS build than the one installed? Asked from Google directly, before Project Dessert x86 has published
  * anything for it, so the laptop can say so (lab: GoogleCheck, the "Google releases" notification). Two places, like
- * tools/check_new_build.sh:
+ * tools/check_new_build.py:
  *
  *  - Google's recovery catalog (dl.google.com/.../production_recovery.json, ~2.5 KB): every board's full recovery image with its
  *    build id. A new image appears here days after the build itself.

@@ -1,26 +1,24 @@
 #!/system/bin/sh
-# Run by init right after apexd has activated all APEXes (and before zygote): bind the SHA-NI-free libcrypto (our source-built
-# BoringSSL, or Google's with the SHA-NI patch) over every APEX copy whose sha256 a MANIFEST apex line names. Mounts go into init's (default) namespace.
-# The "apex" lines of patched/MANIFEST (tools/port_build.py) give the path inside an APEX, the sha256 of the original
-# and the patched file; a copy with any other hash is left alone and logged, so a new Google build shows up here.
-M=/postinstall/dessert/patched/MANIFEST
-[ -f $M ] || { log -t dessert "apex_patch: $M missing"; exit 0; }
-while read -r kind rel want file rest; do
-  [ "$kind" = apex ] || continue
-  P=/postinstall/dessert/$file
-  [ -f $P ] || { log -t dessert "apex_patch: $P missing"; continue; }
-  # several apex lines may name the same file (our BoringSSL replaces more than one original): a copy bound by an earlier line is skipped
-  ours=$(sha256sum $P | cut -d' ' -f1)
-  for d in /apex/*; do
-    case $d in *@*) continue;; esac
-    f=$d/$rel
-    [ -f $f ] || continue
-    have=$(sha256sum $f | cut -d' ' -f1)
-    [ "$have" = "$ours" ] && continue
-    if [ "$have" = "$want" ]; then
-      mount -o bind $P $f && log -t dessert "apex_patch: patched $f" || log -t dessert "apex_patch: bind FAILED $f"
-    else
-      log -t dessert "apex_patch: $f left alone (sha256 $have, patch is for $want)"
-    fi
+# Puts our libraries over Google's inside the APEXes (service in hook.sh; init runs it when the APEXes have been opened and before any app
+# starts). Google's use processor instructions that not all of our computers have.
+# patched/MANIFEST, written by tools/port_build.py, has a line for each: apex PATH-IN-THE-APEX SHA256-OF-GOOGLE'S OUR-FILE
+# A file with another checksum comes from a Google build we do not know: it stays, and the log says so.
+cd /postinstall/dessert || exit 0
+note() { log -t dessert "apex_patch: $*"; }
+sum_of() { set -- $(sha256sum "$1"); echo "$1"; }
+
+[ -f patched/MANIFEST ] || { note "no patched/MANIFEST"; exit 0; }
+grep '^apex ' patched/MANIFEST | while read -r kind inside google our rest; do
+  if [ ! -f "$our" ]; then note "$our is missing"; continue; fi
+  our_sum=$(sum_of "$our")
+  for target in /apex/*/"$inside"; do
+    case $target in /apex/*@*) continue ;; esac      # NAME@VERSION is the same APEX as NAME
+    [ -f "$target" ] || continue
+    sum=$(sum_of "$target")
+    case $sum in
+      "$our_sum") ;;                                 # an earlier line has done it: ours stands for more than one of Google's
+      "$google") if mount -o bind "$PWD/$our" "$target"; then note "patched $target"; else note "bind FAILED $target"; fi ;;
+      *) note "$target left alone (sha256 $sum, patch is for $google)" ;;
+    esac
   done
-done < $M
+done

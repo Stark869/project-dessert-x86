@@ -17,7 +17,7 @@ cp "$ROOT/fingerprint/build_image.sh" "$T/real.sh"
 part() { (cd "$T/r" && say() { echo "$*"; } && die() { echo "ERROR $*"; exit 1; } && PATH=$T/bin:$PATH && export FAKE="$T" PATH && set -e && . "$T/part.sh") > "$T/out" 2>&1; }
 chk() { (PATH=$T/bin:$PATH FAKE=$T sh "$T/r/fingerprint/build_image.sh" --check) >/dev/null 2>&1; }
 cp "$T/real.sh" "$T/r/fingerprint/build_image.sh"
-for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_533c; do
+for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_cv3 dessert_fp_533c; do
   check "usb/$f is committed" "git -C '$ROOT' ls-files --error-unmatch usb/$f >/dev/null 2>&1"; echo x > "$T/r/usb/$f"
 done
 check "fresh checkout: the build goes on with the committed HALs" "part && grep -q 'the committed usb/dessert_fp' '$T/out'"

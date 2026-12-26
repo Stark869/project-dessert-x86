@@ -1,160 +1,106 @@
 #!/bin/sh
-# Test of usb/surface/iptsd-run.sh against a fake /sys, fake /dev and fake iptsd binaries (nothing touches the machine):
-#   - the Surface touchpad's hidraw node (HID_ID ...045E:00000C9F) is found and iptsd is started on it, another HID device is ignored
-#   - the Surface Pro 5 touchscreen (HID_ID ...1B96:0000001F) is checked as a touchscreen and gets iptsd-surface-pro-5.conf
-#   - the Surface Laptop 1 touchscreen (HID_ID ...1B96:00000979) is checked as a touchscreen and gets its EDS-v1 profile
-#   - the Surface Laptop 3 touchscreen (HID_ID ...045E:00000984) is checked as a touchscreen and gets iptsd-surface-laptop-3.conf
-#   - the Surface Pro 9 touchscreen (ithc, HID_ID 0001:...045E:00000C52) is checked as a touchscreen and gets iptsd.conf
-#   - the Surface Pro 8 touchscreen (ithc, HID_ID 0001:...045E:00000C37) likewise, next to its Type Cover
-#   - a rejecting iptsd-check-device means no start
-#   - no such touchpad: gives up (exit 0) after WAIT; without the binaries it exits at once and logs that
-#   - the service in hook.sh is oneshot (the script exits by itself on other laptops, init must not restart it)
+# usb/surface/iptsd-run.sh, which starts iptsd on Surface touch screens and touchpads: with a pretended /sys and pretended iptsd programs.
 # Run: sh tools/test_iptsd_run.sh
 set -u
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-R=$ROOT/usb/surface/iptsd-run.sh
-W=$(mktemp -d "${TMPDIR:-/tmp}/iptsdtest.XXXXXX"); trap 'rm -rf "$W"' EXIT
-fail=0; n=0
-ok()  { n=$((n+1)); echo "ok   $*"; }
-bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
-
-mkdev() { # mkdev SYS NAME HID_ID HID_NAME
-  mkdir -p "$1/class/hidraw/$2/device"
-  printf 'HID_ID=%s\nHID_NAME=%s\n' "$3" "$4" > "$1/class/hidraw/$2/device/uevent"
+cd "$(dirname "$0")/.." || exit 1
+TOP=$PWD
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+failed=0
+check() { # WHAT COMMAND...
+  what=$1; shift
+  if "$@" > /dev/null 2>&1; then echo "ok   $what"; else echo "FAIL $what"; [ ! -f "$LOG" ] || sed 's/^/     /' "$LOG"; failed=$((failed + 1)); fi
 }
-mkstick() { # mkstick DIR CHECK_RC : fake dessert dir with stub binaries
-  mkdir -p "$1/surface" "$1/logs/boot-1"
-  printf '#!/bin/sh\necho "$* config=${IPTSD_CONFIG_FILE:-}" >> "%s/checked"\n[ %s = 0 ] || echo "[12:00:00.000] [error] apps: InvalidScreenSize"\nexit %s\n' "$1" "$2" "$2" > "$1/surface/iptsd-check-device"
-  printf '#!/bin/sh\necho "iptsd on $1 config $IPTSD_CONFIG_FILE" > "%s/ran"\nexit 0\n' "$1" > "$1/surface/iptsd"
-  chmod +x "$1/surface/iptsd" "$1/surface/iptsd-check-device"
+not() { ! "$@"; }
+
+# computer NAME: an empty one, with a stick whose iptsd accepts everything (REFUSE=1: nothing, as when the size of the screen is unknown)
+computer() {
+  C=$T/$1; STICK=$C/stick; LOG=$STICK/logs/boot-1/iptsd.txt
+  mkdir -p "$C/sys/class/hidraw" "$STICK/surface" "${LOG%/*}"
+  cat > "$STICK/surface/iptsd-check-device" <<P
+#!/bin/sh
+echo "\$* with \${IPTSD_CONFIG_FILE##*/}" >> $C/asked
+[ ${REFUSE:-0} = 0 ] || { echo "[error] apps: InvalidScreenSize"; exit 1; }
+P
+  cat > "$STICK/surface/iptsd" <<P
+#!/bin/sh
+echo "\$* with \${IPTSD_CONFIG_FILE##*/}" >> $C/started
+P
+  chmod +x "$STICK/surface/iptsd" "$STICK/surface/iptsd-check-device"
 }
-run() { # run DESSERTDIR SYSDIR [extra env...]
-  g=$1; s=$2; shift 2
-  env DESSERT_G="$g" DESSERT_SYS="$s" DESSERT_DEV=/dev DESSERT_SLEEP=0 "$@" sh "$R" 1
+device() { # hidrawN BUS:VENDOR:PRODUCT NAME, as the kernel writes them
+  mkdir -p "$C/sys/class/hidraw/$1/device"
+  printf 'DRIVER=x\nHID_ID=%s\nHID_NAME=%s\n' "$2" "$3" > "$C/sys/class/hidraw/$1/device/uevent"
+}
+go() { # [VARIABLE=VALUE...]
+  env DESSERT_G="$STICK" DESSERT_SYS="$C/sys" DESSERT_DEV=/dev DESSERT_IDC="$C/idc" DESSERT_SLEEP=0 "$@" sh usb/surface/iptsd-run.sh 1
+  result=$?
 }
 
-# 1. touchpad present, one other HID device
-S=$W/sys1; G=$W/g1
-mkdev $S hidraw0 0003:000004F2:0000B6B7 "USB Camera"
-mkdev $S hidraw1 0018:0000045E:00000C9F "MSHW0264:00 045E:0C9F"
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && ok "touchpad present: exit 0" || bad "touchpad present: exit $rc"
-grep -q 'iptsd on /dev/hidraw1' $G/ran 2>/dev/null && ok "iptsd started on /dev/hidraw1 (not on the camera's hidraw0)" || bad "iptsd not started on hidraw1: $(cat $G/ran 2>&1)"
-grep -q 'iptsd exited rc=0' $G/logs/boot-1/iptsd.txt && ok "exit status of iptsd logged correctly" || bad "rc not logged: $(cat $G/logs/boot-1/iptsd.txt)"
-grep -q -- '--type touchpad /dev/hidraw1' $G/checked 2>/dev/null && ok "SL7 touchpad checked as --type touchpad" || bad "SL7 check args: $(cat $G/checked 2>&1)"
-grep -q 'config .*/surface/iptsd.conf$' $G/ran 2>/dev/null && ok "SL7 touchpad runs with iptsd.conf" || bad "SL7 config: $(cat $G/ran 2>&1)"
+# --- one line for each Surface: what it has besides, its touch device, and what iptsd has to be started with ---
+other() { case $1 in
+  camera)   device "$2" 0003:000004F2:0000B6B7 "USB Camera" ;;
+  cover)    device "$2" 0003:0000045E:000007E8 "Microsoft Surface Type Cover" ;;
+  keyboard) device "$2" 0019:0000045E:000009AE "Microsoft Surface 045E:09AE" ;;
+  touchpad) device "$2" 0019:0000045E:000009AF "Microsoft Surface 045E:09AF" ;;
+  sensors)  device "$2" 0019:0000045E:0000005D "Microsoft Surface 045E:005D" ;;
+esac; }
+while IFS='|' read -r name others id hidname kind config; do
+  [ -n "$name" ] || continue
+  computer "$(echo "$name" | tr -d ' ()')"
+  n=0
+  for o in $others; do
+    if [ $o = TOUCH ]; then device hidraw$n "$id" "$hidname"; node=/dev/hidraw$n; else other $o hidraw$n; fi
+    n=$((n + 1))
+  done
+  go DESSERT_ONCE=1
+  check "$name: iptsd runs on $node with $config" test "$result:$(cat "$C/started")" = "0:$node with $config"
+  check "$name: asked about that device only, as a $kind, with the same configuration" test "$(cat "$C/asked")" = "--type $kind $node with $config"
+  check "$name: the log has iptsd's result" grep -q 'iptsd exited rc=0' "$LOG"
+  check "$name: $config is on the stick" test -f usb/surface/$config
+done <<'LIST'
+Surface Laptop 7|camera TOUCH|0018:0000045E:00000C9F|MSHW0264:00 045E:0C9F|touchpad|iptsd.conf
+Surface Pro 5|cover camera TOUCH|0000:0000045E:0000001F|IPTS 045E:001F|touchscreen|iptsd-surface-pro-5.conf
+Surface Pro 5 (older id, small letters)|TOUCH|0044:00001b96:0000001f|IPTS 1B96:001F|touchscreen|iptsd-surface-pro-5.conf
+Surface Laptop 1|TOUCH|0000:00001B96:00000979|IPTS 1B96:0979 Touchscreen|touchscreen|iptsd-surface-laptop-1.conf
+Surface Laptop 3|TOUCH keyboard touchpad|0000:0000045E:00000984|IPTS 045E:0984|touchscreen|iptsd-surface-laptop-3.conf
+Surface Laptop 3 (0983)|TOUCH|0000:0000045E:00000983|IPTS 045E:0983|touchscreen|iptsd-surface-laptop-3.conf
+Surface Pro 7|TOUCH|0000:0000045E:0000099F|IPTS 045E:099F|touchscreen|iptsd-surface-laptop-3.conf
+Surface Pro 8|cover TOUCH|0001:0000045E:00000C37|Intel Touch Host Controller|touchscreen|iptsd.conf
+Surface Pro 9|TOUCH sensors|0001:0000045E:00000C52|Intel Touch Host Controller|touchscreen|iptsd.conf
+LIST
 
-# 1b. Surface Pro 5: IPTS touchscreen 045E:001F
-S=$W/sys1b; G=$W/g1b
-mkdev $S hidraw0 0003:0000045E:000007E8 "Microsoft Surface Type Cover"
-mkdev $S hidraw2 0000:0000045E:0000001F "IPTS 045E:001F"   # as the ipts driver registers it on a real SP5 (2026-11-24 log)
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && grep -q 'iptsd on /dev/hidraw2 ' $G/ran 2>/dev/null && ok "SP5 touchscreen: iptsd started on /dev/hidraw2 (not on the Type Cover)" \
-  || bad "SP5: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q -- '--type touchscreen /dev/hidraw2' $G/checked 2>/dev/null && ok "SP5 checked as --type touchscreen" || bad "SP5 check args: $(cat $G/checked 2>&1)"
-# SP5 1807 on 2026-11-25: its IPTS has no metadata report, so check-device needs the config for the screen size (InvalidScreenSize)
-grep -q -- '/dev/hidraw2 config=.*/surface/iptsd-surface-pro-5.conf$' $G/checked 2>/dev/null && ok "SP5 check runs with IPTSD_CONFIG_FILE (screen size)" \
-  || bad "SP5 check without config: $(cat $G/checked 2>&1)"
-grep -q 'config .*/surface/iptsd-surface-pro-5.conf$' $G/ran 2>/dev/null && ok "SP5 runs with iptsd-surface-pro-5.conf" || bad "SP5 config: $(cat $G/ran 2>&1)"
-[ -f $ROOT/usb/surface/iptsd-surface-pro-5.conf ] && ok "usb/surface/iptsd-surface-pro-5.conf exists" || bad "SP5 config file missing"
-# Surface Laptop 1: IPTS touchscreen 1B96:0979 (EDS v1)
-S=$W/sys1e; G=$W/g1e
-mkdev $S hidraw0 0000:00001B96:00000979 "IPTS 1B96:0979 Touchscreen"
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && grep -q 'iptsd on /dev/hidraw0 ' $G/ran 2>/dev/null && ok "Surface Laptop 1 touchscreen: iptsd started on /dev/hidraw0"   || bad "Surface Laptop 1: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q -- '--type touchscreen /dev/hidraw0' $G/checked 2>/dev/null && ok "Surface Laptop 1 checked as --type touchscreen" || bad "Surface Laptop 1 check args: $(cat $G/checked 2>&1)"
-grep -q -- '/dev/hidraw0 config=.*/surface/iptsd-surface-laptop-1.conf$' $G/checked 2>/dev/null && ok "Surface Laptop 1 check runs with its EDS-v1 screen-size profile"   || bad "Surface Laptop 1 check config: $(cat $G/checked 2>&1)"
-grep -q 'config .*/surface/iptsd-surface-laptop-1.conf$' $G/ran 2>/dev/null && ok "Surface Laptop 1 runs with its own profile" || bad "Surface Laptop 1 run config: $(cat $G/ran 2>&1)"
-[ -f $ROOT/usb/surface/iptsd-surface-laptop-1.conf ] && ok "Surface Laptop 1 IPTS profile exists" || bad "Surface Laptop 1 IPTS profile missing"
+# --- when it must not start ---
+computer longer-id; device hidraw0 0044:00001B96:0000001F0 "something else"; go DESSERT_WAIT=0
+check "an id that only begins like a known one is another device" test ! -e "$C/asked" -a ! -e "$C/started"
 
-# the older N-trig id of iptsd's preset (lower-case hex as some kernels print it) still matches
-S=$W/sys1d; G=$W/g1d; mkdev $S hidraw0 0044:00001b96:0000001f "IPTS 1B96:001F"; mkstick $G 0
-run $G $S DESSERT_ONCE=1
-grep -q 'config .*/surface/iptsd-surface-pro-5.conf$' $G/ran 2>/dev/null && ok "1B96:001F also gets the SP5 config" || bad "1B96: $(cat $G/ran 2>&1)"
-# 1e. Surface Laptop 3 (Intel): IPTS touchscreen 045E:0984, next to the Surface Aggregator keyboard and touchpad
-S=$W/sys1e; G=$W/g1e
-mkdev $S hidraw0 0000:0000045E:00000984 "IPTS 045E:0984"   # as on a real SL3 (2026-11-27 log, kernel #68)
-mkdev $S hidraw1 0019:0000045E:000009AE "Microsoft Surface 045E:09AE"
-mkdev $S hidraw2 0019:0000045E:000009AF "Microsoft Surface 045E:09AF"
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && grep -q 'iptsd on /dev/hidraw0 ' $G/ran 2>/dev/null && ok "SL3 touchscreen: iptsd started on /dev/hidraw0" || bad "SL3: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q -- '--type touchscreen /dev/hidraw0' $G/checked 2>/dev/null && ok "SL3 checked as --type touchscreen" || bad "SL3 check args: $(cat $G/checked 2>&1)"
-grep -q -- 'hidraw[12]' $G/checked 2>/dev/null && bad "SL3 keyboard/touchpad were checked: $(cat $G/checked)" || ok "SL3 keyboard and touchpad are not candidates"
-grep -q 'config .*/surface/iptsd-surface-laptop-3.conf$' $G/ran 2>/dev/null && ok "SL3 runs with iptsd-surface-laptop-3.conf" || bad "SL3 config: $(cat $G/ran 2>&1)"
-[ -f $ROOT/usb/surface/iptsd-surface-laptop-3.conf ] && ok "usb/surface/iptsd-surface-laptop-3.conf exists" || bad "SL3 config file missing"
-# 1f. Surface Pro 9 (Intel): ithc touchscreen 045E:0C52 on the PCI bus, next to the Surface sensor hub
-S=$W/sys1f; G=$W/g1f
-mkdev $S hidraw0 0001:0000045E:00000C52 "Intel Touch Host Controller"   # as on a real SP9 (issue 103 boot-17, 2026-12-03)
-mkdev $S hidraw2 0019:0000045E:0000005D "Microsoft Surface 045E:005D"
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && grep -q 'iptsd on /dev/hidraw0 ' $G/ran 2>/dev/null && ok "SP9 touchscreen: iptsd started on /dev/hidraw0" || bad "SP9: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q -- '--type touchscreen /dev/hidraw0' $G/checked 2>/dev/null && ok "SP9 checked as --type touchscreen" || bad "SP9 check args: $(cat $G/checked 2>&1)"
-grep -q -- 'hidraw2' $G/checked 2>/dev/null && bad "SP9 sensor hub was checked: $(cat $G/checked)" || ok "SP9 sensor hub is not a candidate"
-grep -q 'config .*/surface/iptsd.conf$' $G/ran 2>/dev/null && ok "SP9 runs with iptsd.conf" || bad "SP9 config: $(cat $G/ran 2>&1)"
-# 1g. Surface Pro 8 (Intel): ithc touchscreen 045E:0C37 (id from public reports, issue 103), next to the Type Cover
-S=$W/sys1g; G=$W/g1g
-mkdev $S hidraw0 0003:0000045E:000007E8 "Microsoft Surface Type Cover"
-mkdev $S hidraw1 0001:0000045E:00000C37 "Intel Touch Host Controller"
-mkstick $G 0
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 0 ] && grep -q 'iptsd on /dev/hidraw1 ' $G/ran 2>/dev/null && ok "SP8 touchscreen: iptsd started on /dev/hidraw1" || bad "SP8: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q -- '--type touchscreen /dev/hidraw1' $G/checked 2>/dev/null && ok "SP8 checked as --type touchscreen" || bad "SP8 check args: $(cat $G/checked 2>&1)"
-grep -q -- 'hidraw0' $G/checked 2>/dev/null && bad "SP8 Type Cover was checked: $(cat $G/checked)" || ok "SP8 Type Cover is not a candidate"
-grep -q 'config .*/surface/iptsd.conf$' $G/ran 2>/dev/null && ok "SP8 runs with iptsd.conf" || bad "SP8 config: $(cat $G/ran 2>&1)"
-# a product id that only starts like 001F must not match
-S=$W/sys1c; G=$W/g1c; mkdev $S hidraw0 0044:00001B96:0000001F0 "not IPTS"; mkstick $G 0
-run $G $S DESSERT_WAIT=0; rc=$?
-[ ! -e $G/ran ] && ok "HID_ID match is anchored (0000001F0 is not 0000001F)" || bad "loose HID_ID match: $(cat $G/ran 2>&1)"
+computer another; other camera hidraw0; go DESSERT_WAIT=0
+check "another computer: ends by itself, without an error" test "$result" = 0 -a ! -e "$C/started"
+check "... and says so" grep -q 'giving up' "$LOG"
 
-# 2. check-device rejects the node (the SP5 touchscreen of 1b)
-S=$W/sys1b; G=$W/g2; mkstick $G 1
-run $G $S DESSERT_ONCE=1; rc=$?
-[ $rc = 1 ] && [ ! -e $G/ran ] && ok "rejected by iptsd-check-device: iptsd not started" || bad "rejected case: rc=$rc ran=$(cat $G/ran 2>&1)"
-grep -q 'InvalidScreenSize' $G/logs/boot-1/iptsd.txt && ok "the refusal's reason is logged" || bad "reason not logged: $(cat $G/logs/boot-1/iptsd.txt)"
-G=$W/g2b; mkstick $G 1
-run $G $S DESSERT_WAIT=6 DESSERT_SLEEP=3; rc=$?
-[ "$(grep -c InvalidScreenSize $G/logs/boot-1/iptsd.txt)" = 1 ] && ok "reason logged once, not on every retry" || bad "reason count: $(grep -c InvalidScreenSize $G/logs/boot-1/iptsd.txt)"
-grep -q 'giving up: iptsd-check-device refused /dev/hidraw' $G/logs/boot-1/iptsd.txt && [ $rc = 0 ] && ok "giving up names the refused node" \
-  || bad "giving-up line: rc=$rc $(tail -1 $G/logs/boot-1/iptsd.txt)"
+REFUSE=1; computer refused; device hidraw2 0000:0000045E:0000001F "IPTS 045E:001F"; go DESSERT_ONCE=1
+check "iptsd refuses the device: not started, an error" test "$result" = 1 -a ! -e "$C/started"
+check "... with iptsd's reason in the log" grep -q InvalidScreenSize "$LOG"
+computer refused-again; device hidraw2 0000:0000045E:0000001F "IPTS 045E:001F"; go DESSERT_WAIT=6 DESSERT_SLEEP=3; REFUSE=0
+check "refused again and again: asked more than once" test "$(wc -l < "$C/asked")" -gt 1
+check "... the reason is in the log once" test "$(grep -c InvalidScreenSize "$LOG")" = 1
+check "... and at the end which device it was" grep -q 'giving up: iptsd-check-device refused /dev/hidraw2' "$LOG"
+check "... without an error" test "$result" = 0
 
-# 3. no such touchpad on this machine
-S=$W/sys3; mkdev $S hidraw0 0003:000004F2:0000B6B7 "USB Camera"
-G=$W/g3; mkstick $G 0
-run $G $S DESSERT_WAIT=0; rc=$?
-[ $rc = 0 ] && grep -q 'giving up' $G/logs/boot-1/iptsd.txt && [ ! -e $G/ran ] && ok "other laptop: gives up with exit 0, iptsd never started" || bad "other laptop: rc=$rc"
+computer no-programs; rm "$STICK/surface/iptsd" "$STICK/surface/iptsd-check-device"; go DESSERT_WAIT=0
+check "iptsd is not on the stick: no error, and the log says so" test "$result:$(grep -c 'MISSING from this install' "$LOG")" = 0:1
 
-# 4. binaries missing
-G=$W/g4; mkdir -p $G/logs/boot-1
-run $G $S DESSERT_WAIT=0; rc=$?
-[ $rc = 0 ] && grep -q 'MISSING from this install' $G/logs/boot-1/iptsd.txt && ok "no surface/iptsd on the stick: exit 0, and the log says so" || bad "no binaries: rc=$rc"
-
-# 4b. Surface Laptop 3 as 045E:0983 (report a9a559aa) and Surface Pro 7 as 045E:099F
-for id in 0983 099F; do
-  S=$W/sys-$id; G=$W/g-$id; mkdev $S hidraw0 0000:0000045E:0000$id "IPTS 045E:$id"; mkstick $G 0
-  run $G $S DESSERT_ONCE=1
-  grep -q 'config .*/surface/iptsd-surface-laptop-3.conf$' $G/ran 2>/dev/null && ok "045E:$id starts iptsd" || bad "045E:$id: $(cat $G/ran 2>&1)"
+# --- what goes with it ---
+LOG=
+for f in iptsd iptsd-check-device; do      # they were missing from updates until 2026-12-24, and no Surface had touch
+  check "usb/surface/$f can be started" test -x "$TOP/usb/surface/$f"
+  check "usb/surface/$f is in git" git ls-files --error-unmatch usb/surface/$f
 done
+service=$(sed -n '/^service dessert_iptsd /,/^$/p' usb/hook.sh)
+check "hook.sh: the service runs once; init does not start it again where there is no Surface" test "$(echo "$service" | grep -c '^ *oneshot$')" = 1
+check "hook.sh: it is started" grep -q 'start dessert_iptsd' usb/hook.sh
+check "hook.sh: Android takes the first Surface Laptop's device for a touch screen" grep -q 'dessert_idc $L/touchscreen.idc 1b96 0979' usb/hook.sh
+check "hook.sh: ... by this line" grep -q 'touch.deviceType = touchScreen' usb/hook.sh
+check "shell syntax" sh -n usb/surface/iptsd-run.sh
 
-# 4c. the programs are in the repository (no update carried them until 2026-12-24: touch was dead on every Surface that needs iptsd)
-for b in iptsd iptsd-check-device; do
-  f=$ROOT/usb/surface/$b
-  [ -x $f ] && git -C "$ROOT" ls-files --error-unmatch usb/surface/$b >/dev/null 2>&1 && ok "usb/surface/$b is committed and executable" || bad "usb/surface/$b is not in git"
-done
-
-# 5. hook.sh / syntax
-H=$ROOT/usb/hook.sh
-awk '/^service dessert_iptsd /{f=1} f&&/oneshot/{print "yes"; exit} f&&/^$/{exit}' "$H" | grep -q yes && ok "hook: dessert_iptsd is oneshot" || bad "hook: dessert_iptsd service not oneshot"
-grep -qF 'start dessert_iptsd' "$H" && ok "hook: dessert_iptsd is started" || bad "hook: dessert_iptsd never started"
-sh -n "$R" && sh -n "$H" && ok "sh -n iptsd-run.sh hook.sh" || bad "syntax"
-
-grep -qF 'start dessert_surface_laptop1_touch_idc' "$H" && ok "hook: Surface Laptop 1 touchscreen IDC start is conditional" || bad "hook: SL1 touchscreen IDC start missing"
-grep -qF 'touch.deviceType = touchScreen' "$H" && ok "hook: Android IDC marks IPTSD output as touchscreen" || bad "hook: touchscreen IDC content missing"
-
-echo "$n checks, $fail failed"
-[ $fail = 0 ] && echo IPTSD_RUN_TEST_PASS
-exit $fail
+echo "$failed failed"
+[ $failed = 0 ] && echo IPTSD_RUN_TEST_PASS

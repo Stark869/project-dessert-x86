@@ -267,6 +267,14 @@ public final class M3 {
      * and cropped to the middle.
      */
     public static ImageView banner(Context c, int drawableRes, float aspect, int radiusDp, int maxHeightDp) {
+        return banner(c, drawableRes, aspect, radiusDp, maxHeightDp, 0.5f);
+    }
+
+    /**
+     * As above, but the crop keeps the picture's row at focusY (0 = top, 1 = bottom) in the middle of the banner when
+     * it can, so text that sits off-centre in the picture is not cut.
+     */
+    public static ImageView banner(Context c, int drawableRes, float aspect, int radiusDp, int maxHeightDp, float focusY) {
         ImageView v = new ImageView(c) {
             @Override
             protected void onMeasure(int w, int h) {
@@ -275,10 +283,52 @@ public final class M3 {
                 if (maxHeightDp > 0) desiredH = Math.min(desiredH, dp(c, maxHeightDp));
                 setMeasuredDimension(width, desiredH);
             }
+
+            @Override
+            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                super.onSizeChanged(w, h, oldw, oldh);
+                android.graphics.drawable.Drawable d = getDrawable();
+                if (d == null || w == 0 || h == 0) return;
+                int dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
+                if (dw <= 0 || dh <= 0) return;
+                float scale = Math.max((float) w / dw, (float) h / dh);
+                float dx = (w - dw * scale) / 2f;
+                float dy = h / 2f - focusY * dh * scale;
+                dy = Math.max(h - dh * scale, Math.min(0f, dy));
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.setScale(scale, scale);
+                m.postTranslate(Math.round(dx), Math.round(dy));
+                setImageMatrix(m);
+            }
         };
         v.setImageResource(drawableRes);
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.setScaleType(ImageView.ScaleType.MATRIX);
         v.setBackground(roundRectBorder(M3Theme.surfaceContainerLow(c), M3Theme.outlineVariant(c), dp(c, 1), dp(c, radiusDp)));
+        v.setClipToOutline(true);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+
+    /**
+     * The whole banner picture, never cropped, across the full width of the column: its height follows the picture's aspect
+     * ratio up to maxHeightDp; past that the picture is centred and the sides are filled with fill, the picture's own
+     * background colour, so the banner keeps the cards' width without cutting anything off.
+     */
+    public static ImageView bannerWhole(Context c, int drawableRes, int fill, int radiusDp, int maxHeightDp) {
+        ImageView v = new ImageView(c) {
+            @Override
+            protected void onMeasure(int w, int h) {
+                int width = View.MeasureSpec.getSize(w);
+                android.graphics.drawable.Drawable d = getDrawable();
+                int dw = d == null ? 0 : d.getIntrinsicWidth(), dh = d == null ? 0 : d.getIntrinsicHeight();
+                int height = dw > 0 && dh > 0 ? Math.round((float) width * dh / dw) : 0;
+                if (maxHeightDp > 0) height = Math.min(height, dp(c, maxHeightDp));
+                setMeasuredDimension(width, height);
+            }
+        };
+        v.setImageResource(drawableRes);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setBackground(roundRectBorder(fill, M3Theme.outlineVariant(c), dp(c, 1), dp(c, radiusDp)));
         v.setClipToOutline(true);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return v;

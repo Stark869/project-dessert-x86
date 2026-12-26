@@ -1,16 +1,19 @@
-# Project Dessert x86 installer/updater for the laptop's internal disk: NVMe, eMMC or SATA (M.2 SATA / 2.5"). Sourced by stage0 for menu choice 2 (or dessert.cfg
-# MODE=install), after the stick is mounted at /dessert ($G=/dessert/dessert, log dir $L, stick partition $DEV) and drivers loaded.
+# Installs Project Dessert x86 on the computer's own disk (NVMe, eMMC or SATA), updates what is there, or fetches its logs.
+# stage0 sources this instead of starting Android (menu, or MODE=install in dessert.cfg). It never comes back: it ends in a restart or switches
+# the computer off. From stage0: G (the dessert folder on the stick), L and N (this start's logs), DEV (the stick's partition), log.
 #
-# ERASES THE WHOLE TARGET DISK and lays it out as:
-#   p1 DESSERT_EFI   512 MiB FAT32, EFI system partition: EFI/BOOT/BOOTX64.EFI (this kernel + stage0)
-#   p2 DESSERTSYS     12 GiB FAT32: dessert/ as on the stick (super.img, hook.sh, firmware, ...)
-#   p3 DESSERT_META   64 MiB ext4: Android /metadata
-#   p4 DESSERT_DATA   rest   ext4: Android /data
-# Nothing is written until the disk's serial number is typed (eMMC: the MMC serial, or its CID if that is empty or zero; SATA: the drive's serial). Every copied file is checked with
-# sha256 after being read back from the disk. Never returns: powers off or waits on failure.
+# A disk of its own gets four partitions; next to another system only DESSERTSYS and DESSERT_DATA are added, in unused space:
+#   DESSERT_EFI    512 MiB  FAT32  the kernel, which has stage0 inside: EFI/BOOT/BOOTX64.EFI
+#   DESSERTSYS      12 GiB  FAT32  dessert/, the same files as on the stick
+#   DESSERT_META    64 MiB  ext4   Android's /metadata (next to another system: a file on DESSERTSYS)
+#   DESSERT_DATA  the rest  ext4   Android's /data
+# Rules: no USB stick is ever a target; before anything is erased the disk's serial number has to be typed; and every file is read
+# back from the disk and compared.
 
 I=$G/installer
-tool() { $I/lib/ld-musl-x86_64.so.1 --library-path $I/lib $I/bin/"$@"; }
+tool() { # partitioning programs, which bring their own C library
+  $I/lib/ld-musl-x86_64.so.1 --library-path $I/lib $I/bin/"$@"
+}
 # fat_off poweroff|reboot: leave the stick's FAT clean first (usb/stick_fat.sh: stop stage0's kmsg copier, sync, remount /dessert read-only;
 # without it every power-off from here left the volume dirty). Nothing reaches the stick's logs after this.
 fat_off() { [ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && dessert_fat_release "$DEV" /dessert "$L"; "$1" -f; }
@@ -18,43 +21,54 @@ fat_off() { [ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && dessert_fat_release "
 # dirty only because of an earlier power-off gets its flag cleared, otherwise fat_off's read-only remount cannot make it clean.
 [ -f $G/stick_fat.sh ] && . $G/stick_fat.sh && dessert_fat_boot_check "$DEV" /dessert "$L"
 TTY=/dev/tty1
-SPEECH=0; [ -f /a11y/active ] && SPEECH=1   # stage0's screen reader (usb/a11y/) is running: keep the text short and speakable
-say() {
-  # Rulers like "=====" are read out character by character; leave them out when it speaks (they stay in the log).
-  case "$*" in ======*) [ $SPEECH = 1 ] || echo "$*" > $TTY;; *) echo "$*" > $TTY;; esac
-  _uptime_s=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
-  echo "[${_uptime_s}s] $*" >> $L/install.log
+SPEECH=0; if [ -f /a11y/active ]; then SPEECH=1; fi     # the screen reader is on: short texts, no drawings
+say() { # on the screen and, with the seconds since the start, in install.log
+  echo "[$(cut -d. -f1 /proc/uptime)s] $*" >> $L/install.log
+  case $SPEECH$1 in 1====*) ;; *) echo "$*" > $TTY ;; esac      # it would read a line of "=" one by one
 }
 halt_here() {
-  say ""
-  say "$1"
-  ask "Press Enter to reboot (or turn off power now): "
+  say ""; say "$1"
+  ask "Press Enter to restart, or switch the computer off now: "
   sync
   fat_off reboot
 }
-# save_logs MOUNTED_DESSERT_DIR [BOOTS]: copy the installed system's last BOOTS (default 3) boot-N log dirs to
-# this boot's log dir on the stick (dessert/logs/boot-N/nvme-logs). A file FAT can't read in full (cluster chain
-# cut short by a power-off) is copied with dd conv=noerror,sync instead of failing; the tail is then NULs.
-save_logs() {
+die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
+# The newest BOOTS starts of the installed system. After a hard power-off FAT may know less of a log than its size says: dd fills what
+# cannot be read with zeros, where cp would give up.
+save_logs() { # ITS_DESSERT_FOLDER [BOOTS]
   mkdir -p $L/nvme-logs
-  for b in $(ls $1/logs | sort -t- -k2 -n | tail -n ${2:-3}); do
+  for b in $(ls "$1/logs" | grep '^boot-[0-9]' | sort -t- -k2n | tail -n ${2:-3}); do
     say "  $b"
-    (cd $1/logs && find $b -type d) | while read d; do mkdir -p $L/nvme-logs/$d; done
-    (cd $1/logs && find $b -type f) | while read f; do
-      cp $1/logs/$f $L/nvme-logs/$f 2>/dev/null || dd if=$1/logs/$f of=$L/nvme-logs/$f bs=4k conv=noerror,sync 2>/dev/null
+    (cd "$1/logs" && find "$b" -type d) | (cd $L/nvme-logs && while read -r _ld; do mkdir -p "$_ld"; done)
+    (cd "$1/logs" && find "$b" -type f) | while read -r _lf; do
+      cp "$1/logs/$_lf" "$L/nvme-logs/$_lf" 2>/dev/null || dd bs=4k conv=noerror,sync if="$1/logs/$_lf" of="$L/nvme-logs/$_lf" 2>/dev/null
     done
   done
   sync
 }
-die() { halt_here "INSTALL FAILED: $*  (log: dessert/logs/boot-$N/install.log on the stick)"; }
+# How far a long copy is. progress LABEL DONE TOTAL (in MB): a bar, or for the screen reader a word at each tenth.
+progress() {
+  _pp=$(( $2 * 100 / ($3 > 0 ? $3 : 1) )); [ $_pp -le 100 ] || _pp=100
+  if [ $SPEECH = 1 ]; then
+    [ "$1$((_pp / 10))" = "$_pold" ] || echo "  $1: $((_pp / 10 * 10)) percent" > $TTY
+    _pold=$1$((_pp / 10))
+  else
+    printf '\r  %s: [%-25s] %3d%% (%d of %d MB)' "$1" "$(printf '%*s' $((_pp / 4)) '' | tr ' ' '#')" $_pp $2 $3 > $TTY
+  fi
+}
+follow() { # PID LABEL TOTAL_MB COMMAND: shows progress until PID ends, whose result it returns; COMMAND prints the MB there are so far
+  while kill -0 $1 2>/dev/null; do progress "$2" $($4) $3; sleep 1; done
+  wait $1 || return 1
+  progress "$2" $3 $3; echo > $TTY
+  echo "$2: copied" >> $L/install.log
+}
 # confirm_disk PROMPT [yes]: returns only when the disk's serial number was typed exactly (with "yes": or yes/y). A typo asks again instead
 # of restarting: with Secure Boot turned off that restart ends in Windows asking for its BitLocker key (issue 171). An empty line, "no" or
 # "cancel" stops with nothing written. dessert_install_confirm= on the kernel command line (QEMU tests only) gets one try.
 confirm_disk() {
-  CONFIRM=$(sed -n 's/.*dessert_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
+  CONFIRM=$(grep -o 'dessert_install_confirm=[^ ]*' /proc/cmdline | cut -d= -f2-)
   while :; do
-    if [ -n "$CONFIRM" ]; then
-      REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
+    if [ -n "$CONFIRM" ]; then REPLY=$CONFIRM; say "(serial number from the kernel command line: $REPLY)"
     else
       ask "$1"
     fi
@@ -73,7 +87,11 @@ confirm_disk() {
     say "(press Enter on an empty line to cancel)"
   done
 }
-ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/install.log; }
+ask() { # QUESTION: the answer is in REPLY
+  printf %s "$1" > $TTY
+  read -r REPLY < $TTY
+  echo "$1$REPLY" >> $L/install.log
+}
 # >>> ask_encryption (tools/test_data_encryption.sh runs this block)
 # New installs only (both ways of installing): Android's file encryption on /data (data_encryption.sh, docs/data-encryption.md). Off unless the
 # person types ENCRYPT; DATA_FEATURES then makes DESSERT_DATA with ext4's "encrypt" feature, the only switch there is. Update never asks: an
@@ -99,9 +117,15 @@ ask_encryption() {
   log "install: data encryption: $DATA_FEATURES"
 }
 # <<< ask_encryption
-# check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
-# faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
-check() { cmp -s "$1" "$2" || die "verify failed: $2"; echo "ok $2" >> $L/install.log; }
+# Compared byte by byte: quicker than two checksums with busybox. What is in memory is dropped before (reread), so the disk itself is read.
+check() { # OURS COPY
+  if cmp -s "$1" "$2"; then echo "ok $2" >> $L/install.log; else die "verify failed: $2"; fi
+}
+reread() { sync; echo 3 > /proc/sys/vm/drop_caches; }
+check_dir() { # NAME of a folder in dessert/
+  (cd $G && find "$1" -type f) > /tmp/files
+  while read -r _cf <&3; do check "$G/$_cf" "/mnt/nsys/dessert/$_cf"; done 3< /tmp/files
+}
 # super_check_stick: the stick's super.img against the sha256 its system.manifest lists, before it is copied. A damaged stick (Latitude
 # 5300, 2026-11-30: 507 MiB of zeroed blocks inside super.img) passed the size and header checks and the NVMe got the damage. Sets
 # SUPER_OK=1 when the hash matched. No manifest, or a manifest listing another size (stale, e.g. deploy_stick.sh --over-set): logged,
@@ -126,13 +150,14 @@ super_check_stick() {
   [ "$REPLY" = CONTINUE ] || halt_here "Cancelled. The system image was not copied."
 }
 
-# Big items (system image, firmware, modules) are skipped on update when nothing about them changed since the last VERIFIED copy.
-# A "stamp" is a hash of an item's file names, sizes and modification times on the stick. It is saved on the SSD (dessert/.stamps/) only
-# after the copy was verified, so the next update compares two short strings instead of reading ~5.5 GB twice and re-copying ~400 MB.
-# Replacing an item on the stick changes its file times, so a stale stamp cannot hide a real change. UPDATE_FULL=1 in dessert.cfg, or a
-# missing stamp, forces the full compare, copy and verify.
+# An update need not read the three big items when they are what it copied last time. Its mark for that (dessert/.stamps/ITEM on the disk) is a
+# checksum of names, sizes and times of the item's files on the stick, written after the copy was compared. Another file on the stick has
+# another time, so a real change is never missed. UPDATE_FULL=1 in dessert.cfg: compare and copy everything.
 STAMPED="super.img firmware modules"
-stamp_of() { _l=$(find "$G/$1" -type f -exec stat -c '%n %s %Y' {} + 2>/dev/null | sort); [ -n "$_l" ] || return 1; printf '%s\n' "$_l" | sha256sum | cut -d' ' -f1; }
+stamp_of() { # ITEM
+  _st=$(cd $G && find "$1" -type f -exec stat -c '%Y %s %n' {} + 2>/dev/null | sort -k3)
+  [ -n "$_st" ] && echo "$_st" | sha256sum | cut -c1-64
+}
 # Stamps are only trusted while the installed set is the one they were saved for (.stamps/set = sha256 of its system.manifest, written
 # by sysupdate.sh stamp-set): a system update made without the stick changes system.manifest (and deletes .stamps), so a stale stamp can
 # never pair the stick's scripts with the update's super.img. super.img is never skipped when a file tied to its Google build differs
@@ -142,16 +167,15 @@ stamp_same() {
   [ "$1" = super.img ] && [ "${M1_PAIR_CHANGED:-1}" != 0 ] && return 1
   [ -f /mnt/nsys/dessert/.stamps/$1 ] && _s=$(stamp_of $1) && [ "$(cat /mnt/nsys/dessert/.stamps/$1)" = "$_s" ]
 }
-stamp_save() { _s=$(stamp_of $1) && mkdir -p /mnt/nsys/dessert/.stamps && printf '%s\n' "$_s" > /mnt/nsys/dessert/.stamps/$1; }
+stamp_save() { mkdir -p /mnt/nsys/dessert/.stamps; _s=$(stamp_of $1) && echo "$_s" > /mnt/nsys/dessert/.stamps/$1; }
 # The system set (usb/sysupdate.sh, docs/system-update.md): after a copy, the installed system.manifest is the stick's only when it matches
 # the stick's files; an update's leftovers (state, backups, kernel copy) are dropped; then the stamps are tied to that set.
 m1_finish() {
   [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh menu1-finish $G /mnt/nsys/dessert >> $L/install.log 2>&1
-  for i in $STAMPED; do stamp_save $i || say "  (could not save the update stamp for $i; the next update will do a full compare)"; done
+  for _si in $STAMPED; do stamp_save $_si || say "  (no mark for $_si could be written: the next update compares all of it)"; done
   [ -f $G/sysupdate.sh ] && sh $G/sysupdate.sh stamp-set /mnt/nsys/dessert >> $L/install.log 2>&1
   return 0
 }
-is_skipped() { case " $SKIP " in *" $1 "*) return 0;; esac; return 1; }
 
 # Write the installed system's dessert.cfg from the stick's: it boots normally. [DIR] = the installed dessert folder (tests).
 # The laptop's own settings are replaced. When they differ, the previous file is kept as dessert.cfg.before-update: the Updater app
@@ -159,7 +183,7 @@ is_skipped() { case " $SKIP " in *" $1 "*) return 0;; esac; return 1; }
 # keeps that copy, because the laptop's file then equals the new one.
 write_installed_cfg() {
   _wd=${1:-/mnt/nsys/dessert}
-  { grep -v -e '^MODE=' -e '^ACTION=' $G/dessert.cfg; echo 'MODE=boot'; } > "$_wd/dessert.cfg.part"
+  { sed '/^MODE=/d; /^ACTION=/d' $G/dessert.cfg; echo MODE=boot; } > "$_wd/dessert.cfg.part"
   if [ -f "$_wd/dessert.cfg" ] && ! cmp -s "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"; then
     cp "$_wd/dessert.cfg" "$_wd/dessert.cfg.before-update" && say "  dessert.cfg: the laptop's boot options were kept (Dessert Toolbox > Settings > Experimental can restore them)" \
       || say "  could not save the previous dessert.cfg"
@@ -167,31 +191,37 @@ write_installed_cfg() {
   mv -f "$_wd/dessert.cfg.part" "$_wd/dessert.cfg"
 }
 
-# Suppress kernel console printk mirroring so log messages are not echoed on screen
-echo "1 1 1 1" > /proc/sys/kernel/printk 2>/dev/null || true
-dmesg -n 1 2>/dev/null || true
+# The kernel's messages would write into our text.
+dmesg -n 1; echo 1 1 1 1 > /proc/sys/kernel/printk
 chvt 1 2>/dev/null
-clear > $TTY 2>/dev/null
+printf '\033[2J\033[H' > $TTY
 say "=============================================================="
 say " Project Dessert x86 installer"
 say "=============================================================="
 
-# Everything this needs must be on the stick before anything is touched.
-STICKDISK=$(basename $(readlink -f /sys/class/block/${DEV##*/}/..))
+# --- partitions ---
+ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B     # "EFI system partition" in a GPT
+parts_of() { ls /sys/block/$1 | grep "^$1p\{0,1\}[0-9]"; }      # DISK (sda, nvme0n1): the names of its partitions
+esp_of() { tool sfdisk -d /dev/$1 2>/dev/null | grep -i "type=$ESP_TYPE" | head -n 1 | cut -d' ' -f1; }
+# /dev/PARTITION [TYPE, UUID]. The stick's blkid (busybox) knows no options: it always prints DEVICE: LABEL="..." UUID="..." TYPE="...".
+label_of() { tool blkid $1 2>/dev/null | sed -n "s/.* ${2:-LABEL}=\"\([^\"]*\)\".*/\1/p"; }
+
+# --- the stick: the kernel and all files have to be there before anything is written ---
+STICKDISK=$(readlink -f /sys/class/block/${DEV##*/}/..); STICKDISK=${STICKDISK##*/}
 # Only the stick's own partitions: a label lookup over every disk found the laptop's DESSERT_EFI on a stick without a GPT (MBR), and an Update
 # then copied the laptop's own kernel back instead of the stick's (QEMU, 2026-12-20). GPT type first, then the MBR type ef, then the FAT
 # label EFI or DESSERT_EFI on the stick, then its first partition.
-EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
+EFIPART=$(esp_of $STICKDISK)
 [ -b "$EFIPART" ] || EFIPART=$(tool sfdisk -d /dev/$STICKDISK 2>/dev/null | awk 'tolower($0) ~ /type= *ef($|[ ,])/ {print $1; exit}')
 if [ ! -b "$EFIPART" ]; then
   for _sp in $(ls /sys/class/block/$STICKDISK | grep "^${STICKDISK}p\?[0-9][0-9]*$"); do
-    case "$(tool blkid -o value -s LABEL /dev/$_sp 2>/dev/null)" in EFI|DESSERT_EFI) EFIPART=/dev/$_sp; break;; esac
+    case "$(label_of /dev/$_sp)" in EFI|DESSERT_EFI) EFIPART=/dev/$_sp; break;; esac
   done
 fi
-[ -b "$EFIPART" ] || EFIPART=/dev/$(ls /sys/class/block/$STICKDISK | grep -m1 "^${STICKDISK}p\?1$")
+[ -b "$EFIPART" ] || EFIPART=/dev/$(parts_of $STICKDISK | head -n 1)
 echo "stick EFI partition: $EFIPART (stick $STICKDISK)" >> $L/install.log
-mkdir -p /mnt/stickefi && mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null \
-  || die "cannot mount the stick's EFI partition ($EFIPART)"
+mkdir -p /mnt/stickefi
+mount -t vfat -o ro $EFIPART /mnt/stickefi 2>/dev/null || die "the stick's EFI partition ($EFIPART) cannot be read"
 KERNEL=""
 # A stick made with the Secure Boot chain (docs/secure-boot.md) boots shim as EFI/BOOT/BOOTX64.EFI and the kernel is grubx64.efi next to it.
 for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/grubx64.efi /mnt/stickefi/EFI/dessert86/BOOTX64.EFI \
@@ -200,17 +230,18 @@ for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/grubx
   [ -f "$G/secureboot/shimx64.efi" ] && cmp -s "$k" "$G/secureboot/shimx64.efi" && continue   # shim, not the kernel
   KERNEL="$k" && break
 done
-[ -f "$KERNEL" ] || die "missing EFI/BOOT/BOOTX64.EFI on the stick's EFI partition"
-# Cache the kernel in RAM and unmount the EFI partition so it does not keep the target disk busy
-mkdir -p /tmp && cp "$KERNEL" /tmp/BOOTX64.EFI && KERNEL=/tmp/BOOTX64.EFI
-umount /mnt/stickefi 2>/dev/null || true
-FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil"
+[ -f "$KERNEL" ] || die "no kernel (EFI/BOOT/BOOTX64.EFI) on the stick's EFI partition"
+cp "$KERNEL" /tmp/kernel.efi || die "the stick's kernel cannot be read"
+KERNEL=/tmp/kernel.efi
+umount /mnt/stickefi
+FILES="super.img super.layout hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh apex_patch.sh crossystem bootdisk.img libkm_compat.so libnb.so berberis_vdso.so system_ext_manifest.xml soft_gk sysupdate.sh sysupdate.pub report.pub apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil"
 [ -f "$G/dessert_fp" ] && FILES="$FILES dessert_fp"
 [ -f "$G/dessert_fp_syna" ] && FILES="$FILES dessert_fp_syna"
 [ -f "$G/dessert_fp_533c" ] && FILES="$FILES dessert_fp_533c"
 [ -f "$G/dessert_fp_cros" ] && FILES="$FILES dessert_fp_cros"
-# The open thermal HAL (thermal/build.sh, THERMAL_HAL=1 in dessert.cfg): optional, a build product that is not in git.
-[ -f "$G/dessert_thermal_hal" ] && FILES="$FILES dessert_thermal_hal"
+[ -f "$G/dessert_fp_cv3" ] && FILES="$FILES dessert_fp_cv3"
+# Our temperature service (thermal/), a program that is built and not in git.
+[ ! -f $G/dessert_thermal_hal ] || FILES="$FILES dessert_thermal_hal"
 # The Dessert Toolbox app (updater-app/, docs/system-update.md): optional, installed by hook.sh at boot when present.
 [ -f "$G/dessert86-updater.apk" ] && FILES="$FILES dessert86-updater.apk"
 # The tagged dessert.cfg the Updater app's boot options read (deploy_stick.sh / make_dessert86_image.sh put it on the stick; sets carry it).
@@ -232,9 +263,9 @@ DIRS="firmware patched audio installer kmod modules surface ksu"
 # and thermal/ an installed system silently booted without them. ipu6hal/ (Latitude 7320 images: Intel's IPU6 HAL for
 # CAMERA_INTEL_HAL, read by installer/bin/ipu6-camera-bridge.sh): never part of a system update, so the install is its only way there.
 for d in sensors camera thermal display apps ipu6hal ipu6pub modem device; do [ ! -d "$G/$d" ] || DIRS="$DIRS $d"; done
-for f in $FILES; do [ -f $G/$f ] || die "missing dessert/$f on the stick"; done
-for d in $DIRS; do [ -d $G/$d ] || die "missing dessert/$d/ on the stick"; done
-tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in dessert/installer/ don't run"
+for f in $FILES; do [ -f "$G/$f" ] || die "the stick has no dessert/$f"; done
+for d in $DIRS; do [ -d "$G/$d" ] || die "the stick has no folder dessert/$d"; done
+tool sfdisk -v > /dev/null 2>&1 || die "the partitioning programs (dessert/installer) do not run"
 
 # Secure Boot (docs/secure-boot.md). dessert/secureboot/ on the stick holds Fedora's Microsoft-signed shim (shimx64.efi), its MokManager
 # (mmx64.efi) and the project's certificate (DESSERT_MOK.cer). When the firmware has Secure Boot on, the kernel's EFI folder gets the shim
@@ -283,21 +314,23 @@ efi_check_boot() { # DIR CHAIN
   else check $KERNEL /mnt/nefi/$1/BOOTX64.EFI; fi
 }
 
-# ACTION=update in dessert.cfg: don't erase anything. Save the installed system's last 3 boots of logs
-# to this boot's log dir on the stick, then bring its dessert/ files and kernel up to the stick's.
-# DESSERT_DATA and DESSERT_META (apps, accounts, settings) are not touched.
-# The EFI partition of the internal disk that holds $1 (DESSERTSYS). The stick's own EFI partition is also labelled EFI, so a label lookup
-# can return the wrong one: take the EFI system partition (GPT type) from the same disk, labels only as a fallback.
-internal_efi() {
+# --- what is installed already ---
+# The EFI partition that goes with a DESSERTSYS: the one on the same disk. By its label only when that disk has none, for the stick has one
+# called "EFI" as well; the update looks into it before it writes anything.
+internal_efi() { # /dev/PARTITION
   [ -b "$1" ] || return 0
-  _d=/dev/$(basename "$(readlink -f /sys/class/block/$(basename $1)/..)")
-  _e=$(tool sfdisk -d $_d 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-  [ -n "$_e" ] || _e=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=EFI 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=ESP 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM_DRV 2>/dev/null)
-  echo "$_e"
+  _id=$(gp_disk $1); _ie=$(esp_of ${_id##*/})
+  for _il in DESSERT_EFI EFI SYSTEM ESP SYSTEM_DRV; do [ -n "$_ie" ] || _ie=$(findfs LABEL=$_il 2>/dev/null); done
+  echo "$_ie"
+}
+# For Windows, next to our kernel: the boot menu (rEFInd) and the .bat files that set it up or restart into Dessert.
+put_windows_tools() {
+  _we=/mnt/nefi/EFI/dessert86
+  rm -f $_we/Add-Dessert-to-Windows-BootMenu.bat $_we/dessert86ldr.efi       # earlier ones
+  for _wt in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do
+    [ ! -f "$G/$_wt" ] || cmp -s "$G/$_wt" "$_we/$_wt" || cp "$G/$_wt" $_we/ || say "  ($_wt could not be copied)"
+  done
+  [ ! -d "$G/refind" ] || cp -r "$G/refind" $_we/ || say "  (refind could not be copied)"
 }
 # >>> grow_dessertsys (tools/test_grow_dessertsys.sh runs this block on loop devices)
 # Installs made before 2026-12-05 have an 8 GiB DESSERTSYS. The Updater app needs a new Google build's super.img (~3.6 GiB) next to the
@@ -413,46 +446,43 @@ grow_resume
 NSYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
 NEFI=$(internal_efi $NSYS)
 NDATA=$(findfs LABEL=DESSERT_DATA 2>/dev/null)
-if [ -z "$ACTION" ] && [ -n "$NSYS" ] && [ -n "$NDATA" ]; then
-  # An install exists: never erase it just because the stick was left in. Ask.
-  say "Found an existing Project Dessert x86 install on the internal disk."
-  say "  1) Update it: keep apps, accounts and settings; save its logs to this stick"
-  say "  2) Reinstall: ERASE the disk and install from scratch"
-  say "  3) Only save its logs to this stick (nothing on the disk is changed)"
+if [ -n "$NSYS" ] && [ -n "$NDATA" ] && [ -z "$ACTION" ]; then
+  say "Project Dessert x86 is already installed on this computer."
+  say "  1) Update it. Apps, accounts and settings stay; its logs are copied to this stick"
+  say "  2) Install it again: ERASES the disk"
+  say "  3) Only copy its logs to this stick; the disk stays as it is"
   say "  anything else: cancel"
   ask "choice> "
-  case "$REPLY" in 1) ACTION=update;; 2) ACTION=install;; 3) ACTION=logs;; *) halt_here "Cancelled. Nothing was written.";; esac
+  case $REPLY in 1) ACTION=update ;; 2) ACTION=install ;; 3) ACTION=logs ;; *) halt_here "Cancelled. Nothing was written." ;; esac
 fi
-# ACTION=logs (menu choice 3, or ACTION=logs in dessert.cfg): read-only on the internal disk, takes seconds.
-# LOG_BOOTS in dessert.cfg = how many of the installed system's last boots to copy (default 3).
-if [ "$ACTION" = logs ]; then
-  [ -n "$NSYS" ] || die "no dessert install on the internal disk (DESSERTSYS not found)"
-  mkdir -p /mnt/nsys
-  mount -t vfat -o ro $NSYS /mnt/nsys || die "mount DESSERTSYS failed"
-  [ -d /mnt/nsys/dessert/logs ] || die "the installed system has no dessert/logs"
-  say "Saving the installed system's last ${LOG_BOOTS:-3} boots of logs to the stick (dessert/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/dessert ${LOG_BOOTS:-3}
-  umount /mnt/nsys; sync
-  say ""
-  say "Logs saved. Remove the USB stick and turn the laptop back on."
-  log "install: logs saved"; sync
-  ask "Press Enter to power off. "
+finished() { # WORD_FOR_THE_LOG TEXT
+  umount /mnt/nefi /mnt/nsys 2>/dev/null
+  say ""; say "$2 Remove the USB stick and switch the computer on again."
+  log "install: $1"; sync
+  ask "Press Enter to switch it off. "
   fat_off poweroff
+}
+mkdir -p /mnt/nsys /mnt/nefi
+# Logs only, a matter of seconds. LOG_BOOTS in dessert.cfg: how many starts (3).
+if [ "$ACTION" = logs ]; then
+  [ -n "$NSYS" ] || die "Project Dessert x86 is not installed here (no DESSERTSYS)"
+  mount -t vfat -o ro $NSYS /mnt/nsys || die "DESSERTSYS ($NSYS) cannot be read"
+  [ -d /mnt/nsys/dessert/logs ] || die "the installed system has no logs"
+  say "Copying the logs of its last ${LOG_BOOTS:-3} starts to the stick (dessert/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/dessert ${LOG_BOOTS:-3}
+  finished "logs saved" "Logs saved."
 fi
-if [ "${ACTION:-install}" = update ]; then
-  NSYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
-  NEFI=$(internal_efi $NSYS)
-  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "no dessert install on the internal disk (DESSERTSYS/EFI not found)"
-  mkdir -p /mnt/nsys /mnt/nefi
-  mount -t vfat -o noatime $NSYS /mnt/nsys || die "mount DESSERTSYS failed"
-  mount -t vfat $NEFI /mnt/nefi || die "mount EFI failed"
-  # A dual-boot install keeps its kernel in the machine's own EFI partition as EFI/dessert86/BOOTX64.EFI. An EFI partition that is not ours
-  # (not labelled DESSERT_EFI) without that file is some other OS's: never write to it.
-  # An update that replaced the kernel in place (no room for two on a small ESP) and lost power can leave EFI/dessert86 without it.
-  SHARED_EFI=0; [ -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI ] || [ -d /mnt/nefi/EFI/dessert86 ] && SHARED_EFI=1
-  [ "$NEFI" = "$(findfs LABEL=DESSERT_EFI 2>/dev/null)" ] || [ $SHARED_EFI = 1 ] || die "$NEFI is not a Project Dessert x86 EFI partition (no EFI/dessert86/BOOTX64.EFI); nothing was changed"
-  say "Saving the installed system's logs to the stick (dessert/logs/boot-$N/nvme-logs) ..."
-  save_logs /mnt/nsys/dessert 3
+# Update: the stick's files and kernel for the installed ones. DESSERT_DATA and DESSERT_META are not touched.
+if [ "$ACTION" = update ]; then
+  [ -n "$NSYS" ] && [ -n "$NEFI" ] || die "Project Dessert x86 is not installed here (no DESSERTSYS, or no EFI partition)"
+  mount -t vfat -o noatime $NSYS /mnt/nsys || die "DESSERTSYS ($NSYS) cannot be opened"
+  mount -t vfat $NEFI /mnt/nefi || die "the EFI partition ($NEFI) cannot be opened"
+  # Next to another system our kernel is in that system's EFI partition, in the folder EFI/dessert86 (which may be empty: an update that was
+  # interrupted there). An EFI partition that has neither that folder nor our label is somebody else's.
+  SHARED_EFI=0; [ ! -d /mnt/nefi/EFI/dessert86 ] || SHARED_EFI=1
+  [ $SHARED_EFI = 1 ] || [ "$(label_of $NEFI)" = DESSERT_EFI ] || die "$NEFI is not a Project Dessert x86 EFI partition (no EFI/dessert86); nothing was changed"
+  say "Copying the installed system's logs to the stick (dessert/logs/boot-$N/nvme-logs) ..."
+  save_logs /mnt/nsys/dessert
   # Which system sets: the stick's and the installed one (seq, Google build, commit). Refuse an older Google build over a newer one:
   # Android's /data was upgraded by the newer build and may not start on the older (a Reinstall wipes it).
   M1_STAMPS_TRUSTED=0; M1_PAIR_CHANGED=1
@@ -474,17 +504,20 @@ if [ "${ACTION:-install}" = update ]; then
     fi
   fi
   grow_dessertsys $NSYS
-  say "Updating the installed system (data is not touched) ..."
-  SKIP=""
-  for f in $FILES; do
-    case " $STAMPED " in *" $f "*) if stamp_same $f; then SKIP="$SKIP $f"; say "  $f unchanged, skipped"; continue; fi;; esac
-    cmp -s $G/$f /mnt/nsys/dessert/$f && continue
-    [ "$f" = super.img ] && super_check_stick
-    say "  $f"; cp $G/$f /mnt/nsys/dessert/$f || die "copy $f failed"
-  done
-  for d in $DIRS; do
-    case " $STAMPED " in *" $d "*) if stamp_same $d; then SKIP="$SKIP $d"; say "  $d/ unchanged, skipped"; continue; fi;; esac
-    say "  $d/"; rm -rf /mnt/nsys/dessert/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/dessert && tar -xf -) || cp -r "$G/$d" /mnt/nsys/dessert/ || die "copy $d/ failed"
+  say "Updating the installed system (apps and data are not touched) ..."
+  TODO=      # what has to be compared afterwards
+  for f in $FILES $DIRS; do
+    case " $STAMPED " in *" $f "*) if stamp_same $f; then say "  $f unchanged, skipped"; continue; fi ;; esac
+    TODO="$TODO $f"
+    if [ -d "$G/$f" ]; then
+      say "  $f/"
+      rm -rf "/mnt/nsys/dessert/${f:?}"
+      cp -r "$G/$f" /mnt/nsys/dessert/ || die "$f/ could not be copied"
+    elif ! cmp -s "$G/$f" "/mnt/nsys/dessert/$f"; then
+      [ "$f" != super.img ] || super_check_stick
+      say "  $f"
+      cp "$G/$f" "/mnt/nsys/dessert/$f" || die "$f could not be copied"
+    fi
   done
   KDIR=EFI/BOOT; [ $SHARED_EFI = 1 ] && KDIR=EFI/dessert86
   # An install that has the shim chain keeps it (it also boots with Secure Boot off), unless SECURE_BOOT=0.
@@ -494,57 +527,35 @@ if [ "${ACTION:-install}" = update ]; then
   fi
   rm -f /mnt/nefi/$KDIR/BOOTX64.NEW /mnt/nefi/$KDIR/grubx64.NEW
   efi_put_boot $KDIR $UPD_CHAIN
-  if [ $SHARED_EFI = 1 ]; then
-    # Windows-side boot menu helpers (Setup-Boot-Menu.bat installs rEFInd from the refind folder next to it).
-    for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do
-      [ -f "$G/$_w" ] && ! cmp -s "$G/$_w" /mnt/nefi/EFI/dessert86/$_w && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
-    done
-    rm -f /mnt/nefi/EFI/dessert86/Add-Dessert-to-Windows-BootMenu.bat /mnt/nefi/EFI/dessert86/dessert86ldr.efi
-    [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
-  fi
-  # Settings such as DENSITY follow the stick; the installed copy always boots normally.
+  if [ $SHARED_EFI = 1 ]; then put_windows_tools; fi
   write_installed_cfg
-  sync; echo 3 > /proc/sys/vm/drop_caches
+  reread
   say "Verifying ..."
   efi_check_boot $KDIR $UPD_CHAIN
-  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/dessert/$f; done
-  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/dessert/$f; done || exit 1; done || die "verify failed"
+  for f in $TODO; do if [ -d "$G/$f" ]; then check_dir $f; else check "$G/$f" "/mnt/nsys/dessert/$f"; fi; done
   m1_finish
-  umount /mnt/nefi /mnt/nsys /mnt/stickefi 2>/dev/null || true; sync
-  say ""
-  say "Update done. Remove the USB stick and turn the laptop back on."
-  log "install: update complete"; sync
-  ask "Press Enter to power off. "
-  fat_off poweroff
+  finished "update complete" "Update done."
 fi
 
-# Target: an internal disk, never the stick: an NVMe namespace, eMMC or a SATA disk. eMMC needs its host controller driver (sdhci-pci). The
-# kernel's initramfs has it from kernel #33 on; older kernels only have it in the stick's module tree, so bind that tree and load it from there.
-# The SATA/AHCI driver and the SCSI disk driver are built into the kernel.
-if ! ls /sys/block | grep -q '^mmcblk'; then
-  KVER=$(uname -r)
-  KMOD="$G/modules/lib/modules/$KVER"
-  [ -d "$KMOD" ] || KMOD="$G/modules/lib/modules/${KVER}+"
-  [ -d "$KMOD" ] || KMOD="$G/modules/lib/modules/${KVER%+}"
-  [ -f "$KMOD/modules.dep" ] && ! mountpoint -q /lib/modules 2>/dev/null && mount --bind "$G/modules/lib/modules" /lib/modules 2>/dev/null
-  modprobe -q sdhci-pci 2>/dev/null && log "install: sdhci-pci loaded"
+# --- which disk ---
+# The driver for eMMC is a module; those for NVMe and SATA are inside the kernel.
+if ! ls /sys/block | grep -q ^mmcblk; then
+  [ -f "$G/modules/lib/modules/$(uname -r)/modules.dep" ] && ! mountpoint -q /lib/modules && mount --bind "$G/modules/lib/modules" /lib/modules
+  modprobe -q sdhci-pci && log "install: sdhci-pci loaded"
 fi
 # A disk is SATA when libata owns it: its sysfs path runs through an ataN port. A USB stick, a USB-SATA bridge, a card reader or a
 # virtual disk is also an sdX, but its path goes through usb / virtio / ..., so it is never a target.
 is_sata() { case "$(readlink -f /sys/block/$1 2>/dev/null)" in */ata[0-9]*/host*) return 0;; esac; return 1; }
-# Candidates: nvmeXnY, and mmcblkN whose device type is MMC (eMMC). SD cards and card readers are never targets; the eMMC's own
-# mmcblkNbootX / mmcblkNrpmb nodes are not matched. The stick's disk is never a candidate.
+# NVMe (nvme0c0n1 is only a second way to nvme0n1), and of the mmcblkN those that are soldered in (type MMC): cards in a reader have type SD.
+is_emmc() { [ "$(cat /sys/block/$1/device/type 2>/dev/null)" = MMC ]; }
 fast_disks() {
-  for n in $(ls /sys/block | grep -E '^(nvme[0-9]+n[0-9]+|mmcblk[0-9]+)$'); do
-    [ "$n" = "$STICKDISK" ] && continue
-    case $n in mmcblk*) [ "$(cat /sys/block/$n/device/type 2>/dev/null)" = MMC ] || continue;; esac
-    echo $n
+  for n in $(ls /sys/block); do
+    case $n in $STICKDISK|*boot[0-9]|*rpmb|nvme*c*) ;; nvme*n*) echo $n ;; mmcblk*) is_emmc $n && echo $n ;; esac
   done
 }
 sata_disks() {
-  for n in $(ls /sys/block | grep -E '^sd[a-z]+$'); do
-    [ "$n" = "$STICKDISK" ] && continue
-    is_sata $n && echo $n
+  for n in $(ls /sys/block); do
+    case $n in $STICKDISK) ;; sd*) is_sata $n && echo $n ;; esac
   done
 }
 # NVMe and eMMC first, then SATA: Enter in the menu takes the first one. INSTALL_DISK=sda in dessert.cfg picks one without the menu.
@@ -555,7 +566,7 @@ stick_is_internal() {
   case "$(readlink -f /sys/block/$STICKDISK 2>/dev/null)" in */usb[0-9]*) return 1;; esac
   case $STICKDISK in
     nvme*) return 0;;
-    mmcblk*) [ "$(cat /sys/block/$STICKDISK/device/type 2>/dev/null)" = MMC ];;
+    mmcblk*) is_emmc $STICKDISK ;;
     *) is_sata $STICKDISK;;
   esac
 }
@@ -580,156 +591,106 @@ no_internal_disk() {
   say "For help, send a photo of this screen and the stick's dessert/logs/boot-$N folder."
   die "no internal NVMe, eMMC or SATA disk found (block devices: $(echo $(ls /sys/block | grep -vE '^(loop|ram|zram|dm-)')))"
 }
-# eMMC and SATA take a moment to enumerate (driver load, link-up, IDENTIFY).
-for i in 1 2 3 4 5 6 7 8 9 10; do mdev -s; [ -n "$(internal_disks)" ] && break; sleep 1; done
-set -- $(internal_disks)
-[ $# -ge 1 ] || no_internal_disk
-if [ -n "$INSTALL_DISK" ]; then   # dessert.cfg INSTALL_DISK=mmcblk0 chooses when there is more than one
-  case " $(internal_disks) " in *" $INSTALL_DISK "*) set -- $INSTALL_DISK;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of the available disks ($(internal_disks))";; esac
-elif [ $# -gt 1 ]; then
-  say ""
-  say "Available disks for installation:"
-  _idx=1
-  for _d in $*; do
-    _sz=$(( $(cat /sys/block/$_d/size 2>/dev/null || echo 0) * 512 / 1000000000 ))
-    _lbl=$(cat /sys/block/$_d/device/model 2>/dev/null || cat /sys/block/$_d/device/name 2>/dev/null || echo "$_d")
-    say "  $_idx) /dev/$_d (${_sz} GB - $(echo $_lbl | sed 's/^ *//; s/ *$//'))"
-    _idx=$((_idx + 1))
+# They may take some seconds to show up.
+_tries=0
+while [ -z "$(internal_disks)" ] && [ $_tries -lt 10 ]; do sleep 1; mdev -s; _tries=$((_tries + 1)); done
+DISKS=$(internal_disks)
+[ -n "$DISKS" ] || no_internal_disk
+T=${DISKS%% *}
+if [ -n "$INSTALL_DISK" ]; then      # dessert.cfg chooses
+  case " $DISKS " in *" $INSTALL_DISK "*) T=$INSTALL_DISK ;; *) die "INSTALL_DISK=$INSTALL_DISK is not one of this computer's disks ($DISKS)" ;; esac
+elif [ "$T" != "$DISKS" ]; then
+  say ""; say "Available disks for installation:"
+  _count=0
+  for _d in $DISKS; do
+    _count=$((_count + 1))
+    say "  $_count) /dev/$_d ($(( $(cat /sys/block/$_d/size) / 1953125 )) GB - $(echo $(cat /sys/block/$_d/device/model /sys/block/$_d/device/name 2>/dev/null | head -n 1)))"
   done
-  ask "Choose target disk [1-$#, default: 1]: "
-  _sel=${REPLY:-1}
-  case "$_sel" in *[!0-9]*) _sel=1;; esac
-  if [ "$_sel" -ge 1 ] && [ "$_sel" -le $# ]; then
-    set -- $(eval echo \${$_sel})
-  else
-    set -- $1
-  fi
+  while :; do
+    ask "Choose target disk [1-$_count, default: 1]: "
+    _pick=$(echo $DISKS | cut -d' ' -f"$(echo "${REPLY:-1}" | grep -x '[1-9][0-9]*' || echo 99)")
+    [ -z "$_pick" ] || break
+    say "Please type a number from 1 to $_count."
+  done
+  T=$_pick
 fi
-T=$1; TD=/dev/$T
-CTRL=/sys/block/$T/device
+TD=/dev/$T
+P=$TD; case $T in *[0-9]) P=${TD}p ;; esac      # its partitions: nvme0n1p1, mmcblk0p1, sda1
+
+# --- its name and serial number ---
+about() { echo $(cat /sys/block/$T/device/$1 2>/dev/null | tr -d '\000'); }      # without the spaces around it
+MODEL=$(about model); SERIAL=$(about serial)
 case $T in
+  nvme*) KIND=NVMe ;;
   mmcblk*)
-    KIND=eMMC
-    MODEL="$(cat $CTRL/name 2>/dev/null | sed 's/ *$//') (eMMC, manufacturer id $(cat $CTRL/manfid 2>/dev/null))"
-    SERIAL=$(cat $CTRL/serial 2>/dev/null | sed 's/^ *//; s/ *$//')
-    case "$SERIAL" in ''|0|0x0|0x00000000) SERIAL=$(cat $CTRL/cid 2>/dev/null | sed 's/ //g');; esac;;
-  sd*)
-    KIND=SATA
-    case "$(readlink -f /sys/block/$T 2>/dev/null)" in *"/usb"*) KIND=USB;; esac
-    MODEL="$(cat $CTRL/vendor 2>/dev/null | sed 's/ *$//') $(cat $CTRL/model 2>/dev/null | sed 's/ *$//')"
-    # Try SCSI page 0x80 (SATA), then WWID, then parent USB device serial, then lsblk/udevadm, then disk PTUUID
-    SERIAL=$(tail -c +5 $CTRL/vpd_pg80 2>/dev/null | tr -d '\000' | tr -c '[:print:]' ' ' | sed 's/^ *//; s/ *$//')
-    if [ -z "$SERIAL" ]; then
-      WWID=$(cat $CTRL/wwid 2>/dev/null | sed 's/^ *//; s/ *$//')
-      case "$WWID" in
-        t10.ATA*)
-          _r=$(printf '%s' "${WWID#t10.ATA}" | sed 's/^ *//; s/ *$//')
-          SERIAL=$(printf '%s' "$_r" | awk '{print $NF}')
-          MODEL="ATA $(printf '%s' "$_r" | sed 's/ *[^ ]*$//')"
-          ;;
-        *) SERIAL=$WWID;;
-      esac
-    fi
-    # If still empty (USB flash drive or bridge), check parent USB device serial:
-    if [ -z "$SERIAL" ]; then
-      for _sfile in "$CTRL/../../serial" "$CTRL/../../../serial" "$CTRL/../../../../serial"; do
-        if [ -f "$_sfile" ]; then
-          SERIAL=$(cat "$_sfile" 2>/dev/null | sed 's/^ *//; s/ *$//')
-          [ -n "$SERIAL" ] && break
-        fi
-      done
-    fi
-    # If still empty, check disk partition table UUID:
-    if [ -z "$SERIAL" ]; then
-      SERIAL=$(tool blkid -s PTUUID -o value /dev/$T 2>/dev/null || true)
-    fi
-    [ -n "$SERIAL" ] || SERIAL=$(cat /sys/block/$T/device/uevent 2>/dev/null | grep -i serial | head -1 | cut -d= -f2)
-    [ -n "$SERIAL" ] || SERIAL="DISK-$T"
-    ;;
+    KIND=eMMC; MODEL="$(about name) (eMMC, manufacturer id $(about manfid))"
+    [ -n "$(echo "$SERIAL" | sed 's/^0x//' | tr -d 0)" ] || SERIAL=$(about cid | tr -d ' ') ;;      # some makers leave it at zero
   *)
-    KIND=NVMe
-    MODEL=$(cat $CTRL/model 2>/dev/null | sed 's/ *$//'); SERIAL=$(cat $CTRL/serial 2>/dev/null | sed 's/^ *//; s/ *$//');;
+    KIND=SATA; MODEL="$(about vendor) $MODEL"
+    # Page 80h of the drive's own data: four bytes, then the number. Or the last word of what the kernel makes of it ("t10.ATA model number").
+    SERIAL=$(echo $(tail -c +5 /sys/block/$T/device/vpd_pg80 2>/dev/null | tr -cd '[:print:]'))
+    [ -n "$SERIAL" ] || { SERIAL=$(about wwid); SERIAL=${SERIAL##* }; }
+    [ -n "$SERIAL" ] || SERIAL=DISK-$T ;;
 esac
-SIZE=$(( $(cat /sys/block/$T/size) * 512 )); GB=$(( SIZE / 1000000000 ))
-[ -n "$SERIAL" ] || die "cannot read the serial number of $T"
-[ $GB -ge 24 ] || die "$T is only ${GB} GB; need at least 24 GB"
+SIZE=$(( $(cat /sys/block/$T/size) * 512 )); GB=$((SIZE / 1000000000))
+[ -n "$SERIAL" ] || die "the serial number of $T cannot be read"
+[ $GB -ge 24 ] || die "$T has only $GB GB; at least 24 GB are needed"
 
 say "=============================================================="
 say " Target Disk: $TD ($KIND)"
 say "   Model:  $MODEL"
 say "   Serial: $SERIAL"
-[ $SPEECH = 1 ] && say "   Serial, one character at a time: $(printf '%s' "$SERIAL" | sed 's/./&, /g')"
-say "   Size:   ${GB} GB"
+if [ $SPEECH = 1 ]; then say "   Serial, one character at a time: $(echo "$SERIAL" | sed 's/./&, /g')"; fi
+say "   Size:   $GB GB"
 say "=============================================================="
 
-CURRENT_PARTS=$(ls /sys/block/$T | grep "^${T}p\?[0-9]")
+# --- how: next to what is there, or the whole disk ---
+size_text() { if [ $1 -ge 1024 ]; then echo "$(($1 / 1024)) GB"; else echo "$1 MB"; fi; }      # MB
 INSTALL_MODE=clean
-free_mb=0
-if [ -n "$CURRENT_PARTS" ]; then
-  say ""
-  say "Current Partitions on $TD:"
-  part_sectors=0
-  for p in $CURRENT_PARTS; do
-    sz_sec=$(cat /sys/block/$T/$p/size 2>/dev/null || echo 0)
-    part_sectors=$(( part_sectors + sz_sec ))
-    sz_mb=$(( sz_sec / 2048 ))
-    if [ $sz_mb -ge 1024 ]; then
-      sz_str="$(( sz_mb / 1024 )) GB"
-    else
-      sz_str="${sz_mb} MB"
-    fi
-    info=$(tool blkid /dev/$p 2>/dev/null)
-    lbl=$(echo "$info" | sed -n 's/.*LABEL="\([^"]*\)".*/\1/p')
-    fst=$(echo "$info" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
-    extra=""
-    [ -n "$fst" ] && extra="[$fst]"
-    [ -n "$lbl" ] && extra="$extra \"$lbl\""
-    say "  • /dev/$p : $sz_str $extra"
+if [ -n "$(parts_of $T)" ]; then
+  say ""; say "Current partitions on $TD:"
+  free_mb=$((SIZE / 1048576))
+  for p in $(parts_of $T); do
+    _mb=$(( $(cat /sys/block/$T/$p/size) / 2048 )); free_mb=$((free_mb - _mb))
+    _type=$(label_of /dev/$p TYPE); _name=$(label_of /dev/$p)
+    say "  /dev/$p: $(size_text $_mb)${_type:+ [$_type]}${_name:+ \"$_name\"}"
   done
-
-  # Calculate unallocated free space
-  tot_sec=$(cat /sys/block/$T/size 2>/dev/null || echo 0)
-  free_sec=$(( tot_sec - part_sectors ))
-  if [ $free_sec -gt 0 ]; then
-    free_mb=$(( free_sec / 2048 ))
-    if [ $free_mb -ge 1024 ]; then
-      free_str="$(( free_mb / 1024 )) GB"
-    else
-      free_str="${free_mb} MB"
-    fi
-    say ""
-    say "  • [Unallocated Free Space]: about $free_str (Ready for Project Dessert x86)"
-  fi
+  [ $free_mb -le 0 ] || say "  [Unallocated Free Space]: about $(size_text $free_mb)"
   say "--------------------------------------------------------------"
   say ""
   say "Choose Installation Mode:"
-  say "  1) Dual-Boot (Recommended): Keep existing OS; install into free space"
-  say "  2) Full clean install: ERASE ENTIRE DISK (Windows, Linux, all partitions)"
-  say "  3) Start Live Desktop (Test Project Dessert x86 in RAM without saving)"
-  say "  anything else: Cancel and exit"
+  say "  1) Dual-Boot (recommended): keep what is there, install into the unallocated space"
+  say "  2) Full clean install: ERASE THE WHOLE DISK (Windows, Linux, all partitions)"
+  say "  3) Do not install: start Project Dessert x86 from the stick to try it"
+  say "  anything else: cancel"
   say ""
-  # DESSERT_INSTALL_MODE=dualboot|clean in dessert.cfg answers this question (unattended and QEMU tests); the serial is asked either way.
-  case "$DESSERT_INSTALL_MODE" in dualboot|clean) REPLY=$DESSERT_INSTALL_MODE; say "(mode taken from dessert.cfg: $REPLY)";; *) ask "choice [1/2/3]> ";; esac
-  case "$REPLY" in
-    1|dualboot|dual-boot) INSTALL_MODE=dualboot;;
-    2|clean|erase) INSTALL_MODE=clean;;
-    3|live)
-      say ""
-      say "Configuring one-time Live Desktop boot..."
-      sed -i 's/^MODE=.*/MODE=live/' $G/dessert.cfg 2>/dev/null || true
-      sync
-      say "Rebooting into Project Dessert x86 Live Desktop..."
-      sleep 2
-      fat_off reboot
-      ;;
-    *) halt_here "Cancelled. Nothing was written to $TD.";;
+  # DESSERT_INSTALL_MODE=dualboot|clean in dessert.cfg is an answer to this question only (tests); the serial number is asked for all the same.
+  case $DESSERT_INSTALL_MODE in
+    dualboot|clean) REPLY=$DESSERT_INSTALL_MODE; say "(mode taken from dessert.cfg: $REPLY)" ;;
+    *) ask "choice [1/2/3]> " ;;
+  esac
+  case $REPLY in
+    1|dualboot) INSTALL_MODE=dualboot ;;
+    2|clean) ;;
+    3) # stage0 takes MODE=live back after one start
+      sed -i 's/^MODE=.*/MODE=live/' $G/dessert.cfg
+      say "Starting again, from the stick ..."; sync; sleep 2
+      fat_off reboot ;;
+    *) halt_here "Cancelled. Nothing was written to $TD." ;;
   esac
 fi
 
-if [ "$INSTALL_MODE" = clean ]; then
-  if [ "$T" = "$STICKDISK" ]; then
-    halt_here "Cannot clean-erase the installer media ($TD). To install Project Dessert x86 onto this drive, choose option 1 (Dual-Boot) to install into free space."
-  fi
+format() { # fat|ext4 LABEL PARTITION
+  if [ $1 = fat ]; then tool mkfs.fat -F 32 -n $2 $3; else
+    _fo=; [ $2 != DESSERT_DATA ] || _fo="-m 0 -O $DATA_FEATURES"
+    [ -z "$CONFIRM" ] || _fo="$_fo -E nodiscard"       # tests: a virtual disk would grow
+    tool mke2fs -q -F -t ext4 -L $2 $_fo $3 && tool e2fsck -fn $3
+  fi >> $L/install.log 2>&1 || die "$3 could not be formatted ($2)"
+}
+SYS_LINE='size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS", attrs="GUID:63"'      # attribute 63: Windows gives it no letter
+LINUX_TYPE=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+if [ $INSTALL_MODE = clean ]; then
+  [ "$T" != "$STICKDISK" ] || halt_here "$TD is what this installer was started from and cannot be erased. Choose Dual-Boot to install into its unallocated space."
   say ""
   say "EVERYTHING ON THIS DISK WILL BE ERASED (Windows, files, all partitions)."
   say "To continue, type the serial number exactly as shown (${#SERIAL} characters, capital letters matter):"
@@ -738,367 +699,176 @@ if [ "$INSTALL_MODE" = clean ]; then
   confirm_disk "serial> "
   ask_encryption
 
-  # Keep the old install's recent logs (best effort) before they're erased.
-  if [ -n "$NSYS" ] && mkdir -p /mnt/oldsys && mount -t vfat -o ro $NSYS /mnt/oldsys 2>/dev/null; then
-    mkdir -p $L/nvme-logs
-    for b in $(ls /mnt/oldsys/dessert/logs 2>/dev/null | sort -t- -k2 -n | tail -3); do cp -r /mnt/oldsys/dessert/logs/$b $L/nvme-logs/ 2>/dev/null; done
-    say "Saved the old install's logs to dessert/logs/boot-$N/nvme-logs on the stick."
-    umount /mnt/oldsys
+  # The logs of the installation that goes, if there is one.
+  if [ -n "$NSYS" ] && mount -t vfat -o ro $NSYS /mnt/nsys 2>/dev/null; then
+    say "Copying the old installation's logs to the stick ..."
+    [ ! -d /mnt/nsys/dessert/logs ] || save_logs /mnt/nsys/dessert
+    umount /mnt/nsys
   fi
 
-  say ""
-  say "Erasing and partitioning $TD ..."
-  for p in $(ls /sys/block/$T | grep "^${T}p\?[0-9]"); do umount /dev/$p 2>/dev/null; done
-  # Clear old signatures at both ends (the backup GPT lives at the end).
-  dd if=/dev/zero of=$TD bs=1M count=16 conv=fsync 2>/dev/null
-  dd if=/dev/zero of=$TD bs=1M count=16 seek=$(( SIZE / 1048576 - 16 )) conv=fsync 2>/dev/null
-  tool sfdisk --wipe always --wipe-partitions always $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed"
+  say ""; say "Erasing and partitioning $TD ..."
+  for p in $(parts_of $T); do umount /dev/$p 2>/dev/null; done
+  # What other systems left at the start and at the end (the second copy of a GPT is there) must not be found again.
+  for _at in 0 $((SIZE / 1048576 - 16)); do dd if=/dev/zero of=$TD bs=1M count=16 seek=$_at conv=fsync 2>/dev/null; done
+  tool sfdisk --wipe always --wipe-partitions always $TD >> $L/install.log 2>&1 <<PARTITIONS || die "$TD could not be partitioned"
 label: gpt
-size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="DESSERT_EFI"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS", attrs="GUID:63"
-size=64MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_META"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
-EOF
-  blockdev --rereadpt $TD 2>/dev/null; sleep 2; mdev -s
-  case $T in *[0-9]) P=${TD}p;; *) P=$TD;; esac   # nvme0n1p1, mmcblk0p1, sda1
-  for i in 1 2 3 4; do [ -b $P$i ] || { sleep 2; mdev -s; }; [ -b $P$i ] || die "partition $P$i did not appear"; done
+size=512MiB, type=$ESP_TYPE, name="DESSERT_EFI"
+$SYS_LINE
+size=64MiB, type=$LINUX_TYPE, name="DESSERT_META"
+type=$LINUX_TYPE, name="DESSERT_DATA"
+PARTITIONS
+  blockdev --rereadpt $TD 2>/dev/null
+  _tries=0
+  until [ -b ${P}1 ] && [ -b ${P}2 ] && [ -b ${P}3 ] && [ -b ${P}4 ]; do
+    [ $_tries -lt 5 ] || die "the new partitions of $TD did not appear"
+    sleep 2; mdev -s; _tries=$((_tries + 1))
+  done
   tool sfdisk -l $TD >> $L/install.log 2>&1
-
   say "Formatting ..."
-  tool mkfs.fat -F 32 -n DESSERT_EFI ${P}1 >> $L/install.log 2>&1 || die "mkfs DESSERT_EFI failed"
-  tool mkfs.fat -F 32 -n DESSERTSYS ${P}2 >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
-  NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_META ${P}3 >> $L/install.log 2>&1 || die "mkfs DESSERT_META failed"
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES ${P}4 >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
-  tool e2fsck -fn ${P}3 >> $L/install.log 2>&1 || die "fsck DESSERT_META failed"
-  tool e2fsck -fn ${P}4 >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
-  TARGET_EFI=${P}1
-  TARGET_SYS=${P}2
+  TARGET_EFI=${P}1 TARGET_SYS=${P}2 TARGET_DATA=${P}4
+  format fat DESSERT_EFI $TARGET_EFI; format fat DESSERTSYS $TARGET_SYS; format ext4 DESSERT_META ${P}3; format ext4 DESSERT_DATA $TARGET_DATA
+  KDIR=EFI/BOOT
 else
-  # Dual-boot: add DESSERTSYS + DESSERT_DATA in the disk's free space and put the kernel in the existing EFI system partition under EFI/dessert86/.
-  # Nothing that exists is erased, reformatted or overwritten; everything is checked BEFORE the first write.
-  say ""
-  say "Dual-boot on $TD (existing partitions are kept) ..."
-  [ -z "$(findfs LABEL=DESSERTSYS 2>/dev/null)$(findfs LABEL=DESSERT_DATA 2>/dev/null)" ] \
-    || die "a Project Dessert x86 install already exists on this machine: choose Update (keeps your data) or a full clean install, never a second dual-boot"
-  tool sfdisk -d $TD 2>/dev/null | grep -q '^label: gpt' || die "dual-boot needs a GPT disk; $TD is not"
-  # The EFI system partition: GPT type first (Windows labels it "SYSTEM", "ESP", "EFI" or nothing), the usual labels as a fallback.
-  TARGET_EFI=$(tool sfdisk -d $TD 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=EFI 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=SYSTEM 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=ESP 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=SYSTEM_DRV 2>/dev/null)
-  [ -n "$TARGET_EFI" ] && [ -b "$TARGET_EFI" ] || die "no EFI system partition found on $TD"
-  mkdir -p /mnt/nefi
-  mount -t vfat -o ro $TARGET_EFI /mnt/nefi || die "cannot mount the EFI system partition $TARGET_EFI"
-  efi_free_kb=$(df -k /mnt/nefi | awk 'NR==2{print $4}')
-  # A previous install's EFI/dessert86 (a removed install leaves it, and Windows' 100 MB ESP cannot hold a second kernel) is
-  # overwritten below: its space counts as free. Laptop 2026-12-15: 19 MB free + the old 33 MB kernel.
-  efi_old_kb=$(du -sk /mnt/nefi/EFI/dessert86 2>/dev/null | awk '{print $1}'); umount /mnt/nefi
-  [ "${efi_old_kb:-0}" -gt 0 ] && say "  EFI/dessert86 from an earlier install ($(( efi_old_kb / 1024 )) MB) will be replaced."
-  efi_free_kb=$(( ${efi_free_kb:-0} + ${efi_old_kb:-0} ))
-  [ "$efi_free_kb" -ge 45000 ] || die "the EFI system partition $TARGET_EFI has only $(( efi_free_kb / 1024 )) MB free; the kernel needs 40 MB"
-  [ $free_mb -ge 21000 ] || die "only about $(( free_mb / 1024 )) GB of unallocated space on $TD; dual-boot needs 21 GB (12 GB system + 8 GB data at least). Shrink a partition in Windows/Linux first."
+  # Next to another system: two partitions in unused space, and our kernel in the EFI partition that is there. First everything that could
+  # stand in the way, then the question, then the first write.
+  say ""; say "Dual-boot on $TD (existing partitions are kept) ..."
+  [ -z "$NSYS$NDATA" ] || die "never a second dual-boot: Project Dessert x86 is here already. Choose Update, which keeps your data, or a full clean install"
+  tool sfdisk -d $TD 2>/dev/null | grep -q '^label: gpt' || die "dual-boot needs a disk with a GPT; $TD has none"
+  TARGET_EFI=$(esp_of $T)
+  [ -b "$TARGET_EFI" ] || for p in $(parts_of $T); do case $(label_of /dev/$p) in EFI|SYSTEM|ESP|SYSTEM_DRV) TARGET_EFI=/dev/$p; break ;; esac; done
+  [ -b "$TARGET_EFI" ] || die "no EFI system partition found on $TD"
+  mount -t vfat -o ro $TARGET_EFI /mnt/nefi || die "the EFI system partition $TARGET_EFI cannot be read"
+  # Windows makes it 100 MB. The kernel of an earlier installation goes before the new one comes, so its space counts as free.
+  _free=$(df -k /mnt/nefi | awk 'NR == 2 { print $4 }'); _old=$(du -sk /mnt/nefi/EFI/dessert86 2>/dev/null | cut -f1)
+  umount /mnt/nefi
+  [ -z "$_old" ] || say "  EFI/dessert86 from an earlier installation ($((_old / 1024)) MB) will be replaced."
+  _free=$((_free + ${_old:-0}))
+  [ $_free -ge 45000 ] || die "the EFI system partition $TARGET_EFI has only $((_free / 1024)) MB free; the kernel needs 40 MB"
+  [ $free_mb -ge 21000 ] || die "only about $((free_mb / 1024)) GB of $TD are unallocated; dual-boot needs 21 GB (12 GB for the system, 8 GB or more for data). Make a partition smaller in Windows or Linux first."
 
-  say "This will add two partitions in the unallocated space (about $(( free_mb / 1024 )) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
-  say "Nothing existing is erased or reformatted. The kernel goes to $TARGET_EFI as EFI/dessert86/BOOTX64.EFI (no other file there is touched)."
-  say "To continue, type the serial number ($SERIAL) or 'yes' to proceed. An empty line cancels."
+  say "Two partitions will be added in the unallocated space (about $((free_mb / 1024)) GB): DESSERTSYS (12 GiB) and DESSERT_DATA (the rest)."
+  say "Nothing that exists is erased or formatted. The kernel goes to $TARGET_EFI, into a folder of its own: EFI/dessert86."
+  say "To continue, type the serial number ($SERIAL) or 'yes'. An empty line cancels."
   confirm_disk "confirm> " yes
   ask_encryption
 
-  # attrs GUID:63 on DESSERTSYS = "no drive letter" for a basic data partition: Windows leaves it unmounted, so it never writes
-  # System Volume Information to it or offers to repair it (the old lab install hid it by hand; Dessert NVMe boot-1 2026-12-15 had it as D:).
-  tool sfdisk --force --no-reread --append $TD >> $L/install.log 2>&1 <<EOF || die "sfdisk failed to add the partitions (see install.log); the disk's existing partitions were not changed"
-size=12GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="DESSERTSYS", attrs="GUID:63"
-type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="DESSERT_DATA"
-EOF
-  tool partx -u $TD 2>/dev/null || partprobe $TD 2>/dev/null || blockdev --rereadpt $TD 2>/dev/null || true
-  sleep 2; mdev -s
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    # The new partitions have no filesystem yet, so look them up by GPT name.
-    PT=$(tool sfdisk -d $TD 2>/dev/null)
-    TARGET_SYS=$(echo "$PT" | awk '/name="DESSERTSYS"/ {print $1; exit}'); TARGET_DATA=$(echo "$PT" | awk '/name="DESSERT_DATA"/ {print $1; exit}')
-    # Ensure block device nodes exist
-    for _tgt in "$TARGET_SYS" "$TARGET_DATA"; do
-      [ -n "$_tgt" ] || continue
-      _pname="${_tgt##*/}"
-      if [ ! -b "$_tgt" ] && [ -f "/sys/block/$T/$_pname/dev" ]; then
-        _mm=$(cat "/sys/block/$T/$_pname/dev" 2>/dev/null)
-        [ -n "$_mm" ] && mknod "$_tgt" b ${_mm%:*} ${_mm#*:} 2>/dev/null || true
-      fi
-    done
-    [ -b "$TARGET_SYS" ] && [ -b "$TARGET_DATA" ] && break
-    tool partx -u $TD 2>/dev/null || partprobe $TD 2>/dev/null || true
-    sleep 2; mdev -s
+  tool sfdisk --force --no-reread --append $TD >> $L/install.log 2>&1 <<PARTITIONS || die "the two partitions could not be added (see install.log); the existing ones were not changed"
+$SYS_LINE
+type=$LINUX_TYPE, name="DESSERT_DATA"
+PARTITIONS
+  # They have no label yet, only a name in the partition table.
+  part_named() { tool sfdisk -d $TD 2>/dev/null | grep "name=\"$1\"" | head -n 1 | cut -d' ' -f1; }
+  TARGET_SYS=$(part_named DESSERTSYS); TARGET_DATA=$(part_named DESSERT_DATA)
+  _tries=0
+  until gp_rescan $TD; [ -b "$TARGET_SYS" ] && [ -b "$TARGET_DATA" ]; do
+    [ $_tries -lt 10 ] || die "the new partitions did not appear on $TD"
+    _tries=$((_tries + 1))
   done
-  [ -n "$TARGET_SYS" ] && [ -b "$TARGET_SYS" ] || die "DESSERTSYS partition did not appear on $TD"
-  [ -n "$TARGET_DATA" ] && [ -b "$TARGET_DATA" ] || die "DESSERT_DATA partition did not appear on $TD"
-
-  say "Formatting the new partitions DESSERTSYS ($TARGET_SYS) and DESSERT_DATA ($TARGET_DATA) ..."
-  tool mkfs.fat -F 32 -n DESSERTSYS $TARGET_SYS >> $L/install.log 2>&1 || die "mkfs DESSERTSYS failed"
-  NODISCARD=; [ -n "$CONFIRM" ] && NODISCARD="-E nodiscard"   # QEMU tests only (see the clean install)
-  tool mke2fs -F -q -t ext4 $NODISCARD -L DESSERT_DATA -m 0 -O $DATA_FEATURES $TARGET_DATA >> $L/install.log 2>&1 || die "mkfs DESSERT_DATA failed"
-  tool e2fsck -fn $TARGET_DATA >> $L/install.log 2>&1 || die "fsck DESSERT_DATA failed"
+  say "Formatting the new partitions $TARGET_SYS (DESSERTSYS) and $TARGET_DATA (DESSERT_DATA) ..."
+  format fat DESSERTSYS $TARGET_SYS; format ext4 DESSERT_DATA $TARGET_DATA
+  KDIR=EFI/dessert86
 fi
 
-# Copy, then check every file against the source after dropping the page cache.
-mkdir -p /mnt/nefi /mnt/nsys
-mount -t vfat $TARGET_EFI /mnt/nefi || die "mount EFI failed"
-mount -t vfat -o noatime $TARGET_SYS /mnt/nsys || die "mount DESSERTSYS failed"
-mkdir -p /mnt/nsys/dessert/logs
-[ "$INSTALL_MODE" = dualboot ] || mkdir -p /mnt/nefi/EFI/BOOT
-
-# If physical DESSERT_META is absent (dualboot), create loopback metadata.img inside DESSERTSYS
-if [ -z "$(findfs LABEL=DESSERT_META 2>/dev/null)" ] && [ ! -f /mnt/nsys/dessert/metadata.img ]; then
-  say "Creating loopback metadata.img (64 MB ext4) inside DESSERTSYS..."
-  dd if=/dev/zero of=/mnt/nsys/dessert/metadata.img bs=1M count=64 2>/dev/null
-  tool mke2fs -F -q -t ext4 -L DESSERT_META /mnt/nsys/dessert/metadata.img >> $L/install.log 2>&1
+# --- copy ---
+mount -t vfat $TARGET_EFI /mnt/nefi || die "the EFI partition ($TARGET_EFI) cannot be opened"
+mount -t vfat -o noatime $TARGET_SYS /mnt/nsys || die "DESSERTSYS ($TARGET_SYS) cannot be opened"
+NEW=/mnt/nsys/dessert; mkdir -p $NEW/logs
+if [ $INSTALL_MODE = dualboot ]; then
+  dd if=/dev/zero of=$NEW/metadata.img bs=1M count=64 2>/dev/null
+  format ext4 DESSERT_META $NEW/metadata.img
+  rm -f /mnt/nefi/$KDIR/BOOTX64.EFI /mnt/nefi/$KDIR/grubx64.efi /mnt/nefi/$KDIR/mmx64.efi
 fi
-
-copy_large_file() {
-  _src="$1"; _dst="$2"; _label="$3"
-  _tot=$(stat -c %s "$_src" 2>/dev/null || echo 0)
-  _tot_mb=$(( _tot / 1048576 ))
-  [ $_tot_mb -eq 0 ] && _tot_mb=1
-  dd if="$_src" of="$_dst" bs=4M conv=fsync 2>/dev/null &
-  _pid=$!
-  _lastq=
-  while kill -0 $_pid 2>/dev/null; do
-    _cur=$(stat -c %s "$_dst" 2>/dev/null || echo 0)
-    _pct=$(( _cur * 100 / _tot ))
-    _cur_mb=$(( _cur / 1048576 ))
-    if [ $SPEECH = 1 ]; then   # screen reader: one short line per 10 percent instead of a redrawn bar
-      [ "$((_pct / 10))" != "$_lastq" ] && { _lastq=$((_pct / 10)); echo "  $_label: $((_lastq * 10)) percent" > $TTY; }
-      sleep 1; continue
-    fi
-    _bars=$(( _pct / 4 ))
-    _spaces=$(( 25 - _bars ))
-    _pbar=""
-    _i=0; while [ $_i -lt $_bars ]; do _pbar="${_pbar}="; _i=$((_i+1)); done
-    [ $_bars -lt 25 ] && _pbar="${_pbar}>" && _spaces=$((_spaces - 1))
-    _i=0; while [ $_i -lt $_spaces ]; do _pbar="${_pbar} "; _i=$((_i+1)); done
-    printf "\r  %s: [%s] %3d%% (%d/%d MB)" "$_label" "$_pbar" "$_pct" "$_cur_mb" "$_tot_mb" > $TTY
-    sleep 1
-  done
-  wait $_pid || die "copy $_label failed"
-  if [ $SPEECH = 1 ]; then echo "  $_label: done" > $TTY
-  else printf "\r  %s: [=========================] 100%% (%d/%d MB) - OK\n" "$_label" "$_tot_mb" "$_tot_mb" > $TTY; fi
-  echo "$_label: copied successfully" >> $L/install.log
-}
-
 say "Copying the kernel ..."
-if [ "$INSTALL_MODE" = dualboot ]; then
-  mkdir -p /mnt/nefi/EFI/dessert86
-  # an earlier install's kernel (and shim chain): its space was counted as free above
-  rm -f /mnt/nefi/EFI/dessert86/BOOTX64.EFI /mnt/nefi/EFI/dessert86/grubx64.efi /mnt/nefi/EFI/dessert86/mmx64.efi
-  efi_put_boot EFI/dessert86 $SB_CHAIN
-  for _w in Setup-Boot-Menu.bat Restart-to-Dessert86.bat Install-rEFInd-Theme.bat; do [ -f "$G/$_w" ] && cp "$G/$_w" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true; done
-  [ -d "$G/refind" ] && cp -r "$G/refind" /mnt/nefi/EFI/dessert86/ 2>/dev/null || true
-fi
-# The fallback path EFI/BOOT/BOOTX64.EFI belongs to the machine's other OS on a shared EFI partition: only a clean install owns it.
-if [ "$INSTALL_MODE" = clean ]; then
-  efi_put_boot EFI/BOOT $SB_CHAIN
-fi
-
-say "Copying system image (super.img) ..."
+efi_put_boot $KDIR $SB_CHAIN
+[ $INSTALL_MODE = clean ] || put_windows_tools
 super_check_stick
-copy_large_file "$G/super.img" "/mnt/nsys/dessert/super.img" "System Image"
-
-say "Copying system configuration and scripts ..."
+say "Copying the system ..."
+dd if=$G/super.img of=$NEW/super.img bs=4M conv=fsync 2>/dev/null &
+super_mb() { echo $(( $(stat -c %s $NEW/super.img 2>/dev/null || echo 0) / 1048576 )); }
+follow $! "System image" $(( $(stat -c %s $G/super.img) / 1048576 )) super_mb || die "super.img could not be copied"
 for f in $FILES; do
-  [ "$f" = "super.img" ] && continue
-  cp $G/$f /mnt/nsys/dessert/$f || die "copy $f failed"
+  [ $f = super.img ] || cp "$G/$f" $NEW/ || die "$f could not be copied"
 done
-
-say "Copying hardware drivers and firmware ..."
-_tot_kb=$(du -sk $G/firmware $G/modules $G/ksu $G/patched $G/installer $G/kmod $G/audio $G/surface 2>/dev/null | awk '{s+=$1} END {print s}')
-[ -z "$_tot_kb" ] || [ "$_tot_kb" -le 0 ] && _tot_kb=1
-_tot_mb=$(( _tot_kb / 1024 ))
-[ $_tot_mb -le 0 ] && _tot_mb=1
-
-_start_used=$(df -k /mnt/nsys 2>/dev/null | awk 'NR>1 {print $3}')
-[ -z "$_start_used" ] && _start_used=0
-
-( (cd "$G" && tar -cf - $DIRS) | (cd /mnt/nsys/dessert && tar -xf -) ) &
-_pid=$!
-_lastq=
-while kill -0 $_pid 2>/dev/null; do
-  _cur_used=$(df -k /mnt/nsys 2>/dev/null | awk 'NR>1 {print $3}')
-  _copied_kb=$(( _cur_used - _start_used ))
-  [ $_copied_kb -lt 0 ] && _copied_kb=0
-  _cur_mb=$(( _copied_kb / 1024 ))
-  [ $_cur_mb -gt $_tot_mb ] && _cur_mb=$_tot_mb
-  _pct=$(( _cur_mb * 100 / _tot_mb ))
-  if [ $SPEECH = 1 ]; then
-    [ "$((_pct / 10))" != "$_lastq" ] && { _lastq=$((_pct / 10)); echo "  Drivers: $((_lastq * 10)) percent" > $TTY; }
-    sleep 1; continue
-  fi
-  _bars=$(( _pct / 4 ))
-  _spaces=$(( 25 - _bars ))
-  _pbar=""
-  _i=0; while [ $_i -lt $_bars ]; do _pbar="${_pbar}="; _i=$((_i+1)); done
-  [ $_bars -lt 25 ] && _pbar="${_pbar}>" && _spaces=$((_spaces - 1))
-  _i=0; while [ $_i -lt $_spaces ]; do _pbar="${_pbar} "; _i=$((_i+1)); done
-  printf "\r  Drivers: [%s] %3d%% (%d/%d MB)" "$_pbar" "$_pct" "$_cur_mb" "$_tot_mb" > $TTY
-  sleep 1
-done
-wait $_pid || {
-  say "Fallback to copying directory by directory..."
-  for d in $DIRS; do cp -r "$G/$d" /mnt/nsys/dessert/ || die "copy $d/ failed"; done
-}
-if [ $SPEECH = 1 ]; then echo "  Drivers: done" > $TTY
-else printf "\r  Drivers: [=========================] 100%% (%d/%d MB) - OK\n" "$_tot_mb" "$_tot_mb" > $TTY; fi
-echo "Drivers: copied successfully" >> $L/install.log
-
 cp /dessert/busybox /mnt/nsys/busybox 2>/dev/null
-# The installed system boots normally and can't re-run the installer.
+used_mb() { echo $(( $(df -k /mnt/nsys | awk 'END { print $(NF - 3) }') / 1024 - _before )); }
+_before=0; _before=$(used_mb)
+(cd $G && for d in $DIRS; do cp -r "$d" $NEW/ || exit 1; done) 2>> $L/install.log &
+follow $! "Drivers" $(cd $G && du -sk $DIRS | awk '{ kb += $1 } END { print int(kb / 1024) }') used_mb || die "the drivers could not be copied (install.log)"
 write_installed_cfg
-sync; echo 3 > /proc/sys/vm/drop_caches
 
-say "Verifying installation integrity ..."
-if [ "$INSTALL_MODE" = dualboot ]; then efi_check_boot EFI/dessert86 $SB_CHAIN; else efi_check_boot EFI/BOOT $SB_CHAIN; fi
-for f in $FILES; do
-  if [ "$f" = "super.img" ]; then
-    _sz_src=$(stat -c %s "$G/super.img" 2>/dev/null || echo 0)
-    _sz_dst=$(stat -c %s "/mnt/nsys/dessert/super.img" 2>/dev/null || echo 0)
-    [ "$_sz_src" = "$_sz_dst" ] || die "verify failed: super.img size mismatch ($_sz_dst != $_sz_src)"
-    cmp -n 33554432 "$G/super.img" "/mnt/nsys/dessert/super.img" || die "verify failed: super.img header"
-    # A stick image that matched its manifest is compared in full, so the copy is known to be the listed image too.
-    if [ $SUPER_OK = 1 ]; then check "$G/super.img" "/mnt/nsys/dessert/super.img"; else echo "ok super.img" >> $L/install.log; fi
-  else
-    check $G/$f /mnt/nsys/dessert/$f
-  fi
-done
-
-for d in $DIRS; do
-  _cnt_src=$(find "$G/$d" -type f | wc -l)
-  _cnt_dst=$(find "/mnt/nsys/dessert/$d" -type f | wc -l)
-  [ "$_cnt_src" = "$_cnt_dst" ] || die "verify failed: $d file count mismatch"
-  echo "ok $d ($_cnt_dst files)" >> $L/install.log
-done
+say "Verifying (every file is read back) ..."
+reread
+efi_check_boot $KDIR $SB_CHAIN
+for f in $FILES; do check "$G/$f" "$NEW/$f"; done
+for d in $DIRS; do check_dir $d; done
 m1_finish
-say "Verification passed!"
+say "Every file is right."
 
-# Register Googlebook OS in motherboard UEFI NVRAM if efivarfs is supported
-if [ -d /sys/firmware/efi ]; then
-  mkdir -p /sys/firmware/efi/efivars 2>/dev/null || true
-  modprobe -q efivarfs 2>/dev/null || true
-  mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
-  if [ -f "$I/bin/efibootmgr" ] && grep -q efivarfs /proc/mounts 2>/dev/null; then
-    _efi_disk=$(echo "$TARGET_EFI" | sed -E 's/p?[0-9]+$//')
-    _efi_part=$(echo "$TARGET_EFI" | grep -o '[0-9]*$')
-    _loader='\EFI\dessert86\BOOTX64.EFI'
-    [ "$INSTALL_MODE" = clean ] && _loader='\EFI\BOOT\BOOTX64.EFI'
-    say "Registering 'Googlebook OS (Project Dessert x86)' in motherboard UEFI NVRAM..."
-    tool efibootmgr -c -d "$_efi_disk" -p "$_efi_part" -L "Googlebook OS (Project Dessert x86)" -l "$_loader" >> $L/install.log 2>&1 || true
+# --- boot menus ---
+TITLE="Googlebook OS (Project Dessert x86)"
+# The firmware's own. Many show new entries only after a restart, and some not at all; the disk's fallback, EFI/BOOT, works without.
+if [ -d /sys/firmware/efi ] && [ -f $I/bin/efibootmgr ]; then
+  sb_firmware_on      # for efivarfs, which it mounts
+  if tool efibootmgr -c -d $TD -p ${TARGET_EFI#$P} -L "$TITLE" -l "\\$(echo $KDIR | tr / '\\')\\BOOTX64.EFI" >> $L/install.log 2>&1; then
+    say "Added to the computer's boot menu: $TITLE"
   else
-    echo "efivarfs not supported by kernel; skipping NVRAM registration (GRUB handles dual boot)" >> $L/install.log 2>/dev/null || true
+    echo "no entry in the firmware's boot menu (see above)" >> $L/install.log
   fi
 fi
+# GRUB, if there is a Linux on the disk. Its own list of extra entries is custom.cfg, which most grub.cfg read and nobody overwrites. Where that
+# is not so, the entry goes to where the list is made from (40_custom), and into grub.cfg until that is made anew.
+grub_add() { # FILE
+  [ -f "$1" ] && grep -qF "$TITLE" "$1" && return 1
+  cat >> "$1" <<ENTRY
 
-# Add dual-boot menuentry to any Linux partition with GRUB found on the target disk
-if [ "$INSTALL_MODE" = dualboot ]; then
-  _esp_uuid=$(tool blkid $TARGET_EFI 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')
-  [ -z "$_esp_uuid" ] && _esp_uuid=$(tool blkid -s UUID -o value $TARGET_EFI 2>/dev/null || true)
-  if [ -z "$_esp_uuid" ]; then
-    for _u in $(ls /dev/disk/by-uuid 2>/dev/null); do
-      if [ "$(readlink -f /dev/disk/by-uuid/$_u 2>/dev/null)" = "$TARGET_EFI" ]; then
-        _esp_uuid="$_u"; break
-      fi
-    done
-  fi
-  for _p in $(ls /sys/block/$T | grep "^${T}p\?[0-9]"); do
-    case "/dev/$_p" in "$TARGET_SYS"|"$TARGET_DATA"|"$TARGET_EFI") continue;; esac
-    _mroot=$(mktemp -d)
-    if mount /dev/$_p "$_mroot" 2>/dev/null || mount -t ext4 /dev/$_p "$_mroot" 2>/dev/null; then
-      # With the shim chain BOOTX64.EFI is shim: GRUB starts the kernel (grubx64.efi) itself, checked through shim like its own kernels.
-      _gk=BOOTX64.EFI; [ $SB_CHAIN = 1 ] && _gk=grubx64.efi
-      _grub_entry="
-# Googlebook OS (Project Dessert x86) Persistent
-menuentry \"Googlebook OS (Project Dessert x86)\" --class android --class os {
+menuentry "$TITLE" --class android --class os {
     insmod part_gpt
     insmod fat
-    search --no-floppy --fs-uuid --set=root $_esp_uuid
-    linux /EFI/dessert86/$_gk ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
-}"
-      _added=0
-      _custom_sourced=0
-      # 1. Prefer custom.cfg if grub.cfg sources it (standard on Ubuntu/Debian via 41_custom)
-      # This prevents duplicate entries while keeping the entry persistent across update-grub.
-      for _gdir in "$_mroot/boot/grub" "$_mroot/boot/grub2" "$_mroot/grub" "$_mroot/grub2"; do
-        if [ -d "$_gdir" ] && [ -f "$_gdir/grub.cfg" ]; then
-          if grep -q "custom\.cfg" "$_gdir/grub.cfg" 2>/dev/null; then
-            _custom_sourced=1
-            if ! grep -q "Googlebook OS (Project Dessert x86)" "$_gdir/custom.cfg" 2>/dev/null; then
-              printf "%s\n" "$_grub_entry" >> "$_gdir/custom.cfg"
-              _added=1
-            fi
-          fi
-        fi
-      done
-      # 2. Fallback for distros where grub.cfg does not source custom.cfg
-      if [ $_custom_sourced -eq 0 ]; then
-        if [ -f "$_mroot/etc/grub.d/40_custom" ]; then
-          if ! grep -q "Googlebook OS (Project Dessert x86)" "$_mroot/etc/grub.d/40_custom" 2>/dev/null; then
-            printf "%s\n" "$_grub_entry" >> "$_mroot/etc/grub.d/40_custom"
-            _added=1
-          fi
-        fi
-        for _gdir in "$_mroot/boot/grub" "$_mroot/boot/grub2" "$_mroot/grub" "$_mroot/grub2"; do
-          if [ -d "$_gdir" ] && [ -f "$_gdir/grub.cfg" ]; then
-            if ! grep -q "Googlebook OS (Project Dessert x86)" "$_gdir/grub.cfg" 2>/dev/null; then
-              printf "%s\n" "$_grub_entry" >> "$_gdir/grub.cfg"
-              _added=1
-            fi
-          fi
-        done
-      fi
-      if [ $_added = 1 ]; then
-        say "Added Project Dessert x86 dual-boot menu entry to GRUB on /dev/$_p."
-      fi
-      sync
-      umount "$_mroot" 2>/dev/null || true
-      rmdir "$_mroot" 2>/dev/null || true
-    else
-      rmdir "$_mroot" 2>/dev/null || true
-    fi
+    search --no-floppy --fs-uuid --set=root $(label_of $TARGET_EFI UUID)
+    linux /$KDIR/$_gk ibt=off i8042.nopnp androidboot.setupwizard.mode=DISABLED usbcore.autosuspend=-1
+}
+ENTRY
+}
+if [ $INSTALL_MODE = dualboot ]; then
+  _gk=BOOTX64.EFI; [ $SB_CHAIN = 0 ] || _gk=grubx64.efi      # with Secure Boot the first one is shim, and GRUB starts the kernel itself
+  mkdir -p /mnt/linux
+  for p in $(parts_of $T); do
+    case /dev/$p in $TARGET_SYS|$TARGET_DATA|$TARGET_EFI) continue ;; esac
+    case $(label_of /dev/$p TYPE) in ext[234]|btrfs|xfs|f2fs) ;; *) continue ;; esac
+    mount -o ro /dev/$p /mnt/linux 2>/dev/null || continue
+    for _gd in boot/grub boot/grub2 grub grub2; do
+      _gd=/mnt/linux/$_gd; [ -f $_gd/grub.cfg ] || continue
+      mount -o remount,rw /mnt/linux || break
+      if grep -q 'custom\.cfg' $_gd/grub.cfg; then
+        grub_add $_gd/custom.cfg
+      else
+        [ ! -f /mnt/linux/etc/grub.d/40_custom ] || grub_add /mnt/linux/etc/grub.d/40_custom
+        grub_add $_gd/grub.cfg
+      fi && say "Added to the boot menu of the Linux on /dev/$p (GRUB): $TITLE"
+    done
+    umount /mnt/linux
   done
 fi
-
-umount /mnt/nefi /mnt/nsys /mnt/stickefi 2>/dev/null || true; sync
+umount /mnt/nefi /mnt/nsys; sync
 
 say ""
 say "=============================================================="
-if [ "$INSTALL_MODE" = dualboot ]; then
-  say " Project Dessert x86 is successfully installed on $TD alongside existing OS!"
-  say " You can now boot 'Googlebook OS (Project Dessert x86)' from GRUB or UEFI (F12)."
+if [ $INSTALL_MODE = dualboot ]; then
+  say " Project Dessert x86 is successfully installed on $TD alongside the existing system."
+  say " To start it, choose '$TITLE' in GRUB or in the computer's boot menu (often F12)."
 else
   say " Project Dessert x86 is successfully installed on $TD!"
-  say " Press your boot key (F12 / F9 / Esc) at the logo to select Project Dessert x86."
+  say " If something else starts, choose '$TITLE' in the computer's boot menu (often F12, F9 or Esc)."
 fi
 say "=============================================================="
 log "install: complete"; sync
 say ""
-say "What would you like to do next?"
-say "  1) Reboot into Project Dessert x86 now [Default in 30 seconds]"
-say "  2) Power off system"
-say ""
-# Flush any stale keystrokes (e.g. Enter pressed in previous confirmation)
-while read -t 1 -r _junk < $TTY 2>/dev/null; do :; done
-printf 'Choose [1/2, default: 1]: ' > $TTY
-REPLY=
-read -t 30 -r REPLY < $TTY 2>/dev/null || REPLY=1
-[ -z "$REPLY" ] && REPLY=1
-echo "choice: $REPLY" >> $L/install.log
-case "$REPLY" in
-  2|poweroff|off)
-    say "Powering off..."
-    sync; sleep 1
-    fat_off poweroff
-    ;;
-  *)
-    say "Rebooting into Project Dessert x86..."
-    sync; sleep 2
-    fat_off reboot
-    ;;
-esac
+say "  1) Restart into Project Dessert x86 (by itself after 30 seconds)"
+say "  2) Switch the computer off"
+while read -r -t 1 _early < $TTY; do :; done      # keys pressed while it was copying are no answer
+printf 'choice [1]: ' > $TTY
+REPLY=; read -r -t 30 REPLY < $TTY
+echo "choice: ${REPLY:-1}" >> $L/install.log
+if [ "$REPLY" = 2 ]; then say "Switching off ..."; sleep 1; fat_off poweroff; fi
+say "Restarting. Remove the USB stick now ..."; sleep 2
+fat_off reboot

@@ -1,91 +1,60 @@
 #!/system/bin/sh
-# native_zygote.sh N: keep Android 17's Native Framework Prototype off, and record what zygote_next holds open.
-# Run by the dessert_nativezygote service from dessert.rc ("on boot"), as root, once per boot. Writes logs/boot-N/native-zygote.txt.
+# Keeps Android 17's second zygote switched off, and writes down what it has open if it runs all the same.
+#   native_zygote.sh N       N = number of this start. Runs until Android ends (service dessert_nativezygote in hook.sh). Log: native-zygote.txt
 #
-# Why: Android 17 can start isolated app processes (Chrome's sandboxed/GPU processes, WebView renderers) through a second zygote,
-# /system/bin/zygote_next, instead of app_zygote. On Project Dessert x86 every SpawnSubspecies child of zygote_next dies in its fd-registry
-# reset ("zygote::file_descriptors: Resetting FileDescriptorRegistry for subspecies" then "Reinitialization", EBADF), so each
-# isolated process fails to start: apps open as blank windows, Chrome's GPU channel times out, and system_server logs 12k-50k
-# "ZygoteProcess: Got error connecting to zygote" lines per boot (Dell Vostro 3400 on R5, HP ENVY x360). Cause (HANDOFF.md
-# 2026-11-16, found by itakosu55): /dev/null was a regular file, created by a redirect in stage0 before its mknod, so the offsets
-# of fds 0-2 moved and zygote_next's per-child fd audit failed. hook.sh now recreates it as the character device. This script stays
-# as a second line of defence (flag off) and as the record: it logs the type of /dev/null and zygote_next's fd table every boot.
-#
-# Mitigation (needs no knowledge of the cause):
-#  1. persist.zygote.zygote_next.start_on_boot=false (zygote_next64.rc starts it on boot only when this is true; it is
-#     "disabled" otherwise, but the framework can still start it on demand, which is why this alone is not enough).
-#  2. DeviceConfig android_os/native_framework_prototype=false, so the framework stops routing app processes to it. Re-applied
-#     every minute: Google Play services syncs DeviceConfig and can put the server value back.
-#  NOT covered: an app whose manifest names a native-only service explicitly (Chrome 157's NativeOnlySandboxedProcessService)
-#  can still reach zygote_next with the flag off. The capture below is for finding out why the child fails.
-#
-# Evidence: for every zygote_next process (a new pid is a restart) it dumps /proc/PID/fd, fdinfo, status and the SELinux
-# context, plus init's own fd table, so the fd the registry rejects can be named from one boot's log.
-#
-# Test hooks (tools/test_native_zygote.sh): DESSERT_NZ_LOGDIR, DESSERT_NZ_PROC, DESSERT_NZ_TICKS (stop after that many 5 s ticks), DESSERT_NZ_SLEEP.
-N=$1
-L=${DESSERT_NZ_LOGDIR:-/postinstall/dessert/logs/boot-$N}
-P=${DESSERT_NZ_PROC:-/proc}
-SLEEP=${DESSERT_NZ_SLEEP:-5}
-O=$L/native-zygote.txt
-NS=android_os
-FLAG=native_framework_prototype
+# Google is trying out a second program that starts apps' helper processes: /system/bin/zygote_next ("Native Framework Prototype"). In kernels
+# up to #46 none of its children lived, so Chrome and every web view stayed empty (why: see the first lines of hook.sh). That is repaired, and
+# this is the second lock on the door:
+#   - Android starts it with the system only when persist.zygote.zygote_next.start_on_boot is true;
+#   - Android uses it only when the setting android_os/native_framework_prototype is true. Google can change settings from afar (Play services),
+#     so it is looked at again every minute.
+# An app that asks for such a helper by name can still start it (Chrome 157 can). What it had open then is what one needs to find a mistake.
+# For tests (tools/test_native_zygote.sh): DESSERT_NZ_LOGDIR, DESSERT_NZ_PROC, DESSERT_NZ_SLEEP (seconds per round), DESSERT_NZ_TICKS (rounds).
+dir=${DESSERT_NZ_LOGDIR:-/postinstall/dessert/logs/boot-$1}
+proc=${DESSERT_NZ_PROC:-/proc}
+out=$dir/native-zygote.txt
+seen=" " dumps=0 failures=0 round=0 settled=
 
-mkdir -p "$L" 2>/dev/null
-log() { echo "$(date +%T 2>/dev/null) $*" >> "$O"; }
+say() { echo "$(date +%T) $*" >> "$out"; }
 
-# 1. the boot-start property (also set at "on boot" in the rc; harmless twice)
-setprop persist.zygote.zygote_next.start_on_boot false 2>/dev/null
-
-# 2. the DeviceConfig flag. "device_config get" prints the value, or "null" when the flag has never been set.
-apply_flag() {
-  cur=$(device_config get $NS $FLAG 2>/dev/null)
-  [ "$cur" = false ] && return 0
-  if device_config put $NS $FLAG false >/dev/null 2>&1; then
-    log "device_config $NS/$FLAG was '${cur:-<no answer>}', set to false"
-  else
-    fails=$((fails + 1))
-    [ $fails -le 5 ] && log "device_config put $NS/$FLAG failed (was '${cur:-<no answer>}'): system_server not ready yet?"
-    return 1
+switch_off() {
+  now=$(device_config get android_os native_framework_prototype 2>/dev/null)
+  [ "$now" = false ] && return 0
+  if device_config put android_os native_framework_prototype false >/dev/null 2>&1; then
+    say "the setting was '${now:-unknown}', set to false"
+    return 0
   fi
+  failures=$((failures + 1))
+  [ $failures -gt 5 ] || say "the setting could not be changed yet, failed ($failures)"
+  return 1
 }
 
-# 3. one dump per zygote_next pid
-dumped=
-dump_zygote() {
-  pid=$1
-  {
-    echo "== zygote_next pid $pid ($(date +%T 2>/dev/null))"
-    echo "-- cmdline"; tr '\0' ' ' < $P/$pid/cmdline 2>&1; echo
-    echo "-- SELinux context"; cat $P/$pid/attr/current 2>&1; echo
-    echo "-- status (Name, PPid, Uid, FDSize)"; grep -E '^(Name|PPid|Uid|FDSize):' $P/$pid/status 2>&1
-    echo "-- ls -l /proc/$pid/fd"; ls -l $P/$pid/fd 2>&1
-    echo "-- fdinfo"
-    for f in $P/$pid/fdinfo/*; do
-      [ -e "$f" ] || continue
-      echo "fd ${f##*/}: $(readlink $P/$pid/fd/${f##*/} 2>/dev/null)"
-      sed 's/^/    /' "$f" 2>&1
-    done
-    echo "-- ls -l /proc/1/fd (init: anything open here that is not CLOEXEC is inherited by every service)"; ls -l $P/1/fd 2>&1
-    echo "-- zygote properties"; getprop 2>/dev/null | grep -i zygote
-  } >> "$O" 2>&1
-  dumped="$dumped $pid"
-}
-
-log "native_zygote.sh start: boot $N"
-# must be "crw-rw-rw- ... 1, 3": a regular file here (leading "-") breaks every zygote_next subspecies child
-log "/dev/null: $(ls -l /dev/null 2>&1)"
-tick=0
-while :; do
-  # the flag every 12 ticks (a minute), and straight away until it has been set once
-  if [ $((tick % 12)) -eq 0 ] || [ -z "$flag_ok" ]; then apply_flag && flag_ok=1; fi
-  # evidence: at most 8 dumps a boot
-  for pid in $(pidof zygote_next 2>/dev/null); do
-    [ $(echo $dumped | wc -w) -ge 8 ] && break
-    case " $dumped " in *" $pid "*) ;; *) dump_zygote $pid;; esac
+show() { # PID
+  p=$proc/$1
+  echo "== zygote_next pid $1, $(date +%T): $(tr '\0' ' ' < "$p/cmdline")"
+  echo "SELinux: $(cat "$p/attr/current")"
+  sed -n '/^Name:/p; /^PPid:/p; /^Uid:/p; /^FDSize:/p' "$p/status"
+  echo "-- ls -l $p/fd"; ls -l "$p/fd"
+  for info in "$p"/fdinfo/*; do
+    [ -f "$info" ] && echo "fd ${info##*/}: $(tr '\n\t' '  ' < "$info")"
   done
-  tick=$((tick + 1))
-  [ -n "$DESSERT_NZ_TICKS" ] && [ $tick -ge "$DESSERT_NZ_TICKS" ] && break
-  sleep $SLEEP
+  echo "-- ls -l /proc/1/fd (every service gets from init what is open there)"; ls -l "$proc/1/fd"
+  getprop | grep zygote
+}
+
+mkdir -p "$dir"
+say "started; /dev/null is $(ls -l /dev/null)"      # it has to be a device: "crw-rw-rw-", 1, 3
+setprop persist.zygote.zygote_next.start_on_boot false
+while :; do
+  # every round until it has worked once, then each twelfth: a minute
+  if [ -z "$settled" ] || [ $((round % 12)) = 0 ]; then switch_off && settled=1; fi
+  for pid in $(pidof zygote_next); do
+    case $seen in *" $pid "*) continue ;; esac
+    [ $dumps -lt 8 ] || break                       # one that ends and starts all the time must not fill the volume
+    seen="$seen$pid " dumps=$((dumps + 1))
+    show "$pid" >> "$out" 2>&1
+  done
+  round=$((round + 1))
+  [ "$round" != "${DESSERT_NZ_TICKS:-}" ] || break
+  sleep "${DESSERT_NZ_SLEEP:-5}"
 done
-log "native_zygote.sh end"

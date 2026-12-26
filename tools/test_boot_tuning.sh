@@ -9,6 +9,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 sed -n '/^dessert_configure_boot_debug() {/,/^}/p' "$HOOK" > "$TMP/functions.sh"
+sed -n '/^DESSERT_KVM_EVENTS=/,/"$/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_configure_kvm_trace() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_hide_boot_usb_from_vold() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
 sed -n '/^dessert_vold_boot_disk() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
@@ -136,7 +137,7 @@ if dessert_hide_boot_usb_from_vold "$(dessert_vold_boot_disk '' /dev/sda2)"; the
 awk 'BEGIN { exit !(length("dessert-data-mounted-by-stage0") > 16) }'
 grep -q 'VOLD_BOOT_DISK=$(dessert_vold_boot_disk "${STICK:-}" "${DEV:-}")' "$HOOK"
 grep -q 'dessert_hide_boot_usb_from_vold "$VOLD_BOOT_DISK"' "$HOOK"
-grep -q 'gscutil.rc' "$HOOK"
+grep -q '^  for _ir in gscd gscutil ' "$HOOK"
 grep -q '^DEBUG_LOGS=0$' "$CFG"
 grep -q '^KVM_TRACE=0$' "$CFG"
 grep -q '^    start dessert_crashlog$' "$HOOK"
@@ -164,7 +165,7 @@ for v in 0 1; do
   ( DRMHWC_VERBOSE=$v; DROP=x; eval "$(grep '^\[ "\${DRMHWC_VERBOSE' "$TMP/drop.sh")" || true; echo "$DROP" ) > "$TMP/drop.$v"
 done
 grep -q 'log.tag.drmhwc' "$TMP/drop.0" && ! grep -q 'log.tag.drmhwc' "$TMP/drop.1"
-[ "$(grep -c 'echo "log.tag.drmhwc=WARN"' "$HOOK")" = 1 ]
+[ "$(grep -c "printf '%slog.tag.drmhwc=WARN" "$HOOK")" = 1 ]
 grep -q '^#DRMHWC_VERBOSE=1$' "$CFG"
 
 # Stage0 screen reader: skipped only when no legacy HDA controller (PCI class 0x0403xx) exists.
@@ -180,11 +181,10 @@ for c in 0x040300 0x040380; do
 done
 grep -q '! has_hda_controller; then' "$ROOT/usb/stage0_init.sh"
 
-# Quiet kernel console (P4): the generic command line is quiet, the debug one stays verbose.
+# Quiet kernel console (P4): the kernel command line is quiet.
 GEN=$(cat "$ROOT/kernel/isa_emu_patch/generic_cmdline.txt")
 case " $GEN " in *" loglevel=3 "*) ;; *) echo "generic cmdline lacks loglevel=3" >&2; exit 1;; esac
 case " $GEN " in *" ignore_loglevel "*|*" loglevel=8 "*) echo "generic cmdline is not quiet" >&2; exit 1;; esac
-grep -q ' loglevel=8 ignore_loglevel ' "$ROOT/kernel/isa_emu_patch/debug_cmdline.txt"
 # The screen reader silences the console and stop.sh restores the command line's levels (quiet stays quiet, debug stays verbose).
 command mkdir -p "$TMP/a11ysys/module/printk/parameters" "$TMP/a11yproc/sys/kernel"
 for st in "N 4" "Y 8"; do
@@ -226,8 +226,7 @@ sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/coldplug.
 DESSERT_MODALIAS="$TMP/modules.alias"; : > "$DESSERT_MODALIAS"
 DESSERT_PROC_MODULES="$TMP/proc_modules"
 dessert_load_opmodes() { :; }
-dessert_preload_phy() { :; }   # #62's r8169 PHY preload: not under test here
-dessert_preload_qcom_wifi() { :; }
+dessert_load_first() { :; }                            # tools/test_driver_options.sh
 dessert_load_tps68470_children() { :; }; dessert_modcache_load() { :; }   # tested below
 mdev() { :; }
 log() { :; }
@@ -247,33 +246,11 @@ cp_case() {
 cp_case "5 3 0" 3 2      # settles: no sleep after the empty pass
 cp_case "0" 1 0          # nothing to load (the hook's second run): no sleep at all
 cp_case "1 1 1 1 1" 4 4  # still loading: capped at 4 passes, each followed by the settle
-unset -f sleep dessert_coldplug_pass dessert_preload_phy dessert_preload_qcom_wifi mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
-
-# Qualcomm Wi-Fi preload (ath11k_pci/ath12k): qrtr + qrtr_mhi + michael_mic loaded before coldplug only when PCI 0x17cb class 0x0280* exists.
-sed -n '/^dessert_preload_qcom_wifi() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/qcom_wifi.sh"
-sed -n '/^dessert_preload_usb_net() {/,/^}/p' "$ROOT/usb/hwdetect.sh" >> "$TMP/qcom_wifi.sh"
-. "$TMP/qcom_wifi.sh"
-Q="$TMP/qcomsys/bus/pci/devices/0000:71:00.0"
-command mkdir -p "$Q"
-echo 0x8086 > "$Q/vendor"; echo 0x028000 > "$Q/class"
-: > "$TMP/qcom_mods"; : > "$TMP/qcom_proc"
-modprobe() { [ "$1" = -q ] && shift; echo "$1" >> "$TMP/qcom_mods"; }
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ ! -s "$TMP/qcom_mods" ] || { echo "qcom_wifi: loaded modules on non-Qualcomm PCI device" >&2; exit 1; }
-echo 0x17cb > "$Q/vendor"
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "qrtr qrtr_mhi michael_mic " ] || { echo "qcom_wifi: expected qrtr + qrtr_mhi + michael_mic, got $(cat "$TMP/qcom_mods")" >&2; exit 1; }
-echo "qrtr 53248 0 - Live 0x0" > "$TMP/qcom_proc"; : > "$TMP/qcom_mods"
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "qrtr_mhi michael_mic " ] || { echo "qcom_wifi: reloaded already-present qrtr" >&2; exit 1; }
-: > "$TMP/qcom_mods"; : > "$TMP/qcom_proc"
-DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_usb_net
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "cdc_ether cdc_ncm rndis_host " ] || { echo "usb_net: expected cdc_ether + cdc_ncm + rndis_host, got $(cat "$TMP/qcom_mods")" >&2; exit 1; }
-unset -f modprobe
+unset -f sleep dessert_coldplug_pass dessert_load_first mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
 
 sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -q 'dessert_load_tps68470_children && dessert_modcache_load' \
   || { echo "coldplug: the cached driver list must load (after the PMIC children) before pass 1" >&2; exit 1; }
-grep -q 'if dessert_coldplug; then dessert_preload_usb_net; dessert_wait_devices \${1:-15}; dessert_modcache_save; fi' "$ROOT/usb/hwdetect.sh" \
+sed -n '/^dessert_hwdetect() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -A1 'dessert_wait_devices ' | grep -q 'dessert_modcache_save' \
   || { echo "hwdetect: the driver list must be saved after the devices settled" >&2; exit 1; }
 
 # Driver list cache: used only with a matching key, loads in one modprobe, saved in load order, rewritten only on change.
@@ -439,35 +416,37 @@ for _d in /dev/input /dev/dri /dev/snd; do
   sed -n '/^on early-init$/,/^on /p' "$HOOK" | grep -qx "    restorecon_recursive $_d" || { echo "early-init must relabel $_d" >&2; exit 1; }
 done
 
-# Qualcomm ath11k_pci Wi-Fi tuning: disables ASPM L1 substates, forced roaming, bgscan, and keeps 802.11 PS off only when ath11k_pci is loaded.
-sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p' "$HOOK" > "$TMP/ath11k_wifi.sh"
-. "$TMP/ath11k_wifi.sh"
-AW_ROOT="$TMP/awroot"; AW_TMP="$TMP/awtmp"; AW_PCI="$TMP/awpci"
-command mkdir -p "$AW_ROOT/vendor/etc/wifi" "$AW_TMP" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power"
-printf 'ctrl_interface=wlan0\nandroid_force_roaming_enabled=1\nbgscan_enabled=1\n' > "$AW_ROOT/vendor/etc/wifi/wpa_supplicant.conf"
-printf 'disable_scan_offload=1\np2p_disabled=1\nbgscan="simple:64:-70:360"\n' > "$AW_ROOT/vendor/etc/wifi/wpa_supplicant_overlay.conf"
-echo auto > "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power/control"
-for _l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do echo 1 > "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/$_l"; done
-: > "$TMP/aw_mounts"; : > "$TMP/aw_proc"
-mount() { echo "$*" >> "$TMP/aw_mounts"; }
+# Qualcomm Wi-Fi with the ath11k driver: no power saving on its PCIe link and no searching for other networks while connected; both lost
+# the connection. Other computers are left alone.
+sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p; /^dessert_over() {/,/^}/p' "$HOOK" > "$TMP/ath11k.sh"
+. "$TMP/ath11k.sh"
+QC=$TMP/qualcomm; _card=$QC/pci/drivers/ath11k_pci/0000:71:00.0; _wifi=$QC/root/vendor/etc/wifi
+command mkdir -p "$_card/link" "$_card/power" "$_wifi" "$QC/tmp"
+echo auto > "$_card/power/control"
+for _state in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do echo 1 > "$_card/link/$_state"; done
+printf '%s\n' ctrl_interface=wlan0 android_force_roaming_enabled=1 bgscan_enabled=1 > "$_wifi/wpa_supplicant.conf"
+printf '%s\n' disable_scan_offload=1 'bgscan="simple:64:-70:360"' p2p_disabled=1 > "$_wifi/wpa_supplicant_overlay.conf"
 log() { :; }
-NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-[ ! -s "$TMP/aw_mounts" ] && [ -z "$DESSERT_ATH11K_PS_RC" ] || { echo "ath11k_wifi: applied without ath11k_pci" >&2; exit 1; }
-[ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/l1_aspm")" = 1 ] || { echo "ath11k_wifi: touched ASPM without ath11k_pci" >&2; exit 1; }
-echo "ath11k_pci 36864 0 - Live 0x0" > "$TMP/aw_proc"
-NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-[ "$(wc -l < "$TMP/aw_mounts")" = 2 ] || { echo "ath11k_wifi: expected 2 bind mounts, got $(wc -l < "$TMP/aw_mounts")" >&2; exit 1; }
-[ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power/control")" = on ]
-for _l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do [ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/$_l")" = 0 ]; done
-grep -qx 'android_force_roaming_enabled=0' "$AW_TMP/wpa_supplicant.conf"
-grep -qx 'bgscan_enabled=0' "$AW_TMP/wpa_supplicant.conf"
-! grep -q '^bgscan=' "$AW_TMP/wpa_supplicant_overlay.conf"
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw dev wlan0 set power_save off'
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx 'on property:init.svc.wpa_supplicant_mainline=running'
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'
-! printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    oneshot'
-WIFI_COUNTRY=US NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw reg set US; /vendor/bin/iw dev wlan0 set power_save off'
+mount() { echo "$*" >> "$QC/mounts"; }
+qualcomm() { : > "$QC/mounts"; NEWROOT=$QC/root DESSERT_PROC_MODULES=$QC/modules DESSERT_TMP=$QC/tmp DESSERT_SYS_PCI=$QC/pci dessert_ath11k_wifi_tuning; }
+qualcomm_is() { [ "$2" = "$3" ] || { echo "ath11k: $1: '$2', not '$3'" >&2; exit 1; }; }     # TEXT IS SHOULD-BE
+qualcomm_service() { printf '%s\n' "$DESSERT_ATH11K_PS_RC"; }
+
+: > "$QC/modules"; qualcomm
+qualcomm_is "without the driver" "$(cat "$QC/mounts" "$_card/power/control" "$_card"/link/* | tr '\n' ' ')$DESSERT_ATH11K_PS_RC" 'auto 1 1 1 1 1 '
+echo 'ath11k_pci 36864 0 - Live 0x0' > "$QC/modules"; qualcomm
+qualcomm_is "the PCIe link" "$(cat "$_card/power/control" "$_card"/link/* | tr '\n' ' ')" 'on 0 0 0 0 0 '
+qualcomm_is "files put over Google's" "$(wc -l < "$QC/mounts" | tr -d ' ')" 2
+qualcomm_is "wpa_supplicant.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant.conf")" 'ctrl_interface=wlan0 android_force_roaming_enabled=0 bgscan_enabled=0 '
+qualcomm_is "wpa_supplicant_overlay.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant_overlay.conf")" 'disable_scan_offload=1 p2p_disabled=1 '
+_loop='while :; do /vendor/bin/iw dev wlan0 set power_save off'
+qualcomm_is "the service" "$(qualcomm_service | sed -n '1s/;.*sleep.*//p')" "service dessert_ath11k_ps /system/bin/sh -c \"${_loop%%;*}"
+for _line in 'on property:init.svc.wpa_supplicant_mainline=running' '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'; do
+  qualcomm_service | grep -qxF -- "$_line" || { echo "ath11k: the service has no line $_line" >&2; exit 1; }
+done
+qualcomm_is "a service that starts again when it ends" "$(qualcomm_service | grep -c oneshot || true)" 0
+WIFI_COUNTRY=US; qualcomm; unset WIFI_COUNTRY
+qualcomm_service | grep -qF -- "-c \"/vendor/bin/iw reg set US; $_loop" || { echo "ath11k: WIFI_COUNTRY=US is not set" >&2; exit 1; }
 unset -f mount
 
 echo "BOOT_TUNING_TEST_PASS"

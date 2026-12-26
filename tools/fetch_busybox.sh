@@ -1,18 +1,13 @@
 #!/bin/sh
-# kernel/out/busybox: the static x86-64 busybox stage0 and the stick use (Debian's busybox-static, 1.37).
-# Needs docker; safe to re-run.   tools/fetch_busybox.sh [OUT_FILE]
+# Gets the busybox that is in the kernel and on the stick: Debian's, which needs no libraries.   tools/fetch_busybox.sh [FILE]
+# FILE is kernel/out/busybox if none is given. Needs docker.
 set -e
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$ROOT/kernel/out/busybox}
-mkdir -p "$(dirname "$OUT")"
-# Temp dir inside the checkout, not /tmp: Docker Desktop on Linux only shares the user's home, so a bind mount from
-# /tmp fails with "mounts denied: The path /tmp/... is not shared from the host".
-mkdir -p "$ROOT/build"
-D=$(mktemp -d "$ROOT/build/busybox.XXXXXX")
-# Fedora/RHEL (SELinux enforcing): bind mounts need :z or the container gets "Permission denied". Only the fresh temp dir.
-Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=:z
-docker run --rm --platform linux/amd64 -v "$D":/out$Z debian:trixie-slim sh -c '
-  apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends busybox-static >/dev/null &&
-  cp /bin/busybox /out/busybox && /out/busybox | head -1'
-cp "$D/busybox" "$OUT"; chmod 755 "$OUT"; rm -rf "$D"
-echo "busybox -> $OUT"
+cd "$(dirname "$0")/.."
+_file=${1:-kernel/out/busybox}
+mkdir -p "$(dirname "$_file")"
+docker run --rm --platform linux/amd64 debian:trixie-slim sh -c '
+  { apt-get update && apt-get install -y --no-install-recommends busybox-static; } >&2 && cat /bin/busybox' > "$_file.new"
+[ "$(head -c 4 "$_file.new" | od -An -c | tr -d ' ')" = '177ELF' ] || { echo "$_file.new is not a program" >&2; exit 1; }
+chmod 755 "$_file.new"
+mv "$_file.new" "$_file"
+echo "$_file: $(ls -l "$_file" | awk '{ print $5 }') bytes"

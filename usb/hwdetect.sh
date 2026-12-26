@@ -1,51 +1,45 @@
-# Project Dessert x86 hardware detection: sourced by stage0_init.sh (once the dessert volume is mounted at /dessert) and by hook.sh.
-# Needs: $G (dessert dir), log(), $L (boot log dir, optional). Pure busybox ash.
+# Finds and starts the drivers for the computer it runs on. Sourced by stage0_init.sh and again by hook.sh; dessert_hwdetect at the end
+# does everything. Needs G (the volume's dessert folder) and log; with L (this start's logs) it writes hwdetect.txt there.
 #
-# What it does, in order (every step is non-fatal; a laptop just ends up with fewer drivers):
-#  1. dessert_modules_mount: bind the stick's full module tree (dessert/modules/lib/modules/<uname -r>, depmod'ed,
-#     ~1000 drivers) over /lib/modules, so modprobe can resolve any device's modalias.
-#  2. dessert_coldplug: the usual udev trick without udev: read every device's `modalias` from sysfs and
-#     `modprobe -a` them, repeated because a loaded driver (HDA controller, USB hub, ...) creates new devices.
-#     This finds the right Wi-Fi, Bluetooth, audio (HDA or SOF), touchpad/keyboard (I2C-HID, ISH, PS/2),
-#     laptop hotkey/backlight (dell/hp/thinkpad/ideapad/asus/...), card-reader and webcam drivers on any machine.
-#     MODOPTS="xe.enable_psr=0 ..." in dessert.cfg (the same module.param=value spelling as on a Linux kernel command line)
-#     loads those modules first with the given parameters (dessert_modopts), so a screen/driver quirk fix needs no kernel rebuild.
-#  3. firmware: the kernel's firmware loader looks in dessert/firmware (a copy of linux-firmware, trimmed).
-#  4. dessert_hw_report: writes hwdetect.txt next to the other boot logs: what got a driver, what didn't,
-#     which firmware files were missing.
+# There is no udev here, and the kernel cannot call modprobe by itself. So every device's "modalias" is read from /sys and given to
+# modprobe, again and again while new drivers bring new devices (dessert_coldplug). What a driver asks the kernel for by name, or what
+# needs another one first, is loaded by the functions above that. A step that fails leaves a computer with fewer drivers, never without
+# a start.
+#
+# Folders: dessert/modules (all drivers of this kernel), dessert/firmware (the files they load).
+# For tests: DESSERT_SYSFS_ROOT= instead of /sys, DESSERT_PROC_MODULES= instead of /proc/modules, and more at the functions.
 DESSERT_FWPATH=/sys/module/firmware_class/parameters/path
 
+# The kernel file has only the drivers needed to find the volume; from here on modprobe sees all of them.
 dessert_modules_mount() {
-  KVER=$(uname -r)
-  grep -q " /lib/modules/$KVER " /proc/mounts 2>/dev/null && return 0
-  MDIR=""
-  if [ -f "$G/modules/lib/modules/$KVER/modules.dep" ]; then
-    MDIR="$G/modules/lib/modules/$KVER"
-  elif [ -f "$G/modules/lib/modules/${KVER}+/modules.dep" ]; then
-    MDIR="$G/modules/lib/modules/${KVER}+"
-  fi
-  if [ -n "$MDIR" ]; then
-    mkdir -p "/lib/modules/$KVER"
-    mount --bind "$MDIR" "/lib/modules/$KVER" 2>/dev/null \
-      && log "hwdetect: module tree $KVER ($(find /lib/modules/$KVER -name '*.ko' | wc -l) modules) bound from $MDIR" \
-      || log "hwdetect: bind mount of $MDIR to /lib/modules/$KVER FAILED"
+  _mr=$(uname -r)
+  grep -qs " /lib/modules/$_mr " /proc/mounts && return 0
+  for _md in "$G/modules/lib/modules/$_mr" "$G/modules/lib/modules/$_mr+"; do
+    [ -f "$_md/modules.dep" ] || continue
+    mkdir -p "/lib/modules/$_mr"
+    if mount --bind "$_md" "/lib/modules/$_mr"; then log "hwdetect: $(grep -c . "$_md/modules.dep") drivers in $_md"
+    else log "hwdetect: $_md cannot be mounted on /lib/modules"; fi
     return 0
-  fi
-  # A tree built for another kernel (e.g. "6.18.21-dessert-whl+" on a "6.18.21-dessert-whl" kernel) is not bound: its modules carry the other
-  # release in their vermagic and the kernel refuses them. Say so, because the symptom is only "no driver for anything" (i915, Wi-Fi, audio).
-  log "hwdetect: dessert/modules/lib/modules/$KVER missing (found: $(ls $G/modules/lib/modules 2>/dev/null | tr '\n' ' '))," \
-      "only the initramfs modules are available: rebuild the stick (tools/deploy_stick.sh) with the modules of this kernel"
+  done
+  # Drivers are bound to the exact kernel they were built with. The only thing a user sees is that nothing works, so say why.
+  log "hwdetect: no drivers for kernel $_mr on this volume, only for: $(ls "$G/modules/lib/modules" 2>/dev/null | tr '\n' ' ')- kernel and modules must be from the same build"
   return 1
 }
 
-# iwlwifi is only the bus half: once it has its firmware it asks for the op_mode driver named in the ucode
-# ("... op_mode iwlmvm") with request_module(), which silently does nothing in this initramfs. Without
-# iwlmvm there is no wlan0 (boot-20 on kernel #32: iwlwifi loaded, firmware loaded, no Wi-Fi). Load it ourselves.
-dessert_load_opmodes() {
-  for m in $(dmesg | sed -n 's/.*op_mode \(iwl[a-z]*\).*/\1/p' | sort -u); do
-    grep -q "^$m " /proc/modules && continue
-    modprobe -q $m && log "hwdetect: loaded $m (op_mode announced by iwlwifi)" || log "hwdetect: modprobe $m FAILED"
+# dessert_need WHY MODULE...: loads those that are not loaded yet.
+dessert_need() {
+  _nw=$1; shift
+  for _nm in "$@"; do
+    grep -qs "^$_nm " "${DESSERT_PROC_MODULES:-/proc/modules}" && continue
+    if modprobe -q "$_nm"; then log "hwdetect: loaded $_nm ($_nw)"; else log "hwdetect: $_nm FAILED to load ($_nw)"; fi
   done
+}
+
+# iwlwifi reads its firmware and then wants a second driver for that kind of card (iwlmvm, iwlmld, iwldvm). It asks the kernel to load it,
+# which cannot, so there would be no Wi-Fi. Its message in the kernel log has the name.
+dessert_load_opmodes() {
+  grep -qs '^iwlwifi ' "${DESSERT_PROC_MODULES:-/proc/modules}" || return 0
+  dessert_need "for the Intel Wi-Fi card" $(dessert_dmesg | sed -n 's/.* op_mode \(iwl[a-z]*\).*/\1/p' | sort -u)
 }
 
 # IPU6 creates its ISYS capture pipeline on the auxiliary bus after the PCI core probes.
@@ -89,7 +83,10 @@ dessert_load_tps68470_children() {
 dessert_load_soundwire_codecs() {
   [ -z "$DESSERT_SDW_REQ" ] || return 0
   DESSERT_SDW_REQ=1
-  if modprobe -a -q serial-multi-instantiate snd-hda-scodec-cs35l41-spi snd-soc-rt1320-sdw snd-soc-rt721-sdca snd-soc-rt711-sdca snd-soc-rt1316-sdw snd-soc-rt715-sdca 2>/dev/null; then
+  # shared: serial-multi-instantiate; then Cirrus on SPI, Realtek speakers (rt13xx) and headset chips (rt7xx) on SoundWire
+  if modprobe -a -q serial-multi-instantiate snd-hda-scodec-cs35l41-spi \
+       snd-soc-rt1316-sdw snd-soc-rt1320-sdw \
+       snd-soc-rt711-sdca snd-soc-rt715-sdca snd-soc-rt721-sdca 2>/dev/null; then
     log "hwdetect: SoundWire codec modules requested ($1)"
   else
     log "hwdetect: SoundWire codec module request failed ($1)"
@@ -427,46 +424,29 @@ dessert_hp1012_rear_opts() {
   log "hwdetect: rear camera switched off (CAMERA_REAR=0)" >&2
 }
 
-# MODOPTS="module.param=value ..." (dessert.cfg): configure module parameters generically via /etc/modprobe.d/
-# and /etc/modprobe.conf so that when modalias coldplug loads a driver for a detected device, the parameters
-# are applied naturally without hardcoding drivers or loading modules for hardware not present.
+# Options for drivers: what this computer is known to need, LOAD_I915=0, and MODOPTS from dessert.cfg, which has the kernel command line's
+# spelling ("xe.enable_psr=0 snd_hda_intel.model=generic blacklist=nouveau"). modprobe adds them when anything loads that driver. MODOPTS
+# comes last: of two values for the same option the driver takes the later one. DESSERT_MODPROBE_D= is for tests.
 dessert_modopts() {
-  mkdir -p /etc/modprobe.d 2>/dev/null
-  : > /etc/modprobe.d/dessert.conf
-  # Before MODOPTS, so a MODOPTS option for the same module comes later and wins.
-  dessert_tablet_switch_opts >> /etc/modprobe.d/dessert.conf
-  dessert_button_array_opts >> /etc/modprobe.d/dessert.conf
-  dessert_sdw_link_opts >> /etc/modprobe.d/dessert.conf
-  dessert_hp1012_rear_opts >> /etc/modprobe.d/dessert.conf
-  dessert_arl_opts >> /etc/modprobe.d/dessert.conf
-
-  # Backward compatibility: map legacy XE_PARAMS to options xe ...
-  if [ -n "$XE_PARAMS" ]; then
-    echo "options xe $XE_PARAMS" >> /etc/modprobe.d/dessert.conf
-    log "hwdetect: MODOPTS: mapped legacy XE_PARAMS to xe options"
-  fi
-
-  # Backward compatibility: LOAD_I915=0 blacklists i915
-  if [ "$LOAD_I915" = "0" ]; then
-    echo "blacklist i915" >> /etc/modprobe.d/dessert.conf
-    log "hwdetect: MODOPTS: LOAD_I915=0 -> blacklisted i915"
-  fi
-
-  [ -n "$MODOPTS" ] || { cp /etc/modprobe.d/dessert.conf /etc/modprobe.conf 2>/dev/null; return 0; }
-
-  # Parse module.param=value entries into "options <module> <param>=<val>"
-  echo "$MODOPTS" | tr ' ' '\n' | awk '
-    index($0,".")>1 && index($0,"=")>index($0,".") {
-      i=index($0,"."); m=substr($0,1,i-1); o[m]=o[m] " " substr($0,i+1)
-    }
-    /^blacklist=/ { split($0, a, "="); b[a[2]]=1 }
-    END {
-      for(m in o) print "options " m o[m]
-      for(m in b) print "blacklist " m
-    }' >> /etc/modprobe.d/dessert.conf
-
-  cp /etc/modprobe.d/dessert.conf /etc/modprobe.conf 2>/dev/null
-  log "hwdetect: configured modprobe options from MODOPTS"
+  _mod=${DESSERT_MODPROBE_D:-/etc/modprobe.d}
+  mkdir -p "$_mod"
+  {
+    dessert_tablet_switch_opts
+    dessert_button_array_opts
+    dessert_sdw_link_opts
+    dessert_hp1012_rear_opts
+    dessert_arl_opts
+    [ "${LOAD_I915:-auto}" = 0 ] && echo "blacklist i915"
+    [ -n "${XE_PARAMS:-}" ] && echo "options xe $XE_PARAMS"      # the setting's name in old dessert.cfg files
+    for _mo in ${MODOPTS:-}; do
+      case $_mo in
+        blacklist=?*) echo "blacklist ${_mo#*=}" ;;
+        [!.=]*.?*=*) case ${_mo%%.*} in *=*) ;; *) echo "options ${_mo%%.*} ${_mo#*.}" ;; esac ;;
+      esac
+    done
+  } > "$_mod/dessert.conf"
+  [ -s "$_mod/dessert.conf" ] && log "hwdetect: driver options: $(tr '\n' ';' < "$_mod/dessert.conf")"
+  return 0
 }
 
 # Module names whose "alias dmi*" pattern matches this machine's DMI modalias. Busybox modprobe cuts both the
@@ -540,51 +520,16 @@ dessert_settle_devices() {
   done
 }
 
-# r8169 needs its PHY driver (realtek.ko, always built with it) loaded before it probes. It asks for it with
-# MODULE_SOFTDEP("pre: realtek"), which busybox modprobe ignores, and phylib's request_module() for the PHY id does nothing
-# here (as for iwlmvm above). Without it: "no dedicated PHY driver found for PHY ID 0x001cc800, maybe realtek.ko needs to be
-# added to initramfs?", probe error -49, no Ethernet (issue 61: Dell OptiPlex 3020, RTL8111/8168). Before the first coldplug pass.
-dessert_preload_phy() {
-  for d in /sys/bus/pci/devices/*; do
-    [ "$(cat $d/vendor 2>/dev/null)" = 0x10ec ] || continue
-    case "$(cat $d/class 2>/dev/null)" in
-      0x0200*) grep -q '^realtek ' /proc/modules && return 0
-               modprobe -q realtek && log "hwdetect: loaded realtek (PHY driver for r8169, Realtek Ethernet ${d##*/})" \
-                 || log "hwdetect: modprobe realtek FAILED (r8169 will find no PHY driver)"
-               return 0 ;;
+# Drivers that others need before they start. On Linux udev, the "softdep" lines of a module or a request of the kernel bring them; busybox
+# modprobe ignores the lines and this kernel cannot ask.
+#   Realtek network cards (r8169)       realtek, or the card ends with error -49 and "no dedicated PHY driver" (issue 61, OptiPlex 3020)
+#   Qualcomm Wi-Fi (ath11k, ath12k)     qrtr and qrtr_mhi to talk to the card's own processor (else error -517), michael_mic to connect
+dessert_load_first() {
+  for _lf in ${DESSERT_SYSFS_ROOT:-/sys}/bus/pci/devices/*; do
+    case "$(cat "$_lf/vendor" "$_lf/class" 2>/dev/null | tr '\n' ' ')" in
+      "0x10ec 0x0200"*) dessert_need "for the Realtek network card ${_lf##*/}" realtek ;;
+      "0x17cb 0x0280"*) dessert_need "for the Qualcomm Wi-Fi card ${_lf##*/}" qrtr qrtr_mhi michael_mic ;;
     esac
-  done
-}
-
-# Qualcomm ath11k_pci/ath12k (e.g. QCA6390 on Dell XPS 13 9310, WCN6855, WCN7850) need QRTR (AF_QIPCRTR, net-pf-42)
-# and the MHI QRTR transport (qrtr_mhi, mhi:IPCR) before probing, plus michael_mic (crypto-michael_mic) for per-peer
-# RX defrag setup when adding an AP STA. request_module() is disabled in this kernel
-# (CONFIG_STATIC_USERMODEHELPER_PATH=""), and MHI devices expose MODALIAS only in uevent (no sysfs modalias file),
-# so coldplug never loads these modules on its own (QMI init fails -517 / STA insert fails -2).
-dessert_preload_qcom_wifi() {
-  _sys=${DESSERT_SYSFS_ROOT:-/sys}
-  _pm=${DESSERT_PROC_MODULES:-/proc/modules}
-  for _d in "$_sys"/bus/pci/devices/*; do
-    [ "$(cat "$_d/vendor" 2>/dev/null)" = 0x17cb ] || continue
-    case "$(cat "$_d/class" 2>/dev/null)" in
-      0x0280*)
-        for _m in qrtr qrtr_mhi michael_mic; do
-          grep -q "^$_m " "$_pm" 2>/dev/null && continue
-          modprobe -q "$_m" && log "hwdetect: loaded $_m (Qualcomm Wi-Fi QMI/MHI/crypto support for ${_d##*/})" \
-            || log "hwdetect: modprobe $_m FAILED (Qualcomm Wi-Fi ${_d##*/} init/connect may fail)"
-        done
-        return 0 ;;
-    esac
-  done
-}
-
-# Preload generic USB CDC Ethernet/NCM/RNDIS class drivers before switch_root so USB cellular dongles, USB Ethernet
-# adapters, or phone tethering plugged in (or mode-switched) after Android starts can bind without /lib/modules.
-dessert_preload_usb_net() {
-  _pm=${DESSERT_PROC_MODULES:-/proc/modules}
-  for _m in cdc_ether cdc_ncm rndis_host; do
-    grep -q "^$_m " "$_pm" 2>/dev/null && continue
-    modprobe -q "$_m" && log "hwdetect: loaded $_m (USB network hotplug support)" || true
   done
 }
 
@@ -629,13 +574,11 @@ dessert_usb_modeswitch() {
 
 dessert_coldplug() {
   [ -f ${DESSERT_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} ] || { log "hwdetect: no modules.alias, skipping coldplug"; return 1; }
-  dessert_preload_phy
-  dessert_preload_qcom_wifi
+  dessert_load_first
   # The PMIC children first, as in every pass (INT3472 must find them when the list loads it).
   dessert_load_tps68470_children && dessert_modcache_load
-  # Not loaded by alias: ACPI video (brightness keys), battery already built in.
-  p=1; before=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
-  while [ $p -le 4 ]; do
+  before=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
+  for p in 1 2 3 4; do
     dessert_usb_modeswitch
     dessert_coldplug_pass || return 1
     # The 1 s settle is only for devices created by drivers this pass loaded. A pass that loaded nothing new has
@@ -644,8 +587,8 @@ dessert_coldplug() {
     dessert_load_opmodes; mdev -s 2>/dev/null
     now=$(wc -l < ${DESSERT_PROC_MODULES:-/proc/modules})
     log "hwdetect: coldplug pass $p: $now modules loaded (was $before)"
-    [ $now -eq $before ] && break
-    before=$now; p=$((p+1))
+    [ $now = $before ] && break
+    before=$now
   done
   # dessert_hwdetect chains dessert_coldplug && dessert_wait_devices: this function must return 0.
   if [ -n "${DESSERT_LONG_MODS:-}" ]; then
@@ -655,21 +598,21 @@ dessert_coldplug() {
   return 0
 }
 
-# Marvell's mwifiex (88W8897: Surface Pro 4/5/6, Surface Book) names its station interface mlan0. Android's Wi-Fi stack only
-# looks for wlan0 (wifi.interface), so on a Surface Pro 5 (1807, 2026-11-25) Wi-Fi switched itself off again right after being
-# switched on, although the firmware was running ("WLAN FW is active"). Renamed while it is still down, before Android starts.
+# Android looks for Wi-Fi under the name wlan0 only. The Marvell driver of the Surface Pro 4 to 6 and Surface Book calls it mlan0, and Wi-Fi
+# switched itself off again (Surface Pro 5, 2026-11-25). A network card can get another name only while it is down.
 dessert_rename_wifi() {
-  _net=${DESSERT_NET:-/sys/class/net}   # not N: hook.sh's boot number
-  [ -e $_net/wlan0 ] && return 0
-  for _if in $(ls $_net 2>/dev/null | grep '^mlan'); do
-    ip link set dev $_if down 2>/dev/null
-    if ip link set dev $_if name wlan0; then log "hwdetect: Wi-Fi interface $_if renamed to wlan0 (Android looks for wlan0)"
-    else log "hwdetect: renaming Wi-Fi interface $_if to wlan0 FAILED"; fi
+  _rn=${DESSERT_NET:-/sys/class/net}
+  [ -e "$_rn/wlan0" ] && return 0
+  for _ri in "$_rn"/mlan*; do
+    [ -e "$_ri" ] || return 0
+    _ri=${_ri##*/}
+    ip link set dev "$_ri" down
+    if ip link set dev "$_ri" name wlan0; then log "hwdetect: Wi-Fi interface $_ri is wlan0 now"
+    else log "hwdetect: Wi-Fi interface $_ri cannot be renamed, Android will not see it"; fi
     return 0
   done
 }
 
-# Give drivers time to finish probing and pull their firmware (Wi-Fi, Bluetooth, audio DSP).
 # --- device wait (tested by tools/test_wait_devices.sh) ---
 # Which device classes this machine really has, so dessert_wait_devices waits only for those. Until 2026-12-01 it waited until
 # Wi-Fi, Bluetooth AND sound had all appeared: a machine without one of them, or whose Wi-Fi card failed to start, lost the full
@@ -728,36 +671,31 @@ dessert_wifi_recover() {
 }
 # --- end device wait ---
 
-dessert_wait_devices() {
-  i=0
-  dessert_wifi_recover
-  _wd_need=$(dessert_wait_needed)
-  log "hwdetect: waiting for: ${_wd_need:-nothing} (at most ${1:-15}s)"
-  while [ $i -lt ${1:-15} ]; do
-    dessert_rename_wifi
-    w=$(ls /sys/class/net 2>/dev/null | grep -c '^wl')
-    b=$(ls /sys/class/bluetooth 2>/dev/null | wc -l)
-    s=$(grep -c '\[' /proc/asound/cards 2>/dev/null)
-    # Done when every class this machine has (dessert_wait_needed) has shown up.
-    [ "$w" -eq 0 ] && dessert_wifi_recover
-    _wd_need=$(dessert_wait_needed)
-    _wd_left=
-    for _wd_c in $_wd_need; do
-      case $_wd_c in
-        wifi) [ "$w" -gt 0 ] || _wd_left="$_wd_left wifi";;
-        bt) [ "$b" -gt 0 ] || _wd_left="$_wd_left bt";;
-        sound) [ "$s" -gt 0 ] || _wd_left="$_wd_left sound";;
-      esac
-    done
-    [ -z "$_wd_left" ] && break
-    [ "$w" -eq 0 ] && grep -q '^iwlwifi ' /proc/modules && dessert_load_opmodes
-    # Peripherals created by the drivers loaded above (SoundWire codecs, Surface Aggregator children) appear after the first
-    # coldplug: another pass every 2 s while waiting.
-    [ $((i % 2)) -eq 1 ] && dessert_coldplug_pass
-    sleep 1; i=$((i+1))
+# Of the kinds of device this computer has, those that are not there yet.
+dessert_wait_missing() {
+  for _wm in $(dessert_wait_needed); do
+    case $_wm in
+      wifi) ls /sys/class/net | grep -q '^wl' ;;
+      bt) ls /sys/class/bluetooth 2>/dev/null | grep -q . ;;
+      sound) grep -qs '\[' /proc/asound/cards ;;
+    esac || printf '%s ' $_wm
+  done
+}
+# Drivers start in the background and load firmware: wait for what this computer has, SECONDS at most (15). Every second round looks for new
+# devices again, because some drivers bring theirs late (sound chips on SoundWire, the parts of a Surface).
+dessert_wait_devices() { # SECONDS
+  _wd_t=0
+  while :; do
+    ls /sys/class/net | grep -q '^wlan' || { dessert_wifi_recover; dessert_load_opmodes; dessert_rename_wifi; }
+    _wd_left=$(dessert_wait_missing)
+    [ $_wd_t = 0 ] && log "hwdetect: waiting for: ${_wd_left:-nothing} (at most ${1:-15}s)"
+    [ -n "$_wd_left" ] && [ $_wd_t -lt ${1:-15} ] || break
+    [ $((_wd_t % 2)) = 1 ] && dessert_coldplug_pass
+    sleep 1
+    _wd_t=$((_wd_t+1))
   done
   dessert_rename_wifi
-  log "hwdetect: devices after ${i}s: wifi=$(ls /sys/class/net 2>/dev/null | grep '^wl' | tr '\n' ' ') bt=$(ls /sys/class/bluetooth 2>/dev/null | tr '\n' ' ') sound=$(cat /proc/asound/cards 2>/dev/null | grep '\[' | tr -s ' ' | tr '\n' ';') backlight=$(ls /sys/class/backlight 2>/dev/null | tr '\n' ' ')"
+  log "hwdetect: after ${_wd_t}s: ${_wd_left:+still missing: $_wd_left;} network $(ls /sys/class/net | tr '\n' ' '); bluetooth $(ls /sys/class/bluetooth 2>/dev/null | tr '\n' ' '); sound $(sed -n 's/^ *\([0-9]* \[[^]]*\]\).*/\1/p' /proc/asound/cards 2>/dev/null | tr '\n' ' '); backlight $(ls /sys/class/backlight 2>/dev/null | tr '\n' ' ')"
 }
 
 # Thermal zones and cooling devices, so a device thermal config can be written from real data.
@@ -1110,96 +1048,130 @@ dessert_report_input() {
   done
   echo "== intel_hid / intel_vbtn dmesg"
   dmesg 2>/dev/null | grep -iE 'intel[-_]hid|intel[-_]vbtn|INTC10[57][018]|INT33D6|switch event|5 button|platform supports|Intel HID' | tail -n 20
-  echo "== Surface Laptop keyboard support"
-  _kmod=$(find "/lib/modules/$(uname -r)" -name 'surface_kbd.ko*' 2>/dev/null | head -n 1)
-  echo "surface_kbd module=${_kmod:-missing} loaded=$(grep -q '^surface_kbd ' "${DESSERT_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
-  echo "surface_aggregator loaded=$(grep -q '^surface_aggregator ' "${DESSERT_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo yes || echo no)"
-  for d in "$sys"/bus/acpi/devices/MSHW0096:00 "$sys"/bus/platform/devices/MSHW0096:00; do
-    [ -e "$d" ] && echo "keyboard_transport ${d##*/}: modalias=$(cat "$d/modalias" 2>/dev/null) driver=$(readlink "$d/driver" 2>/dev/null | sed 's#.*/##')"
-  done
-  echo "== Marvell 88W8897 firmware"
-  _fw="${G:-/dessert}/firmware/mrvl/pcie8897_uapsta.bin"
-  [ -s "$_fw" ] && echo "present $_fw ($(wc -c < "$_fw") bytes)" || echo "missing $_fw"
   echo "== /proc/bus/input/devices"
   cat "${DESSERT_INPUT_DEVICES:-/proc/bus/input/devices}" 2>&1
 }
 
+# --- report ---
+# hwdetect.txt: what this computer has, which driver took it, and what the drivers said. Made for people who ask for help, so whatever a
+# question about drivers needs has to be in here. One line per device: its name in /sys, then name=value for what is known.
+dessert_attrs() { # DEVICE FILE...: " FILE=content" for each that exists
+  _ad=$1; shift
+  for _af in "$@"; do [ -r "$_ad/$_af" ] && printf ' %s=%s' "${_af##*/}" "$(cat "$_ad/$_af" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"; done
+}
+dessert_driver() { # DEVICE
+  if [ -e "$1/driver" ]; then basename "$(readlink "$1/driver")"; else echo none; fi
+}
+dessert_list() { # TITLE PATTERN FILE...: a section with all devices of a kind
+  echo "== $1"
+  _lp=$2; shift 2
+  for _ld in $_lp; do
+    [ -e "$_ld" ] && echo "${_ld##*/}$(dessert_attrs "$_ld" "$@") driver=$(dessert_driver "$_ld")"
+  done
+}
+dessert_messages() { # TITLE LINES REGEX: from the kernel log
+  echo "== $1"
+  dmesg | grep -iE "$3" | head -n $2
+}
+dessert_report_computer() {
+  echo "== kernel"; uname -a
+  echo "== cpu"; grep -m1 '^model name' /proc/cpuinfo
+  for _rf in avx avx2 fma bmi2 sha_ni gfni avx_vnni avx512f; do      # Google's programs use these; the kernel stands in for missing ones
+    if grep -m1 '^flags' /proc/cpuinfo | grep -qw $_rf; then echo "$_rf yes"; else echo "$_rf NO"; fi
+  done
+  echo "== dmi"; (cd /sys/class/dmi/id && grep -s . sys_vendor product_name product_version bios_version board_name | sed 's/:/=/')
+  echo "== pci devices without a driver"
+  for _rd in /sys/bus/pci/devices/*; do
+    [ -e "$_rd/driver" ] || echo "${_rd##*/}$(dessert_attrs "$_rd" class vendor device modalias)"
+  done
+  echo "== usb devices"
+  for _rd in /sys/bus/usb/devices/*-*; do
+    case $_rd in *:*) continue ;; esac      # those with a colon are a device's interfaces, which the drivers take
+    echo "${_rd##*/}$(dessert_attrs "$_rd" idVendor idProduct manufacturer product) drivers=$(for _ri in "$_rd":*; do dessert_driver "$_ri"; done | sort -u | tr '\n' ' ')"
+  done
+  echo "== missing firmware"
+  dmesg | grep -iE 'firmware.*(failed|not found|error -2)|failed to load.*(ucode|\.bin|\.sfi)' | sort -u
+  echo "== driver options (MODOPTS=${MODOPTS:-})"; cat /etc/modprobe.d/dessert.conf 2>/dev/null
+}
+dessert_report_sensors() {
+  dessert_list "iio devices" "/sys/bus/iio/devices/iio:device*" name
+  for _rd in /sys/bus/iio/devices/iio:device*; do
+    [ -e "$_rd" ] && echo "${_rd##*/} channels: $(ls "$_rd" | grep -E '_(raw|scale)$' | tr '\n' ' ')"
+  done
+  dessert_list "HID sensor platform devices" "/sys/bus/platform/devices/HID-SENSOR-*" modalias
+}
+dessert_report_network() {
+  echo "== net"; ls /sys/class/net
+  echo "== bluetooth"; ls /sys/class/bluetooth 2>/dev/null
+  echo "== rfkill"
+  for _rd in /sys/class/rfkill/*; do [ -e "$_rd" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" name type soft hard)"; done
+}
+dessert_report_graphics() {
+  echo "== gpu"
+  for _rd in /sys/class/drm/card*; do
+    case $_rd in *card*-*|*'*') continue ;; esac
+    echo "${_rd##*/}$(dessert_attrs "$_rd/device" vendor device) driver=$(dessert_driver "$_rd/device")"
+  done
+  echo "== display (connectors, first modes)"
+  for _rd in /sys/class/drm/card*-*; do
+    [ -e "$_rd/status" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" status enabled) modes=$(head -n 6 "$_rd/modes" 2>/dev/null | tr '\n' ' ')"
+  done
+  echo "== backlight"
+  for _rd in /sys/class/backlight/*; do [ -e "$_rd" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" type max_brightness brightness)"; done
+  for _rm in xe i915; do
+    [ -d /sys/module/$_rm/parameters ] || continue
+    echo "== $_rm parameters"; (cd /sys/module/$_rm/parameters && grep -s '' * | sed 's/:/=/')
+  done
+  dessert_messages "gpu messages" 100 'amdgpu|\[drm|drm:|i915|simpledrm|xe 0000|\*error\*'
+}
+dessert_report_sound() {
+  echo "== sound"; cat /proc/asound/cards
+  echo "== sound pcm"; cat /proc/asound/pcm
+  echo "== sound inputs"; grep '^N: Name' /proc/bus/input/devices | grep -iE 'sof|hda|pch|headphone|mic|hdmi'
+  # A model fix in the kernel goes by the chip's id and the "Subsystem Id". "Pin Default" is what the BIOS says of a pin; the values the
+  # driver uses instead come after it. The last part shows which converters the speaker pins (0x14, 0x17, 0x21) are joined to.
+  echo "== sound codecs"
+  for _rc in /proc/asound/card*/codec#*; do
+    [ -f "$_rc" ] || continue
+    echo "--- $_rc"
+    grep -E '^(Codec|Address|Vendor Id|Subsystem Id|Revision Id|Default PCM|Node .*\[Pin Complex\]|  Pin Default)' "$_rc" | head -n 40
+    awk '/^Node /{ show = ($2 ~ /^0x(02|03|14|17|21)$/) } show && ++n <= 80' "$_rc"
+  done
+  echo "== sound pins (HDA_PINS=${HDA_PINS:-})"
+  for _rd in /sys/class/sound/hwC*; do
+    [ -e "$_rd/user_pin_configs" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" user_pin_configs driver_pin_configs)"
+  done
+  # A chip the BIOS lists but nobody built in stays UNATTACHED. Its modalias is in "uevent" only, until a driver has it.
+  echo "== soundwire (sdw_link_skip_mask=$(cat /sys/module/soundwire_intel/parameters/sdw_link_skip_mask 2>/dev/null))"
+  for _rd in /sys/bus/soundwire/devices/*; do
+    [ -e "$_rd" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" status) $(grep -s MODALIAS "$_rd/uevent") driver=$(dessert_driver "$_rd")"
+  done
+  dessert_list "spi devices" "/sys/bus/spi/devices/*" modalias
+  dessert_messages "sound messages" 80 'sof|snd_|hdaudio|hda_|hdac|dmic|tplg|topology|dspcfg|audio|tas2[0-9x]+'
+  dmesg | grep -v find_sdca_function | grep -iE 'sdw|soundwire|sdca|rt1320|rt721|asoc|cs42l43|cs35l56|cs_dsp|wm_adsp' | tail -n 80
+}
 dessert_hw_report() {
   [ -n "$L" ] || return 0
   {
-    echo "== kernel"; uname -a
-    echo "== cpu"; grep -m1 'model name' /proc/cpuinfo; for f in avx avx2 fma bmi2 sha_ni gfni avx_vnni avx512f; do grep -m1 -qw $f /proc/cpuinfo && echo "$f yes" || echo "$f NO"; done
-    echo "== dmi"; for f in sys_vendor product_name product_version bios_version board_name; do echo "$f=$(cat /sys/class/dmi/id/$f 2>/dev/null)"; done
-    echo "== pci devices without a driver (slot class vendor:device modalias)"
-    for d in /sys/bus/pci/devices/*; do
-      [ -e "$d/driver" ] || echo "${d##*/} $(cat "$d/class") $(cat "$d/vendor"):$(cat "$d/device") modalias=$(cat "$d/modalias" 2>/dev/null)"
-    done
-    echo "== usb devices (vid:pid product)"
-    for d in /sys/bus/usb/devices/[0-9]*-[0-9.]*; do
-      [ -f $d/idVendor ] && echo "$(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/product 2>/dev/null) drv=$(for i in $d:*; do readlink $i/driver 2>/dev/null; done | sed 's#.*/##' | sort -u | tr '\n' ',')"
-    done
-    echo "== input"; grep -E '^(N: Name|H: Handlers)' /proc/bus/input/devices
-    echo "== iio devices"
-    for d in /sys/bus/iio/devices/iio:device*; do
-      [ -e "$d" ] || continue
-      echo "${d##*/} name=$(cat "$d/name" 2>/dev/null) device=$(readlink -f "$d/device" 2>/dev/null) driver=$(readlink "$d/device/driver" 2>/dev/null | sed 's#.*/##')"
-      for a in "$d"/in_accel_*_raw "$d"/in_accel_*_scale; do [ -e "$a" ] && echo "  ${a##*/}"; done
-    done
-    echo "== HID sensor platform devices"
-    for d in /sys/bus/platform/devices/HID-SENSOR-*; do
-      [ -e "$d" ] && echo "${d##*/} modalias=$(cat "$d/modalias" 2>/dev/null) driver=$(readlink "$d/driver" 2>/dev/null | sed 's#.*/##')"
-    done
+    dessert_report_computer
+    dessert_report_network
+    dessert_report_sensors
     dessert_report_camera_bus_devices
     dessert_report_camera_probe_state
     echo "== video devices (cameras)"
-    for v in /sys/class/video4linux/*; do
-      [ -e "$v" ] && echo "${v##*/} $(cat "$v/name" 2>/dev/null) driver=$(readlink "$v/device/driver" 2>/dev/null | sed 's#.*/##')"
-    done
-    echo "== net";   ls /sys/class/net
-    echo "== bluetooth"; ls /sys/class/bluetooth 2>&1
-    echo "== backlight"; for b in /sys/class/backlight/*; do [ -e $b ] && echo "$b max=$(cat $b/max_brightness) cur=$(cat $b/brightness)"; done
+    for _rd in /sys/class/video4linux/*; do [ -e "$_rd" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" name) driver=$(dessert_driver "$_rd/device")"; done
     dessert_report_thermal
-    # DRM cards and the driver bound to each, then the driver's own dmesg (amdgpu: ip blocks, firmware, ring tests, "[drm] Display Core").
-    echo "== gpu (drm card: driver)"; for c in /sys/class/drm/card[0-9]*; do case ${c##*/} in card*-*) continue;; esac; [ -e $c ] && echo "${c##*/}: $(readlink $c/device/driver 2>/dev/null | sed 's#.*/##') $(cat $c/device/vendor $c/device/device 2>/dev/null | tr '\n' ' ')"; done
-    echo "== gpu dmesg"; dmesg | grep -iE 'amdgpu|\[drm|drm:|i915|simpledrm|xe 0000|\*ERROR\*' | head -n 100
-    echo "== sound"; cat /proc/asound/cards 2>&1
-    # Codec id + PCI subsystem id are what an HDA speaker/mic quirk is keyed on; the dmesg lines say why a card is missing
-    # (no machine driver, DSP firmware or topology not found, codec probe errors).
-    echo "== sound codecs"
-    for c in /proc/asound/card*/codec#*; do [ -f "$c" ] && { echo "--- $c"; grep -E '^(Codec|Address|Vendor Id|Subsystem Id|Revision Id|Default PCM|Node 0x[0-9a-f]+ \[Pin Complex\]|  Pin Default)' "$c" | head -n 40; }; done
-    # "Pin Default" above is the BIOS value read from the codec; overrides from HDA_PINS and kernel quirks are only here.
-    echo "== HDA pin overrides (HDA_PINS=${HDA_PINS:-unset})"
-    for c in /sys/class/sound/hwC*D*; do [ -e $c/user_pin_configs ] && echo "${c##*/} user: $(tr '\n' ' ' < $c/user_pin_configs) driver: $(tr '\n' ' ' < $c/driver_pin_configs)"; done
-    # PCM numbers + jack input devices are what usb/audio/gen_config.sh maps the audio HAL config from; the speaker/DAC nodes show
-    # whether a codec fixup connected the second speaker pin (0x14) to the same DAC as 0x17.
-    echo "== sound pcm"; cat /proc/asound/pcm 2>&1
-    echo "== sound inputs"; grep '^N: Name' /proc/bus/input/devices 2>&1 | grep -iE 'sof|hda|pch|headphone|mic|hdmi'
-    echo "== sound speaker nodes"
-    for c in /proc/asound/card*/codec#*; do [ -f "$c" ] && { echo "--- $c"; awk '/^Node 0x(02|03|14|17|21) /{print; p=1; next} /^Node /{p=0} p' "$c" | head -n 80; }; done
-    echo "== sound dmesg"; dmesg | grep -iE 'sof|snd_|hdaudio|hda_|hdac|dmic|tplg|topology|skl_hda|dspcfg|audio|tas2[0-9]+|TAS2XXX' | head -n 80
-    # modalias from uevent: the sysfs modalias file only exists once a driver is bound. A BIOS-declared peripheral that is not on the
-    # board stays UNATTACHED (the rt711 next to the cs42l43 on the Yoga Slim 7 14ILL10).
-    echo "== soundwire"; for d in /sys/bus/soundwire/devices/*; do [ -e $d ] && echo "${d##*/} modalias=$(sed -n 's/^MODALIAS=//p' $d/uevent 2>/dev/null) driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##') status=$(cat $d/status 2>/dev/null)"; done
-    echo "== spi devices (cs42l43 sidecar amps)"; for d in /sys/bus/spi/devices/*; do [ -e $d ] && echo "${d##*/} modalias=$(cat $d/modalias 2>/dev/null) driver=$(readlink $d/driver 2>/dev/null | sed 's#.*/##')"; done
-    echo "soundwire_intel sdw_link_skip_mask=$(cat /sys/module/soundwire_intel/parameters/sdw_link_skip_mask 2>/dev/null || echo '(no parameter)')"
-    echo "== soundwire dmesg"; dmesg | grep -iE 'sdw|soundwire|rt1320|rt721|sdca|asoc|tplg|cs42l43|cs35l56|cs_dsp|wm_adsp' | grep -v find_sdca_function | tail -n 80
-    echo "== rfkill"; for r in /sys/class/rfkill/*; do [ -e $r ] && echo "$(cat $r/name) $(cat $r/type) soft=$(cat $r/soft) hard=$(cat $r/hard)"; done
-    echo "== missing firmware"; dmesg | grep -iE 'firmware.*(failed|not found|-2\))|Direct firmware load.*failed|failed to load.*(ucode|\.bin|\.sfi)' | sort -u
-    echo "== MODOPTS"; echo "${MODOPTS:-(none)}"
-    echo "== display (drm connectors: status, enabled, first modes)"
-    for c in /sys/class/drm/card*-*; do
-      [ -e $c/status ] && { echo "${c##*/} status=$(cat $c/status) enabled=$(cat $c/enabled 2>/dev/null)"; head -6 $c/modes 2>/dev/null | sed 's/^/    /'; }
-    done
-    for m in xe i915; do
-      [ -d /sys/module/$m/parameters ] && { echo "== $m parameters"; for p in /sys/module/$m/parameters/*; do echo "${p##*/}=$(cat $p 2>/dev/null)"; done; }
-    done
-    echo "== driver messages (wifi, graphics, camera, sensors, audio, bluetooth; first 250)"
-    dmesg | grep -iE 'iwlwifi|iwlmvm|iwlmld|ath11k|ath12k|qrtr|mhi|usbnet|cdc_ether|cdc_ncm|rndis|qmi_wwan|\bxe [0-9a-f:.]+|\[drm|ipu[0-9]|intel-ipu|ivsc|camera|hid[_-]sensor|intel_ish|ishtp|iio|sof-audio|snd_sof|sof-firmware|soundwire|cs42l43|Bluetooth: hci|btintel|No config found|unsupported' | head -250
+    dessert_report_graphics
+    dessert_report_sound
+    dessert_messages "other driver messages" 250 'iwl[a-z]*|ath1[12]k|qrtr|mhi|mwifiex|usbnet|cdc_|rndis|qmi_wwan|bluetooth: hci|btintel|ipu[0-9]|intel-ipu|ivsc|camera|hid[_-]sensor|intel_ish|ishtp|iio|no config found|unsupported'
     dessert_report_input
-    echo "== lsmod"; lsmod
-  } > $L/hwdetect.txt 2>&1
+    echo "== surface"; (cd "$G/firmware" && ls -l mrvl/pcie8897_uapsta.bin) 2>&1      # its Wi-Fi card's firmware; below, its keyboard
+    for _rd in /sys/bus/*/devices/MSHW*; do [ -e "$_rd" ] && echo "${_rd##*/}$(dessert_attrs "$_rd" modalias) driver=$(dessert_driver "$_rd")"; done
+    echo "== loaded modules"; lsmod
+  } > "$L/hwdetect.txt" 2>&1
   log "hwdetect: report written (hwdetect.txt)"
 }
+# --- end report ---
 
 # ---- HDA_PINS ----
 # HDA_PINS in dessert.cfg says what is wired to the pins of the sound chip, where the BIOS is wrong about it: for silent speakers (issue 56).
@@ -1252,17 +1224,21 @@ dessert_hda_pins() {
 }
 # ---- end HDA_PINS ----
 
-# Whole thing; $1 = seconds to wait for devices (default 15).
-dessert_hwdetect() {
-  [ -f $G/dessert.cfg ] && [ "$HWDETECT" = 0 ] && { log "hwdetect: disabled (HWDETECT=0)"; return 0; }
-  [ -d $G/firmware ] && echo -n $G/firmware > $DESSERT_FWPATH
+dessert_hwdetect() { # SECONDS to wait for devices (15)
+  if [ "${HWDETECT:-1}" = 0 ]; then log "hwdetect: off (HWDETECT=0)"; return 0; fi
+  if [ -d "$G/firmware" ]; then printf %s "$G/firmware" > $DESSERT_FWPATH; fi
   if dessert_modules_mount && dessert_modopts; then
     dessert_synaptics_intertouch
     dessert_load_soundwire_codecs "before coldplug"
-    if dessert_coldplug; then dessert_preload_usb_net; dessert_wait_devices ${1:-15}; dessert_modcache_save; fi
+    if dessert_coldplug; then
+      # Android cannot load drivers. USB network adapters, modems and phones that are plugged in later need theirs now.
+      dessert_need "for USB network devices plugged in later" cdc_ether cdc_ncm rndis_host
+      dessert_wait_devices ${1:-15}
+      dessert_modcache_save
+    fi
   fi
-  # The brightness keys/backlight need acpi_video when the panel has no native backlight.
-  [ -d /sys/class/backlight ] && [ -z "$(ls /sys/class/backlight 2>/dev/null)" ] && modprobe -q video 2>/dev/null
+  # Without a driver of its own for the panel's light, the BIOS may offer one.
+  [ -n "$(ls /sys/class/backlight 2>/dev/null)" ] || modprobe -q video
   dessert_hda_pins
   # stage0 runs this, then hook.sh again in the same shell. The report takes ~1 s (NVMe boot 30: 10.04 -> 10.98 s and again 11.80 ->
   # 12.80 s), so the second call rewrites it only when the set of loaded modules changed since the first.

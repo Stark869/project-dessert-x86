@@ -48,7 +48,7 @@ mk usb1/1-1 $((42076160 + 33 + 2097152 - 1)) $LOOPER; dessert_grow_data
 check "less than 1 GiB free is left alone" '[ -z "$(calls)" ]'
 mk usb1/1-1 125045424 sdb1:2048:1048576:DESSERT_EFI sdb2:1050624:25165824:DESSERTSYS sdb4:26347520:15728640:DESSERT_DATA sdb5:42076160:2048:OTHER; dessert_grow_data
 check "DESSERT_DATA that is not the last partition is left alone" '[ -z "$(calls)" ] && grep -q "not the last partition" "$T/log"'
-mk usb1/1-1 125045424 sdb1:2048:1048576:EFI sdb2:1050624:12582912:Project Dessert x86; dessert_grow_data
+mk usb1/1-1 125045424 sdb1:2048:1048576:EFI sdb2:1050624:12582912:DESSERT; dessert_grow_data
 check "a live stick (no DESSERT_DATA) is left alone" '[ -z "$(calls)" ]'
 DATA_GROW=0; mk usb1/1-1 125045424 $LOOPER; dessert_grow_data
 check "DATA_GROW=0 does nothing" '[ -z "$(calls)" ]'

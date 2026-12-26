@@ -1566,6 +1566,11 @@ cmd_report() {
   if [ -z "$_rl" ] && { [ -z "$SU_TEST" ] || [ -n "$SU_DUMPSYS" ]; }; then
     timeout 10 "${SU_DUMPSYS:-dumpsys}" bluetooth_manager 2>/dev/null | grep -a -iE 'scan|interval|latency|param|connect|state|enabled|crash|sniff|priority' \
       | grep -a -viE 'name|alias' | head -n 1500 | su_report_redact "$W/redact.map" > "$R/system/bluetooth.txt"
+    # The links' real speed (conn_interval, unit 1.25 ms) and controller errors are only in the log.
+    { echo; echo "== log: link speed and controller errors"
+      timeout 10 "${SU_LOGCAT:-logcat}" -d -b main,system,crash 2>/dev/null \
+        | grep -a -E 'conn_interval|conn_params|[Rr]elax(ed|ing) |[Cc]onnection_parameter|on_hardware_error|Hardware Error Event' \
+        | grep -a -viE 'name|alias' | tail -n 400; } | su_report_redact "$W/redact.map" >> "$R/system/bluetooth.txt"
   fi
   # REPORT.md: front matter (facts), the user's words verbatim, the signals with their first file:line, the file list
   _k=$R/logs/$_cur/kmsg.log
@@ -1631,8 +1636,8 @@ cmd_report() {
     echo
     echo "## Reading it"
     echo
-    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository, AGENTS.md \"Traps\" and"
-    echo "HANDOFF.md use these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
+    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository,"
+    echo "HANDOFF.md uses these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
     echo "when the report was made, so its logs stop at that moment, not at a failure."
   } > "$R/REPORT.md"
   ( cd "$R" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum ) > "$R/SHA256SUMS" 2>/dev/null
