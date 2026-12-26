@@ -1,331 +1,344 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * soft_gk: software android.hardware.gatekeeper.IGatekeeper/default (AIDL V1) for dessert.
+ * soft_gk -- the service that checks the lock screen's PIN, pattern or password: android.hardware.gatekeeper.IGatekeeper/default, version 1.
  *
- * The lapis Gatekeeper is Trusty-backed and Trusty needs Google's security chip, so enroll never
- * returns. This replaces it with an HMAC-signed password handle, like AOSP's software Gatekeeper.
+ * On Google's laptop this is done inside the security chip, and Google's service waits for that chip for ever. Here it is ordinary software.
+ * Android stores a "handle" for every password and gives it back with every attempt, so nothing has to be remembered:
  *
- * Built without the NDK: no headers, the few bionic / libbinder_ndk / BoringSSL / liblog symbols
- * it uses are declared below and it links straight against the image's .so files (build.sh).
- * The wire format follows android.hardware.gatekeeper-V1-ndk.so: codes 1 deleteAllUsers,
- * 2 deleteUser, 3 enroll, 4 verify, 0xffffff getInterfaceVersion, 0xfffffe getInterfaceHash.
+ *   enroll   makes a handle: a random number (salt) and a signature over salt and password
+ *   verify   signs salt and attempt again; if the signature is the same the password was right, and the caller gets an auth token
+ *
+ * !! Handles made by every earlier version are in use. Their layout, HANDLE_KEY and signature() can never change: people would be locked out
+ * !! of their laptops. gatekeeper/test.sh checks that with handles made earlier.
+ *
+ * What it is not: a protection against somebody who can read the disk. The keys are here for all to read, and nothing slows down guessing
+ * except Android itself.
+ *
+ * Built with nothing but a compiler and the system's own libraries (build.sh), so everything used from them is declared here. Formats: AIDL
+ * files in hardware/interfaces/{gatekeeper,security,common}/aidl and system/gatekeeper/include/gatekeeper/password_handle.h in AOSP.
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-/* ---- bionic ---- */
-typedef struct { void (**preinit_array)(void); void (**init_array)(void); void (**fini_array)(void);
-		 size_t preinit_array_count, init_array_count, fini_array_count; } structors_array_t;
-void __libc_init(void *raw_args, void (*onexit)(void), int (*main)(int, char **, char **),
-		 const structors_array_t *structors) __attribute__((noreturn));
-void *malloc(size_t); void free(void *);
-void *memcpy(void *, const void *, size_t); int memcmp(const void *, const void *, size_t);
-void arc4random_buf(void *, size_t);
+/* ---- libc, liblog, libcrypto ---- */
+void *malloc(size_t size);
+void free(void *memory);
+void *memcpy(void *to, const void *from, size_t size);
+void arc4random_buf(void *to, size_t size);
 struct timespec { long tv_sec, tv_nsec; };
-int clock_gettime(int, struct timespec *);
+int clock_gettime(int clock, struct timespec *now);
 #define CLOCK_BOOTTIME 7
-
-/* ---- liblog ---- */
-int __android_log_print(int prio, const char *tag, const char *fmt, ...);
-#define LOGI(...) __android_log_print(4, "soft_gk", __VA_ARGS__)
-#define LOGE(...) __android_log_print(6, "soft_gk", __VA_ARGS__)
-
-/* ---- BoringSSL ---- */
-typedef struct env_md_st EVP_MD;
-const EVP_MD *EVP_sha256(void);
-uint8_t *HMAC(const EVP_MD *, const void *key, size_t key_len, const uint8_t *data, size_t data_len,
-	      uint8_t *out, unsigned int *out_len);
-int CRYPTO_memcmp(const void *, const void *, size_t);
+int __android_log_print(int priority, const char *tag, const char *format, ...);
+#define INFO(...) __android_log_print(4, "soft_gk", __VA_ARGS__)
+#define ERROR(...) __android_log_print(6, "soft_gk", __VA_ARGS__)
+const void *EVP_sha256(void);
+uint8_t *HMAC(const void *hash, const void *key, size_t key_size, const uint8_t *data, size_t size, uint8_t *out, unsigned int *out_size);
+int CRYPTO_memcmp(const void *a, const void *b, size_t size);
 
 /* ---- libbinder_ndk ---- */
-typedef struct AIBinder AIBinder; typedef struct AIBinder_Class AIBinder_Class;
-typedef struct AParcel AParcel; typedef struct AStatus AStatus;
-typedef int32_t binder_status_t; typedef uint32_t transaction_code_t;
-AIBinder_Class *AIBinder_Class_define(const char *descriptor, void *(*on_create)(void *),
-	void (*on_destroy)(void *),
-	binder_status_t (*on_transact)(AIBinder *, transaction_code_t, const AParcel *, AParcel *));
-AIBinder *AIBinder_new(const AIBinder_Class *, void *args);
-void AIBinder_markVintfStability(AIBinder *);
-int32_t AServiceManager_addService(AIBinder *, const char *instance);
-bool ABinderProcess_setThreadPoolMaxThreadCount(uint32_t);
+typedef struct AIBinder AIBinder;
+typedef struct AIBinder_Class AIBinder_Class;
+typedef struct AParcel AParcel;
+typedef struct AStatus AStatus;
+typedef int32_t status;					/* 0: good */
+#define UNKNOWN_TRANSACTION (-74)
+AIBinder_Class *AIBinder_Class_define(const char *interface, void *(*create)(void *), void (*destroy)(void *),
+				      status (*call)(AIBinder *, uint32_t, const AParcel *, AParcel *));
+AIBinder *AIBinder_new(const AIBinder_Class *class, void *args);
+void AIBinder_markVintfStability(AIBinder *binder);
+int32_t AServiceManager_addService(AIBinder *binder, const char *name);
+bool ABinderProcess_setThreadPoolMaxThreadCount(uint32_t threads);
 void ABinderProcess_joinThreadPool(void);
-binder_status_t AParcel_readInt32(const AParcel *, int32_t *);
-binder_status_t AParcel_readInt64(const AParcel *, int64_t *);
-binder_status_t AParcel_readByteArray(const AParcel *, void *data,
-	bool (*alloc)(void *data, int32_t len, int8_t **out));
-binder_status_t AParcel_writeInt32(AParcel *, int32_t);
-binder_status_t AParcel_writeInt64(AParcel *, int64_t);
-binder_status_t AParcel_writeByteArray(AParcel *, const int8_t *, int32_t len);
-binder_status_t AParcel_writeString(AParcel *, const char *, int32_t len);
-int32_t AParcel_getDataPosition(const AParcel *);
-binder_status_t AParcel_setDataPosition(const AParcel *, int32_t);
-binder_status_t AParcel_writeStatusHeader(AParcel *, const AStatus *);
-AStatus *AStatus_newOk(void); void AStatus_delete(AStatus *);
-#define STATUS_OK 0
-#define STATUS_UNKNOWN_TRANSACTION (-74)
+status AParcel_readInt32(const AParcel *parcel, int32_t *value);
+status AParcel_readInt64(const AParcel *parcel, int64_t *value);
+status AParcel_readByteArray(const AParcel *parcel, void *data, bool (*allocate)(void *data, int32_t size, int8_t **out));
+status AParcel_writeInt32(AParcel *parcel, int32_t value);
+status AParcel_writeInt64(AParcel *parcel, int64_t value);
+status AParcel_writeByteArray(AParcel *parcel, const int8_t *bytes, int32_t size);	/* size -1: null */
+status AParcel_writeString(AParcel *parcel, const char *text, int32_t length);
+int32_t AParcel_getDataPosition(const AParcel *parcel);
+status AParcel_setDataPosition(const AParcel *parcel, int32_t position);
+status AParcel_writeStatusHeader(AParcel *parcel, const AStatus *result);
+AStatus *AStatus_newOk(void);
+void AStatus_delete(AStatus *result);
 
-/* ---- Gatekeeper ---- */
-#define DESCRIPTOR "android.hardware.gatekeeper.IGatekeeper"
-#define INSTANCE DESCRIPTOR "/default"
-#define IFACE_HASH "d877e8a1608a00fd9068bcd7e69ea480a7ea17f0"
-enum { GK_OK = 0, GK_ERROR_GENERAL_FAILURE = -1 };
-enum { HW_AUTH_PASSWORD = 1 };
+/* ---- the formats ---- */
+#define INTERFACE "android.hardware.gatekeeper.IGatekeeper"
+#define INTERFACE_HASH "d877e8a1608a00fd9068bcd7e69ea480a7ea17f0"	/* of the frozen version 1 */
+enum { DELETE_ALL_USERS = 1, DELETE_USER, ENROLL, VERIFY, GET_HASH = 0xfffffe, GET_VERSION = 0xffffff };
+enum { RIGHT = 0, WRONG = -1 };						/* IGatekeeper.STATUS_OK, ERROR_GENERAL_FAILURE */
+#define TOKEN_FOR_PASSWORD 1						/* HardwareAuthenticatorType.PASSWORD */
 
-/* gatekeeper::password_handle_t (system/gatekeeper/include/gatekeeper/password_handle.h).
- * gatekeeperd rejects any handle that isn't exactly this size. */
-struct __attribute__((packed)) password_handle {
+#define SHA256_SIZE 32
+#define PASSWORD_MAX 256						/* what is longer is cut off */
+
+struct handle {								/* password_handle_t; gatekeeperd refuses any other size */
 	uint8_t version;
-	uint64_t user_id;	/* secure user id */
+	uint64_t user;							/* "secure user id": the same as long as the password is only changed */
 	uint64_t flags;
 	uint64_t salt;
-	uint8_t signature[32];
+	uint8_t signature[SHA256_SIZE];
 	uint8_t hardware_backed;
+} __attribute__((packed));
+
+struct signed_token {							/* what KeyMint and the fingerprint services expect to be signed */
+	uint8_t version;
+	uint64_t challenge, user, authenticator;
+	uint32_t type_be;
+	uint64_t time_be;
+} __attribute__((packed));
+
+/* 31 letters and the zero */
+static const uint8_t HANDLE_KEY[32] = "dsrt soft gatekeeper password k";
+static const uint8_t TOKEN_KEY[32] = "dsrt soft gatekeeper authtoken ";	/* fingerprint/ has it too */
+
+/* ---- reading and writing ---- */
+struct bytes {
+	uint8_t *data;
+	int32_t size;							/* -1: null */
 };
-#define HANDLE_VERSION 2
 
-/* Fixed keys: this is a software Gatekeeper with no secure storage, and /data is tmpfs anyway. */
-static const uint8_t pw_key[32] = "dsrt soft gatekeeper password k";
-static const uint8_t auth_key[32] = "dsrt soft gatekeeper authtoken ";
-
-struct bytes { int8_t *p; int32_t len; };	/* len -1: null */
-
-static bool byte_alloc(void *data, int32_t len, int8_t **out)
+static bool allocate_bytes(void *into, int32_t size, int8_t **out)
 {
-	struct bytes *b = data;
-	b->len = len;
-	b->p = len > 0 ? malloc(len) : NULL;
-	*out = b->p;
-	return len <= 0 || b->p;
+	struct bytes *bytes = into;
+
+	bytes->size = size;
+	bytes->data = size > 0 ? malloc(size) : NULL;
+	*out = (int8_t *)bytes->data;
+	return bytes->data || size <= 0;
 }
 
-static void sign(uint64_t salt, const struct bytes *pw, uint8_t out[32])
+static status read_bytes(const AParcel *in, struct bytes *bytes)
 {
-	uint8_t buf[8 + 256];
-	size_t n = pw->len > 0 ? (size_t)pw->len : 0;
-	unsigned int len;
-
-	if (n > 256)
-		n = 256;
-	memcpy(buf, &salt, 8);
-	if (n)
-		memcpy(buf + 8, pw->p, n);
-	HMAC(EVP_sha256(), pw_key, sizeof(pw_key), buf, 8 + n, out, &len);
+	return AParcel_readByteArray(in, bytes, allocate_bytes);
 }
 
-static bool handle_matches(const struct bytes *h, const struct bytes *pw)
+static void write_no_error(AParcel *out)
 {
-	struct password_handle ph;
-	uint8_t sig[32];
+	AStatus *fine = AStatus_newOk();
 
-	if (h->len != (int32_t)sizeof(ph))
-		return false;
-	memcpy(&ph, h->p, sizeof(ph));
-	sign(ph.salt, pw, sig);
-	return CRYPTO_memcmp(sig, ph.signature, 32) == 0;
+	AParcel_writeStatusHeader(out, fine);
+	AStatus_delete(fine);
 }
 
-/* Parcelable framing: a non-null marker, then a size-prefixed body. */
-static int32_t begin_parcelable(AParcel *out)
+/* A parcelable is "not null" (1), its size with the size field itself, and its fields. The size is filled in by close_parcelable(). */
+static int32_t open_parcelable(AParcel *out)
 {
-	int32_t start;
+	int32_t size_field;
 
 	AParcel_writeInt32(out, 1);
-	start = AParcel_getDataPosition(out);
+	size_field = AParcel_getDataPosition(out);
 	AParcel_writeInt32(out, 0);
-	return start;
+	return size_field;
 }
 
-static void end_parcelable(AParcel *out, int32_t start)
+static void close_parcelable(AParcel *out, int32_t size_field)
 {
 	int32_t end = AParcel_getDataPosition(out);
 
-	AParcel_setDataPosition(out, start);
-	AParcel_writeInt32(out, end - start);
+	AParcel_setDataPosition(out, size_field);
+	AParcel_writeInt32(out, end - size_field);
 	AParcel_setDataPosition(out, end);
 }
 
-static void write_ok_header(AParcel *out)
+/* ---- passwords ---- */
+static void hmac(const uint8_t key[32], const void *data, size_t size, uint8_t out[SHA256_SIZE])
 {
-	AStatus *st = AStatus_newOk();
+	unsigned int out_size;
 
-	AParcel_writeStatusHeader(out, st);
-	AStatus_delete(st);
+	HMAC(EVP_sha256(), key, 32, data, size, out, &out_size);
 }
 
-static binder_status_t do_enroll(const AParcel *in, AParcel *out)
+static void signature(uint64_t salt, const struct bytes *password, uint8_t out[SHA256_SIZE])
 {
-	int32_t uid;
-	struct bytes cur_h = {0}, cur_pw = {0}, new_pw = {0};
-	struct password_handle ph = {0};
-	int32_t status = GK_OK, start;
-	binder_status_t r;
+	struct {
+		uint64_t salt;
+		uint8_t password[PASSWORD_MAX];
+	} text = { .salt = salt };
+	size_t size = password->size < 0 ? 0 : password->size > PASSWORD_MAX ? PASSWORD_MAX : password->size;
 
-	if ((r = AParcel_readInt32(in, &uid)) || (r = AParcel_readByteArray(in, &cur_h, byte_alloc)) ||
-	    (r = AParcel_readByteArray(in, &cur_pw, byte_alloc)) ||
-	    (r = AParcel_readByteArray(in, &new_pw, byte_alloc)))
-		goto out;
+	if (size)
+		memcpy(text.password, password->data, size);
+	hmac(HANDLE_KEY, &text, sizeof(text.salt) + size, out);
+}
 
-	if (cur_h.len > 0) {
-		/* Changing an existing credential: keep the secure user id if the old password checks out. */
-		if (!handle_matches(&cur_h, &cur_pw)) {
-			status = GK_ERROR_GENERAL_FAILURE;
-		} else {
-			memcpy(&ph, cur_h.p, sizeof(ph));
-		}
-	} else {
-		arc4random_buf(&ph.user_id, sizeof(ph.user_id));
-	}
-	if (status == GK_OK) {
-		ph.version = HANDLE_VERSION;
-		ph.flags = 0;
-		ph.hardware_backed = 1;
-		arc4random_buf(&ph.salt, sizeof(ph.salt));
-		sign(ph.salt, &new_pw, ph.signature);
-	}
-	LOGI("enroll uid=%d replace=%d -> %d", uid, cur_h.len > 0, status);
+/* Is this the password of the stored handle? If so *handle is filled in. */
+static bool is_password(const struct bytes *stored, const struct bytes *password, struct handle *handle)
+{
+	uint8_t expected[SHA256_SIZE];
+	struct handle h;
 
-	write_ok_header(out);
-	start = begin_parcelable(out);	/* GatekeeperEnrollResponse */
-	AParcel_writeInt32(out, status);
-	AParcel_writeInt32(out, 0);	/* timeoutMs */
-	AParcel_writeInt64(out, status == GK_OK ? (int64_t)ph.user_id : 0);
-	if (status == GK_OK)
-		AParcel_writeByteArray(out, (const int8_t *)&ph, sizeof(ph));
+	if (stored->size != sizeof(h))
+		return false;
+	memcpy(&h, stored->data, sizeof(h));
+	signature(h.salt, password, expected);
+	if (CRYPTO_memcmp(expected, h.signature, SHA256_SIZE))
+		return false;
+	*handle = h;
+	return true;
+}
+
+/* GatekeeperEnrollResponse enroll(int uid, byte[] currentHandle, byte[] currentPassword, byte[] newPassword) */
+static status enroll(const AParcel *in, AParcel *out)
+{
+	struct bytes old_handle = {}, old_password = {}, password = {};
+	struct handle handle = {};
+	int32_t uid, response;
+	bool replace, good = true;
+	status error;
+
+	if ((error = AParcel_readInt32(in, &uid)) || (error = read_bytes(in, &old_handle)) || (error = read_bytes(in, &old_password)) ||
+	    (error = read_bytes(in, &password)))
+		goto done;
+
+	/* A new password for the same person needs the old one, and keeps the user id, which their encryption keys are bound to. */
+	replace = old_handle.size > 0;
+	if (replace)
+		good = is_password(&old_handle, &old_password, &handle);
 	else
-		AParcel_writeByteArray(out, NULL, -1);
-	end_parcelable(out, start);
-	r = STATUS_OK;
-out:
-	free(cur_h.p); free(cur_pw.p); free(new_pw.p);
-	return r;
+		arc4random_buf(&handle.user, sizeof(handle.user));
+	if (good) {
+		handle.version = 2;
+		handle.flags = 0;
+		handle.hardware_backed = 1;				/* gatekeeperd would store a second, weaker handle otherwise */
+		arc4random_buf(&handle.salt, sizeof(handle.salt));
+		signature(handle.salt, &password, handle.signature);
+	}
+	INFO("enroll user %d, %s password: %s", uid, replace ? "another" : "first", good ? "done" : "the old one is wrong");
+
+	write_no_error(out);
+	response = open_parcelable(out);
+	AParcel_writeInt32(out, good ? RIGHT : WRONG);
+	AParcel_writeInt32(out, 0);					/* wait this long before the next attempt */
+	AParcel_writeInt64(out, good ? handle.user : 0);
+	AParcel_writeByteArray(out, good ? (const int8_t *)&handle : NULL, good ? (int32_t)sizeof(handle) : -1);
+	close_parcelable(out, response);
+done:
+	free(old_handle.data);
+	free(old_password.data);
+	free(password.data);
+	return error;
 }
 
-static uint64_t htonq(uint64_t v) { return __builtin_bswap64(v); }
-
-static binder_status_t do_verify(const AParcel *in, AParcel *out)
+/* GatekeeperVerifyResponse verify(int uid, long challenge, byte[] handle, byte[] password) */
+static status verify(const AParcel *in, AParcel *out)
 {
-	int32_t uid, status, start, tstart;
+	struct bytes stored = {}, password = {};
+	struct handle handle = {};
+	uint8_t mac[SHA256_SIZE];
+	int32_t uid, response, token, time;
 	int64_t challenge, now_ms = 0;
-	struct bytes h = {0}, pw = {0};
-	struct password_handle ph = {0};
-	binder_status_t r;
+	bool good;
+	status error;
 
-	if ((r = AParcel_readInt32(in, &uid)) || (r = AParcel_readInt64(in, &challenge)) ||
-	    (r = AParcel_readByteArray(in, &h, byte_alloc)) || (r = AParcel_readByteArray(in, &pw, byte_alloc)))
-		goto out;
+	if ((error = AParcel_readInt32(in, &uid)) || (error = AParcel_readInt64(in, &challenge)) || (error = read_bytes(in, &stored)) ||
+	    (error = read_bytes(in, &password)))
+		goto done;
 
-	status = handle_matches(&h, &pw) ? GK_OK : GK_ERROR_GENERAL_FAILURE;
-	if (status == GK_OK) {
-		struct timespec ts;
+	good = is_password(&stored, &password, &handle);
+	INFO("verify user %d: %s", uid, good ? "right" : "wrong");
+	if (good) {
+		struct timespec now;
+		struct signed_token text = { .challenge = challenge, .user = handle.user };
 
-		memcpy(&ph, h.p, sizeof(ph));
-		clock_gettime(CLOCK_BOOTTIME, &ts);
-		now_ms = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+		clock_gettime(CLOCK_BOOTTIME, &now);
+		now_ms = now.tv_sec * 1000 + now.tv_nsec / 1000000;
+		text.type_be = __builtin_bswap32(TOKEN_FOR_PASSWORD);
+		text.time_be = __builtin_bswap64(now_ms);
+		/* With our own key, because the key KeyMint shares with a real Gatekeeper is not known here. */
+		hmac(TOKEN_KEY, &text, sizeof(text), mac);
 	}
-	LOGI("verify uid=%d -> %d", uid, status);
 
-	write_ok_header(out);
-	start = begin_parcelable(out);	/* GatekeeperVerifyResponse */
-	AParcel_writeInt32(out, status);
-	AParcel_writeInt32(out, 0);	/* timeoutMs */
-	tstart = begin_parcelable(out);	/* HardwareAuthToken */
-	AParcel_writeInt64(out, status == GK_OK ? challenge : 0);
-	AParcel_writeInt64(out, (int64_t)ph.user_id);
-	AParcel_writeInt64(out, 0);	/* authenticatorId */
-	AParcel_writeInt32(out, status == GK_OK ? HW_AUTH_PASSWORD : 0);
-	{
-		int32_t s = begin_parcelable(out);	/* Timestamp */
-
-		AParcel_writeInt64(out, now_ms);
-		end_parcelable(out, s);
-	}
-	if (status == GK_OK) {
-		/* KeyMint layout: 0 || challenge || user_id || authenticator_id || htonl(type) || htonq(ts).
-		 * Signed with our own key: the software KeyMint's shared HMAC key isn't known here. */
-		uint8_t buf[1 + 8 + 8 + 8 + 4 + 8], mac[32];
-		uint64_t zero = 0, ts_be = htonq((uint64_t)now_ms);
-		uint32_t type_be = __builtin_bswap32(HW_AUTH_PASSWORD);
-		unsigned int len;
-
-		buf[0] = 0;
-		memcpy(buf + 1, &challenge, 8);
-		memcpy(buf + 9, &ph.user_id, 8);
-		memcpy(buf + 17, &zero, 8);
-		memcpy(buf + 25, &type_be, 4);
-		memcpy(buf + 29, &ts_be, 8);
-		HMAC(EVP_sha256(), auth_key, sizeof(auth_key), buf, sizeof(buf), mac, &len);
-		AParcel_writeByteArray(out, (const int8_t *)mac, 32);
-	} else {
-		AParcel_writeByteArray(out, NULL, 0);
-	}
-	end_parcelable(out, tstart);
-	end_parcelable(out, start);
-	r = STATUS_OK;
-out:
-	free(h.p); free(pw.p);
-	return r;
+	write_no_error(out);
+	response = open_parcelable(out);
+	AParcel_writeInt32(out, good ? RIGHT : WRONG);
+	AParcel_writeInt32(out, 0);					/* wait this long before the next attempt */
+	token = open_parcelable(out);					/* HardwareAuthToken, empty when the password was wrong */
+	AParcel_writeInt64(out, good ? challenge : 0);
+	AParcel_writeInt64(out, handle.user);
+	AParcel_writeInt64(out, 0);					/* authenticator: none, this was a password */
+	AParcel_writeInt32(out, good ? TOKEN_FOR_PASSWORD : 0);
+	time = open_parcelable(out);
+	AParcel_writeInt64(out, now_ms);
+	close_parcelable(out, time);
+	AParcel_writeByteArray(out, good ? (const int8_t *)mac : NULL, good ? SHA256_SIZE : 0);
+	close_parcelable(out, token);
+	close_parcelable(out, response);
+done:
+	free(stored.data);
+	free(password.data);
+	return error;
 }
 
-static void *on_create(void *args) { return args; }
-static void on_destroy(void *data) { (void)data; }
-
-static binder_status_t on_transact(AIBinder *b, transaction_code_t code, const AParcel *in, AParcel *out)
+/* ---- the service ---- */
+static status call(AIBinder *binder, uint32_t what, const AParcel *in, AParcel *out)
 {
-	int32_t uid;
-
-	(void)b;
-	switch (code) {
-	case 1:		/* deleteAllUsers: handles live in LockSettings, nothing stored here */
-		write_ok_header(out);
-		return STATUS_OK;
-	case 2:		/* deleteUser */
-		AParcel_readInt32(in, &uid);
-		write_ok_header(out);
-		return STATUS_OK;
-	case 3:
-		return do_enroll(in, out);
-	case 4:
-		return do_verify(in, out);
-	case 0xffffff:	/* getInterfaceVersion */
-		write_ok_header(out);
+	(void)binder;
+	switch (what) {
+	case ENROLL:
+		return enroll(in, out);
+	case VERIFY:
+		return verify(in, out);
+	case DELETE_USER:						/* there is nothing stored that could be deleted */
+	case DELETE_ALL_USERS:
+		write_no_error(out);
+		return 0;
+	case GET_VERSION:
+		write_no_error(out);
 		return AParcel_writeInt32(out, 1);
-	case 0xfffffe:	/* getInterfaceHash */
-		write_ok_header(out);
-		return AParcel_writeString(out, IFACE_HASH, sizeof(IFACE_HASH) - 1);
-	default:
-		return STATUS_UNKNOWN_TRANSACTION;
+	case GET_HASH:
+		write_no_error(out);
+		return AParcel_writeString(out, INTERFACE_HASH, sizeof(INTERFACE_HASH) - 1);
 	}
+	return UNKNOWN_TRANSACTION;
 }
 
-int main(int argc, char **argv, char **envp)
+static void *create(void *args)
 {
-	AIBinder_Class *cls;
-	AIBinder *binder;
-	int32_t ex;
+	return args;
+}
 
-	(void)argc; (void)argv; (void)envp;
-	ABinderProcess_setThreadPoolMaxThreadCount(0);
-	cls = AIBinder_Class_define(DESCRIPTOR, on_create, on_destroy, on_transact);
-	binder = AIBinder_new(cls, NULL);
-	AIBinder_markVintfStability(binder);
-	ex = AServiceManager_addService(binder, INSTANCE);
-	if (ex != 0) {
-		LOGE("addService(%s) failed: %d", INSTANCE, ex);
+static void destroy(void *data)
+{
+	(void)data;
+}
+
+int main(void)
+{
+	AIBinder *service;
+	int32_t error;
+
+	ABinderProcess_setThreadPoolMaxThreadCount(0);			/* one call at a time */
+	service = AIBinder_new(AIBinder_Class_define(INTERFACE, create, destroy, call), NULL);
+	AIBinder_markVintfStability(service);
+	error = AServiceManager_addService(service, INTERFACE "/default");
+	if (error) {
+		ERROR("servicemanager refused %s: %d", INTERFACE "/default", error);
 		return 1;
 	}
-	LOGI("registered %s", INSTANCE);
+	INFO("%s is there", INTERFACE "/default");
 	ABinderProcess_joinThreadPool();
 	return 0;
 }
 
-static const structors_array_t structors;
+#ifdef __ANDROID__
+/* What crtbegin.o does in a normal build: give bionic the raw arguments the kernel left on the stack. */
+struct constructors {
+	void (**preinit)(void), (**init)(void), (**fini)(void);
+	size_t preinit_count, init_count, fini_count;
+};
+void __libc_init(void *stack, void (*unused)(void), int (*main)(void), const struct constructors *constructors) __attribute__((noreturn));
 
-int start_main(void *raw_args) __asm__("gk_start_main");
-__attribute__((used)) int start_main(void *raw_args)
+__attribute__((used, noreturn)) static void start(void *stack)
 {
-	__libc_init(raw_args, NULL, main, &structors);
+	static const struct constructors none;
+
+	__libc_init(stack, NULL, main, &none);
 }
 
-__asm__(".text\n.globl _start\n.type _start,@function\n_start:\n"
-	"  xorl %ebp, %ebp\n  movq %rsp, %rdi\n  andq $-16, %rsp\n  call gk_start_main\n  hlt\n");
+__attribute__((naked, noreturn, visibility("default"))) void _start(void)
+{
+	__asm__("xor %ebp, %ebp\n\tmov %rsp, %rdi\n\tand $-16, %rsp\n\tcall start\n\thlt");
+}
+#endif

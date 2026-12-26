@@ -1,11 +1,10 @@
-// Project Dessert x86 open thermal HAL: android.hardware.thermal.IThermal/default (AIDL version 3), NDK backend.
+// dessert_thermal_hal -- android.hardware.thermal.IThermal/default, version 3: tells Android the temperatures the kernel measures.
 //
-// Stands in for Google's Pixel thermal HAL, which on a laptop with no (or different) thermal zones
-// logged thousands of failed sensor reads. This one reads /sys/class/thermal directly, and when
-// there is nothing to read it answers with empty lists and stays quiet.
+// It takes the place of Google's service, which knows only the sensors of Google's laptop. It measures and reports; slowing down and
+// switching off is done by the kernel and by Android, whether this program runs or not.
 //
-// Written from the public IThermal.aidl and AOSP's example HAL (hardware/interfaces/thermal/aidl/
-// default); no code from Google's closed binary. It only reports: it never throttles anything.
+//   dessert_thermal_hal [FOLDER]      FOLDER instead of /sys/class/thermal, for tests
+//   DESSERT_THERMAL_TRACE=1           messages also on stderr, for thermal/qemu_test.py, where nothing collects Android's log
 #define LOG_TAG "dessert-thermal-hal"
 
 #include <aidl/android/hardware/thermal/BnThermal.h>
@@ -15,283 +14,223 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "binder_platform.h"
-#include "zones.h"
+#include "sensors.h"
 
-// DESSERT_THERMAL_TRACE=1 in the environment also prints every log line (and the steps of main) to stderr, for the
-// QEMU test where there is no logd to read them from.
-static bool Trace() {
-    static const bool on = getenv("DESSERT_THERMAL_TRACE") != nullptr;
-    return on;
-}
-#define LOGI(...) do { __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__); if (Trace()) { fprintf(stderr, "hal: " __VA_ARGS__); fputc('\n', stderr); } } while (0)
-#define LOGE(...) do { __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__); if (Trace()) { fprintf(stderr, "hal ERROR: " __VA_ARGS__); fputc('\n', stderr); } } while (0)
-#define STEP(msg) do { if (Trace()) fprintf(stderr, "hal step: %s\n", msg); } while (0)
-
-namespace aidl::android::hardware::thermal {
 namespace {
 
-namespace gt = dessert_thermal;
+using namespace std::chrono_literals;
+using ndk::ScopedAStatus;
+namespace hal = aidl::android::hardware::thermal;
 
-// zones.h repeats these numbers so it can be built without AIDL; make sure they never drift.
-static_assert(static_cast<int>(TemperatureType::CPU) == gt::kCpu);
-static_assert(static_cast<int>(TemperatureType::GPU) == gt::kGpu);
-static_assert(static_cast<int>(TemperatureType::BATTERY) == gt::kBattery);
-static_assert(static_cast<int>(TemperatureType::SKIN) == gt::kSkin);
-static_assert(static_cast<int>(TemperatureType::SOC) == gt::kSoc);
-static_assert(static_cast<int>(TemperatureType::WIFI) == gt::kWifi);
-static_assert(static_cast<int>(TemperatureType::AMBIENT) == gt::kAmbient);
-static_assert(static_cast<int>(TemperatureType::UNKNOWN) == gt::kUnknown);
-static_assert(static_cast<int>(CoolingType::FAN) == gt::kFan);
-static_assert(static_cast<int>(CoolingType::CPU) == gt::kCoolCpu);
-static_assert(static_cast<int>(ThrottlingSeverity::SHUTDOWN) == gt::kShutdown);
-static_assert(static_cast<int>(ThrottlingSeverity::NONE) == gt::kNone);
+constexpr auto PAUSE = 10s;     // between two looks at the sensors while somebody wants to be told
 
-constexpr auto kPollInterval = std::chrono::seconds(10);
+// sensors.h has Android's numbers without including Android's headers
+#define SAME(ours, theirs) static_assert(static_cast<int>(dessert::ours) == static_cast<int>(hal::theirs))
+SAME(Place::Unknown, TemperatureType::UNKNOWN);
+SAME(Place::Cpu, TemperatureType::CPU);
+SAME(Place::Gpu, TemperatureType::GPU);
+SAME(Place::Battery, TemperatureType::BATTERY);
+SAME(Place::Skin, TemperatureType::SKIN);
+SAME(Place::Soc, TemperatureType::SOC);
+SAME(Place::Wifi, TemperatureType::WIFI);
+SAME(Place::Ambient, TemperatureType::AMBIENT);
+SAME(None, ThrottlingSeverity::NONE);
+SAME(Shutdown, ThrottlingSeverity::SHUTDOWN);
+SAME(Cooler::Fan, CoolingType::FAN);
+SAME(Cooler::Cpu, CoolingType::CPU);
 
-Temperature ToTemperature(const gt::Zone& z) {
-    Temperature t;
-    t.type = static_cast<TemperatureType>(z.type);
-    t.name = z.name;
-    t.value = z.celsius;
-    t.throttlingStatus = static_cast<ThrottlingSeverity>(z.severity);
-    return t;
+bool tracing() {
+    static const bool on = getenv("DESSERT_THERMAL_TRACE");
+    return on;
 }
 
-TemperatureThreshold ToThreshold(const gt::Zone& z) {
-    TemperatureThreshold t;
-    t.type = static_cast<TemperatureType>(z.type);
-    t.name = z.name;
-    t.hotThrottlingThresholds.assign(z.hot, z.hot + gt::kSeverityCount);
-    t.coldThrottlingThresholds.assign(gt::kSeverityCount, std::nanf(""));
-    return t;
+[[gnu::format(printf, 2, 3)]] void say(android_LogPriority priority, const char* format, ...) {
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    __android_log_write(priority, LOG_TAG, text);
+    if (tracing()) fprintf(stderr, "hal: %s\n", text);
 }
 
-template <class T>
-bool SameBinder(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) {
-    return a == b || (a && b && a->asBinder() == b->asBinder());
+ScopedAStatus refuse(const char* why) {
+    return ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, why);
 }
 
-ndk::ScopedAStatus BadArg(const char* why) {
-    return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, why);
-}
-
-class Thermal : public BnThermal {
+// The callbacks somebody registered. The thermal service is told off for registering one twice, or for removing one that is not there.
+template <class Callback, class Kind>
+class Listeners {
   public:
-    explicit Thermal(std::string root) : root_(std::move(root)) {
-        poller_ = std::thread([this] { PollLoop(); });
-    }
-    ~Thermal() override {
-        {
-            std::lock_guard<std::mutex> l(mu_);
-            stop_ = true;
-        }
-        cv_.notify_all();
-        poller_.join();
-    }
-
-    ndk::ScopedAStatus getCoolingDevices(std::vector<CoolingDevice>* out) override {
-        return Cooling(-1, out);
-    }
-    ndk::ScopedAStatus getCoolingDevicesWithType(CoolingType type,
-                                                 std::vector<CoolingDevice>* out) override {
-        return Cooling(static_cast<int>(type), out);
-    }
-    ndk::ScopedAStatus getTemperatures(std::vector<Temperature>* out) override {
-        return Temps(false, TemperatureType::UNKNOWN, out);
-    }
-    ndk::ScopedAStatus getTemperaturesWithType(TemperatureType type,
-                                               std::vector<Temperature>* out) override {
-        return Temps(true, type, out);
-    }
-    ndk::ScopedAStatus getTemperatureThresholds(std::vector<TemperatureThreshold>* out) override {
-        return Thresholds(false, TemperatureType::UNKNOWN, out);
-    }
-    ndk::ScopedAStatus getTemperatureThresholdsWithType(
-            TemperatureType type, std::vector<TemperatureThreshold>* out) override {
-        return Thresholds(true, type, out);
-    }
-
-    ndk::ScopedAStatus registerThermalChangedCallback(
-            const std::shared_ptr<IThermalChangedCallback>& cb) override {
-        return AddCallback(cb, false, TemperatureType::UNKNOWN);
-    }
-    ndk::ScopedAStatus registerThermalChangedCallbackWithType(
-            const std::shared_ptr<IThermalChangedCallback>& cb, TemperatureType type) override {
-        return AddCallback(cb, true, type);
-    }
-    ndk::ScopedAStatus unregisterThermalChangedCallback(
-            const std::shared_ptr<IThermalChangedCallback>& cb) override {
-        if (!cb) return BadArg("Invalid nullptr callback");
-        std::lock_guard<std::mutex> l(mu_);
-        auto it = std::remove_if(cbs_.begin(), cbs_.end(),
-                                 [&](const Sub& s) { return SameBinder(s.cb, cb); });
-        if (it == cbs_.end()) return BadArg("Callback wasn't registered");
-        cbs_.erase(it, cbs_.end());
-        return ndk::ScopedAStatus::ok();
-    }
-
-    // Cooling-device state is read on demand; this HAL never pushes cooling changes. The callback
-    // is accepted (SystemServer registers one) and simply never called.
-    ndk::ScopedAStatus registerCoolingDeviceChangedCallbackWithType(
-            const std::shared_ptr<ICoolingDeviceChangedCallback>& cb, CoolingType) override {
-        if (!cb) return BadArg("Invalid nullptr callback");
-        std::lock_guard<std::mutex> l(mu_);
-        if (std::any_of(cdev_cbs_.begin(), cdev_cbs_.end(),
-                        [&](const auto& c) { return SameBinder(c, cb); })) {
-            return BadArg("Callback already registered");
-        }
-        cdev_cbs_.push_back(cb);
-        return ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus unregisterCoolingDeviceChangedCallback(
-            const std::shared_ptr<ICoolingDeviceChangedCallback>& cb) override {
-        if (!cb) return BadArg("Invalid nullptr callback");
-        std::lock_guard<std::mutex> l(mu_);
-        auto it = std::remove_if(cdev_cbs_.begin(), cdev_cbs_.end(),
-                                 [&](const auto& c) { return SameBinder(c, cb); });
-        if (it == cdev_cbs_.end()) return BadArg("Callback wasn't registered");
-        cdev_cbs_.erase(it, cdev_cbs_.end());
-        return ndk::ScopedAStatus::ok();
-    }
-
-    ndk::ScopedAStatus forecastSkinTemperature(int32_t, float*) override {
-        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
-    }
-
-  private:
-    struct Sub {
-        std::shared_ptr<IThermalChangedCallback> cb;
-        bool filtered;
-        TemperatureType type;
+    struct Listener {
+        std::shared_ptr<Callback> callback;
+        std::optional<Kind> only;       // empty: everything
     };
 
-    ndk::ScopedAStatus Temps(bool filtered, TemperatureType type, std::vector<Temperature>* out) {
-        out->clear();
-        for (const auto& z : gt::ReadZones(root_)) {
-            if (!filtered || z.type == static_cast<int>(type)) out->push_back(ToTemperature(z));
-        }
-        return ndk::ScopedAStatus::ok();
+    ScopedAStatus add(const std::shared_ptr<Callback>& callback, std::optional<Kind> only) {
+        if (!callback) return refuse("no callback");
+        if (find(callback) != list_.end()) return refuse("this callback is registered already");
+        list_.push_back({callback, only});
+        return ScopedAStatus::ok();
     }
-    ndk::ScopedAStatus Thresholds(bool filtered, TemperatureType type,
-                                  std::vector<TemperatureThreshold>* out) {
-        out->clear();
-        for (const auto& z : gt::ReadZones(root_)) {
-            if (!filtered || z.type == static_cast<int>(type)) out->push_back(ToThreshold(z));
-        }
-        return ndk::ScopedAStatus::ok();
+    ScopedAStatus remove(const std::shared_ptr<Callback>& callback) {
+        if (!callback) return refuse("no callback");
+        auto listener = find(callback);
+        if (listener == list_.end()) return refuse("this callback is not registered");
+        list_.erase(listener);
+        return ScopedAStatus::ok();
     }
-    ndk::ScopedAStatus Cooling(int type, std::vector<CoolingDevice>* out) {
-        out->clear();
-        for (const auto& c : gt::ReadCooling(root_)) {
-            if (type >= 0 && c.type != type) continue;
-            CoolingDevice d;
-            d.type = static_cast<CoolingType>(c.type);
-            d.name = c.name;
-            d.value = c.value;
-            d.powerLimitMw = 0;  // not measured here
-            d.powerMw = 0;
-            d.timeWindowMs = 0;
-            out->push_back(d);
-        }
-        return ndk::ScopedAStatus::ok();
-    }
+    const std::vector<Listener>& all() const { return list_; }
 
-    ndk::ScopedAStatus AddCallback(const std::shared_ptr<IThermalChangedCallback>& cb,
-                                   bool filtered, TemperatureType type) {
-        if (!cb) return BadArg("Invalid nullptr callback");
-        {
-            std::lock_guard<std::mutex> l(mu_);
-            if (std::any_of(cbs_.begin(), cbs_.end(),
-                            [&](const Sub& s) { return SameBinder(s.cb, cb); })) {
-                return BadArg("Callback already registered");
-            }
-            cbs_.push_back({cb, filtered, type});
-        }
-        cv_.notify_all();  // the poller sleeps while nobody listens
-        return ndk::ScopedAStatus::ok();
+  private:
+    auto find(const std::shared_ptr<Callback>& callback) {
+        // every call gets a new object for the same remote callback, but the binder below it is the same
+        return std::find_if(list_.begin(), list_.end(), [&](const Listener& l) { return l.callback->asBinder() == callback->asBinder(); });
     }
+    std::vector<Listener> list_;
+};
 
-    // Wakes every kPollInterval, but only reads sysfs while somebody has a callback registered.
-    // With no zones the read finds nothing and the loop does nothing else: no log, no retry storm.
-    void PollLoop() {
-        std::map<std::string, int> last;  // zone name -> last reported severity
-        std::unique_lock<std::mutex> l(mu_);
-        while (!stop_) {
-            if (cbs_.empty()) {
-                last.clear();
-                cv_.wait(l, [&] { return stop_ || !cbs_.empty(); });
-                continue;
+hal::Temperature temperature_of(const dessert::Sensor& sensor) {
+    return {.type = static_cast<hal::TemperatureType>(sensor.place), .name = sensor.name, .value = sensor.celsius,
+            .throttlingStatus = static_cast<hal::ThrottlingSeverity>(sensor.level())};
+}
+
+hal::TemperatureThreshold threshold_of(const dessert::Sensor& sensor) {
+    return {.type = static_cast<hal::TemperatureType>(sensor.place), .name = sensor.name,
+            .hotThrottlingThresholds = {sensor.limits.begin(), sensor.limits.end()},
+            .coldThrottlingThresholds = std::vector<float>(dessert::LevelCount, NAN)};      // no laptop is too cold
+}
+
+hal::CoolingDevice cooling_device_of(const dessert::CoolingDevice& device) {
+    return {.type = static_cast<hal::CoolingType>(device.kind), .name = device.name, .value = device.state};
+}
+
+class ThermalService : public hal::BnThermal {
+    using Temperatures = std::vector<hal::Temperature>;
+    using Thresholds = std::vector<hal::TemperatureThreshold>;
+    using CoolingDevices = std::vector<hal::CoolingDevice>;
+    using ThermalCallback = std::shared_ptr<hal::IThermalChangedCallback>;
+    using CoolingCallback = std::shared_ptr<hal::ICoolingDeviceChangedCallback>;
+
+  public:
+    explicit ThermalService(std::string folder) : folder_(std::move(folder)) {}
+
+    // Tells the listeners when a sensor reaches another level. Sleeps for good while there are none. Does not return.
+    [[noreturn]] void watch() {
+        std::map<std::string, dessert::Level> levels;
+        std::unique_lock hold(lock_);
+        while (true) {
+            if (thermal_.all().empty()) {
+                levels.clear();
+                wake_.wait(hold, [this] { return !thermal_.all().empty(); });
             }
-            std::vector<Sub> subs = cbs_;
-            l.unlock();
-            for (const auto& z : gt::ReadZones(root_)) {
-                int before = last.count(z.name) ? last[z.name] : gt::kNone;
-                last[z.name] = z.severity;
-                if (before == z.severity) continue;
-                LOGI("%s: throttling level %d -> %d at %.1f C", z.name.c_str(), before, z.severity,
-                     z.celsius);
-                for (const auto& s : subs) {
-                    if (s.filtered && static_cast<int>(s.type) != z.type) continue;
-                    s.cb->notifyThrottling(ToTemperature(z));  // oneway: a dead client costs nothing
-                }
+            const auto listeners = thermal_.all();
+            hold.unlock();      // a callback may call us
+            for (const auto& sensor : sensors()) {
+                const dessert::Level now = sensor.level(), before = std::exchange(levels[sensor.name], now);
+                if (now == before) continue;
+                say(ANDROID_LOG_INFO, "%s: %.1f C, level %d, was %d", sensor.name.c_str(), sensor.celsius, now, before);
+                const auto temperature = temperature_of(sensor);
+                for (const auto& listener : listeners)
+                    if (!listener.only || *listener.only == temperature.type) listener.callback->notifyThrottling(temperature);
             }
-            l.lock();
-            cv_.wait_for(l, kPollInterval, [&] { return stop_; });
+            std::this_thread::sleep_for(PAUSE);
+            hold.lock();
         }
     }
 
-    const std::string root_;
-    std::mutex mu_;
-    std::condition_variable cv_;
-    bool stop_ = false;
-    std::vector<Sub> cbs_;
-    std::vector<std::shared_ptr<ICoolingDeviceChangedCallback>> cdev_cbs_;
-    std::thread poller_;
+    ScopedAStatus getTemperatures(Temperatures* out) override { return list(sensors(), temperature_of, {}, out); }
+    ScopedAStatus getTemperaturesWithType(hal::TemperatureType type, Temperatures* out) override {
+        return list(sensors(), temperature_of, type, out);
+    }
+    ScopedAStatus getTemperatureThresholds(Thresholds* out) override { return list(sensors(), threshold_of, {}, out); }
+    ScopedAStatus getTemperatureThresholdsWithType(hal::TemperatureType type, Thresholds* out) override {
+        return list(sensors(), threshold_of, type, out);
+    }
+    ScopedAStatus getCoolingDevices(CoolingDevices* out) override {
+        return list(dessert::read_cooling_devices(folder_), cooling_device_of, {}, out);
+    }
+    ScopedAStatus getCoolingDevicesWithType(hal::CoolingType type, CoolingDevices* out) override {
+        return list(dessert::read_cooling_devices(folder_), cooling_device_of, type, out);
+    }
+
+    ScopedAStatus registerThermalChangedCallback(const ThermalCallback& callback) override { return listen(callback, {}); }
+    ScopedAStatus registerThermalChangedCallbackWithType(const ThermalCallback& callback, hal::TemperatureType type) override {
+        return listen(callback, type);
+    }
+    ScopedAStatus unregisterThermalChangedCallback(const ThermalCallback& callback) override {
+        std::lock_guard hold(lock_);
+        return thermal_.remove(callback);
+    }
+    // Android registers one of these as well. Nothing is ever sent to it: whoever wants to know how fast a fan turns asks.
+    ScopedAStatus registerCoolingDeviceChangedCallbackWithType(const CoolingCallback& callback, hal::CoolingType type) override {
+        std::lock_guard hold(lock_);
+        return cooling_.add(callback, type);
+    }
+    ScopedAStatus unregisterCoolingDeviceChangedCallback(const CoolingCallback& callback) override {
+        std::lock_guard hold(lock_);
+        return cooling_.remove(callback);
+    }
+
+    ScopedAStatus forecastSkinTemperature(int32_t, float*) override { return ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION); }
+
+  private:
+    std::vector<dessert::Sensor> sensors() const { return dessert::read_sensors(folder_); }
+
+    template <class From, class Convert, class To>
+    static ScopedAStatus list(const std::vector<From>& all, Convert convert, std::optional<decltype(To::type)> only, std::vector<To>* out) {
+        out->clear();
+        for (const From& one : all)
+            if (To converted = convert(one); !only || converted.type == *only) out->push_back(std::move(converted));
+        return ScopedAStatus::ok();
+    }
+
+    ScopedAStatus listen(const ThermalCallback& callback, std::optional<hal::TemperatureType> only) {
+        std::lock_guard hold(lock_);
+        auto status = thermal_.add(callback, only);
+        wake_.notify_all();
+        return status;
+    }
+
+    const std::string folder_;
+    std::mutex lock_;
+    std::condition_variable wake_;
+    Listeners<hal::IThermalChangedCallback, hal::TemperatureType> thermal_;
+    Listeners<hal::ICoolingDeviceChangedCallback, hal::CoolingType> cooling_;
 };
 
 }  // namespace
-}  // namespace aidl::android::hardware::thermal
 
 int main(int argc, char** argv) {
-    const std::string root = argc > 1 ? argv[1] : "/sys/class/thermal";  // argv[1]: a fake tree, for tests
+    const std::string folder = argc > 1 ? argv[1] : "/sys/class/thermal";
+    if (tracing()) __android_log_set_logger(__android_log_stderr_logger);
 
-    if (Trace()) __android_log_set_logger(__android_log_stderr_logger);  // libbinder's own log lines too
-    STEP("start");
-    auto zones = dessert_thermal::ReadZones(root);
-    auto cdevs = dessert_thermal::ReadCooling(root);
-    if (zones.empty()) {
-        LOGI("no readable thermal zones under %s: reporting empty lists, nothing to poll", root.c_str());
-    } else {
-        std::string names;
-        for (const auto& z : zones) names += (names.empty() ? "" : ",") + z.name;
-        LOGI("%zu thermal zone(s) (%s), %zu cooling device(s)", zones.size(), names.c_str(),
-             cdevs.size());
-    }
+    std::string names;
+    for (const auto& sensor : dessert::read_sensors(folder)) names += " " + sensor.name;
+    say(ANDROID_LOG_INFO, "sensors in %s:%s", folder.c_str(), names.empty() ? " none" : names.c_str());
 
-    if (!AServiceManager_addService || !ABinderProcess_setThreadPoolMaxThreadCount ||
-        !ABinderProcess_joinThreadPool) {
-        LOGE("this system's libbinder_ndk has no service-manager API");  // cannot happen on Android 10+
+    if (!AServiceManager_addService || !ABinderProcess_setThreadPoolMaxThreadCount || !ABinderProcess_joinThreadPool) {
+        say(ANDROID_LOG_ERROR, "libbinder_ndk.so here is not Android's own");
         return 1;
     }
-    ABinderProcess_setThreadPoolMaxThreadCount(0);
-    STEP("making the service");
-    auto thermal = ndk::SharedRefBase::make<aidl::android::hardware::thermal::Thermal>(root);
-    STEP("registering with servicemanager");
-    const std::string instance =
-            std::string(aidl::android::hardware::thermal::IThermal::descriptor) + "/default";
-    binder_exception_t added = AServiceManager_addService(thermal->asBinder().get(), instance.c_str());
-    if (added != STATUS_OK) {
-        LOGE("cannot register %s (%d)", instance.c_str(), added);
+    ABinderProcess_setThreadPoolMaxThreadCount(0);      // one call at a time
+    auto service = ndk::SharedRefBase::make<ThermalService>(folder);
+    const std::string name = std::string(hal::IThermal::descriptor) + "/default";
+    if (int error = AServiceManager_addService(service->asBinder().get(), name.c_str())) {
+        say(ANDROID_LOG_ERROR, "servicemanager refused %s: %d", name.c_str(), error);
         return 1;
     }
-    STEP("registered, serving");
+    std::thread([service] { service->watch(); }).detach();
     ABinderProcess_joinThreadPool();
-    return 1;  // joinThreadPool does not return
+    return 1;       // it never comes back
 }

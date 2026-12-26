@@ -3,7 +3,7 @@
 #   usb/modem/dessert_modemd   CapivaOS pc-modemd: finds the WWAN modem, starts its GNSS engine, forwards NMEA on a socket
 #   usb/modem/dessert_gnss     CapivaOS android.hardware.gnss-service.pc against AOSP's frozen GNSS AIDL version 6
 # Needs the NDK r27d (27.3.13750724: ANDROID_NDK=, else ~/Android/Sdk/ndk/27.3.13750724 or ~/Android/ndk/android-ndk-r27d,
-# thermal/fetch_ndk.sh fetches it) and the SDK's aidl compiler (AIDL=, else ~/Android/Sdk/build-tools/35.0.0/aidl).
+# sdkmanager "ndk;27.3.13750724" fetches it) and the SDK's aidl compiler (AIDL=, else ~/Android/Sdk/build-tools/35.0.0/aidl).
 # Also builds modem/out/gnss_test_client (not shipped) for qemu_test.sh.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -11,7 +11,7 @@ ROOT=$(dirname "$HERE")
 for n in "${ANDROID_NDK:-}" "$HOME/Android/Sdk/ndk/27.3.13750724" "$HOME/Android/ndk/android-ndk-r27d"; do
   [ -n "$n" ] && [ -x "$n/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] && { NDK=$n; break; }
 done
-[ -n "${NDK:-}" ] || { echo "NDK r27d missing: run thermal/fetch_ndk.sh" >&2; exit 1; }
+[ -n "${NDK:-}" ] || { echo "NDK 27.3.13750724 missing: sdkmanager \"ndk;27.3.13750724\"" >&2; exit 1; }
 AIDL=${AIDL:-$HOME/Android/Sdk/build-tools/35.0.0/aidl}
 [ -x "$AIDL" ] || { echo "aidl compiler missing ($AIDL)" >&2; exit 1; }
 BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
