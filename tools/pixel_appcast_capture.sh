@@ -10,7 +10,7 @@
 # Needs adb (platform-tools) on PATH and the Pixel reachable over Wireless
 # debugging. Nothing here is specific to one phone or account; it stores no
 # secrets. Output goes under build/ (gitignored) and is never committed - a
-# phone log is personal data (AGENTS.md).
+# phone log is personal data.
 #
 # Usage:
 #   tools/pixel_appcast_capture.sh pair <HOST:PAIR_PORT> <CODE>   # one time
@@ -34,7 +34,7 @@ die() { echo "pixel_appcast_capture: $*" >&2; exit 1; }
 
 command -v adb >/dev/null 2>&1 || die 'adb not found on PATH.
   Install Google platform-tools (~5 MB, https://developer.android.com/tools/releases/platform-tools)
-  and put adb on PATH, then re-run. (Ask David before downloading - AGENTS.md.)'
+  and put adb on PATH, then re-run. (Ask David before downloading.)'
 
 cmd=${1:-}
 [ -n "$cmd" ] || die 'need a subcommand: pair | run   (see the header)'

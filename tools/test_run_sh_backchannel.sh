@@ -59,7 +59,7 @@ run_once; [ "$(cat "$W/pi/dessert/proof" 2>/dev/null)" = pwned ] && [ ! -e "$W/p
 gen 1 "$W/g" 0
 [ "$(cat "$W/dessert.rc")" = "$OFF" ] && grep -q 'RUN_SH_BACKCHANNEL=1 ignored' "$W/hook.log" && ok "RUN_SH_BACKCHANNEL=1 + logs not private: off, logged" || bad "RUN_SH_BACKCHANNEL=1 + logs not private: $(cat "$W/dessert.rc")"
 
-# AGENTS.md trap: '$' in an init .rc line is a property reference. The generated line must have none, on or off.
+# '$' in an init .rc line is a property reference. The generated line must have none, on or off.
 for v in unset 1; do gen "$v"; grep -q '\$' "$W/dessert.rc" && bad "RUN_SH_BACKCHANNEL=[$v]: generated .rc line has a \$" || ok "RUN_SH_BACKCHANNEL=[$v]: no \$ in the generated .rc line"; done
 
 # a leftover run.sh on the volume is reported (not run) when the flag is off
