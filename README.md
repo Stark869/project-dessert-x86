@@ -31,7 +31,7 @@ the system updated.
 |---|---|
 | **Laptop** | 64-bit **Intel 6th gen (2015) or newer**; **4th and 5th gen Core** (experimental, slower, [details](docs/technical.md#4th-and-5th-gen-intel-haswell-broadwell-experimental)), or **AMD Ryzen** (experimental, [details](docs/technical.md#amd-graphics-experimental-radv-or-software-rendering)). The CPU needs AVX2. Chromebooks need [MrChromebox](https://mrchromebox.tech) UEFI firmware |
 | **USB stick** | 16 GB or larger (32 GB for the persistent image) |
-| **PC to build on** | Windows, WSL, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
+| **PC to build on** | Windows, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
 | **Firmware settings** | Secure Boot **on or off**. With it on, enrol the Project Dessert key once at the first start ([docs/secure-boot.md](docs/secure-boot.md)); this also works on a locked BIOS. Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
 
 The build takes 30 to 60 minutes, mostly the download. You build the image yourself because it contains Google's OS, which
@@ -56,42 +56,7 @@ build.cmd --standard
 </details>
 
 <details>
-<summary><b>🐧 WSL (Ubuntu on Windows)</b></summary>
-
-Once, in an **administrator PowerShell**:
-
-```powershell
-wsl --install -d Ubuntu
-```
-
-Then in the Ubuntu terminal:
-
-```bash
-sudo apt update && sudo apt install -y docker.io python3 curl git xz-utils
-sudo usermod -aG docker "$USER"
-```
-
-Close Ubuntu, run `wsl --shutdown` in PowerShell, open Ubuntu again, then build:
-
-```bash
-git clone https://github.com/Stark869/project-dessert-x86 ~/project-dessert-x86
-cd ~/project-dessert-x86
-./build.sh --standard      # the stick with the installer
-```
-
-Copy the image to Windows to flash it (replace `YOU` with your Windows user name):
-
-```bash
-cp dist/Dessert86-*.img /mnt/c/Users/YOU/Downloads/
-```
-
-Keep the clone in your Linux home (`~`), not under `/mnt/c`: it is much faster, and Windows line endings break the scripts.
-Docker Desktop with WSL integration works too, instead of `docker.io`. WSL's disk lives on `C:`, so that drive needs the 35 GB.
-
-</details>
-
-<details>
-<summary><b>🍎 Linux or macOS</b></summary>
+<summary><b>🐧 Linux or macOS</b></summary>
 
 Needs docker (running), python3 and curl.
 
