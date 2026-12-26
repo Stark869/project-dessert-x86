@@ -1201,47 +1201,56 @@ dessert_hw_report() {
   log "hwdetect: report written (hwdetect.txt)"
 }
 
-# HDA_PINS in dessert.cfg: override HD-audio pin defaults, as hdajackretask or a kernel HDA_FIXUP_PINS quirk does on Linux (issue 56).
-# Entries are "[hwCxDy:]NID=CONFIG", space separated, e.g. HDA_PINS="0x14=0x411111f0 0x1b=0x90170110" (0x14 unused, 0x1b internal
-# speaker). Without a hwCxDy: prefix an entry applies to every codec that is not an HDMI/DP one (Intel, AMD, NVIDIA vendor ids).
-# The pins go to the codec's user_pin_configs and the codec is re-probed ("reconfig"), which only works while nothing has the card
-# open: stage0, before Android's audio HAL starts. Needs CONFIG_SND_HDA_RECONFIG + CONFIG_SND_HDA_HWDEP (kernel/options.txt).
-# Tests: DESSERT_HDA_SYS replaces /sys/class/sound, DESSERT_HDA_STATE the marker directory; dessert_hda_write is the only sysfs write.
+# ---- HDA_PINS ----
+# HDA_PINS in dessert.cfg says what is wired to the pins of the sound chip, where the BIOS is wrong about it: for silent speakers (issue 56).
+#   HDA_PINS="0x14=0x411111f0 0x1b=0x90170110"      pin 0x14 is not used, 0x1b is a built-in speaker
+#   HDA_PINS="hwC1D0:0x1b=0x90170110"               only for this chip; otherwise for all but those of HDMI
+# The values are the ones that hdajackretask shows on Linux. The driver takes them when it starts anew on the chip ("reconfig"), which it
+# only does while nobody uses the card, so before Android. Test: tools/test_hda_pins.sh, with DESSERT_HDA_SYS and DESSERT_HDA_STATE as other
+# folders than /sys/class/sound and /dev.
 dessert_hda_write() { echo "$2" > "$1"; }
-dessert_hda_entry_ok() { # NID=CONFIG, both numbers (CONFIG as 0x + 1-8 hex digits)
-  _hn=${1%%=*}; _hc=${1#*=}
-  [ "$_hn" != "$1" ] && [ -n "$_hn" ] || return 1
-  case "$_hn" in *[!0-9a-fA-Fx]*) return 1 ;; esac
-  case "$_hc" in 0x?*) ;; *) return 1 ;; esac
-  case "${_hc#0x}" in *[!0-9a-fA-F]*|?????????*) return 1 ;; esac
-}
 dessert_hda_pins() {
   [ -n "$HDA_PINS" ] || return 0
-  _hs=${DESSERT_HDA_SYS:-/sys/class/sound}; _hm=${DESSERT_HDA_STATE:-/dev}
-  # The card probes asynchronously (SOF loads its DSP firmware first): wait up to 10 s for a codec node.
-  _i=0; while [ $_i -lt 10 ] && ! ls -d $_hs/hwC*D* >/dev/null 2>&1; do sleep 1; _i=$((_i+1)); done
-  ls -d $_hs/hwC*D* >/dev/null 2>&1 || { log "hwdetect: HDA_PINS set, but no HD-audio codec (hwC*D*) appeared"; return 0; }
-  for _c in $_hs/hwC*D*; do
-    _cn=${_c##*/}; _v=$(cat $_c/vendor_id 2>/dev/null); _n=0
-    [ -e $_c/user_pin_configs ] || { log "hwdetect: HDA_PINS: $_cn has no user_pin_configs (kernel without SND_HDA_RECONFIG)"; continue; }
-    # hwdetect runs twice per boot (stage0, then hook.sh): once is enough.
-    [ "$(cat $_hm/.dessert_hda_pins.$_cn 2>/dev/null)" = "$HDA_PINS" ] && continue
-    for _e in $HDA_PINS; do
-      case "$_e" in
-        hw*:*) [ "${_e%%:*}" = "$_cn" ] || continue; _e=${_e#*:} ;;
-        *) case "$_v" in 0x8086*|0x1002*|0x10de*) continue ;; esac ;;
+  _hp_sys=${DESSERT_HDA_SYS:-/sys/class/sound}
+  _hp_wait=10                                 # some cards first load firmware
+  until ls -d "$_hp_sys"/hwC*D* > /dev/null 2>&1; do
+    [ $_hp_wait -gt 0 ] || { log "hwdetect: HDA_PINS is set, but there is no HD-audio codec"; return 0; }
+    sleep 1; _hp_wait=$((_hp_wait - 1))
+  done
+  for _hp_dir in "$_hp_sys"/hwC*D*; do
+    _hp_chip=${_hp_dir##*/}
+    _hp_id=$(cat "$_hp_dir/vendor_id" 2>/dev/null)
+    # stage0 and hook.sh both come here
+    _hp_mark=${DESSERT_HDA_STATE:-/dev}/.dessert_hda_pins.$_hp_chip
+    [ "$(cat "$_hp_mark" 2>/dev/null)" != "$HDA_PINS" ] || continue
+    if [ ! -e "$_hp_dir/user_pin_configs" ]; then
+      log "hwdetect: HDA_PINS: $_hp_chip has no user_pin_configs (a kernel without SND_HDA_RECONFIG)"; continue
+    fi
+    _hp_set=
+    for _hp_pin in $HDA_PINS; do
+      case $_hp_pin in
+        "$_hp_chip":*) _hp_pin=${_hp_pin#*:};;
+        hw*:*) continue;;
+        *) case $_hp_id in 0x8086*|0x1002*|0x10de*) continue;; esac;;          # HDMI: Intel, AMD, NVIDIA
       esac
-      dessert_hda_entry_ok "$_e" || { log "hwdetect: HDA_PINS: ignored '$_e' (want NID=CONFIG, e.g. 0x1b=0x90170110)"; continue; }
-      if dessert_hda_write $_c/user_pin_configs "${_e%%=*} ${_e#*=}"; then _n=$((_n+1))
-      else log "hwdetect: HDA_PINS: $_cn rejected pin ${_e%%=*} ${_e#*=}"; fi
+      if ! echo "$_hp_pin" | grep -qxE '(0x[0-9a-fA-F]+|[0-9]+)=0x[0-9a-fA-F]{1,8}'; then
+        log "hwdetect: HDA_PINS: '$_hp_pin' ignored, it is not like 0x1b=0x90170110"
+      elif dessert_hda_write "$_hp_dir/user_pin_configs" "${_hp_pin%=*} ${_hp_pin#*=}"; then
+        _hp_set="$_hp_set $_hp_pin"
+      else
+        log "hwdetect: HDA_PINS: $_hp_chip refused $_hp_pin"
+      fi
     done
-    [ $_n -gt 0 ] || continue
-    if dessert_hda_write $_c/reconfig 1; then
-      log "hwdetect: HDA_PINS: $_cn ($_v) reconfigured with $_n pin(s): $(tr '\n' ' ' < $_c/user_pin_configs 2>/dev/null)"
-      echo "$HDA_PINS" > $_hm/.dessert_hda_pins.$_cn 2>/dev/null
-    else log "hwdetect: HDA_PINS: $_cn reconfig FAILED (codec in use?)"; fi
+    [ -n "$_hp_set" ] || continue
+    if dessert_hda_write "$_hp_dir/reconfig" 1; then
+      log "hwdetect: HDA_PINS: $_hp_chip ($_hp_id) started anew with$_hp_set"
+      echo "$HDA_PINS" > "$_hp_mark"
+    else
+      log "hwdetect: HDA_PINS: $_hp_chip could not start anew: is it in use?"
+    fi
   done
 }
+# ---- end HDA_PINS ----
 
 # Whole thing; $1 = seconds to wait for devices (default 15).
 dessert_hwdetect() {

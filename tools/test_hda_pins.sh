@@ -1,102 +1,66 @@
 #!/bin/sh
-# Shell unit test of HDA_PINS (dessert_hda_pins in usb/hwdetect.sh) on a fake /sys/class/sound tree: no root, no sysfs.
-#   sh tools/test_hda_pins.sh
-# Pulls the block out of hwdetect.sh between its comment and dessert_hwdetect, so what is tested is what boots.
+# HDA_PINS of dessert.cfg (dessert_hda_pins in usb/hwdetect.sh) on made-up sound chips.   sh tools/test_hda_pins.sh
 set -u
-HERE=$(cd "$(dirname "$0")" && pwd)
-HW=$HERE/../usb/hwdetect.sh
-T=$(mktemp -d "${TMPDIR:-/tmp}/hdapins.XXXXXX"); trap 'rm -rf "$T"' EXIT
-sed -n '/^# HDA_PINS in dessert.cfg/,/^# Whole thing;/p' "$HW" > "$T/block.sh"
-grep -q '^dessert_hda_pins()' "$T/block.sh" || { echo "FAIL: dessert_hda_pins not found in hwdetect.sh"; exit 1; }
-fails=0; n=0
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d) || exit 1; trap 'rm -rf "${T:?}"' EXIT
+sed -n '/^# ---- HDA_PINS ----$/,/^# ---- end HDA_PINS ----$/p' "$ROOT/usb/hwdetect.sh" > "$T/pins.sh"
+. "$T/pins.sh"
 log() { echo "$*" >> "$T/log"; }
-sleep() { :; }
-. "$T/block.sh"
-# The fake sysfs records each write instead of storing it: "<codec> <attr> <value>" in $T/writes.
-# REJECT=<codec>/<attr> makes that write fail, like the kernel's -EINVAL / -EBUSY.
+sleep() { waited=$((waited + 1)); }
+# instead of the driver: writes down who got what. BUSY is a file that it refuses to take, as chip/file
 dessert_hda_write() {
-  _w=$(basename "$(dirname "$1")")/$(basename "$1")
-  [ "$_w" = "${REJECT:-}" ] && return 1
-  echo "${_w%/*} ${_w#*/} $2" >> "$T/writes"
-  [ "${1##*/}" = user_pin_configs ] && echo "$2" >> "$1.data"
-  return 0
+  file=${1#"$DESSERT_HDA_SYS/"}
+  [ "$file" != "$BUSY" ] && echo "$file $2" >> "$T/written"
 }
+failed=0 computer=0
 
-mk() { # $1 = "hwC0D0:0x10ec0269 hwC0D2:0x8086280b" ; $2 = no -> codecs without user_pin_configs
-  rm -rf "$T/sys" "$T/state" "$T/log" "$T/writes"; mkdir -p "$T/sys" "$T/state"; : > "$T/writes"; : > "$T/log"
-  for c in $1; do
-    mkdir -p "$T/sys/${c%%:*}"; echo "${c#*:}" > "$T/sys/${c%%:*}/vendor_id"
-    [ "${2:-}" = no ] || : > "$T/sys/${c%%:*}/user_pin_configs"
+# chips NAME=ID...: a new computer with these
+chips() {
+  computer=$((computer + 1)); DESSERT_HDA_SYS=$T/$computer/sound DESSERT_HDA_STATE=$T/$computer/dev BUSY= waited=0
+  mkdir -p "$DESSERT_HDA_SYS" "$DESSERT_HDA_STATE"
+  for chip in "$@"; do
+    mkdir "$DESSERT_HDA_SYS/${chip%=*}"; echo "${chip#*=}" > "$DESSERT_HDA_SYS/${chip%=*}/vendor_id"; : > "$DESSERT_HDA_SYS/${chip%=*}/user_pin_configs"
   done
-  DESSERT_HDA_SYS=$T/sys; DESSERT_HDA_STATE=$T/state
 }
-check() { # name expected-writes(| separated, "" = none)
-  n=$((n+1)); got=$(tr '\n' '|' < "$T/writes"); got=${got%|}
-  if [ "$got" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $got"; sed 's/^/     log: /' "$T/log"; fails=$((fails+1)); fi
+# pins TITLE HDA_PINS LOG [WRITTEN...]: LOG is a word that must be in the log, - for an empty log
+pins() {
+  title=$1 HDA_PINS=$2 word=$3; shift 3
+  : > "$T/log"; : > "$T/written"; dessert_hda_pins
+  want=$(for line in "$@"; do echo "$line"; done)
+  if [ "$(cat "$T/written")" != "$want" ]; then echo "FAIL $title: written:"; cat "$T/written" "$T/log"; failed=1
+  elif [ "$word" = - ] && [ -s "$T/log" ]; then echo "FAIL $title: log:"; cat "$T/log"; failed=1
+  elif [ "$word" != - ] && ! grep -qF -- "$word" "$T/log"; then echo "FAIL $title: no '$word' in the log:"; cat "$T/log"; failed=1
+  else echo "ok   $title"; fi
 }
-check_log() { # name pattern
-  n=$((n+1)); if grep -q -- "$2" "$T/log"; then echo "ok   $1"; else echo "FAIL $1: no log line matching '$2'"; sed 's/^/     log: /' "$T/log"; fails=$((fails+1)); fi
-}
-RT=hwC0D0:0x10ec0269; HDMI=hwC0D2:0x8086280b
+REALTEK=hwC0D0=0x10ec0269 HDMI=hwC0D2=0x8086280b
 
-mk "$RT $HDMI"; HDA_PINS=; dessert_hda_pins
-check "unset: nothing written" ""
-
-mk "$RT $HDMI"; HDA_PINS="0x14=0x411111f0 0x1b=0x90170110"; dessert_hda_pins
-check "two pins on the Realtek codec, HDMI codec skipped, then reconfig" \
-  "hwC0D0 user_pin_configs 0x14 0x411111f0|hwC0D0 user_pin_configs 0x1b 0x90170110|hwC0D0 reconfig 1"
-check_log "reconfig logged" "hwC0D0 (0x10ec0269) reconfigured with 2 pin(s)"
-
-dessert_hda_pins
-check "second hwdetect run (hook.sh) does not reconfigure again" \
-  "hwC0D0 user_pin_configs 0x14 0x411111f0|hwC0D0 user_pin_configs 0x1b 0x90170110|hwC0D0 reconfig 1"
-
-mk "$RT $HDMI"; HDA_PINS="hwC0D2:0x05=0x18560010"; dessert_hda_pins
-check "hwCxDy: prefix picks the HDMI codec explicitly" "hwC0D2 user_pin_configs 0x05 0x18560010|hwC0D2 reconfig 1"
-
-mk "$RT hwC1D0:0x10ec0257"; HDA_PINS="hwC1D0:0x1b=0x90170110"; dessert_hda_pins
-check "prefix for one of two analog codecs" "hwC1D0 user_pin_configs 0x1b 0x90170110|hwC1D0 reconfig 1"
-
-mk "$RT hwC1D0:0x100200e8"; HDA_PINS="0x21=0x0321101f"; dessert_hda_pins
-check "AMD HDMI vendor id skipped without prefix" "hwC0D0 user_pin_configs 0x21 0x0321101f|hwC0D0 reconfig 1"
-
-mk "$RT hwC1D0:0x10de0084"; HDA_PINS="0x21=0x0321101f"; dessert_hda_pins
-check "NVIDIA HDMI vendor id skipped without prefix" "hwC0D0 user_pin_configs 0x21 0x0321101f|hwC0D0 reconfig 1"
-
-for bad in 0x1b 0x1b= =0x90170110 0x1b=90170110 0x1b=0x9017011g 0x1b=0x901701100 zz=0x90170110 "0x1b;reboot=0x1"; do
-  mk "$RT"; HDA_PINS="$bad"; dessert_hda_pins
-  check "malformed '$bad' ignored, no reconfig" ""
-  check_log "malformed '$bad' logged" "ignored"
+chips $REALTEK $HDMI
+pins "not set" "" -
+pins "two pins: the Realtek chip, not HDMI" "0x14=0x411111f0 0x1b=0x90170110" "hwC0D0 (0x10ec0269) started anew with 0x14=0x411111f0 0x1b=0x90170110" \
+  "hwC0D0/user_pin_configs 0x14 0x411111f0" "hwC0D0/user_pin_configs 0x1b 0x90170110" "hwC0D0/reconfig 1"
+pins "hook.sh comes a second time: nothing to do" "0x14=0x411111f0 0x1b=0x90170110" -
+pins "HDMI only when named" "hwC0D2:0x05=0x18560010" "hwC0D2" "hwC0D2/user_pin_configs 0x05 0x18560010" "hwC0D2/reconfig 1"
+for other in 0x100200e8 0x10de0084; do
+  chips $REALTEK hwC1D0=$other; pins "nor AMD's or NVIDIA's HDMI ($other)" "33=0x0321101f" started "hwC0D0/user_pin_configs 33 0x0321101f" "hwC0D0/reconfig 1"
 done
+chips $REALTEK hwC1D0=0x10ec0257
+pins "one of two chips" "hwC1D0:0x1b=0x90170110" hwC1D0 "hwC1D0/user_pin_configs 0x1b 0x90170110" "hwC1D0/reconfig 1"
+chips $HDMI; pins "only HDMI there" "0x1b=0x90170110" -
 
-mk "$RT"; HDA_PINS="0x1b=0x90170110 junk 0x14=0x411111f0"; dessert_hda_pins
-check "one bad entry among good ones" \
-  "hwC0D0 user_pin_configs 0x1b 0x90170110|hwC0D0 user_pin_configs 0x14 0x411111f0|hwC0D0 reconfig 1"
+for wrong in 0x1b 0x1b= =0x90170110 0x1b=90170110 0x1b=0x9017011g 0x1b=0x901701100 zz=0x90170110 1b=0x90170110 '0x1b;reboot=0x1'; do
+  chips $REALTEK; pins "nonsense: $wrong" "$wrong" ignored
+done
+chips $REALTEK
+pins "nonsense between good ones" "0x1b=0x90170110 what 0x14=0x411111f0" "'what' ignored" \
+  "hwC0D0/user_pin_configs 0x1b 0x90170110" "hwC0D0/user_pin_configs 0x14 0x411111f0" "hwC0D0/reconfig 1"
 
-mk "$RT"; HDA_PINS="27=0x90170110"; dessert_hda_pins
-check "decimal NID passed through (kernel parses %i)" "hwC0D0 user_pin_configs 27 0x90170110|hwC0D0 reconfig 1"
+chips $REALTEK; BUSY=hwC0D0/reconfig
+pins "the card is in use" "0x1b=0x90170110" "could not start anew" "hwC0D0/user_pin_configs 0x1b 0x90170110"
+BUSY=; pins "  tried again the next time" "0x1b=0x90170110" started "hwC0D0/user_pin_configs 0x1b 0x90170110" "hwC0D0/reconfig 1"
+chips $REALTEK; BUSY=hwC0D0/user_pin_configs; pins "the driver refuses a pin" "0x1b=0x90170110" "refused 0x1b=0x90170110"
+chips $REALTEK; rm "$DESSERT_HDA_SYS/hwC0D0/user_pin_configs"; pins "a kernel without this" "0x1b=0x90170110" "no user_pin_configs"
+chips; pins "no chip" "0x1b=0x90170110" "no HD-audio codec"
+[ $waited = 10 ] && echo "ok   it waited 10 s for one" || { echo "FAIL waited $waited s"; failed=1; }
 
-mk "$RT"; HDA_PINS="0x1b=0x90170110"; REJECT=hwC0D0/reconfig; dessert_hda_pins; REJECT=
-check "reconfig refused (codec busy): pins written" "hwC0D0 user_pin_configs 0x1b 0x90170110"
-check_log "reconfig failure logged" "reconfig FAILED"
-dessert_hda_pins
-check "retried on the next run after a failed reconfig" \
-  "hwC0D0 user_pin_configs 0x1b 0x90170110|hwC0D0 user_pin_configs 0x1b 0x90170110|hwC0D0 reconfig 1"
-
-mk "$RT"; HDA_PINS="0x1b=0x90170110"; REJECT=hwC0D0/user_pin_configs; dessert_hda_pins; REJECT=
-check "pin rejected by the kernel: no reconfig" ""
-check_log "rejected pin logged" "rejected pin 0x1b 0x90170110"
-
-mk "$RT" no; HDA_PINS="0x1b=0x90170110"; dessert_hda_pins
-check "kernel without SND_HDA_RECONFIG: nothing written" ""
-check_log "missing reconfig support logged" "no user_pin_configs"
-
-mk ""; HDA_PINS="0x1b=0x90170110"; dessert_hda_pins
-check "no codec at all" ""
-check_log "missing codec logged" "no HD-audio codec"
-
-mk "$HDMI"; HDA_PINS="0x1b=0x90170110"; dessert_hda_pins
-check "only an HDMI codec and no prefix: nothing written" ""
-
-echo "$((n-fails))/$n passed"
-[ $fails = 0 ]
+[ $failed = 0 ] && echo HDA_PINS_TEST_PASS
+exit $failed

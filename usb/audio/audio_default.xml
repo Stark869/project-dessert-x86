@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- dessert: select the generated device profile by ALSA card id (/proc/asound/cardN/id),
-     not by the card's long name. -->
+<!-- Google's audio HAL reads this first. soundcard: the id of the card, as in /proc/asound/cards. audio-config-dir: the folder
+     with its files in /vendor/etc/audio. For cards other than PCH gen_config.sh changes both. -->
 <AudioConfiguration>
   <soundcard>PCH</soundcard>
   <audio-config-dir>dessert-hda-pch</audio-config-dir>

@@ -1,131 +1,103 @@
 #!/bin/sh
-# volmax.sh CARD_DIR MIXER_XML: set the output volumes in MIXER_XML to this codec's own maxima (called by hook.sh and
-# gen_config.sh; tested by tools/test_audio_config.sh).
-#   CARD_DIR   /proc/asound/cardN (its codec#M files are read)
-#   MIXER_XML  a mixer_paths.xml made from dessert/audio/dessert-hda-pch (rewritten in place)
-# Prints one log line. Exit 0 when MIXER_XML was changed, 1 when it was left as it is.
+# volmax.sh CARD MIXER_PATHS.XML: how loud is "all the way up" on this sound chip?
 #
-# Why: the template sets "Master/Speaker/Headphone Playback Volume" to 87, the usual Realtek maximum (0x57 steps = 0 dB). Codecs
-# with another step count get the wrong level: the ALC298 (Samsung Galaxy Book2 Pro and Book2 Pro 360, issues 31 and 32) has
-# 0x7f steps, so 87 leaves it 40 steps below its maximum ("I cannot hear a thing unless I put the volume on max"). On a codec
-# with fewer than 87 steps (the QEMU codec: 0x4a) 87 is out of range: amixer clamps it, tinyalsa's mixer_ctl_set_value refuses it,
-# and the control keeps its start value 0. Its own maximum is in range either way.
-# The maximum of an HDA amp volume control is the amp's step count minus the control's offset (hda_codec.c get_amp_max_value).
-# The codec file lists each control under the node that owns it:
+# Called by hook.sh and gen_config.sh; tested by tools/test_audio_config.sh. CARD is /proc/asound/card0 or so, whose codec#0 describes every
+# amplifier of the chip. Our mixer_paths.xml was written for the usual Realtek chip. Three things in it are different on others:
+#   output volume 87   A chip with 127 steps is far too quiet then (ALC298 in Samsung's Galaxy Books, issues 31, 32), and one with fewer
+#                      steps refuses the 87 and stays silent. Becomes the number of steps that this output has.
+#   microphone 39      Meant is +12 dB. Where the chip says which step is 0 dB and how big a step is, +12 dB is worked out, or the most
+#                      it can do (Conexant CX8200 in the HP Elite x2: 39 was -35 dB there, and nobody could hear the user).
+#   how many numbers   One per channel, or the HAL ignores the line. "Master" has one, except where the only output of a chip is called that.
+# Only the numbers 87 and 39 are replaced, so files made for one laptop stay as they are. Prints a line for the log. Status 0: file changed.
+set -u
+CARD=$1 MIXER=$2
+[ -f "$MIXER" ] || { echo "volmax: no $MIXER"; exit 1; }
+set -- "$CARD"/codec#*
+[ -f "$1" ] || { echo "volmax: no playback volume controls in $CARD/codec*; volumes left at 87"; exit 1; }
+
+# The part of a codec file that matters. A Control belongs to the amplifier of its Node; the amplifier's description comes after it:
 #   Node 0x02 [Audio Output] wcaps 0x41d: Stereo Amp-Out
 #     Control: name="Speaker Playback Volume", index=0, device=0
 #       ControlAmp: chs=3, dir=Out, idx=0, ofs=0
-#     Amp-Out caps: ofs=0x7f, nsteps=0x7f, stepsize=0x01, mute=0
-# "Master Playback Volume" is the parser's virtual master and belongs to no node. Its range is that of a follower (an output
-# volume: hda_generic.c follower_pfxs), so it gets the smallest maximum of the output volumes; inputs mixed into the output
-# (Beep, Mic, Line, CD ... Playback Volume, usually 0x1f steps) are not followers and are left out.
-# Only ctl lines that still hold the template value 87 are changed, so machine-specific files are never touched.
-#
-# The mic level: the template's "Capture Volume" 39 is +12 dB on Realtek ADCs (Amp-In caps ofs=0x17, stepsize=0x02: 0 dB at step 23,
-# 0.75 dB per step). Other codecs count differently: the Conexant CX8200 of the HP Elite x2 1012 G2 (ofs=0x4a, nsteps=0x50, stepsize=0x03:
-# 0 dB at 74, 1 dB per step) got -35 dB from it, and a video call could not hear the tablet. HDA amps give 0 dB at step ofs and
-# (stepsize + 1) / 4 dB per step, so the same +12 dB is worked out from the amp of the ADC that owns the control, up to its maximum.
-# Again only a ctl that still holds the template's 39 is changed.
-C=$1; X=$2
-[ -f "$X" ] || { echo "volmax: no $X"; exit 1; }
-MAX=$(cat "$C"/codec#* 2>/dev/null | awk '
-  function hex(s,   i, c, v) { s = tolower(s); v = 0
-    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) return -1; v = v * 16 + c - 1 }
-    return v }
-  function nsteps(line) { if (!match(line, /nsteps=0x[0-9a-fA-F]+/)) return -1; return hex(substr(line, RSTART + 9, RLENGTH - 9)) }
-  function flush(   i, steps, v) {
-    for (i = 1; i <= nc; i++) {
-      steps = (cdir[i] == "In") ? insteps : outsteps
-      if (steps + 0 <= 0) continue
-      v = (cofs[i] < steps) ? steps - cofs[i] : steps
-      if (!(cname[i] in vmax) || v < vmax[cname[i]]) vmax[cname[i]] = v
-    }
-    nc = 0; insteps = -1; outsteps = -1 }
-  /^Codec:/ || /^Node 0x/ { flush() }
-  /^  Control: name="[^"]* Playback Volume", index=0,/ { n = $0; sub(/^  Control: name="/, "", n); sub(/".*/, "", n)
-    nc++; cname[nc] = n; cdir[nc] = "Out"; cofs[nc] = 0; next }
-  /^    ControlAmp:/ && nc { if ($0 ~ /dir=In/) cdir[nc] = "In"; o = $0; if (sub(/.*ofs=/, "", o)) cofs[nc] = o + 0; next }
-  /^  Amp-Out caps:/ { outsteps = nsteps($0); next }
-  /^  Amp-In caps:/  { insteps = nsteps($0); next }
-  END { flush(); low = -1
-    for (k in vmax) {
-      if (vmax[k] < 1 || vmax[k] > 255) continue
-      print k "=" vmax[k]
-      if (k ~ /^(Front|Surround|Center|LFE|Side|Headphone|Speaker|Mono|Line Out|CLFE|Bass Speaker|PCM)( |\+)/ && (low < 0 || vmax[k] < low)) low = vmax[k]
-    }
-    # The virtual master only when the codec has no real control of that name (one output: the parser names that output "Master").
-    if (low > 0 && !("Master Playback Volume" in vmax)) print "Master Playback Volume=" low }')
-# Values per channel: Google's dras applies a mixer_paths ctl only when its value lists one number per channel ("audio_route: expect 2
-# values but only 1 specified for ctl Master Playback Volume", and the control keeps its start value 0: silent). The template writes
-# "Master Playback Volume" with one value, right for the parser's virtual master (mono, no node). With only one output the parser
-# gives that output's own stereo amp the name "Master" (Panasonic FZ-G2, ALC295 with one speaker pin and no headphone: Master
-# Volume on DAC 0x02 and Master Switch on pin 0x14, both "ControlAmp: chs=3"). chs is a channel bitmask: 3 = two values, 1 or 2 = one.
-CHS=$(cat "$C"/codec#* 2>/dev/null | awk '
-  /^  Control: name="/ { n = $0; sub(/^  Control: name="/, "", n); sub(/".*/, "", n); next }
-  /^    ControlAmp: chs=/ && n != "" { c = $0; sub(/.*chs=/, "", c); sub(/,.*/, "", c); c += 0
-    if (!(n in seen)) { seen[n] = 1; print n "=" ((c == 3) ? 2 : 1) }; n = ""; next }
-  { n = "" }')
-# CAP = "value dB" for the template's mic level, or nothing (no such control, or an amp without steps).
-CAP=$(cat "$C"/codec#* 2>/dev/null | awk '
-  function hex(s,   i, c, v) { s = tolower(s); v = 0
-    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) return -1; v = v * 16 + c - 1 }
-    return v }
-  function cap(name, line) { if (!match(line, name "=0x[0-9a-fA-F]+")) return -1; return hex(substr(line, RSTART + length(name) + 3, RLENGTH - length(name) - 3)) }
-  # the caps follow every Control of the node: "has" = this node owns Capture Volume, "cur" = the ControlAmp line belongs to it
-  /^Codec:/ || /^Node 0x/ { has = 0; cur = 0; next }
-  /^  Control: name="Capture Volume", index=0,/ { has = 1; cur = 1; cofs = 0; next }
-  /^  Control: name=/ { cur = 0; next }
-  /^    ControlAmp:/ && cur { o = $0; if (sub(/.*ofs=/, "", o)) cofs = o + 0; next }
-  /^  Amp-In caps:/ && has && !done {
-    o = cap("ofs", $0); n = cap("nsteps", $0); st = cap("stepsize", $0)
-    if (o < 0 || n <= 0 || st < 0) next
-    db = (st + 1) / 4; v = o + int(12 / db + 0.5); if (v > n) v = n
-    if (v - cofs < 0) next
-    printf "%d %+g\n", v - cofs, (v - o) * db; done = 1 }')
-[ -n "$MAX$CHS$CAP" ] || { echo "volmax: no playback volume controls in $C/codec*; volumes left at 87"; exit 1; }
-cp "$X" "$X.vm"
-CAPMSG=
-if [ -n "$CAP" ]; then
-  CAPV=${CAP% *}; CAPMSG="; mic level Capture=$CAPV (${CAP#* } dB)"
-  awk -v v="$CAPV" '
-    index($0, "<ctl name=\"Capture Volume\" value=\"") && match($0, /value="39( 39)*"/) {
-      k = split(substr($0, RSTART + 7, RLENGTH - 8), a, " "); s = v; for (i = 2; i <= k; i++) s = s " " v
-      $0 = substr($0, 1, RSTART + 6) s substr($0, RSTART + RLENGTH - 1) }
-    { print }' "$X.vm" > "$X.vm2" && mv "$X.vm2" "$X.vm"
-fi
-echo "$MAX" | while IFS== read -r name v; do
-  # <ctl name="NAME" value="87" /> or value="87 87": every number becomes v
-  awk -v n="$name" -v v="$v" '
-    index($0, "<ctl name=\"" n "\" value=\"") && match($0, /value="87( 87)*"/) {
-      k = split(substr($0, RSTART + 7, RLENGTH - 8), a, " "); s = v; for (i = 2; i <= k; i++) s = s " " v
-      $0 = substr($0, 1, RSTART + 6) s substr($0, RSTART + RLENGTH - 1) }
-    { print }' "$X.vm" > "$X.vm2" && mv "$X.vm2" "$X.vm"
-done
-# Give every ctl of a codec control as many numbers as the control has channels: one number becomes N copies, extra numbers are dropped.
-# Only all-numeric values are touched; controls that are not in the codec file (SOF topology controls, ...) are left as they are.
-FIXED=
-if [ -n "$CHS" ]; then
-  FIXED=$(echo "$CHS" | awk -v x="$X.vm" -v out="$X.vm2" '
-    { i = index($0, "="); want[substr($0, 1, i - 1)] = substr($0, i + 1) + 0 }
-    END {
-      while ((getline line < x) > 0) {
-        if (match(line, /<ctl name="[^"]*" value="[0-9][0-9 ]*"/)) {
-          seg = substr(line, RSTART, RLENGTH); n = seg; sub(/^<ctl name="/, "", n); sub(/".*/, "", n)
-          if (n in want) {
-            v = seg; sub(/.*value="/, "", v); sub(/"$/, "", v); k = split(v, a, " ")
-            if (k != want[n]) {
-              s = a[1]; for (j = 2; j <= want[n]; j++) s = s " " a[1]
-              line = substr(line, 1, RSTART - 1) "<ctl name=\"" n "\" value=\"" s "\"" substr(line, RSTART + RLENGTH)
-              if (!(n in done)) { done[n] = 1; printf "%s%s (%d->%d)", (nf++ ? ", " : ""), n, k, want[n] }
-            }
-          }
-        }
-        print line > out
+#     Amp-Out caps: ofs=0x57, nsteps=0x57, stepsize=0x02, mute=1
+found=$(awk -v out="$MIXER.new" '
+  # the number after "word=", decimal or 0x...; -1 without one
+  function number(word,   text, i, sum) {
+    if (!match($0, "[ ,]" word "=[0-9a-fA-Fx]+")) return -1
+    text = tolower(substr($0, RSTART + length(word) + 2, RLENGTH - length(word) - 2))
+    if (text !~ /^0x/) return text + 0
+    for (i = 3; i <= length(text); i++) sum = sum * 16 + index("0123456789abcdef", substr(text, i, 1)) - 1
+    return sum + 0
+  }
+  # all controls of a node are known, and its amplifiers
+  function node_ends(   i, way, top, step) {
+    for (i = 1; i <= controls; i++) {
+      way = side[i]
+      if (steps[way] <= 0) continue
+      if (name[i] ~ /. Playback Volume$/) {
+        top = steps[way] > lowest[i] ? steps[way] - lowest[i] : steps[way]
+        if (!(name[i] in most) || top < most[name[i]]) most[name[i]] = top
       }
-      close(out)
-    }') && mv "$X.vm2" "$X.vm"
+      if (name[i] == "Capture Volume" && mic == "" && steps["In"] > 0 && zero["In"] >= 0 && size["In"] >= 0) {
+        step = (size["In"] + 1) / 4                                    # dB
+        top = zero["In"] + int(12 / step + 0.5)
+        if (top > steps["In"]) top = steps["In"]
+        if (top >= lowest[i]) { mic = top - lowest[i]; mic_db = (top - zero["In"]) * step }
+      }
+    }
+    controls = 0; steps["In"] = steps["Out"] = 0
+  }
+  !xml && /^(Codec:|Node 0x)/ { node_ends() }
+  !xml && /^  Control: name="/ {
+    split($0, part, "\""); amp_of = part[2]
+    if (/, index=0,/) { name[++controls] = amp_of; side[controls] = amp_of ~ /Capture/ ? "In" : "Out"; lowest[controls] = 0; first = 1 } else first = 0
+    next
+  }
+  !xml && /^    ControlAmp:/ && amp_of != "" {
+    if (!(amp_of in channels)) channels[amp_of] = number("chs") == 3 ? 2 : 1       # one bit for left, one for right
+    if (first) { side[controls] = /dir=In/ ? "In" : "Out"; lowest[controls] = number("ofs") }
+  }
+  !xml { amp_of = "" }
+  !xml && /^  Amp-(In|Out) caps:/ { way = /Amp-In/ ? "In" : "Out"; zero[way] = number("ofs"); steps[way] = number("nsteps"); size[way] = number("stepsize") }
+
+  xml && !ready {
+    node_ends(); ready = 1
+    # "Master" is made up by the driver and turns all outputs together: it has as many steps as the smallest of them
+    for (n in most) {
+      if (most[n] > 255) { delete most[n]; continue }
+      if (n ~ /^(Front|Surround|Center|LFE|Side|Headphone|Speaker|Mono|Line Out|CLFE|Bass Speaker|PCM)[ +]/ && (!master || most[n] < master)) master = most[n]
+    }
+    if (master && !("Master Playback Volume" in most)) most["Master Playback Volume"] = master
+    for (n in most) print "most " n "=" most[n]
+    if (mic != "") printf "mic %d (%+g dB)\n", mic, mic_db
+    for (n in channels) any = 1
+    if (any) print "any"
+  }
+  xml && match($0, /<ctl name="[^"]*" value="[0-9][0-9 ]*"/) {
+    before = substr($0, 1, RSTART - 1); after = substr($0, RSTART + RLENGTH)
+    split(substr($0, RSTART, RLENGTH), part, "\""); n = part[2]
+    had = split(part[4], number_of, " ")
+    is = n in most ? 87 : n == "Capture Volume" && mic != "" ? 39 : -1
+    for (i = 1; i <= had; i++) if (number_of[i] != is) is = -1
+    if (is == 87) for (i = 1; i <= had; i++) number_of[i] = most[n]
+    if (is == 39) for (i = 1; i <= had; i++) number_of[i] = mic
+    want = n in channels ? channels[n] : had
+    text = number_of[1]; for (i = 2; i <= want; i++) text = text " " (want == had ? number_of[i] : number_of[1])
+    if (want != had && !(n in told)) { told[n] = 1; print "channels " n " (" had "->" want ")" }
+    $0 = before "<ctl name=\"" n "\" value=\"" text "\"" after
+  }
+  xml { print > out }
+' "$@" xml=1 "$MIXER")
+
+if [ -z "$found" ]; then
+  rm -f "$MIXER.new"; echo "volmax: no playback volume controls in $CARD/codec*; volumes left at 87"; exit 1
 fi
-LIST=$(echo "$MAX" | sort | sed 's/ Playback Volume//' | tr '\n' ' ' | sed 's/ $//'); LIST=${LIST:-none}
-CHMSG=; [ -n "$FIXED" ] && CHMSG="; values per channel: $FIXED"
-if cmp -s "$X" "$X.vm"; then rm -f "$X.vm"; echo "volmax: volume maxima $LIST$CAPMSG; nothing to change"; exit 1; fi
-mv "$X.vm" "$X"; echo "volmax: volume maxima $LIST$CHMSG$CAPMSG; set in ${X##*/}"; exit 0
+lines() { echo "$found" | sed -n "s/^$1 //p"; }
+most=$(lines most | sort | sed 's/ Playback Volume=/=/' | tr '\n' ' ')
+channels=$(lines channels | sed 's/$/,/' | tr '\n' ' ')
+mic=$(lines mic)
+text="volmax: volume maxima ${most:-none }"
+text=${text% }${channels:+; values per channel: ${channels%, }}${mic:+; mic level Capture=$mic}
+if cmp -s "$MIXER" "$MIXER.new"; then rm -f "$MIXER.new"; echo "$text; nothing to change"; exit 1; fi
+mv "$MIXER.new" "$MIXER"
+echo "$text; set in ${MIXER##*/}"

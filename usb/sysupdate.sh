@@ -1694,8 +1694,8 @@ cmd_stamp_set() { # NVMEG: written with the stamps (install.sh stamp_save)
 # Android-side writers of DESSERTSYS, write somewhere else:
 #   1. /dev/dessert-rw/stick: the volume read-write, made by stage0 inside /dev/dessert-rw (mode 0700 root: no app, no system_server can go
 #      in; the bind's own root is the FAT's umask=000 root, so it must never be the 0700 directory itself). su_dessert maps G to it.
-#   2. with an older hook.sh that has no /dev/dessert-rw: a mount namespace of its own where /postinstall is remounted read-write
-#      (audio/audio-profile.sh does the same); apps never see it.
+#   2. with an older hook.sh that has no /dev/dessert-rw: a mount namespace of its own where /postinstall is remounted read-write;
+#      apps never see it.
 # Each run logs the mount state and the way it chose to logs/boot-N/sysupdate.txt, and su_rw_check refuses with the reason when the
 # target still cannot be written (also when the kernel made the FAT itself read-only after a FAT error: then nothing can write it).
 # SU_MOUNTINFO, SU_RW_DIR, SU_UNSHARE, SU_PI: tests only.

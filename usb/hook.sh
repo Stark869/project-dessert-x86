@@ -1895,7 +1895,7 @@ dessert_goodix_fp() {
 #   /postinstall/dessert/logs    a 64 KB tmpfs, mode 0700 root: without CAP_DAC_OVERRIDE (apps, system_server) nothing can look inside.
 #   .../logs/boot-N           this boot's log directory ($L), read-write, nosuid, nodev, noexec. Every writer in Android is a root service.
 # Root keeps full access to the rest in a mount namespace of its own (apps never see it writable):
-#   unshare -m sh -c 'mount -o remount,bind,rw /postinstall && ...'        (audio/audio-profile.sh does this)
+#   unshare -m sh -c 'mount -o remount,bind,rw /postinstall && ...'
 # POSTINSTALL_RW=1 in dessert.cfg keeps the old world-writable /postinstall (debug only: any app can then get root).
 # PI = Android's /postinstall (/new/postinstall), LOGDIR = $L, N = boot number. Sets DESSERT_LOGS_PRIVATE=1 when only root can reach logs/boot-N.
 # Lines start with "POSTINSTALL:" in stage0-dmesg.txt; "POSTINSTALL-RW" means apps can write something.
@@ -3763,7 +3763,7 @@ dessert_audio_wait() {
 # SPEAKER_PROFILE in dessert.cfg: speaker EQ + 3-band compressor that Google's audio HAL (dras) runs from <card dir>/dsp.ini
 # (ChromeOS CRAS format; profiles in usb/audio/dsp, the Latitude's written by tools/gen_speaker_dsp.py). Windows does the same
 # with Waves/Realtek effects; Google's Dolby needs DSP firmware our topologies lack.
-#   auto (default)  balanced on the Latitude 7320 Detachable; elsewhere whatever is there (Surface: audio-profile.sh's choice)
+#   auto (default)  balanced on the Latitude 7320 Detachable; elsewhere whatever is there
 #   flat            no dsp.ini          balanced | bass | vocal   that profile, where the laptop has one
 # $1 = SPEAKER_PROFILE, $2 = $G/audio, $3 = the card's config dir, $4 = DMI product name. Prints one line for the log.
 dessert_speaker_dsp() {

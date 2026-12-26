@@ -135,7 +135,7 @@ fi
 
 # ---------------------------------------------------------------- 1. host part
 W=$(mktemp -d "${TMPDIR:-/tmp}/pi-ro.XXXXXX"); trap 'rm -rf "$W"' EXIT
-sh -n "$H" "$ROOT/usb/audio/audio-profile.sh" && ok "sh -n hook.sh audio-profile.sh" || bad "syntax"
+sh -n "$H" && ok "sh -n hook.sh" || bad "syntax"
 fn dessert_postinstall_lockdown "$H" > "$W/fn.sh"
 [ -s "$W/fn.sh" ] && ok "dessert_postinstall_lockdown extracted ($(wc -l < "$W/fn.sh") lines)" || { bad "dessert_postinstall_lockdown not in hook.sh"; exit 1; }
 fn dessert_root_rw "$H" | grep -q 'mount --bind "${DESSERT_VOL:-/dessert}" "$_rd/stick"' && fn dessert_root_rw "$H" | grep -q 'chmod 0700 "$_rd"' \
@@ -222,9 +222,6 @@ for d in 'ksu/install.sh:^LOG=\$G/logs/boot-\$N/' 'surface/iptsd-run.sh:^exec >>
          'installer/bin/ipu6-camera-bridge.sh:^LOGDIR=/postinstall/dessert/logs/boot-\$BOOT_ID$'; do
   grep -qE "${d#*:}" "$ROOT/usb/${d%%:*}" && ok "${d%%:*} logs into logs/boot-N" || bad "${d%%:*}: log path changed (${d#*:})"
 done
-# audio-profile.sh is the one root tool that writes the stick outside the logs: it must use a private namespace
-A=$ROOT/usb/audio/audio-profile.sh
-grep -q 'unshare -m /system/bin/sh -c .mount -o remount,bind,rw /postinstall' "$A" && ok "audio-profile.sh writes the stick in its own mount namespace" || bad "audio-profile.sh has no namespace wrapper"
 grep -q '^POSTINSTALL_RW=' "$ROOT/usb/dessert.cfg" && bad "usb/dessert.cfg sets POSTINSTALL_RW" || ok "usb/dessert.cfg leaves POSTINSTALL_RW off"
 
 # ---------------------------------------------------------------- 2. kernel part (launch)
