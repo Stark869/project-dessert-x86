@@ -633,7 +633,7 @@ def main():
                                  os.path.getsize(os.path.join(parts_dir, p + '.img')) and
                                  os.path.getsize(os.path.join(parts_dir, p + '.img')) == pin.get(p + '.img', (None, -1))[1]
                                  for p in PARTS)
-    have_swr = os.path.isfile(os.path.join(usb, 'patched', 'vulkan.swiftshader.so'))
+    have_swr = all(os.path.isfile(os.path.join(usb, 'patched', 'vulkan.swiftshader' + end)) for end in ('.so', '.NOTICE.txt'))
     radv_so = os.path.join(usb, 'patched', 'vulkan.radv.so')
     have_radv = os.path.isfile(radv_so) and b'DESSERT_RADV_GFX_QUEUES=2' in open(radv_so, 'rb').read()
     hasvk_so = os.path.join(usb, 'patched', 'vulkan.hasvk.so')

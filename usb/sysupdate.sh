@@ -1631,8 +1631,8 @@ cmd_report() {
     echo
     echo "## Reading it"
     echo
-    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository, AGENTS.md \"Traps\" and"
-    echo "HANDOFF.md use these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
+    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository,"
+    echo "HANDOFF.md uses these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
     echo "when the report was made, so its logs stop at that moment, not at a failure."
   } > "$R/REPORT.md"
   ( cd "$R" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum ) > "$R/SHA256SUMS" 2>/dev/null

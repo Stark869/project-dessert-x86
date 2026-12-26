@@ -100,8 +100,7 @@ fi
 # ---- where it comes from. tools/build_windows.py and tools/publish_system_update.sh read these lines too
 REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k122   # r27 = usb/modules of kernel #122 (6.18.70-dessert-whl)
 MODS=dessert86-modules-6.18.70-dessert-whl-r27.tar.xz;            MODS_SHA=5180cdc33fb51dc77bd7305a29dcae5c0b50462a28675b20a1810771df07a671
-# Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md). SwiftShader is still
-# the earlier upstream file (sha256 unchanged).
+# Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
 FW=dessert86-firmware-12dfe670-sof2026.09.2-r5.tar.xz;      FW_SHA=afc871fdcab971ef04f40d29bfb386987a773373e96d90e1a309b3a079be7329
 # Intel IPU6 camera firmware (not in the firmware tarball above): same pin as tools/fetch_firmware.py and check_camera_payload.sh.
@@ -122,8 +121,9 @@ TOOLBOX_APK=dessert-toolbox-2.2.1-r4.apk;                         TOOLBOX_SHA=91
 REL_CAMPACK=https://github.com/Stark869/project-dessert-x86/releases/download/camera-pack-7ccab62-30e8766
 CAMPACK=dessert-ipu6-camera-pack-7ccab62-30e8766.tar;           CAMPACK_SHA=25167d73927f877bfa871663fd7f6021f092df9aec5332552ea333a59d4fc97a
 # SwiftShader (tools/swiftshader-android/build.sh): lets the processor draw where there is no graphics driver that works
-REL_SWR=https://github.com/linuxkid473/gbos-x86/releases/download/v38
-SWR=gbos86-swr-r1.tar.xz;                                  SWR_SHA=7faaa84e3453523ae80d3792983e13d88324e6ce66367a93260e53541147f66a
+# patched/vulkan.swiftshader.NOTICE.txt: source and licences. Without that file the driver is an older one, from before our own release
+REL_SWR=https://github.com/Stark869/project-dessert-x86/releases/download/swiftshader-r1
+SWR=dessert86-swiftshader-r1.tar.xz;                       SWR_SHA=da0dab0b6a239dc0e395719a978a4c6ec2f94e983c435793d3f087c7d1209f99
 # RADV (Mesa's AMD Vulkan driver) as an Android Vulkan HAL (tools/radv-android/build.sh, patch_mesa.py at 624f4f0): on AMD laptops hook.sh
 # binds it instead of SwiftShader, so the GPU draws (GPU_VULKAN=swiftshader goes back). patched/vulkan.radv.NOTICE.txt: source and licence.
 REL_RADV=https://github.com/Stark869/project-dessert-x86/releases/download/radv-r1
@@ -147,7 +147,7 @@ have_mods() {
   done
   return 1
 }
-have_swr() { [ -f usb/patched/vulkan.swiftshader.so ]; }
+have_swr() { [ -f usb/patched/vulkan.swiftshader.so ] && [ -f usb/patched/vulkan.swiftshader.NOTICE.txt ]; }
 have_radv() { [ -f usb/patched/vulkan.radv.so ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' usb/patched/vulkan.radv.so; }
 have_hasvk() { [ -f usb/patched/vulkan.hasvk.so ] && grep -a -q 'DESSERT_HASVK=1' usb/patched/vulkan.hasvk.so; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
