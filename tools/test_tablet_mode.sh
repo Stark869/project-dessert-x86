@@ -434,10 +434,6 @@ MODOPTS=
 printf 'Latitude 7320\n' > "$T/sys/class/dmi/id/product_name"
 [ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "option written on another laptop"
 printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
-# dessert_modopts writes it before its MODOPTS early return.
-sed -n '/^dessert_modopts() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$T/modopts.sh"
-awk '/dessert_tablet_switch_opts >>/ { t = NR } /\[ -n "\$MODOPTS" \] \|\|/ { m = NR } END { exit !(t && m && t < m) }' "$T/modopts.sh" ||
-  fail "dessert_modopts does not write the tablet switch option before MODOPTS"
 
 mkdir -p "$T/sys/class/input/input21/capabilities" "$T/sys/module/intel_hid/parameters" "$T/sys/bus/acpi/devices/INTC1051:00"
 echo 'Intel HID switches' > "$T/sys/class/input/input21/name"

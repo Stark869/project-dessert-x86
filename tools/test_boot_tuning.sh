@@ -180,11 +180,10 @@ for c in 0x040300 0x040380; do
 done
 grep -q '! has_hda_controller; then' "$ROOT/usb/stage0_init.sh"
 
-# Quiet kernel console (P4): the generic command line is quiet, the debug one stays verbose.
+# Quiet kernel console (P4): the kernel command line is quiet.
 GEN=$(cat "$ROOT/kernel/isa_emu_patch/generic_cmdline.txt")
 case " $GEN " in *" loglevel=3 "*) ;; *) echo "generic cmdline lacks loglevel=3" >&2; exit 1;; esac
 case " $GEN " in *" ignore_loglevel "*|*" loglevel=8 "*) echo "generic cmdline is not quiet" >&2; exit 1;; esac
-grep -q ' loglevel=8 ignore_loglevel ' "$ROOT/kernel/isa_emu_patch/debug_cmdline.txt"
 # The screen reader silences the console and stop.sh restores the command line's levels (quiet stays quiet, debug stays verbose).
 command mkdir -p "$TMP/a11ysys/module/printk/parameters" "$TMP/a11yproc/sys/kernel"
 for st in "N 4" "Y 8"; do
@@ -226,8 +225,7 @@ sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/coldplug.
 DESSERT_MODALIAS="$TMP/modules.alias"; : > "$DESSERT_MODALIAS"
 DESSERT_PROC_MODULES="$TMP/proc_modules"
 dessert_load_opmodes() { :; }
-dessert_preload_phy() { :; }   # #62's r8169 PHY preload: not under test here
-dessert_preload_qcom_wifi() { :; }
+dessert_load_first() { :; }                            # tools/test_driver_options.sh
 dessert_load_tps68470_children() { :; }; dessert_modcache_load() { :; }   # tested below
 mdev() { :; }
 log() { :; }
@@ -247,33 +245,11 @@ cp_case() {
 cp_case "5 3 0" 3 2      # settles: no sleep after the empty pass
 cp_case "0" 1 0          # nothing to load (the hook's second run): no sleep at all
 cp_case "1 1 1 1 1" 4 4  # still loading: capped at 4 passes, each followed by the settle
-unset -f sleep dessert_coldplug_pass dessert_preload_phy dessert_preload_qcom_wifi mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
-
-# Qualcomm Wi-Fi preload (ath11k_pci/ath12k): qrtr + qrtr_mhi + michael_mic loaded before coldplug only when PCI 0x17cb class 0x0280* exists.
-sed -n '/^dessert_preload_qcom_wifi() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/qcom_wifi.sh"
-sed -n '/^dessert_preload_usb_net() {/,/^}/p' "$ROOT/usb/hwdetect.sh" >> "$TMP/qcom_wifi.sh"
-. "$TMP/qcom_wifi.sh"
-Q="$TMP/qcomsys/bus/pci/devices/0000:71:00.0"
-command mkdir -p "$Q"
-echo 0x8086 > "$Q/vendor"; echo 0x028000 > "$Q/class"
-: > "$TMP/qcom_mods"; : > "$TMP/qcom_proc"
-modprobe() { [ "$1" = -q ] && shift; echo "$1" >> "$TMP/qcom_mods"; }
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ ! -s "$TMP/qcom_mods" ] || { echo "qcom_wifi: loaded modules on non-Qualcomm PCI device" >&2; exit 1; }
-echo 0x17cb > "$Q/vendor"
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "qrtr qrtr_mhi michael_mic " ] || { echo "qcom_wifi: expected qrtr + qrtr_mhi + michael_mic, got $(cat "$TMP/qcom_mods")" >&2; exit 1; }
-echo "qrtr 53248 0 - Live 0x0" > "$TMP/qcom_proc"; : > "$TMP/qcom_mods"
-DESSERT_SYSFS_ROOT="$TMP/qcomsys" DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_qcom_wifi
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "qrtr_mhi michael_mic " ] || { echo "qcom_wifi: reloaded already-present qrtr" >&2; exit 1; }
-: > "$TMP/qcom_mods"; : > "$TMP/qcom_proc"
-DESSERT_PROC_MODULES="$TMP/qcom_proc" dessert_preload_usb_net
-[ "$(tr '\n' ' ' < "$TMP/qcom_mods")" = "cdc_ether cdc_ncm rndis_host " ] || { echo "usb_net: expected cdc_ether + cdc_ncm + rndis_host, got $(cat "$TMP/qcom_mods")" >&2; exit 1; }
-unset -f modprobe
+unset -f sleep dessert_coldplug_pass dessert_load_first mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
 
 sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -q 'dessert_load_tps68470_children && dessert_modcache_load' \
   || { echo "coldplug: the cached driver list must load (after the PMIC children) before pass 1" >&2; exit 1; }
-grep -q 'if dessert_coldplug; then dessert_preload_usb_net; dessert_wait_devices \${1:-15}; dessert_modcache_save; fi' "$ROOT/usb/hwdetect.sh" \
+sed -n '/^dessert_hwdetect() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -A1 'dessert_wait_devices ' | grep -q 'dessert_modcache_save' \
   || { echo "hwdetect: the driver list must be saved after the devices settled" >&2; exit 1; }
 
 # Driver list cache: used only with a matching key, loads in one modprobe, saved in load order, rewritten only on change.

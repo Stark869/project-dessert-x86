@@ -22,8 +22,6 @@ dmi HP "HP Elite x2 1012 G2"; dessert_load_tps68470_children
 CAMERA_REAR=1; [ -z "$(dessert_hp1012_rear_opts)" ] || fail "options written with CAMERA_REAR=1"
 unset CAMERA_REAR; [ -z "$(dessert_hp1012_rear_opts)" ] || fail "options written by default"
 
-sed -n '/^dessert_modopts()/,/^}/p' "$ROOT/usb/hwdetect.sh" | awk '/dessert_hp1012_rear_opts >>/ { t = NR } /\[ -n "\$MODOPTS" \] \|\|/ { m = NR }
-  END { exit !(t && m && t < m) }' || fail "dessert_modopts does not write the options before MODOPTS"
 awk '/^python3 .*\/ipu_bridge_skip.py/ { a = NR } /^python3 .*\/hp1012_rear_camera.py/ { b = NR } END { exit !(a && b > a) }' \
-  "$ROOT/kernel/build_kernel.sh" || fail "build_kernel.sh does not run hp1012_rear_camera.py after ipu_bridge_skip.py"
+  "$ROOT/kernel/patch_tree.sh" || fail "patch_tree.sh does not run hp1012_rear_camera.py after ipu_bridge_skip.py"
 echo "hp1012_rear: ok"

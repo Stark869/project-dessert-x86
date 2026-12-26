@@ -352,7 +352,7 @@ driver inside Google's userspace under QEMU.
 | `kernel/configure_whl.py` | kernel config for this laptop (from Google's recovery kernel config) |
 | `kernel/fetch_kernel_sources.sh` | fetches the kernel tree, the AOSP clang and KernelSU into the `dessert-ksrc` volume |
 | `kernel/kernelsu/apply.sh` | builds KernelSU into the kernel (`drivers/kernelsu`, `CONFIG_KSU=y`) |
-| `kernel/isa_emu_patch/` | instruction emulator + `apply.sh`/`build.sh`, `debug_cmdline.txt` |
+| `kernel/isa_emu_patch/` | instruction emulator + `apply.sh`/`build.sh`, `generic_cmdline.txt` |
 | `kernel/build_kernel.sh` | builds the whole kernel (patches, config, modules, initramfs) in the `dessert-kbuild` container |
 | `kernel/stage0_modules.txt` | the modules the stage0 initramfs carries (see `kernel/make_stage0_initramfs.sh`) |
 | `kernel/ashmem_shim/` | C memfd ashmem shim |
