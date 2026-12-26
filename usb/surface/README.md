@@ -5,7 +5,7 @@ Copied to the stick as `dessert/surface/` (and by the installer to the internal 
 | File | What |
 |---|---|
 | `iptsd-run.sh` | started by `dessert_iptsd`; matches the Surface Laptop 1 touchscreen (1B96:0979), Surface Pro 5 / Laptop 3 / Pro 7 touchscreen, Surface Pro 9 / Pro 8 touchscreen (ithc, 045E:0C52 / 045E:0C37, run with `iptsd.conf`), or Surface Laptop 7 touchpad and keeps `iptsd` running. Exits by itself on other laptops. |
-| `iptsd.conf` | touchpad calibration for the alex-lentz iptsd fork + LiftGraceMs patch |
+| `iptsd.conf` | settings for the Laptop 7 touchpad and the Pro 8 / Pro 9 touch screens: only what differs from the defaults of the alex-lentz iptsd fork (with the LiftGraceMs patch) |
 | `iptsd-surface-laptop-1.conf` | IPTS EDS v1 touchscreen profile for the first-generation Surface Laptop (1B96:0979), matching upstream's uninverted axes and 13.5-inch 3:2 geometry |
 | `Vendor_1b96_Product_0979.idc` | created at post-fs-data by `hook.sh` to classify the IPTSD uinput device as an internal, orientation-aware touchscreen |
 | `Vendor_045e_Product_0c9f.idc` | Android Input Device Configuration for the virtual multitouch uinput touchpad device |

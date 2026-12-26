@@ -81,7 +81,7 @@ is "one library of ours for two of Google's; where it already is, nothing happen
 -o bind $P/one.so $A/other/lib64/x.so"
 case $log in *"$A/b/"*) is "  and nothing is said about it" "$log" "";; *) echo "ok     and nothing is said about it";; esac
 try "apex lib64/x.so $ONE patched/none.so" apex; is "our file is missing" "$mounts" ""
-rm $G/patched/MANIFEST; again apex; has "no MANIFEST" "$log" "missing"
+rm $G/patched/MANIFEST; again apex; has "no MANIFEST" "$log" "no patched/MANIFEST"
 
 [ $failed = 0 ] && echo PORT_SCRIPTS_PASS || echo PORT_SCRIPTS_FAIL
 exit $failed

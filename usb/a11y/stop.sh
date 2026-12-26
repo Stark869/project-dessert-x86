@@ -1,10 +1,6 @@
-# Sourced by stage0_init.sh right before switch_root: stop the stage0 screen reader (Android has TalkBack, see ACCESSIBILITY in dessert.cfg).
-if [ -s /var/run/espeakup.pid ]; then
-  kill $(cat /var/run/espeakup.pid) 2>/dev/null
-  log "a11y: espeakup stopped"
-fi
-# Release the Speakup synthesizer too: with no espeakup reading /dev/softsynth (no sound card here, or speech failed) nothing should keep
-# queueing console text for it while Android runs. Harmless if no synth is loaded.
-[ -w /sys/accessibility/speakup/synth ] && echo none > /sys/accessibility/speakup/synth 2>/dev/null
-# Give the kernel console back the levels the command line chose (start.sh saved them): quiet stays quiet, debug stays verbose.
-[ -f /a11y/printk.sh ] && . /a11y/printk.sh && a11y_console_restore /a11y/printk.saved
+# The end of the speech that start.sh began. Part of stage0_init.sh, just before Android, which has TalkBack (ACCESSIBILITY in dessert.cfg).
+if speech_pid=$(cat /var/run/espeakup.pid 2>/dev/null) && kill $speech_pid 2>/dev/null; then log "a11y: espeakup stopped"; fi
+# also when nothing was ever spoken: Speakup would go on collecting the console's text for a reader that is not there
+if [ -w /sys/accessibility/speakup/synth ]; then echo none > /sys/accessibility/speakup/synth; fi 2>/dev/null
+# the kernel's messages again as the command line wants them
+if [ -f /a11y/printk.sh ]; then . /a11y/printk.sh; a11y_console_restore /a11y/printk.saved; fi

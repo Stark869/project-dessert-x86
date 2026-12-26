@@ -10,7 +10,8 @@ Fit Project Dessert x86 to a Google build. WORK is what tools/extract_build.py m
   4. Says which Google files that we made our own versions of have changed.
   5. --isa: looks for instructions the kernel emulator does not know, compared with lapis/scan/.
 
---write saves the results and usb/patched/MANIFEST, which tells the start scripts what to replace; without it nothing changes.
+--write saves the results and usb/patched/MANIFEST, which tells the start scripts what to replace, and with --isa the new lists in
+lapis/scan/; without it nothing changes.
 Every line starts with OK, INFO, WARN (a person should look) or FAIL (cannot be shipped like this). Exit status: 1 after a FAIL.
 """
 import argparse
@@ -306,10 +307,11 @@ class Port:
             with open(result) as f:
                 now = json.load(f)['all_files']
             try:
-                with open(os.path.join(REPO, 'lapis', 'scan', tree + '_a.json')) as f:
+                with open(os.path.join(REPO, 'lapis', 'scan', tree + '.json')) as f:
                     before = json.load(f)['all_files']
             except FileNotFoundError:
                 before = None
+            self.scans[tree] = result
             for feature in sorted(now.keys() - HARMLESS):
                 text = '%s: %s in %d files' % (tree, feature, len(now[feature]))
                 fresh = sorted(set(now[feature]) - set((before or {}).get(feature, ())))
@@ -336,6 +338,9 @@ class Port:
         with open(MANIFEST, 'w') as f:
             f.write(manifest)
         print('wrote usb/patched/MANIFEST')
+        for tree, path in self.scans.items():
+            shutil.copyfile(path, os.path.join(REPO, 'lapis', 'scan', tree + '.json'))
+            print('wrote lapis/scan/%s.json' % tree)
 
 
 def read_manifest(path):
