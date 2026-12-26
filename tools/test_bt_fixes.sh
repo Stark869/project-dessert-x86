@@ -14,7 +14,7 @@ cp /build/src/net/bluetooth/hci_core.c net/bluetooth/; cp /build/src/drivers/blu
 cp /build/src/include/net/bluetooth/hci.h include/net/bluetooth/
 python3 /host/kernel/isa_emu_patch/bt_fixes.py $W
 sha256sum net/bluetooth/hci_core.c drivers/bluetooth/btusb.c include/net/bluetooth/hci.h > 1; python3 /host/kernel/isa_emu_patch/bt_fixes.py $W | grep -c 'already applied' | grep -qx 7; sha256sum -c --quiet 1
-[ "$(grep -c 'hci_user_channel_fix_commands' net/bluetooth/hci_core.c)" = 2 ]
+[ "$(grep -c 'hci_user_channel_no_iso' net/bluetooth/hci_core.c)" = 2 ]
 grep -q 'idVendor) != 0x33fa' drivers/bluetooth/btusb.c
 [ "$(grep -c 'hci_user_channel_csr_clone' net/bluetooth/hci_core.c)" = 2 ]
 grep -A3 'dessert: AX201 without USB persist' drivers/bluetooth/btusb.c | tr -d '\n' | grep -q '0x8087 &&.*0x0026)[[:space:]]*data->udev->persist_enabled = 0;'
@@ -27,6 +27,8 @@ grep -A3 'dessert: Intel 9560 without LL Privacy' drivers/bluetooth/btusb.c | tr
 #include <stdint.h>
 #include <stddef.h>
 typedef uint8_t u8;
+typedef uint16_t u16;
+#define BIT(n) (1u << (n))
 #define HCI_EVENT_HDR_SIZE 2
 #define HCI_EVENT_PKT 4
 #define HCI_ACLDATA_PKT 2
@@ -45,7 +47,8 @@ struct sk_buff { u8 *data; unsigned len; int type; };
 #define bt_dev_info(d, ...) ((void)(d))
 static unsigned get_unaligned_le16(const u8 *p) { return p[0] | p[1] << 8; }
 C
-awk '/^static void hci_user_channel_fix_commands/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
+awk '/^static u8 \*hci_user_channel_answer/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
+awk '/^static void hci_user_channel_no_iso/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^static void hci_user_channel_csr_clone/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^static void hci_user_channel_ll_privacy/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 cat <<'C'
@@ -60,7 +63,7 @@ static int run(int iso, int type, u8 ev, unsigned op, unsigned len)
 	memset(b, 0xff, sizeof(b));
 	b[0] = ev; b[1] = 68; b[2] = 1; b[3] = op; b[4] = op >> 8; b[5] = 0;
 	memcpy(o, b, sizeof(b));
-	hci_user_channel_fix_commands(&d, &s);
+	hci_user_channel_no_iso(&d, &s);
 	if (!memcmp(o, b, sizeof(b))) return 0;
 	o[6 + 41] = 0xdf;	/* commands[] starts after event, length, ncmd, opcode, status */
 	return memcmp(o, b, sizeof(b)) ? -1 : 1;

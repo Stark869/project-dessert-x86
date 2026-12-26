@@ -1,16 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mixer>
-	<!-- dessert: card sofsoundwire with a Cirrus CS42L43 driving the speakers itself (no sidecar amps; topology sof-*-cs42l43-l0.tplg or the
-	     function topologies). Installed by hook.sh when the cs42l43 is bound and no spi-cs35l56-left exists. Routing copied from alsa-ucm-conf
-	     (ucm2/sof-soundwire/cs42l43-spk.conf, cs42l43.conf, cs42l43-dmic.conf): speaker PCM on DP6, jack PCM on DP5, headset mic
-	     IN1 -> ADC1 -> Decimator 1 -> DP2, codec mic (when the machine uses it) Decimator 3/4 -> DP1. Absent controls are skipped. -->
+	<!-- Cirrus CS42L43 that drives the speakers itself, from port DP6. The jack has PCM port DP5, the headset's microphone comes in at IN1 and leaves on DP2. Speakers and jack
+	     have ports of their own, so everything can stay connected: it is done once, when the sound service starts, and the paths below only
+	     switch. The headphone volume is 0 (silent) after a reset; 229 is 0 dB, and Android does the rest. Controls that a card does not have are
+	     left out by the sound service.
+	     The connections are those of ALSA (alsa-ucm-conf, BSD-3-Clause licence, ucm2/sof-soundwire and ucm2/codecs):
+	     cs42l43.conf, cs42l43-spk.conf and, for laptops whose own microphones are on this chip, cs42l43-dmic.conf (port DP1).  -->
 	<ctl name="cs42l43 Speaker L Input 1" value="DP6RX1" />
 	<ctl name="cs42l43 Speaker R Input 1" value="DP6RX2" />
 	<ctl name="cs42l43 Speaker Digital Switch" value="1" />
 	<ctl name="cs42l43 Speaker Digital Volume" value="128" />
 	<ctl name="cs42l43 Headphone L Input 1" value="DP5RX1" />
 	<ctl name="cs42l43 Headphone R Input 1" value="DP5RX2" />
-	<!-- 0 is the reset value and means mute (TLV -114.5 dB, min is mute); 229 = 0 dB, Android scales in software -->
 	<ctl name="cs42l43 Headphone Digital Volume" value="229 229" />
 	<ctl name="cs42l43 ADC1 Input" value="IN1" />
 	<ctl name="cs42l43 Decimator 1 Mode" value="ADC" />
@@ -34,12 +35,8 @@
 		<ctl name="cs42l43 DP2TX2 Input" value="Decimator 1" />
 		<ctl name="cs42l43 Decimator 1 Switch" value="1" />
 	</path>
-	<path name="InternalMic">
-	</path>
-	<path name="HDMI1">
-	</path>
-	<path name="HDMI2">
-	</path>
-	<path name="HDMI3">
-	</path>
+	<path name="InternalMic" />
+	<path name="HDMI1" />
+	<path name="HDMI2" />
+	<path name="HDMI3" />
 </mixer>

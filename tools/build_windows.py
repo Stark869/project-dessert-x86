@@ -665,7 +665,7 @@ def main():
     radv_so = os.path.join(usb, 'patched', 'vulkan.radv.so')
     have_radv = os.path.isfile(radv_so) and b'DESSERT_RADV_GFX_QUEUES=2' in open(radv_so, 'rb').read()
     hasvk_so = os.path.join(usb, 'patched', 'vulkan.hasvk.so')
-    have_hasvk = os.path.isfile(hasvk_so) and b'DESSERT_HASVK=1' in open(hasvk_so, 'rb').read()
+    have_hasvk = os.path.isfile(hasvk_so) and b'DESSERT_HASVK=2' in open(hasvk_so, 'rb').read()
     have_ksu = os.path.isfile(os.path.join(usb, 'ksu', 'manager.apk')) and os.path.isfile(os.path.join(usb, 'ksu', 'ksud'))
     have_fw = os.path.isfile(os.path.join(usb, 'firmware', 'intel', 'vsc', 'ivsc_fw.bin'))
     toolbox = os.path.join(usb, 'dessert86-updater.apk')

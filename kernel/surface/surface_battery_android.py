@@ -1,196 +1,78 @@
 #!/usr/bin/env python3
-"""Patch drivers/power/supply/surface_battery.c so energy-unit Surface batteries
-also expose HEALTH, CURRENT_NOW, CHARGE_FULL_DESIGN, CHARGE_FULL, and CHARGE_NOW
-for Android's healthd / BatteryManager."""
+"""surface_battery_android.py FILE -- teach drivers/power/supply/surface_battery.c what Android asks of a battery.
 
+A Surface battery counts in mW and mWh. Android wants its health, the current in uA and the charge in uAh: divide by the voltage. The current
+is negative while the battery is being used, as in Android's other drivers. A battery that counts in mA itself only gets the health.
+"""
+import re
 import sys
 
-if len(sys.argv) != 2:
-    sys.exit('usage: surface_battery_android.py <surface_battery.c>')
+NEW = '''/* SPWR_ANDROID: what Android asks for and the battery does not say. 1: not one of these questions. */
+static int spwr_android_property(struct spwr_battery_device *bat, enum power_supply_property psp,
+				 union power_supply_propval *val)
+{
+	u32 millivolt = get_unaligned_le32(&bat->bix.design_voltage);
+	u32 now = get_unaligned_le32(&bat->bst.present_voltage);
+	u32 amount;	/* in mW or mWh */
+	int sign = 1;
+
+	if (psp == POWER_SUPPLY_PROP_HEALTH) {
+		val->intval = POWER_SUPPLY_HEALTH_GOOD;
+		return 0;
+	}
+	if (get_unaligned_le32(&bat->bix.power_unit) != SAM_BATTERY_POWER_UNIT_mW)
+		return 1;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_CURRENT_NOW:
+		amount = get_unaligned_le32(&bat->bst.present_rate);
+		if (now && now != SPWR_BATTERY_VALUE_UNKNOWN)
+			millivolt = now;
+		if (get_unaligned_le32(&bat->bst.state) & SAM_BATTERY_STATE_DISCHARGING)
+			sign = -1;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_NOW:
+		amount = get_unaligned_le32(&bat->bst.remaining_cap);
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+		amount = get_unaligned_le32(&bat->bix.last_full_charge_cap);
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		amount = get_unaligned_le32(&bat->bix.design_cap);
+		break;
+	default:
+		return 1;
+	}
+	if (amount == SPWR_BATTERY_VALUE_UNKNOWN || !millivolt || millivolt == SPWR_BATTERY_VALUE_UNKNOWN)
+		return -ENODATA;
+
+	val->intval = sign * (int)div_u64(mul_u32_u32(amount, 1000000), millivolt);
+	return 0;
+}
+
+'''
 path = sys.argv[1]
-with open(path, 'r', encoding='utf-8') as f:
-    s = f.read()
+text = open(path).read()
+if 'SPWR_ANDROID' in text:
+    sys.exit(print('surface_battery.c: already done'))
 
-if 'SPWR_ANDROID_CHARGE_PROPS' in s:
-    print('surface: surface_battery Android props already applied')
-    sys.exit(0)
 
-# 1. Include linux/math64.h for div_u64
-inc_anchor = '#include <linux/kernel.h>\n'
-assert inc_anchor in s, 'linux/kernel.h anchor not found'
-if '#include <linux/math64.h>' not in s:
-    s = s.replace(inc_anchor, inc_anchor + '#include <linux/math64.h>\n', 1)
+def change(pattern, new, times=1):
+    global text
+    text, count = re.subn(pattern, lambda found: found.expand(new), text, flags=re.M)
+    if count != times:
+        sys.exit(f'{path}: found {count} times instead of {times}: {pattern}')
 
-# 2. Add HEALTH + CHARGE/CURRENT props to spwr_battery_props_eng[] (and HEALTH to _chg[])
-chg_anchor = '\tPOWER_SUPPLY_PROP_STATUS,\n\tPOWER_SUPPLY_PROP_PRESENT,\n'
-assert s.count(chg_anchor) == 2, f'expected 2 prop tables, got {s.count(chg_anchor)}'
-s = s.replace(
-    chg_anchor,
-    '\tPOWER_SUPPLY_PROP_STATUS,\n\tPOWER_SUPPLY_PROP_HEALTH,\n\tPOWER_SUPPLY_PROP_PRESENT,\n',
-)
 
-eng_anchor = '\tPOWER_SUPPLY_PROP_ENERGY_NOW,\n'
-assert s.count(eng_anchor) == 1, 'ENERGY_NOW anchor not found'
-s = s.replace(
-    eng_anchor,
-    eng_anchor +
-    '\t/* SPWR_ANDROID_CHARGE_PROPS: derived uA/uAh for Android healthd */\n'
-    '\tPOWER_SUPPLY_PROP_CURRENT_NOW,\n'
-    '\tPOWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,\n'
-    '\tPOWER_SUPPLY_PROP_CHARGE_FULL,\n'
-    '\tPOWER_SUPPLY_PROP_CHARGE_NOW,\n',
-    1,
-)
+change(r'^(#include <linux/kernel\.h>\n)', r'\1#include <linux/math64.h>\n')
+change(r'^(\tPOWER_SUPPLY_PROP_)STATUS,\n', r'\g<0>\1HEALTH,\n', times=2)
+change(r'^(\tPOWER_SUPPLY_PROP_)ENERGY_NOW,\n', r'\g<0>' + ''.join(rf'\1{name},\n' for name in ('CURRENT_NOW', 'CHARGE_FULL_DESIGN', 'CHARGE_FULL', 'CHARGE_NOW')))
+change(r'^static int spwr_battery_get_property\(', NEW.replace('\\', r'\\') + r'\g<0>')
+change(r'^\tswitch \(psp\) \{\n(?=\tcase POWER_SUPPLY_PROP_STATUS:\n\t\tval->intval = spwr)', '''\tstatus = spwr_android_property(bat, psp, val);
+\tif (status <= 0)
+\t\tgoto out;
+\tstatus = 0;
 
-# 3. Add HEALTH getter + unit conversion for CURRENT_NOW and CHARGE_* when power_unit == mW
-status_case = '\tcase POWER_SUPPLY_PROP_STATUS:\n\t\tval->intval = spwr_battery_prop_status(bat);\n\t\tbreak;\n'
-assert status_case in s, 'PROP_STATUS case not found'
-s = s.replace(
-    status_case,
-    status_case +
-    '\n\tcase POWER_SUPPLY_PROP_HEALTH:\n'
-    '\t\tval->intval = POWER_SUPPLY_HEALTH_GOOD;\n'
-    '\t\tbreak;\n',
-    1,
-)
-
-old_getters = '''\tcase POWER_SUPPLY_PROP_CURRENT_NOW:
-\tcase POWER_SUPPLY_PROP_POWER_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.present_rate);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-\tcase POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
-\t\tvalue = get_unaligned_le32(&bat->bix.design_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_FULL:
-\tcase POWER_SUPPLY_PROP_ENERGY_FULL:
-\t\tvalue = get_unaligned_le32(&bat->bix.last_full_charge_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_NOW:
-\tcase POWER_SUPPLY_PROP_ENERGY_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.remaining_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;'''
-
-new_getters = '''\tcase POWER_SUPPLY_PROP_CURRENT_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.present_rate);
-\t\tif (value == SPWR_BATTERY_VALUE_UNKNOWN) {
-\t\t\tstatus = -ENODATA;
-\t\t} else if (get_unaligned_le32(&bat->bix.power_unit) == SAM_BATTERY_POWER_UNIT_mW) {
-\t\t\tu32 volt = get_unaligned_le32(&bat->bst.present_voltage);
-\t\t\tif (!volt || volt == SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\t\tvolt = get_unaligned_le32(&bat->bix.design_voltage);
-\t\t\tif (volt && volt != SPWR_BATTERY_VALUE_UNKNOWN) {
-\t\t\t\tint ua = (int)div_u64((u64)value * 1000000ULL, volt);
-\t\t\t\tif (get_unaligned_le32(&bat->bst.state) & SAM_BATTERY_STATE_DISCHARGING)
-\t\t\t\t\tua = -ua;
-\t\t\t\tval->intval = ua;
-\t\t\t} else {
-\t\t\t\tstatus = -ENODATA;
-\t\t\t}
-\t\t} else {
-\t\t\tval->intval = value * 1000;
-\t\t}
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_POWER_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.present_rate);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-\t\tvalue = get_unaligned_le32(&bat->bix.design_cap);
-\t\tif (value == SPWR_BATTERY_VALUE_UNKNOWN) {
-\t\t\tstatus = -ENODATA;
-\t\t} else if (get_unaligned_le32(&bat->bix.power_unit) == SAM_BATTERY_POWER_UNIT_mW) {
-\t\t\tu32 volt = get_unaligned_le32(&bat->bix.design_voltage);
-\t\t\tif (volt && volt != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\t\tval->intval = (int)div_u64((u64)value * 1000000ULL, volt);
-\t\t\telse
-\t\t\t\tstatus = -ENODATA;
-\t\t} else {
-\t\t\tval->intval = value * 1000;
-\t\t}
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
-\t\tvalue = get_unaligned_le32(&bat->bix.design_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_FULL:
-\t\tvalue = get_unaligned_le32(&bat->bix.last_full_charge_cap);
-\t\tif (value == SPWR_BATTERY_VALUE_UNKNOWN) {
-\t\t\tstatus = -ENODATA;
-\t\t} else if (get_unaligned_le32(&bat->bix.power_unit) == SAM_BATTERY_POWER_UNIT_mW) {
-\t\t\tu32 volt = get_unaligned_le32(&bat->bix.design_voltage);
-\t\t\tif (volt && volt != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\t\tval->intval = (int)div_u64((u64)value * 1000000ULL, volt);
-\t\t\telse
-\t\t\t\tstatus = -ENODATA;
-\t\t} else {
-\t\t\tval->intval = value * 1000;
-\t\t}
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_ENERGY_FULL:
-\t\tvalue = get_unaligned_le32(&bat->bix.last_full_charge_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_CHARGE_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.remaining_cap);
-\t\tif (value == SPWR_BATTERY_VALUE_UNKNOWN) {
-\t\t\tstatus = -ENODATA;
-\t\t} else if (get_unaligned_le32(&bat->bix.power_unit) == SAM_BATTERY_POWER_UNIT_mW) {
-\t\t\tu32 volt = get_unaligned_le32(&bat->bix.design_voltage);
-\t\t\tif (volt && volt != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\t\tval->intval = (int)div_u64((u64)value * 1000000ULL, volt);
-\t\t\telse
-\t\t\t\tstatus = -ENODATA;
-\t\t} else {
-\t\t\tval->intval = value * 1000;
-\t\t}
-\t\tbreak;
-
-\tcase POWER_SUPPLY_PROP_ENERGY_NOW:
-\t\tvalue = get_unaligned_le32(&bat->bst.remaining_cap);
-\t\tif (value != SPWR_BATTERY_VALUE_UNKNOWN)
-\t\t\tval->intval = value * 1000;
-\t\telse
-\t\t\tstatus = -ENODATA;
-\t\tbreak;'''
-
-assert old_getters in s, 'getters anchor not found in surface_battery.c'
-s = s.replace(old_getters, new_getters, 1)
-
-with open(path, 'w', encoding='utf-8') as f:
-    f.write(s)
-print('surface: patched surface_battery.c for Android HEALTH/CURRENT_NOW/CHARGE_*')
+\\g<0>''')
+open(path, 'w').write(text)
+print('surface_battery.c: health, current and charge for Android')

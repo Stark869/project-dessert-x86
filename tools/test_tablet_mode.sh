@@ -118,6 +118,24 @@ TM_ROTATION=0
 echo default > "$T/rotation"
 tm_rotation_check poll
 [ "$(cat "$T/rotation")" = default ] || fail "rotation changed with ROTATION=0"
+# "Auto-rotate" off and on, once per user
+(
+  mkdir "$T/wake"; TM_RUN=$T/wake; echo 10 > "$T/wake/who"
+  am() { cat "$T/wake/who"; }
+  settings() { # --user N get|put system accelerometer_rotation [VALUE]
+    _f=$T/wake/user$2; if [ "$3" = get ]; then cat "$_f"; return; fi
+    [ "$6" != "$(cat "$T/wake/refuse" 2>/dev/null)" ] || return 1
+    echo "$6" > "$_f"; echo "$2=$6" >> "$T/wake/puts"
+  }
+  puts() { cat "$T/wake/puts" 2>/dev/null | tr '\n' ' '; }
+  echo 1 > "$T/wake/user10"; echo 0 > "$T/wake/user11"; echo 1 > "$T/wake/user12"
+  tm_rotation_wake; tm_rotation_wake; [ "$(puts)" = "10=0 10=1 " ] || fail "auto-rotate is not switched off and on once: $(puts)"
+  echo 11 > "$T/wake/who"; tm_rotation_wake; [ "$(puts)" = "10=0 10=1 " ] || fail "auto-rotate changed for a user who has it off"
+  echo 12 > "$T/wake/who"; echo 0 > "$T/wake/refuse"; tm_rotation_wake; [ "$(puts)" = "10=0 10=1 " ] && [ ! -e "$T/wake/auto-rotate.12" ] || fail "off was refused, and it does not try again later"
+  echo 1 > "$T/wake/refuse"; tm_rotation_wake; tm_rotation_wake; [ "$(cat "$T/wake/user12")" = 0 ] || fail "the test itself: on was not refused"
+  : > "$T/wake/refuse"; tm_rotation_wake; tm_rotation_wake; [ "$(puts)" = "10=0 10=1 12=0 12=1 " ] || fail "auto-rotate stays off after a refusal: $(puts)"
+  echo "Error: no user" > "$T/wake/who"; tm_rotation_wake; [ "$(ls "$T/wake" | grep -c auto-rotate)" = 3 ] || fail "an error message taken for a user"
+) || exit 1
 TM_ROTATION=1
 
 # Keyboard (ime): saved on detach, restored on attach; only on a mode change; every user (user 10 = the desktop user,

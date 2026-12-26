@@ -66,7 +66,9 @@ tm_switch_devices() {
 tm_tablet_device() { tm_switch_devices | awk '$2 ~ /tablet/ { print $1; exit }'; }
 
 # Tablets (30) and those whose keyboard comes off (32), by what the firmware calls them. The ones that fold (31) always have the switch.
-tm_is_slate() { case "$(cat "$TM_SYS/class/dmi/id/chassis_type" 2>/dev/null)" in 30|32) return 0 ;; esac; [ "$(cat "$TM_SYS/class/dmi/id/product_name" 2>/dev/null)" = "Surface Pro 8" ] && return 0; return 1; }
+tm_is_slate() {
+  case "$(cat "$TM_SYS/class/dmi/id/chassis_type" 2>/dev/null)/$(cat "$TM_SYS/class/dmi/id/product_name" 2>/dev/null)" in 30/*|32/*|*"/Surface Pro 8") return 0;; *) return 1;; esac
+}
 
 # For a slate without the switch (Panasonic FZ-G2): it is a tablet as long as no keyboard is attached. Keyboards are the devices that repeat a
 # key held down (EV_REP, bit 20 of "B: EV=", the sixth hexadecimal digit from the right); buttons, pens and screens do not. The controller's
@@ -97,43 +99,30 @@ tm_device_state() {
   timeout 10 dumpsys device_state 2>&1 | grep -E 'mCommittedState|mBaseState|mPendingState' | sed 's/^[[:space:]]*//' | tr '\n' ' '
 }
 
-# Re-trigger DisplayRotation's orientation listener once per active user after login (or after
-# fixed-to-user-rotation is re-applied) when accelerometer_rotation is already 1.
-tm_rotation_nudge() {
-  command -v am >/dev/null 2>&1 || return 0
-  command -v settings >/dev/null 2>&1 || return 0
-  _cu=$(am get-current-user 2>/dev/null || true)
-  [ -n "$_cu" ] || return 0
-  [ -f "$TM_RUN/rot_nudged.$_cu" ] && return 0
-  _pend="$TM_RUN/rot_nudge_pending.$_cu"
-  if [ -f "$_pend" ]; then
-    if settings --user "$_cu" put system accelerometer_rotation 1 >/dev/null 2>&1; then
-      rm -f "$_pend"
-      touch "$TM_RUN/rot_nudged.$_cu"
-      tm_log "rotation: restored accelerometer_rotation=1 for current user $_cu"
-    fi
-    return 0
-  fi
-  _ar=$(settings --user "$_cu" get system accelerometer_rotation 2>/dev/null || true)
-  case "$_ar" in
-    1)
-      touch "$_pend"
-      if settings --user "$_cu" put system accelerometer_rotation 0 >/dev/null 2>&1; then
-        if settings --user "$_cu" put system accelerometer_rotation 1 >/dev/null 2>&1; then
-          rm -f "$_pend"
-          touch "$TM_RUN/rot_nudged.$_cu"
-          tm_log "rotation: nudged accelerometer_rotation 0->1 for current user $_cu"
-        else
-          tm_log "rotation: WARNING: failed to restore accelerometer_rotation=1 for user $_cu; will retry"
-        fi
-      else
-        rm -f "$_pend"
-      fi
-      ;;
-    0)
-      touch "$TM_RUN/rot_nudged.$_cu"
+# After a login, or after the policy below was changed, Android does not listen to the motion sensor until "auto-rotate" is switched off and on.
+# Done once for every user who has it on. A file per user says how far that got: "off" (it still has to be switched on again) or "done".
+tm_rotation_wake() {
+  _who=$(am get-current-user 2>/dev/null) || return 0
+  case $_who in ''|*[!0-9]*) return 0;; esac
+  _file=$TM_RUN/auto-rotate.$_who; _how="off and on"
+  case $(cat "$_file" 2>/dev/null) in
+    done) return 0;;
+    off) _how="on again, late";;
+    *)
+      case $(settings --user "$_who" get system accelerometer_rotation 2>/dev/null) in
+        0) echo done > "$_file"; return 0;;      # the user does not want it
+        1) echo off > "$_file";;                 # before it is done: whatever happens then, it will be switched on again
+        *) return 0;;
+      esac
+      settings --user "$_who" put system accelerometer_rotation 0 >/dev/null 2>&1 || { rm -f "$_file"; return 0; }
       ;;
   esac
+  if settings --user "$_who" put system accelerometer_rotation 1 >/dev/null 2>&1; then
+    echo done > "$_file"
+    tm_log "rotation: auto-rotate of user $_who switched $_how"
+  elif [ "$_how" = "off and on" ]; then
+    tm_log "rotation: auto-rotate of user $_who does not go on again; trying at every check"
+  fi
 }
 
 # ROTATION=1: re-apply the display-0 policy whenever it is not "disabled". $1 = why we looked.
@@ -141,13 +130,13 @@ tm_rotation_check() {
   [ "$TM_ROTATION" = 1 ] || return 0
   _mode=$(echo $(cmd window fixed-to-user-rotation 2>&1))
   if [ "$_mode" = disabled ]; then
-    tm_rotation_nudge
+    tm_rotation_wake
     return 0
   fi
   if cmd window fixed-to-user-rotation disabled >/dev/null 2>&1; then
     tm_log "rotation: fixed-to-user-rotation was '$_mode' ($1); re-applied disabled, now '$(echo $(cmd window fixed-to-user-rotation 2>&1))'; user-rotation: $(echo $(cmd window user-rotation 2>&1))"
-    rm -f "$TM_RUN"/rot_nudged.* "$TM_RUN"/rot_nudge_pending.*
-    tm_rotation_nudge
+    rm -f "$TM_RUN"/auto-rotate.*
+    tm_rotation_wake
   else
     tm_log "rotation: ERROR: fixed-to-user-rotation was '$_mode' ($1) and cmd window fixed-to-user-rotation disabled failed"
     return 1

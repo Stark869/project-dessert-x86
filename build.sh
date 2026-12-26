@@ -130,8 +130,8 @@ REL_RADV=https://github.com/Stark869/project-dessert-x86/releases/download/radv-
 RADV=dessert86-radv-r1.tar.xz;                             RADV_SHA=12cc47d4dfa539e02383e51dc2715753b6bf1c7caf3b8a5fffa5eab6cb302393
 # hasvk (Mesa's Vulkan driver for 4th/5th gen Intel graphics, Haswell and Broadwell; VK=intel_hasvk tools/radv-android/build.sh): hook.sh binds it
 # instead of SwiftShader there, so the GPU draws (GPU_VULKAN=swiftshader goes back). patched/vulkan.hasvk.NOTICE.txt: source, credits, licence.
-REL_HASVK=https://github.com/Stark869/project-dessert-x86/releases/download/hasvk-r1
-HASVK=dessert86-hasvk-r1.tar.xz;                           HASVK_SHA=a67add474958d08ba22ca88c5f2ef2a9156205d4e5974453f291a87216049983
+REL_HASVK=https://github.com/Stark869/project-dessert-x86/releases/download/hasvk-r2
+HASVK=dessert86-hasvk-r2.tar.xz;                           HASVK_SHA=3153b3d3fa7dea13bb7af939f68e71f677c6b53fab6707442f6a0a9ffa3c4ab9
 
 # Google's system: lapis/BUILD says which one (porting.md)
 . lapis/BUILD; GOOGLE=$URL
@@ -149,7 +149,7 @@ have_mods() {
 }
 have_swr() { [ -f usb/patched/vulkan.swiftshader.so ] && [ -f usb/patched/vulkan.swiftshader.NOTICE.txt ]; }
 have_radv() { [ -f usb/patched/vulkan.radv.so ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' usb/patched/vulkan.radv.so; }
-have_hasvk() { [ -f usb/patched/vulkan.hasvk.so ] && grep -a -q 'DESSERT_HASVK=1' usb/patched/vulkan.hasvk.so; }
+have_hasvk() { [ -f usb/patched/vulkan.hasvk.so ] && grep -a -q 'DESSERT_HASVK=2' usb/patched/vulkan.hasvk.so; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
 have_parts() {
   [ ! -f build/super.img ] || [ ! -f build/super.layout ] || return 0
