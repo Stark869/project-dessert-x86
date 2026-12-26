@@ -1880,13 +1880,14 @@ dessert_touchpads() {
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
 # FocalTech 2808:a99a and 2808:6553 (Galaxy Book4) (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
 # Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
-# runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher).
+# runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher); Broadcom ControlVault 3 0a5c:5843 (Latitude 5420) runs dessert_fp_cv3
+# (controlvault.h, not yet tried on a real reader).
 # USBDEVS is for regression tests.
 dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
     _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
     case "$_gfp" in
-      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|2808:6553|06cb:00c4|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|2808:6553|06cb:00c4|0a5c:5843|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
     esac
   done
 }
@@ -2221,7 +2222,7 @@ $(dessert_init_write_rc $G/surface/Vendor_045e_Product_0c9f.idc /data/system/dev
     FPDEV=$(dessert_goodix_fp)
     # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
     FPBIN=dessert_fp
-    case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; esac
+    case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; 0a5c:5843) FPBIN=dessert_fp_cv3 ;; esac
     # ChromeOS fingerprint MCU (Chromebooks: cros_ec_spi + cros_ec_dev give /dev/cros_fp, kernel #98): Google's crosfp HAL needs
     # a Googlebook's Trusty FingerGuard TA and finds no sensor, so dessert_fp_cros (fingerprint/crosfp.h, from the HP Dragonfly
     # Chromebook fork) takes IFingerprint/default. Run-time MCU commands only, no firmware update. A USB sensor wins;
@@ -2297,7 +2298,7 @@ on property:sys.boot_completed=1
         fi
         log "hook: fingerprint: starting $FPBIN for $FPDEV${FPARGS:+ ($FPARGS)}"
       else
-        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a/6553, Synaptics 06cb:00c4, Goodix 533c, Validity 9x); CrosFP left as-is"
+        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a/6553, Synaptics 06cb:00c4, Goodix 533c, ControlVault 0a5c:5843, Validity 9x); CrosFP left as-is"
       fi
     else
       log "hook: fingerprint: $FPBIN binary missing; CrosFP left as-is"

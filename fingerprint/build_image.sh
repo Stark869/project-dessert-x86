@@ -58,3 +58,4 @@ docker run --rm --pull=never --user "$PARTS_UID" \
 
 [ -s "$ROOT/usb/dessert_fp" ] || { echo "fingerprint HAL build produced no binary" >&2; exit 1; }
 [ -s "$ROOT/usb/dessert_fp_cros" ] || { echo "fingerprint HAL build produced no CrosFP binary (dessert_fp_cros)" >&2; exit 1; }
+[ -s "$ROOT/usb/dessert_fp_cv3" ] || { echo "fingerprint HAL build produced no ControlVault binary (dessert_fp_cv3)" >&2; exit 1; }
