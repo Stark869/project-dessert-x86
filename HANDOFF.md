@@ -3375,3 +3375,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - `test_port_scripts.sh` was wrong on main (it looked for a word that `apex_patch.sh` no longer says).
   - *Tests:* 148 host tests pass, `camera_capture_integration` fails as on main; `run_a11y_qemu.py`; whole system with SELinux blocking on: everything passes but the known `com.google.android.as` crash at the first start (WorkManager before the unlock, 2026-12-24), which the owner said to ignore.
     Sound on the 7320 and touch on a Surface have not been tried with the new files.
+- 2026-12-26 **Update 202612261918 published** (PR 242, commit 4d1239c, kernel still #127): the parts above. Set 975f63ed…, tree build/upd-128. Full 885 MB, delta 86 MB for 202612261617, 202612261632 and 202612261839; feed and files downloaded back identical.
+  Wanted: sound on a Latitude 7320 and touch on a Surface with it.
