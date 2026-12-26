@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# Tablet mode helper for convertibles, detachables and tablets (Latitude 7320 Detachable, ThinkPad X380 Yoga, ...).
-# hook.sh starts it (service dessert_tablet_mode) after boot_completed when dessert_tablet_capable finds one.
+# For computers that can be used as a tablet: reacts to the keyboard being folded away or taken off, and to turning.
+# Started once Android runs (service dessert_tablet_mode) when hook.sh's dessert_tablet_capable says this is one.
 #   tablet_mode.sh LOG ROTATION KEYBOARD [POINTER [EXT_KEYBOARD]]
 #     POINTER=unbind (default): detach psmouse (PS/2 touchpad/TrackPoint) and inhibit the built-in I2C/SMBus touchpads in tablet
 #       mode, rebind/uninhibit on attach; 0: leave them.
@@ -20,8 +20,7 @@
 #     EXT_KEYBOARD=desktop (default): cover off and a USB or Bluetooth keyboard typed on = desktop mode: Android's laptop
 #       device state is requested and the on-screen keyboard setting restored; unplugging it goes back to tablet mode.
 #       EXT_KEYBOARD=0: an external keyboard changes nothing.
-# Tablet state comes from SW_TABLET_MODE on any input device (intel_hid "Intel HID switches" with enable_sw_tablet_mode=2 from
-# hwdetect.sh on the Latitude, thinkpad_acpi "ThinkPad Extra Buttons" on ThinkPad Yogas, intel_vbtn).
+# How it knows: the switch SW_TABLET_MODE, which intel_hid (on the 7320 with the option from hwdetect.sh), intel_vbtn or thinkpad_acpi have.
 # Change detection: one "getevent -c 1" per switch device as a wake-up (getevent's stdout is block-buffered in a pipe,
 # so its event lines cannot be streamed), then the authoritative state from "getevent -qS"; a slow loop reconciles
 # anything missed between wake-ups. Without a switch device only the rotation part runs.
@@ -66,31 +65,27 @@ tm_switch_devices() {
 
 tm_tablet_device() { tm_switch_devices | awk '$2 ~ /tablet/ { print $1; exit }'; }
 
-# A tablet or detachable by DMI (chassis type 30 Tablet, 32 Detachable). Convertibles (31) fold their keyboard away and report a switch.
+# Tablets (30) and those whose keyboard comes off (32), by what the firmware calls them. The ones that fold (31) always have the switch.
 tm_is_slate() { case "$(cat "$TM_SYS/class/dmi/id/chassis_type" 2>/dev/null)" in 30|32) return 0 ;; esac; [ "$(cat "$TM_SYS/class/dmi/id/product_name" 2>/dev/null)" = "Surface Pro 8" ] && return 0; return 1; }
 
-# Tablet state of a slate without SW_TABLET_MODE (Panasonic FZ-G2): 1 when no keyboard is attached, 0 when one is. A keyboard is an
-# input device with autorepeat (EV_REP, bit 20 of "B: EV=") that is not on the i8042 port (Phys isa0060/...): the EC's "AT Translated
-# Set 2 keyboard" exists with nothing attached, and Android counts it as a hardware keyboard, so it hides the on-screen keyboard.
-# Buttons, consumer/system controls, pens and touch have no EV_REP.
+# For a slate without the switch (Panasonic FZ-G2): it is a tablet as long as no keyboard is attached. Keyboards are the devices that repeat a
+# key held down (EV_REP, bit 20 of "B: EV=", the sixth hexadecimal digit from the right); buttons, pens and screens do not. The controller's
+# own "AT Translated Set 2 keyboard" (Phys isa0060) is always there and does not count, though Android thinks it does.
 tm_keyboard_state() {
-  awk '
-    function flush() { if (ev != "" && phys !~ /^isa0060/ && length(ev) >= 6 && index("13579bdfBDF", substr(ev, length(ev) - 5, 1))) k = 1
-                       ev = ""; phys = "" }
-    /^I:/ { flush() }
-    /^P: Phys=/ { phys = substr($0, 9) }
-    /^B: EV=/ { ev = substr($0, 7); sub(/[ \t]+$/, "", ev) }
-    END { flush(); print (k ? 0 : 1) }
-  ' "$TM_INPUT_DEVICES" 2>/dev/null || echo unknown
+  [ -r "$TM_INPUT_DEVICES" ] || { echo unknown; return 0; }
+  awk -v RS= '
+    /Phys=isa0060/ { next }
+    match($0, /EV=[0-9a-fA-F]+/) { ev = substr($0, RSTART + 3, RLENGTH - 3); if (ev ~ /[13579bdfBDF].....$/) attached = 1 }
+    END { print attached ? 0 : 1 }' "$TM_INPUT_DEVICES"
 }
 
 # 1 (tablet), 0 (cover attached) or "unknown" from the hex switch bits getevent -qS prints.
 tm_tablet_state() {
   _dev=${1:-$(tm_tablet_device)}
   [ -n "$_dev" ] || { echo unknown; return 0; }
-  [ "$_dev" = keyboards ] && { tm_keyboard_state; return 0; }
-  # With one device argument getevent prints the bits alone ("0008"); with several, "<device>: <bits>". Accept both.
-  _bits=$(getevent -qS "$_dev" 2>/dev/null | sed -n 's/^.*:[[:space:]]*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^[0-9a-fA-F]\{1,8\}$/p' | tail -n 1)
+  if [ "$_dev" = keyboards ]; then tm_keyboard_state; return 0; fi
+  # "0008", or "/dev/input/event3: 0008" when getevent was asked about several devices
+  _bits=$(getevent -qS "$_dev" 2>/dev/null | awk 'NF && $NF ~ /^[0-9a-fA-F]+$/ && length($NF) <= 8 { bits = $NF } END { print bits }')
   [ -n "$_bits" ] || { echo unknown; return 0; }
   case $(printf '%s' "$_bits" | tail -c 1) in
     2|3|6|7|a|b|e|f|A|B|E|F) echo 1 ;;
@@ -198,37 +193,39 @@ tm_ime_restore_all() {
   done
 }
 
-# Detach a serio driver (atkbd, psmouse) from every port it is bound to, and record the ports in $TM_STATE/$2 so the laptop
-# state (or the next start, after a reboot in tablet mode) can rebind them. $1 = driver, $2 = state file, $3 = log label.
-tm_serio_detach() {
+# Old-style keyboards and touchpads (PS/2) hang on "serio" ports: take their driver off, and give it back. Which ports it was is kept in a file,
+# as the computer may be switched off in between.
+tm_serio_detach() { # DRIVER FILE LABEL
   for _p in "$TM_SYS"/bus/serio/devices/serio*; do
-    [ -e "$_p/drvctl" ] || continue
-    case $(readlink "$_p/driver" 2>/dev/null) in */"$1") ;; *) continue ;; esac
-    # serio compares with strncmp(buf, "none", count): a trailing newline makes the write fail (EINVAL).
-    printf manual > "$_p/bind_mode" 2>/dev/null
+    [ -e "$_p/drvctl" ] && [ "$(basename "$(readlink "$_p/driver")")" = "$1" ] || continue
+    _n=${_p##*/}
+    printf manual > "$_p/bind_mode" 2>/dev/null       # or the kernel gives it a driver again at once
+    # No line end: the kernel compares the bytes it gets with "none", all of them (EINVAL otherwise).
     if printf none > "$_p/drvctl" 2>/dev/null; then
-      grep -qx "${_p##*/}" "$TM_STATE/$2" 2>/dev/null || echo "${_p##*/}" >> "$TM_STATE/$2"
-      tm_log "$3: tablet: $1 detached from ${_p##*/} ($(cat "$_p/description" 2>/dev/null))"
+      tm_log "$3: tablet: $1 detached from $_n ($(cat "$_p/description" 2>/dev/null))"
+      grep -qsx "$_n" "$TM_STATE/$2" || echo "$_n" >> "$TM_STATE/$2"
     else
-      tm_log "$3: ERROR: cannot detach $1 from ${_p##*/}"
+      tm_log "$3: ERROR: $_n keeps its driver $1"
     fi
   done
 }
 
-tm_serio_rebind() { # $1 = driver, $2 = state file, $3 = log label, $4 = the mode named in the log (default laptop)
-  [ -f "$TM_STATE/$2" ] || return 0
+tm_serio_rebind() { # DRIVER FILE LABEL [MODE, for the log: laptop]
+  [ -s "$TM_STATE/$2" ] || return 0
   _left=
-  for _n in $(cat "$TM_STATE/$2"); do
+  while read -r _n; do
     _p=$TM_SYS/bus/serio/devices/$_n
-    if [ -e "$_p/driver" ] || printf '%s' "$1" > "$_p/drvctl" 2>/dev/null; then
+    if [ -e "$_p/driver" ] || printf %s "$1" > "$_p/drvctl" 2>/dev/null; then
       printf auto > "$_p/bind_mode" 2>/dev/null
       tm_log "$3: ${4:-laptop}: $1 bound to $_n"
     else
-      _left="$_left $_n"
-      tm_log "$3: ERROR: cannot bind $1 to $_n"
+      _left="$_left$_n
+"
+      tm_log "$3: ERROR: $_n does not take its driver $1 back, tried again next time"
     fi
-  done
-  if [ -n "$_left" ]; then echo $_left | tr ' ' '\n' > "$TM_STATE/$2"; else rm -f "$TM_STATE/$2"; fi
+  done < "$TM_STATE/$2"
+  rm -f "$TM_STATE/$2"
+  [ -z "$_left" ] || printf %s "$_left" > "$TM_STATE/$2"
 }
 
 # Inhibit built-in input devices through the input core's "inhibited" attribute (no events, the device stays). $1 = kind
@@ -271,20 +268,14 @@ tm_uninhibit() { # $1 = state file, $2 = log label, $3 = the mode named in the l
   rm -f "$TM_STATE/$1"
 }
 
-# POINTER=unbind: the PS/2 touchpad/TrackPoint (psmouse) keeps working with the keyboard folded back (ThinkPad X380 Yoga:
-# "PS/2 Logitech Wheel Mouse" on serio1) and Android keeps its mouse pointer on screen. Detach psmouse in tablet mode, rebind
-# in laptop mode. I2C/USB touchpads are not touched.
-# Never without a touchscreen: firmware that reports tablet mode by mistake would otherwise leave the machine without a pointer.
-# A touchscreen or pen sets INPUT_PROP_DIRECT, bit 1 of "B: PROP=" in /proc/bus/input/devices.
-tm_has_touchscreen() {
-  awk '/^B: PROP=/ { p = substr($0, 8); sub(/[ \t]+$/, "", p); n = split(p, w, " "); c = substr(w[n], length(w[n]), 1)
-                     if (index("2367abefABEF", c)) f = 1 }
-       END { exit !f }' "$TM_INPUT_DEVICES" 2>/dev/null
-}
+# POINTER=unbind: folded back, touchpad and pointing stick would still move the pointer from below, and Android shows one as long as they are
+# there. But some firmware says "tablet" by mistake, so never where nothing else could move it: a screen that can be touched or drawn on has
+# INPUT_PROP_DIRECT, bit 1 of "B: PROP=".
+tm_has_touchscreen() { grep -qE '^B: PROP=(.*[ ]|[0-9a-fA-F]*)?[2367abefABEF][[:space:]]*$' "$TM_INPUT_DEVICES" 2>/dev/null; }
 tm_pointer_tablet() {
-  [ "$TM_POINTER" = unbind ] || return 0
+  if [ "$TM_POINTER" != unbind ]; then return 0; fi
   if ! tm_has_touchscreen; then
-    tm_log "pointer: tablet: no touchscreen (INPUT_PROP_DIRECT) found; psmouse left on"
+    tm_log "pointer: tablet: no touchscreen: touchpad and pointing stick stay on"
     return 0
   fi
   tm_serio_detach psmouse psmouse_ports pointer
@@ -478,9 +469,9 @@ tm_after_event() {
 
 tm_report() {
   echo "tablet mode helper: $(date '+%Y-%m-%d %H:%M:%S %z') rotation=$TM_ROTATION keyboard=$TM_KEYBOARD pointer=$TM_POINTER external-keyboard=$TM_EXT_KEYBOARD"
-  echo "== serio ports (port description driver)"
+  echo "== PS/2 ports: port, what is there, driver"
   for _p in "$TM_SYS"/bus/serio/devices/serio*; do
-    [ -e "$_p" ] && echo "${_p##*/} $(cat "$_p/description" 2>/dev/null) driver=$(basename "$(readlink "$_p/driver" 2>/dev/null)" 2>/dev/null)"
+    if [ -d "$_p" ]; then _d=$(readlink "$_p/driver"); echo "${_p##*/} $(cat "$_p/description" 2>/dev/null) driver=${_d##*/}"; fi
   done
   echo "== chassis_type=$(cat "$TM_SYS/class/dmi/id/chassis_type" 2>/dev/null) intel_hid enable_sw_tablet_mode=$(cat "$TM_SYS/module/intel_hid/parameters/enable_sw_tablet_mode" 2>/dev/null || echo '(intel_hid not loaded)')"
   echo "== switch devices (device kinds name)"; tm_switch_devices
@@ -506,7 +497,7 @@ tm_main() {
   tm_report >> "$TM_OUT" 2>&1
   TM_DEV=$(tm_tablet_device)
   TM_SRC=SW_TABLET_MODE
-  if [ -z "$TM_DEV" ] && [ "$TM_KEYBOARD" != 0 ] && tm_is_slate; then
+  if [ "$TM_KEYBOARD" != 0 ] && [ -z "$TM_DEV" ] && tm_is_slate; then
     # No switch on a tablet/detachable: tablet mode = no keyboard attached. Nothing signals a plug-in; the mode poll below
     # (every TM_MODE_POLL s, a /proc read) finds it.
     TM_DEV=keyboards; TM_SRC=no-keyboard
@@ -515,11 +506,10 @@ tm_main() {
   if [ -n "$TM_DEV" ]; then
     tm_apply_mode "start" || tm_log "switch: start state $(tm_tablet_state "$TM_DEV") on $TM_DEV"
   else
-    tm_log "switch: no SW_TABLET_MODE device (see the input capabilities in hwdetect.txt); keyboard handling off"
+    tm_log "switch: no SW_TABLET_MODE device (what there is: hwdetect.txt); keyboard and pointer stay as they are"
     tm_keyboard_laptop
     tm_pointer_laptop
-    # Nothing left to do without the rotation part: don't keep a loop running for nothing.
-    [ "$TM_ROTATION" = 1 ] || { tm_log "rotation: off; helper stops"; exit 0; }
+    if [ "$TM_ROTATION" != 1 ]; then tm_log "rotation: off; nothing left to watch"; exit 0; fi
   fi
   tm_rotation_check "start"
   for _w in $(tm_switch_devices | awk '{ print $1 }'); do

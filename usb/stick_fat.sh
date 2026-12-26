@@ -95,7 +95,7 @@ dessert_fsck_only_dirty() { # OUTPUT_FILE STATE_OFFSET
       -e '^Leaving filesystem unchanged\.$' -e ': [0-9]+ files, [0-9]+/[0-9]+ clusters$' "$1" | grep -q .
 }
 
-# stage0's kmsg copier: "( exec 3</dev/kmsg; while /dessert/busybox cat <&3 >> $L/kmsg.log || ...; do :; done ) &". Prints
+# stage0's copier of the kernel log (copy_kernel_log in stage0_init.sh: "/dessert/busybox cat" in a loop, in the background). Prints
 # "SUBSHELL_PID CAT_PID" (the cat holds kmsg.log open for writing; the subshell would restart it). Needs /proc: call before switch_root.
 dessert_fat_copier() {
   for _cc in $(grep -l '^/dessert/busybox' $DESSERT_PROC/[0-9]*/cmdline 2>/dev/null); do

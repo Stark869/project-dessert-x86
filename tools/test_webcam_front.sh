@@ -135,7 +135,7 @@ fresh 10 X; cam 1-6 30c9:0042 fixed Cam $C; mv "$TABLE" "$R/moved"; dessert_webc
 [ ! -e "$TABLE" ] && [ ! -e "$R/log" ] && ok "image without the table: nothing happens" || bad "missing table"
 
 grep -qx dessert_webcam_front "$HOOK" && ok "hook.sh calls it" || bad "hook.sh never calls dessert_webcam_front"
-[ "$(grep -nx dessert_webcam_front "$HOOK" | cut -d: -f1)" -gt "$(grep -n 'disabled VA-API hardware JPEG decoder' "$HOOK" | cut -d: -f1)" ] \
+[ "$(grep -nx dessert_webcam_front "$HOOK" | cut -d: -f1)" -gt "$(grep -n 'USB camera: pictures decoded by the processor' "$HOOK" | cut -d: -f1)" ] \
   && ok "after the non-Intel copy of the table (so both changes stay)" || bad "order with the JPEG decoder change"
 [ "$fails" = 0 ] && { echo "WEBCAM_FRONT_TEST_PASS ($n checks)"; exit 0; }
 echo "$fails of $n FAILED"; exit 1

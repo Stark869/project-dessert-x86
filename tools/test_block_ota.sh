@@ -8,7 +8,7 @@ fails=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
-n=$(grep -c 'mount --bind /tmp/dessert_hosts /new/system/etc/hosts' "$H")
+n=$(grep -c 'dessert_over /tmp/hosts /new/system/etc/hosts ' "$H")
 [ "$n" = 1 ] && ok "hosts file bound once" || bad "hosts file bound $n times"
 
 sel=$(sed -n '/^if \[ "${BLOCK_OTA:-1}" != 0 \]; then DESSERT_GSERVICES_OTA_BIND=/,/; fi$/p' "$H")
@@ -52,7 +52,7 @@ CNT=$T/cnt ARGS=$T/args PATH=$T/bin:$PATH sh -c "$cmd"
 # sysupdate.sh ota-hosts open|close (the Updater's Google-delta download): the hosts file hook.sh builds, rewritten in place.
 hb=$(sed -n '/^if \[ "${BLOCK_OTA:-1}" != 0 \] && \[ -f \/new\/system\/etc\/hosts \]; then$/,/^fi$/p' "$H" | grep -v 'mount --bind\|chmod 644')
 mkdir -p "$T/new/system/etc"; printf '127.0.0.1 localhost\n::1 ip6-localhost\n' > "$T/new/system/etc/hosts"
-( BLOCK_OTA=1; log() { :; }; eval "$(echo "$hb" | sed "s|/new/|$T/new/|g; s|/tmp/dessert_hosts|$T/hosts|g")" )
+( BLOCK_OTA=1; dessert_over() { :; }; log() { :; }; eval "$(echo "$hb" | sed "s|/new/|$T/new/|g; s|/tmp/hosts|$T/hosts|g")" )
 cp "$T/hosts" "$T/hosts.blocked"; ln "$T/hosts" "$T/hosts.link"   # same inode: the bind mount must keep pointing at it
 su() { SU_HOSTS=$T/hosts SU_HOSTSREC=$T/rec/ota-hosts-open SU_KMSG=/dev/null sh "$ROOT/usb/sysupdate.sh" ota-hosts "$@"; }
 [ "$(grep -c googlezip "$T/hosts")" = 8 ] && ok "hook's hosts file blocks 4 hosts (v4 + v6)" || bad "hook hosts: $(cat "$T/hosts")"

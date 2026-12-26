@@ -1,5 +1,5 @@
 @echo off
-rem Project Dessert x86: build the USB image on Windows without WSL or Docker. Python 3.8+ is all it needs; when it is missing, this offers to
+rem Project Dessert x86: build the USB image on Windows. Python 3.8+ is all it needs; when it is missing, this offers to
 rem download and install it (python.org's installer, signature checked, for this user only: no administrator rights).
 rem   build.cmd                 menu      build.cmd --standard      build.cmd --looper --data-size 8      build.cmd --help
 rem Runs tools\build_windows.py, which does what ./build.sh does on Linux/macOS.

@@ -147,7 +147,7 @@ echo 2097152 > "$M"
 grep -q 'dessert_max_map_count /proc/sys/vm/max_map_count 1048576' "$HOOK" && ok "max_map_count: hook.sh calls it on the real sysctl" || bad "max_map_count call missing"
 
 # ---------------------------------------------------------------- check_tpm_clear
-grep -q '^  rm -f /tmp/sysinit/check_tpm_clear.rc' "$HOOK" && ok "check_tpm_clear.rc removed from the system init copy" || bad "check_tpm_clear still starts"
+grep -q '^  for _ir in .* check_tpm_clear .*; do$' "$HOOK" && ok "check_tpm_clear.rc removed from the system init copy" || bad "check_tpm_clear still starts"
 
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo FIRMWARE_LOCKDOWN_TEST_PASS || exit 1

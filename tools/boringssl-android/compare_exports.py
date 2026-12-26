@@ -1,79 +1,63 @@
 #!/usr/bin/env python3
-"""compare_exports.py GOOGLE_LIBCRYPTO OUR_LIBCRYPTO
+"""compare_exports.py GOOGLES OURS: can our library stand in for Google's?
 
-Can OUR_LIBCRYPTO replace GOOGLE_LIBCRYPTO? Checks, with readelf (binutils):
-  * every symbol Google's copy exports (defined, global/weak, in .dynsym) is exported by ours, with the same type (FUNC/OBJECT)
-    and, for objects, the same size (a different size means a different struct layout: a different BoringSSL);
-  * ours needs no library Google's does not (NEEDED) and has the same SONAME;
-  * a symbol Google exports under a version (name@@VERSION; Cronet's libcrypto_httpengine.so uses INTERSECTED_SYMBOLS, which
-    libhttpengine.so's version need names) is exported under the same version by ours.
-Extra exports in ours are only listed; compiler markers (IGNORE) are skipped. Prints EXPORTS_MATCH and exits 0, or EXPORTS_DIFFER with the differences and exits 1.
+It can when a program linked against Google's finds everything in ours: each symbol, of the same kind and under the same symbol version;
+data of the same size (another size means another structure inside: another BoringSSL); the same name (SONAME); and no library needed that
+Google's does not need. What ours has on top is only counted. Ends with EXPORTS_MATCH, or EXPORTS_DIFFER (status 1) after the reasons.
+Reads the files with binutils' readelf.
 """
-import subprocess, sys
+import collections
+import re
+import subprocess
+import sys
 
-# Markers the compiler adds, not part of BoringSSL (Google builds with AutoFDO flow-sensitive discriminators); nothing imports them.
-IGNORE = {'__llvm_fs_discriminator__'}
+# put into Google's libraries by their compiler; nobody asks for it
+NOT_BORINGSSL = {'__llvm_fs_discriminator__'}
+Symbol = collections.namedtuple('Symbol', 'kind size version')
 
-def dynsyms(path):
-    out = subprocess.run(['readelf', '--dyn-syms', '-W', path], capture_output=True, text=True, check=True).stdout
-    syms = {}
-    for line in out.splitlines():
-        f = line.split()
-        # Num: Value Size Type Bind Vis Ndx Name
-        if len(f) < 8 or not f[0].rstrip(':').isdigit() or f[6] == 'UND' or f[4] not in ('GLOBAL', 'WEAK'):
+
+def readelf(option, path):
+    return subprocess.run(['readelf', '-W', option, path], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def exports(path):
+    """{name: Symbol} of all that others can link to"""
+    row = re.compile(r'\s*\d+: [0-9a-f]+\s+(0x[0-9a-f]+|\d+)\s+(\w+)\s+(?:GLOBAL|WEAK)\s+\S+\s+(?!UND)\S+\s+([^\s@]+)(?:@@?(\S+))?')
+    found = (row.match(line) for line in readelf('--dyn-syms', path).splitlines())
+    return {m[3]: Symbol(m[2], int(m[1], 0), m[4]) for m in found if m and m[3] not in NOT_BORINGSSL}
+
+
+def dynamic(path, tag):
+    return re.findall(r'\(%s\).*\[(.*)\]' % tag, readelf('--dynamic', path))
+
+
+def differences(google, ours):
+    """(reasons why ours cannot replace google's, one line about both)"""
+    theirs, have = exports(google), exports(ours)
+    reasons = []
+    for name in sorted(theirs):
+        want, got = theirs[name], have.get(name)
+        if got is None:
+            reasons.append(f'{name} is missing')
             continue
-        if f[7].split('@')[0] in IGNORE:
-            continue
-        syms[f[7].split('@')[0]] = (f[3], int(f[2], 0) if f[2].startswith('0x') else int(f[2]))
-    return syms
+        if got.kind != want.kind:
+            reasons.append(f'{name} is {got.kind}, not {want.kind}')
+        elif want.kind == 'OBJECT' and got.size != want.size:
+            reasons.append(f'{name} has {got.size} bytes, not {want.size}')
+        if want.version and got.version != want.version:
+            reasons.append(f'{name} has version {got.version}, not {want.version}')
+    reasons += [f'{library} is needed too' for library in dynamic(ours, 'NEEDED') if library not in dynamic(google, 'NEEDED')]
+    if dynamic(ours, 'SONAME') != dynamic(google, 'SONAME'):
+        reasons.append(f'the name is {dynamic(ours, "SONAME")}, not {dynamic(google, "SONAME")}')
+    return reasons, f'Google exports {len(theirs)}, ours {len(have)} ({len(have.keys() - theirs.keys())} extra in ours)'
 
-def dynvers(path):
-    """{symbol: version} for the defined global/weak symbols that carry one (readelf prints name@VERSION or name@@VERSION)."""
-    out = subprocess.run(['readelf', '--dyn-syms', '-W', path], capture_output=True, text=True, check=True).stdout
-    vers = {}
-    for line in out.splitlines():
-        f = line.split()
-        if len(f) < 8 or not f[0].rstrip(':').isdigit() or f[6] == 'UND' or f[4] not in ('GLOBAL', 'WEAK') or '@' not in f[7]:
-            continue
-        name, ver = f[7].split('@', 1)
-        vers[name] = ver.lstrip('@')
-    return vers
-
-def dyn(path, tag):
-    out = subprocess.run(['readelf', '-d', '-W', path], capture_output=True, text=True, check=True).stdout
-    return sorted(l.split('[', 1)[1].rstrip(']') for l in out.splitlines() if '(%s)' % tag in l)
-
-def main(argv):
-    if len(argv) != 3:
-        print(__doc__); return 2
-    g, o = dynsyms(argv[1]), dynsyms(argv[2])
-    bad = []
-    for name, (typ, size) in sorted(g.items()):
-        if name not in o:
-            bad.append('missing  %s (%s)' % (name, typ))
-        elif o[name][0] != typ:
-            bad.append('type     %s: Google %s, ours %s' % (name, typ, o[name][0]))
-        elif typ == 'OBJECT' and o[name][1] != size:
-            bad.append('size     %s: Google %d, ours %d' % (name, size, o[name][1]))
-    gv, ov = dynvers(argv[1]), dynvers(argv[2])
-    for name, ver in sorted(gv.items()):
-        if name in o and ov.get(name) != ver:
-            bad.append('version  %s: Google @%s, ours %s' % (name, ver, ('@' + ov[name]) if name in ov else 'none'))
-    gn, on = dyn(argv[1], 'NEEDED'), dyn(argv[2], 'NEEDED')
-    extra_needed = [n for n in on if n not in gn]
-    if extra_needed:
-        bad.append('NEEDED   ours also needs %s' % ', '.join(extra_needed))
-    if dyn(argv[1], 'SONAME') != dyn(argv[2], 'SONAME'):
-        bad.append('SONAME   Google %s, ours %s' % (dyn(argv[1], 'SONAME'), dyn(argv[2], 'SONAME')))
-    extra = sorted(set(o) - set(g))
-    print('Google exports %d, ours %d (%d extra in ours)' % (len(g), len(o), len(extra)))
-    for n in extra[:20]:
-        print('  extra    %s' % n)
-    if bad:
-        for b in bad:
-            print('  ' + b)
-        print('EXPORTS_DIFFER (%d)' % len(bad)); return 1
-    print('EXPORTS_MATCH'); return 0
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    why_not, summary = differences(*sys.argv[1:])
+    print(summary)
+    for reason in why_not:
+        print(' ', reason)
+    print(f'EXPORTS_DIFFER ({len(why_not)})' if why_not else 'EXPORTS_MATCH')
+    sys.exit(bool(why_not))

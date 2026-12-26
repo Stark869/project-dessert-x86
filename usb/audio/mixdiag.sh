@@ -1,25 +1,21 @@
 #!/system/bin/sh
-# mixdiag.sh N: sound diagnostics of boot-N, run by the dessert_audiodiag service 60 s after boot. Writes logs/boot-N/mixer.txt:
-# the ALSA mixer controls of card 0, the UCM / SoundWire files in the image, and the card tree. Uses the optional static
-# audio/tinymix when present, otherwise the bundled a11y amixer and musl loader.
+# mixdiag.sh BOOT: how the first sound card's controls stand, into logs/boot-BOOT/mixer.txt. For reports about sound; hook.sh's service
+# dessert_audiodiag runs it a minute after the start. With audio/tinymix if that was built (tools/build_surface_tools.sh), or else the
+# amixer that the screen reader comes with, which needs its own C library and settings.
 N=$1
 G=${DESSERT_AUDIO_DIAG_ROOT:-/postinstall/dessert}
 L=${DESSERT_AUDIO_DIAG_LOG_ROOT:-$G/logs/boot-$N}
-T=$G/audio/tinymix
-A=$G/a11y
-{
-  echo "== mixer controls (card 0)"
-  if [ -x "$T" ]; then
-    "$T" -D 0 contents
-  elif [ -x "$A/lib/ld-musl-x86_64.so.1" ] && [ -x "$A/bin/amixer" ]; then
-    echo "(using bundled amixer)"
-    ALSA_CONFIG_DIR="$A/share/alsa" \
-    ALSA_CONFIG_PATH="$A/share/alsa/alsa.conf" \
-      "$A/lib/ld-musl-x86_64.so.1" --library-path "$A/lib" "$A/bin/amixer" -D hw:0 contents
-  else
-    echo "(no mixer utility available)"
-  fi
-  echo "== ucm / soundwire config files in the image"
-  find /vendor /system /system_ext /product -maxdepth 7 \( -iname '*ucm*' -o -iname '*sof-soundwire*' \) 2>/dev/null | head -60
-  echo "== /proc/asound/card0 tree"; ls -R /proc/asound/card0 2>/dev/null | head -80
-} > $L/mixer.txt 2>&1
+exec > "$L/mixer.txt" 2>&1
+echo "== controls of card 0"
+if [ -x "$G/audio/tinymix" ]; then
+  "$G/audio/tinymix" -D 0 contents
+elif [ -x "$G/a11y/bin/amixer" ]; then
+  export ALSA_CONFIG_DIR="$G/a11y/share/alsa" ALSA_CONFIG_PATH="$G/a11y/share/alsa/alsa.conf"
+  "$G/a11y/lib/ld-musl-x86_64.so.1" --library-path "$G/a11y/lib" "$G/a11y/bin/amixer" -D hw:0 contents
+else
+  echo "nothing here that can read them"
+fi
+echo "== its files"
+ls -R /proc/asound/card0 | head -n 80
+echo "== files for SoundWire cards in Android"
+find /vendor /system /system_ext /product -maxdepth 7 \( -iname '*sof-soundwire*' -o -iname '*ucm*' \) 2> /dev/null | head -n 60

@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Run from the Mesa source root; idempotent.
+"""patch_mesa.py [amd] -- change RADV, Mesa's AMD driver, for Android 17. Runs in Mesa's source folder; a second run changes nothing.
 
-RADV's own vkGetAndroidHardwareBufferPropertiesANDROID returns format UNDEFINED / externalFormat 0 for a YV12 buffer, so Skia fails
-("Failed to create valid YCbCr conversion information") and SurfaceFlinger aborts. Renaming it makes the entrypoint table fall back to
-the common vk_common_ implementation, which reports YV12 as external format G8_B8_R8_3PLANE_420.
+YV12 video: RADV has its own vkGetAndroidHardwareBufferPropertiesANDROID, which does not know this format, and SurfaceFlinger stops at
+the answer. Mesa's common one does know it, and is used as soon as RADV's is gone.
 
-DESSERT Android's minigbm backend cannot allocate TMZ-protected buffers. Disable RADV's TMZ capability so Android does not select protected
-rendering paths that the allocator cannot satisfy.
+Protected memory: Android's memory allocator (minigbm) cannot give any for AMD, so RADV must not offer to use it.
 
 Two graphics queues: HWUI (apps) and RenderEngine (SurfaceFlinger) on Skia-Vulkan want 2 queues in the graphics family and abort
 ("queueCount < kRequestedQueueCount") with RADV's 1, which is why hook.sh had to keep AMD on Skia-GL. An amdgpu context has one GFX
@@ -17,41 +15,29 @@ both working on Ryzen APUs (Raven2, Renoir).
 Vulkan 1.4 on Android: with android-strict (Mesa's default for Android builds) RADV reports only Vulkan 1.1. Google's camera HAL
 (vulkano, VcEffects) needs 1.2 or newer. Report what RADV reports on Linux; the Android extension allow-list stays.
 Idea from alesimula/project-churro."""
+import re
 import sys
 
-P = 'src/amd/vulkan/radv_android.c'
-OLD = 'VkResult\nradv_GetAndroidHardwareBufferPropertiesANDROID('
-NEW = 'static VkResult __attribute__((unused))\ndessert_unused_radv_GetAndroidHardwareBufferPropertiesANDROID('
+ANDROID_P = 'src/amd/vulkan/radv_android.c'
 TMZ_P = 'src/amd/vulkan/radv_physical_device.c'
-TMZ_OLD = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+TMZ_OLD = '   const bool radv_supports_tmz = pdev->info.gfx_level >= GFX10 || pdev->info.family == CHIP_VEGA10;\n'
+TMZ_NEW = '   const bool radv_supports_tmz = false; /* DESSERT: minigbm has no protected memory for AMD */\n'
 
-   /* TODO: Fix GFX/SDMA rings hang on GFX9 APUs. */
-   const bool radv_supports_tmz = pdev->info.gfx_level >= GFX10 || pdev->info.family == CHIP_VEGA10;
 
-   return pdev->info.has_tmz_support && radv_supports_tmz && !(RADV_DEBUG(instance, NO_TMZ));
-}'''
-TMZ_NEW = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-    (void)pdev;
-   return false;
-}'''
-TMZ_PREVIOUS = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-   return false;
-}'''
+def remove_function(path, name):
+    """a function that begins in the first column, with its type on the line before"""
+    source = open(path).read()
+    rest, count = re.subn(r'^\w+\n' + name + r'\(.*?^}\n', '', source, flags=re.M | re.S)
+    if count > 1 or name in rest:
+        sys.exit(f'{path}: cannot remove {name}')
+    open(path, 'w').write(rest)
+    print('patched:' if count else 'already patched:', path)
 
-def patch_once(path, old, new, previous=None):
+
+def patch_once(path, old, new):
     source = open(path).read()
     if new in source:
         print('already patched:', path)
-    elif previous and previous in source:
-        open(path, 'w').write(source.replace(previous, new))
-        print('updated patch:', path)
     elif source.count(old) != 1:
         sys.exit(f'{path}: anchor found {source.count(old)} times')
     else:
@@ -156,8 +142,8 @@ def ring_index(path):
 
 DRIVER = sys.argv[1] if len(sys.argv) > 1 else 'amd'
 if DRIVER == 'amd':
-    patch_once(P, OLD, NEW)
-    patch_once(TMZ_P, TMZ_OLD, TMZ_NEW, TMZ_PREVIOUS)
+    remove_function(ANDROID_P, 'radv_GetAndroidHardwareBufferPropertiesANDROID')
+    patch_once(TMZ_P, TMZ_OLD, TMZ_NEW)
     patch_once(QF_P, QF_OLD, QF_NEW)
     patch_once(QF_P, MARK_ANCHOR, MARK_NEW)
     patch_once(QH_P, QH_OLD, QH_NEW)
