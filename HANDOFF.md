@@ -3325,3 +3325,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Tests passed:* the seven small kernel tests, `qemu_boot_test.py`, and `qemu_selinux_test.py` with SELinux blocking on (41 checks), on the published set 202612261512 with this kernel in it. QEMU has no 9560, so the Bluetooth fix itself awaits the 82QD.
   - *Traps:* a new worktree lacks `kernel/out/busybox` (the build stops at the initramfs, after a full compile). `kernel/isa_emu_test/t` is not in git and an old copy gives "19 PASS of 23": build it with `build_test.sh` (repo at `/host`, the kernel volume at `/build`). `build/upd-cv3` is not the tree of 202612261512; check a tree against the release manifest before using it.
   - Modules r28 are in the release `modules-k126`.
+- 2026-12-26 **ControlVault driver works on a real Latitude 5420** (report dessert86-3cda8f87, update 202612261512, "Fingerprint scanner works after setup"): firmware 1.02, two fingers stored
+  (handles 00acac65, 002f90ed), one unlock about 2 s after it began to wait. No 0x24 at the store. Not in the report: delete, sleep, a restart, a wrong finger; SELinux blocking was off.
+  - One enrollment of the three that ran on failed after 4 s (-71): a message with 7 as its second word came while waiting for a finger, and the driver took it for the length of an answer.
+    Now only 44 bytes (the header) or more announce an answer; shorter ones are judged by their first word (3 finger, 5 clock) and logged with it. The simulator failed with the laptop's two log
+    lines before the change. What the first word was is unknown: look for `notice 0x` in the next `fingerprint.txt`. On main, not published.

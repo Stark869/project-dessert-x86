@@ -121,6 +121,9 @@ static struct {
 	int cancel_after, sleep_after, unplug_after;	/* idle moments until ... */
 	int clock_before[256];		/* ask for the time before the next n answers to a command */
 	bool clock_waiting;		/* and while waiting for a finger */
+	int notices;			/* the next n waits for a finger begin with this short notice */
+	uint32_t notice[2];
+	uint32_t finger_extra;		/* second word of "finger read" */
 	bool status_set[256];
 	uint32_t status[256];		/* the next answer to this command */
 	bool no_lists, silent_hello, never_complete, save_fails, dead;
@@ -589,12 +592,15 @@ static int sim_poll(struct pollfd *p, unsigned int n, int ms)
 		if (m.clock_waiting) {
 			m.clock_waiting = false;
 			ask_time();
+		} else if (m.notices) {
+			m.notices--;
+			event(m.notice[0], m.notice[1]);
 		} else if (m.finger) {
 			m.armed = false;
 			m.have_image = true;
 			m.image = m.finger;
 			m.touches++;
-			event(3, 0);
+			event(3, m.finger_extra);
 		}
 	}
 	return 0;
@@ -939,6 +945,49 @@ static void stopping(void)
 	done();
 }
 
+/* A Latitude 5420 sent a second word of 7 while it waited for a finger (report dessert86-3cda8f87) */
+static void short_notices(void)
+{
+	fresh("a short notice while waiting for a finger is not an answer");
+	m.notice[0] = 0x11;
+	m.notice[1] = 7;
+	m.notices = 3;
+	put(A, 1);
+	CHECK(m.touches == COMPLETE && got.capture == COMPLETE);
+	CHECK(strstr(last_log, "0x11") && strstr(last_log, "7"));	/* the next report must show its type */
+	m.notices = 2;
+	CHECK(touch(1, all, 1) == GOODIX_OK && strcmp(who, A) == 0);
+	CHECK(touch(5, all, 1) == GOODIX_NOMATCH && who[0] == 0);
+	done();
+
+	fresh("a finger event that carries a number is still a finger event");
+	m.finger_extra = 7;
+	put(A, 1);
+	CHECK(m.touches == COMPLETE);
+	CHECK(touch(1, all, 1) == GOODIX_OK && strcmp(who, A) == 0);
+	CHECK(touch(5, all, 1) == GOODIX_NOMATCH && who[0] == 0);
+	done();
+
+	fresh("short notices left over before a command");
+	put(A, 1);
+	event(0x11, 7);
+	event(3, 7);
+	CHECK(touch(1, all, 1) == GOODIX_OK && strcmp(who, A) == 0);
+	done();
+
+	fresh("cancel after a short notice");
+	put(A, 1);
+	m.finger = 0;
+	m.notices = 1;
+	m.notice[0] = 0x11;
+	m.notice[1] = 43;
+	m.cancel_after = 6;
+	CHECK(touch(0, all, 1) == -ECANCELED);
+	CHECK(goodix_settle(&dev) == 0 && !m.live && !m.armed);
+	CHECK(touch(1, all, 1) == GOODIX_OK);
+	done();
+}
+
 static void lists(void)
 {
 	fresh("a reader that takes one handle at a time");
@@ -1123,6 +1172,7 @@ int main(void)
 	the_time();
 	lies();
 	stopping();
+	short_notices();
 	lists();
 	refusals();
 	the_record();
