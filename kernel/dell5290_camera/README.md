@@ -38,7 +38,7 @@ apply to kernel/common android17-6.18 @ 3938c8d9, with 0001 and 0102 re-anchored
 
 The OV5670 and OV8858 cannot stream at the same time (shared PMIC, the rear sensor is behind the PMIC's I2C passthrough).
 
-Userspace: the sensors give raw Bayer only (no ISP is used), so `kernel/ipu3-webcam.c` debayers it and feeds Android's USB camera HAL
+Userspace: the sensors give raw Bayer only (no ISP is used), so `kernel/ipu3cam` debayers it and feeds Android's USB camera HAL
 through v4l2loopback; see `usb/device/README.md`.
 
 Dessert: the patches are refreshed against this tree (exact context, so `patch_tree.sh` uses `git apply`; the build container has no `patch`).

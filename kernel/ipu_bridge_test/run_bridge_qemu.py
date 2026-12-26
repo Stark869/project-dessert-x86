@@ -11,8 +11,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'isa_emu_test'))
-from run_isa_qemu import cpio  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'lapis/qemu'))
+from cpio_tree import pack_entries as cpio  # noqa: E402
 
 ALL = ['INT3477', 'INT3479', 'INT347E']
 CASES = [  # vendor, product, sensors that must be connected

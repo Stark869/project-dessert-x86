@@ -14,9 +14,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / 'isa_emu_test')]
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'lapis/qemu')]
 from run_bridge_qemu import pkg  # noqa: E402
-from run_isa_qemu import cpio  # noqa: E402
+from cpio_tree import pack_entries as cpio  # noqa: E402
 
 HP = ('HP', 'HP Elite x2 1012 G2')
 OTHER = ('HP', 'HP Elite x2 1012 G1')
