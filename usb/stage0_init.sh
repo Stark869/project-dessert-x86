@@ -107,7 +107,7 @@ while [ $waited -lt 240 ]; do
   fi
 done
 [ -n "$STICK$SYS" ] || fail "no DESSERT or DESSERTSYS volume in 60 s; the disks and partitions here: $(ls /sys/class/block | grep -v '^loop' | tr '\n' ' ')"
-mkdir -p /dessert
+mkdir -p /dessert /tmp
 
 # ---------------------------------------------------------------- what to start
 # The stage0 screen reader needs a sound card the kernel brings up by itself: a legacy HDA controller (PCI class 0x0403).
