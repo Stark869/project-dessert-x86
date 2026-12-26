@@ -281,256 +281,204 @@ GETEVENT_BITS=0000; tm_apply_mode attach; TM_EXT_KEYBOARD=desktop
 TM_INPUT_DEVICES=$T/devices
 [ ! -e "$T/errors" ] || fail "$(cat "$T/errors")"
 
-# Keyboard (unbind): atkbd detached with "none" (no newline: serio uses strncmp with the write length), rebound on attach.
-TM_KEYBOARD=unbind
-ln -s ../../drivers/atkbd "$T/sys/bus/serio/devices/serio0/driver"
-echo 'i8042 KBD port' > "$T/sys/bus/serio/devices/serio0/description"
-: > "$T/sys/bus/serio/devices/serio0/drvctl"; : > "$T/sys/bus/serio/devices/serio0/bind_mode"
-rm -f "$T/run/mode"
-GETEVENT_BITS=0002; tm_apply_mode detach
-[ "$(cat "$T/sys/bus/serio/devices/serio0/drvctl")" = none ] || fail "atkbd not detached"
-[ "$(wc -c < "$T/sys/bus/serio/devices/serio0/drvctl")" -eq 4 ] || fail "drvctl write has a trailing newline"
-[ "$(cat "$T/sys/bus/serio/devices/serio0/bind_mode")" = manual ] || fail "bind_mode not manual"
-[ "$(cat "$T/state/atkbd_ports")" = serio0 ] || fail "detached port not recorded"
-rm "$T/sys/bus/serio/devices/serio0/driver"
-GETEVENT_BITS=0000; tm_apply_mode attach
-[ "$(cat "$T/sys/bus/serio/devices/serio0/drvctl")" = atkbd ] || fail "atkbd not rebound"
-[ "$(cat "$T/sys/bus/serio/devices/serio0/bind_mode")" = auto ] || fail "bind_mode not restored"
-[ ! -e "$T/state/atkbd_ports" ] || fail "port record not cleared"
-TM_KEYBOARD=ime
+# ---- PS/2: serio0 is the keyboard (driver atkbd), serio1 the touchpad (psmouse). In tablet mode their driver is taken away
+SERIO=$T/sys/bus/serio/devices
+mkdir -p "$SERIO/serio1" "$T/sys/bus/serio/drivers/psmouse"
+echo 'i8042 KBD port' > "$SERIO/serio0/description"; echo 'i8042 AUX port' > "$SERIO/serio1/description"
+# ps2_fresh: both have their driver, nothing is written yet
+ps2_fresh() {
+  rm -f "$SERIO"/serio?/driver "$T/run/mode"
+  ln -s ../../drivers/atkbd "$SERIO/serio0/driver"; ln -s ../../drivers/psmouse "$SERIO/serio1/driver"
+  for _port in serio0 serio1; do : > "$SERIO/$_port/drvctl"; : > "$SERIO/$_port/bind_mode"; done
+  : > "$T/tablet-mode.txt"
+}
+# ps2 TEXT PORT DRVCTL BIND_MODE RECORD: what was written to the port, and which port is remembered for the way back ("-": none).
+# Compared with its bytes: a line end after "none" and the kernel does not understand it
+ps2() {
+  _driver=atkbd; [ "$2" = serio0 ] || _driver=psmouse
+  _is="$(cat "$SERIO/$2/drvctl"; echo .)$(cat "$SERIO/$2/bind_mode")/$(cat "$T/state/${_driver}_ports" 2>/dev/null || echo -)"
+  [ "$_is" = "$3.$4/$5" ] || fail "$1: $2 has $_is, not $3.$4/$5"
+}
+turn() { if [ "$1" = tablet ]; then GETEVENT_BITS=0002; tm_apply_mode detach; else GETEVENT_BITS=0000; tm_apply_mode attach; fi; }
 
-# Pointer (unbind, the default): psmouse on serio1 detached in tablet mode, rebound on attach; atkbd stays.
-[ "$TM_POINTER" = unbind ] || fail "pointer default is not unbind: $TM_POINTER"
-S1=$T/sys/bus/serio/devices/serio1
-mkdir -p "$S1" "$T/sys/bus/serio/drivers/psmouse"
-ln -s ../../drivers/psmouse "$S1/driver"
-echo 'i8042 AUX port' > "$S1/description"; : > "$S1/drvctl"; : > "$S1/bind_mode"
-ln -s ../../drivers/atkbd "$T/sys/bus/serio/devices/serio0/driver"; : > "$T/sys/bus/serio/devices/serio0/drvctl"
-rm -f "$T/run/mode"; : > "$T/tablet-mode.txt"
-GETEVENT_BITS=0002; tm_apply_mode detach
-[ "$(cat "$S1/drvctl")" = none ] && [ "$(cat "$S1/bind_mode")" = manual ] || fail "psmouse not detached"
-[ "$(cat "$T/state/psmouse_ports")" = serio1 ] || fail "psmouse port not recorded"
-[ ! -s "$T/sys/bus/serio/devices/serio0/drvctl" ] || fail "atkbd touched with TM_KEYBOARD=ime"
-grep -q 'pointer: tablet: psmouse detached from serio1 (i8042 AUX port)' "$T/tablet-mode.txt" || fail "psmouse detach not logged"
-rm "$S1/driver"
-GETEVENT_BITS=0000; tm_apply_mode attach
-[ "$(cat "$S1/drvctl")" = psmouse ] && [ "$(cat "$S1/bind_mode")" = auto ] || fail "psmouse not rebound"
-[ ! -e "$T/state/psmouse_ports" ] || fail "psmouse port record not cleared"
-# POINTER=0 leaves it alone.
-TM_POINTER=0; ln -s ../../drivers/psmouse "$S1/driver"; : > "$S1/drvctl"; rm -f "$T/run/mode"
-GETEVENT_BITS=0002; tm_apply_mode detach
-[ ! -s "$S1/drvctl" ] && [ ! -e "$T/state/psmouse_ports" ] || fail "psmouse detached with POINTER=0"
-GETEVENT_BITS=0000; tm_apply_mode attach
+[ "$TM_POINTER" = unbind ] || fail "the touchpad is not switched off by itself: $TM_POINTER"
+for _case in 'unbind 0 serio0 atkbd' 'ime unbind serio1 psmouse'; do
+  set -- $_case; TM_KEYBOARD=$1 TM_POINTER=$2; _other=serio1; [ $3 = serio0 ] || _other=serio0
+  ps2_fresh; turn tablet
+  ps2 "KEYBOARD=$1 POINTER=$2, tablet" $3 none manual $3
+  ps2 "KEYBOARD=$1 POINTER=$2, tablet" $_other '' '' -
+  [ $4 != psmouse ] || grep -q 'pointer: tablet: psmouse detached from serio1 (i8042 AUX port)' "$T/tablet-mode.txt" || fail "nothing about the touchpad in the log"
+  rm "$SERIO/$3/driver"; turn laptop                    # the kernel has taken it away, as it was told
+  ps2 "KEYBOARD=$1 POINTER=$2, back" $3 $4 auto -
+done
+TM_KEYBOARD=ime TM_POINTER=0; ps2_fresh; turn tablet; ps2 "POINTER=0" serio1 '' '' -; turn laptop
 TM_POINTER=unbind
-# No touchscreen (INPUT_PROP_DIRECT): never detach, even with POINTER=unbind (firmware reporting tablet mode by mistake).
+
+# Without a touchscreen nobody could use the computer then: some firmware says "tablet" by mistake
+tm_has_touchscreen || fail "the touchscreen was not found"
 grep -v 'Wacom' "$T/devices" | sed '/^B: PROP=2$/d' > "$T/devices-notouch"
-TM_INPUT_DEVICES=$T/devices-notouch; rm -f "$T/run/mode"; : > "$T/tablet-mode.txt"
-if tm_has_touchscreen; then fail "touchscreen found without one"; fi
-GETEVENT_BITS=0002; tm_apply_mode detach
-[ ! -s "$S1/drvctl" ] && [ ! -e "$T/state/psmouse_ports" ] || fail "psmouse detached without a touchscreen"
-grep -q 'pointer: tablet: no touchscreen: touchpad and pointing stick stay on' "$T/tablet-mode.txt" || fail "no-touchscreen skip not logged"
-GETEVENT_BITS=0000; tm_apply_mode attach
-TM_INPUT_DEVICES=$T/devices
-tm_has_touchscreen || fail "touchscreen not found"
-rm -f "$S1/driver" "$T/sys/bus/serio/devices/serio0/driver"
+TM_INPUT_DEVICES=$T/devices-notouch
+! tm_has_touchscreen || fail "a touchscreen was found where there is none"
+ps2_fresh; turn tablet; ps2 "no touchscreen" serio1 '' '' -
+grep -q 'pointer: tablet: no touchscreen: touchpad and pointing stick stay on' "$T/tablet-mode.txt" || fail "no touchscreen: not in the log"
+turn laptop
+TM_INPUT_DEVICES=$T/devices; rm -f "$SERIO"/serio?/driver
 unset -f getevent cmd dumpsys settings timeout pm
 
-# Slate without SW_TABLET_MODE (Panasonic FZ-G2 boot-13): tablet = no keyboard besides the EC's i8042 one. EV_REP (bit 20) marks a keyboard.
-cat > "$T/devices-fzg2" <<'EOF'
-I: Bus=0011 Vendor=0001 Product=0001 Version=ab83
-N: Name="AT Translated Set 2 keyboard"
-P: Phys=isa0060/serio0/input0
-H: Handlers=sysrq kbd event3
-B: EV=120013
-
-I: Bus=0019 Vendor=0000 Product=0000 Version=0000
-N: Name="Panasonic Laptop Support"
-P: Phys=panasonic/hkey0
-H: Handlers=kbd event12
-B: EV=13
-
-I: Bus=0018 Vendor=056a Product=522f Version=0100
-N: Name="Wacom HID 522F Finger"
-P: Phys=i2c-WACF2200:00
-H: Handlers=event4
-B: PROP=2
-B: EV=1b
-EOF
-cat "$T/devices-fzg2" > "$T/devices-fzg2-usbkbd"
-cat >> "$T/devices-fzg2-usbkbd" <<'EOF'
-
-I: Bus=0003 Vendor=1c4f Product=0002 Version=0110
-N: Name="SIGMACHIP USB Keyboard"
-P: Phys=usb-0000:00:14.0-1/input0
-H: Handlers=sysrq kbd leds event5
-B: EV=120013
-
-I: Bus=0003 Vendor=1c4f Product=0002 Version=0110
-N: Name="SIGMACHIP USB Keyboard Consumer Control"
-P: Phys=usb-0000:00:14.0-1/input1
-H: Handlers=kbd event6
-B: EV=1f
-EOF
-TM_INPUT_DEVICES=$T/devices-fzg2
-[ "$(tm_keyboard_state)" = 1 ] || fail "EC keyboard alone not read as tablet"
-[ "$(tm_tablet_state keyboards)" = 1 ] || fail "tm_tablet_state keyboards: not tablet"
-[ -z "$(tm_tablet_device)" ] || fail "switch device found on the FZ-G2 list"
-TM_INPUT_DEVICES=$T/devices-fzg2-usbkbd
-[ "$(tm_keyboard_state)" = 0 ] || fail "USB keyboard not read as laptop"
-mkdir -p "$T/sys/class/dmi/id"
-echo 32 > "$T/sys/class/dmi/id/chassis_type"; tm_is_slate || fail "chassis 32 not a slate"
-echo 30 > "$T/sys/class/dmi/id/chassis_type"; tm_is_slate || fail "chassis 30 not a slate"
-echo 31 > "$T/sys/class/dmi/id/chassis_type"; if tm_is_slate; then fail "chassis 31 (convertible) taken for a slate"; fi
-echo 10 > "$T/sys/class/dmi/id/chassis_type"; if tm_is_slate; then fail "chassis 10 taken for a slate"; fi
-rm -f "$T/sys/class/dmi/id/chassis_type"
-getevent() { return 1; }; dumpsys() { :; }; timeout() { shift; "$@"; }
-USERS='0'
-pm() { [ "$1 $2" = "list users" ] || return 1; echo Users:; for _x in $USERS; do printf '\tUserInfo{%s:User%s:c13} running\n' "$_x" "$_x"; done; }
-settings() { [ "$1" = --user ] || return 1; _su=$2; shift 2
-  case "$1" in get) cat "$T/ime.$_su" 2>/dev/null || echo null ;; put) echo "$4" > "$T/ime.$_su" ;; delete) rm -f "$T/ime.$_su" ;; esac; }
-echo 0 > "$T/ime.0"; rm -f "$T/run/mode" "$T"/state/ime_saved*; : > "$T/tablet-mode.txt"
-TM_DEV=keyboards TM_SRC=no-keyboard TM_KEYBOARD=ime TM_INPUT_DEVICES=$T/devices-fzg2
-tm_apply_mode start || fail "slate start state not applied"
-[ "$(cat "$T/ime.0")" = 1 ] || fail "slate without keyboard: show_ime_with_hard_keyboard not 1"
-grep -q 'switch: mode tablet (was unset, start); no-keyboard=1;' "$T/tablet-mode.txt" || fail "slate state not logged: $(cat "$T/tablet-mode.txt")"
-TM_INPUT_DEVICES=$T/devices-fzg2-usbkbd
-tm_apply_mode poll || fail "keyboard plug-in not applied"
-[ "$(cat "$T/ime.0")" = 0 ] && [ ! -e "$T/state/ime_saved.0" ] || fail "keyboard plugged in: setting not restored"
-TM_INPUT_DEVICES=$T/devices TM_DEV= TM_SRC=; rm -f "$T/run/mode"
-unset -f getevent dumpsys timeout settings pm
-
-# No switch device and no rotation part: the helper logs it and stops instead of polling forever.
-grep -v 'Intel HID switches' "$T/devices" | sed '/^B: SW=2$/d' > "$T/devices-noswitch"
-: > "$T/tablet-mode.txt"; rm -f "$T/state/ime_saved" "$T/state/atkbd_ports"
-# set +e: the helper runs without -e on the device; here getevent/dumpsys/cmd are missing and would end the subshell early.
-( set +e; TM_INPUT_DEVICES=$T/devices-noswitch TM_ROTATION=0; tm_main ) > /dev/null 2>&1 &
-_pid=$!; _n=0
-while kill -0 "$_pid" 2>/dev/null; do
-  _n=$((_n + 1)); [ "$_n" -le 50 ] || { kill "$_pid"; fail "helper kept running without a switch device"; }
-  sleep 0.1
+# ---- A tablet without a switch (Panasonic FZ-G2): it is in tablet mode while no keyboard is plugged in. Its own controller shows itself
+# as a PS/2 keyboard, which does not count. A keyboard has bit 20 (key repeat) in EV; the buttons of the case do not.
+device() { printf 'I: Bus=%s\nN: Name="%s"\nP: Phys=%s\nH: Handlers=%s\n%sB: EV=%s\n\n' "$@"; }     # BUS NAME WHERE HANDLERS MORE EV
+{
+  device 0011 'AT Translated Set 2 keyboard' isa0060/serio0/input0 'sysrq kbd event3' '' 120013
+  device 0019 'Panasonic Laptop Support' panasonic/hkey0 'kbd event12' '' 13
+  device 0018 'Wacom HID 522F Finger' i2c-WACF2200:00 event4 'B: PROP=2
+' 1b
+} > "$T/slate"
+{
+  cat "$T/slate"
+  device 0003 'USB Keyboard' usb-0000:00:14.0-1/input0 'sysrq kbd leds event5' '' 120013
+  device 0003 'USB Keyboard Consumer Control' usb-0000:00:14.0-1/input1 'kbd event6' '' 1f
+} > "$T/slate-usb"
+TM_INPUT_DEVICES=$T/slate
+[ -z "$(tm_tablet_device)" ] || fail "FZ-G2: a tablet switch was found"
+for _case in "slate 1" "slate-usb 0"; do
+  TM_INPUT_DEVICES=$T/${_case% *}
+  [ "$(tm_keyboard_state)$(tm_tablet_state keyboards)" = "${_case#* }${_case#* }" ] || fail "${_case% *}: tablet mode is not ${_case#* }"
 done
-grep -q 'switch: no SW_TABLET_MODE device' "$T/tablet-mode.txt" || fail "missing switch device not logged"
-grep -q 'rotation: off; nothing left to watch' "$T/tablet-mode.txt" || fail "stop not logged: $(cat "$T/tablet-mode.txt")"
+_dmi=$T/sys/class/dmi/id; mkdir -p "$_dmi"
+for _case in "30 yes" "32 yes" "31 no" "10 no"; do       # tablet, detachable, convertible, notebook
+  echo "${_case% *}" > "$_dmi/chassis_type"
+  _is=no; if tm_is_slate; then _is=yes; fi
+  [ $_is = "${_case#* }" ] || fail "chassis type ${_case% *}: a tablet without a switch? $_is"
+done
+rm "$_dmi/chassis_type"
+
+# The on-screen keyboard follows: its setting is 1 without a keyboard, and what it was before with one
+getevent() { return 1; }; dumpsys() { :; }; timeout() { shift; "$@"; }
+pm() { [ "$*" = "list users" ] && printf 'Users:\n\tUserInfo{0:User0:c13} running\n'; }
+settings() { # --user USER get|put|delete secure NAME [VALUE]
+  case $3 in get) cat "$T/ime.$2" 2>/dev/null || echo null ;; put) echo "$6" > "$T/ime.$2" ;; delete) rm -f "$T/ime.$2" ;; esac
+}
+echo 0 > "$T/ime.0"; rm -f "$T/run/mode" "$T"/state/ime_saved*; : > "$T/tablet-mode.txt"
+TM_DEV=keyboards TM_SRC=no-keyboard TM_KEYBOARD=ime
+TM_INPUT_DEVICES=$T/slate; tm_apply_mode start || fail "FZ-G2: nothing done at the start"
+[ "$(cat "$T/ime.0")" = 1 ] || fail "FZ-G2 without a keyboard: no on-screen keyboard"
+grep -q 'switch: mode tablet (was unset, start); no-keyboard=1;' "$T/tablet-mode.txt" || fail "FZ-G2: not in the log: $(cat "$T/tablet-mode.txt")"
+TM_INPUT_DEVICES=$T/slate-usb; tm_apply_mode poll || fail "FZ-G2: nothing done when a keyboard comes"
+[ "$(cat "$T/ime.0")" = 0 ] && [ ! -e "$T/state/ime_saved.0" ] || fail "FZ-G2 with a keyboard: the setting is not what it was"
+TM_INPUT_DEVICES=$T/devices TM_DEV= TM_SRC=; rm -f "$T/run/mode"
+unset -f getevent dumpsys timeout settings pm device
+
+# ---- Nothing to watch, neither a switch nor rotation: the program says so and ends. On the device it runs without -e
+grep -v 'Intel HID switches' "$T/devices" | sed '/^B: SW=2$/d' > "$T/devices-noswitch"
+rm -f "$T/state/ime_saved" "$T/state/atkbd_ports"; : > "$T/tablet-mode.txt"
+( set +e; TM_INPUT_DEVICES=$T/devices-noswitch TM_ROTATION=0; tm_main ) > /dev/null 2>&1 &
+_pid=$! _wait=20
+while kill -0 $_pid 2>/dev/null; do
+  _wait=$((_wait - 1)); [ $_wait -gt 0 ] || { kill $_pid; fail "nothing to watch, but the program goes on"; }
+  sleep 0.25
+done
+for _line in 'switch: no SW_TABLET_MODE device' 'rotation: off; nothing left to watch'; do
+  grep -q "$_line" "$T/tablet-mode.txt" || fail "nothing to watch: '$_line' is not in the log"
+done
 
 # ---- usb/hwdetect.sh ------------------------------------------------------------------------------------------------
-log() { printf '%s\n' "$*" >> "$T/hwlog"; }
+log() { echo "$*" >> "$T/hwlog"; }
 . "$ROOT/usb/hwdetect.sh"
-mkdir -p "$T/sys/class/dmi/id"
-printf 'Dell Inc.\n' > "$T/sys/class/dmi/id/sys_vendor"
-printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
-printf '32\n' > "$T/sys/class/dmi/id/chassis_type"
-MODOPTS=
-[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "intel_hid option not written"
-TABLET_SWITCH=1
-[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=1' ] || fail "TABLET_SWITCH=1 ignored"
-TABLET_SWITCH=0
-[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "TABLET_SWITCH=0 still wrote an option"
-TABLET_SWITCH=bogus
-[ "$(dessert_tablet_switch_opts 2>/dev/null)" = 'options intel_hid enable_sw_tablet_mode=2' ] || fail "unknown TABLET_SWITCH not defaulted"
+# computer MAKER MODEL CHASSIS-TYPE
+computer() { mkdir -p "$_dmi"; echo "$1" > "$_dmi/sys_vendor"; echo "$2" > "$_dmi/product_name"; echo "$3" > "$_dmi/chassis_type"; }
+# The Latitude 7320 Detachable needs an option for intel_hid before that reports its switch: 2, or TABLET_SWITCH
+switch_option() { # TEXT EXPECTED
+  _is=$(dessert_tablet_switch_opts 2>/dev/null); [ "$_is" = "${2:+options intel_hid enable_sw_tablet_mode=$2}" ] || fail "$1: the option is '$_is'"
+}
+computer 'Dell Inc.' 'Latitude 7320 Detachable' 32
+MODOPTS=; unset TABLET_SWITCH; switch_option "Latitude 7320 Detachable" 2
+for _case in '1 1' '0 ' 'bogus 2'; do TABLET_SWITCH=${_case% *}; switch_option "TABLET_SWITCH=$TABLET_SWITCH" "${_case#* }"; done
 unset TABLET_SWITCH
-MODOPTS="xe.enable_psr=0 intel_hid.enable_sw_tablet_mode=1"
-[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "MODOPTS override not respected"
-MODOPTS=
-printf 'Latitude 7320\n' > "$T/sys/class/dmi/id/product_name"
-[ -z "$(dessert_tablet_switch_opts 2>/dev/null)" ] || fail "option written on another laptop"
-printf 'Latitude 7320 Detachable\n' > "$T/sys/class/dmi/id/product_name"
+MODOPTS="xe.enable_psr=0 intel_hid.enable_sw_tablet_mode=1"; switch_option "the same option in MODOPTS" ''; MODOPTS=
+computer 'Dell Inc.' 'Latitude 7320' 10; switch_option "Latitude 7320 with a fixed keyboard" ''
 
-mkdir -p "$T/sys/class/input/input21/capabilities" "$T/sys/module/intel_hid/parameters" "$T/sys/bus/acpi/devices/INTC1051:00"
-echo 'Intel HID switches' > "$T/sys/class/input/input21/name"
-echo 21 > "$T/sys/class/input/input21/capabilities/ev"
-echo 2 > "$T/sys/class/input/input21/capabilities/sw"
-echo 2 > "$T/sys/module/intel_hid/parameters/enable_sw_tablet_mode"
+# hwdetect.txt says what there is to find out about a switch that does not work
+computer 'Dell Inc.' 'Latitude 7320 Detachable' 32
+_input=$T/sys/class/input/input21; _hid=$T/sys/module/intel_hid/parameters
+mkdir -p "$_input/capabilities" "$_hid" "$T/sys/bus/acpi/devices/INTC1051:00"
+echo 'Intel HID switches' > "$_input/name"; echo 21 > "$_input/capabilities/ev"; echo 2 > "$_input/capabilities/sw"
+echo 2 > "$_hid/enable_sw_tablet_mode"
 DESSERT_PROC_MODULES=$T/modules; : > "$T/modules"
+rm -f "$SERIO/serio0/driver"; echo auto > "$SERIO/serio0/bind_mode"
 dmesg() { echo '[   15.3] intel-hid INTC1051:00: platform supports switches'; }
 dessert_report_input > "$T/input-report" 2>&1
-grep -q 'chassis_type=32 intel_hid enable_sw_tablet_mode=2 intel_vbtn=not loaded' "$T/input-report" || fail "tablet switch summary missing"
-grep -q '^input21 Intel HID switches: ev=21 sw=2$' "$T/input-report" || fail "input capabilities missing"
-grep -q '^serio0 i8042 KBD port driver= bind_mode=auto$' "$T/input-report" || fail "serio report missing"
-grep -q 'ACPI: INTC1051:00' "$T/input-report" || fail "ACPI ids missing"
-grep -q 'platform supports switches' "$T/input-report" || fail "intel_hid dmesg missing"
-grep -q 'N: Name="Intel HID switches"' "$T/input-report" || fail "/proc/bus/input/devices missing"
-grep -q '^    dessert_report_input$' "$ROOT/usb/hwdetect.sh" || fail "dessert_hw_report does not call dessert_report_input"
+while read -r _line; do grep -q "$_line" "$T/input-report" || fail "the input report has no line with: $_line"; done <<'LINES'
+chassis_type=32 intel_hid enable_sw_tablet_mode=2 intel_vbtn=not loaded
+^input21 Intel HID switches: ev=21 sw=2$
+^serio0 i8042 KBD port driver= bind_mode=auto$
+ACPI: INTC1051:00
+platform supports switches
+N: Name="Intel HID switches"
+LINES
+grep -q '^    dessert_report_input$' "$ROOT/usb/hwdetect.sh" || fail "hwdetect.txt has no input report"
 unset -f dmesg
 
 # ---- usb/hook.sh service wiring -------------------------------------------------------------------------------------
 sed -n '/^dessert_tablet_capable() {/,/^}/p; /^dessert_tablet_mode_config() {/,/^}/p' "$ROOT/usb/hook.sh" > "$T/hook-tablet.sh"
-grep -q '^dessert_tablet_capable() {' "$T/hook-tablet.sh" || fail "dessert_tablet_capable missing"
-grep -q '^dessert_tablet_mode_config() {' "$T/hook-tablet.sh" || fail "dessert_tablet_mode_config missing"
 . "$T/hook-tablet.sh"
 SYSFS=$T/sys G=$T/dessert N=7
 mkdir -p "$G"; : > "$G/tablet_mode.sh"
+# service TEXT ARGUMENTS [PROPERTY]: with today's settings the program is started with these arguments (rotation, keyboard, pointer,
+# plugged-in keyboard). Without ARGUMENTS: it is not started
+service() {
+  dessert_tablet_mode_config
+  if [ -z "$2" ]; then
+    [ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "$1: the program is started"
+    return
+  fi
+  [ "$DESSERT_TABLET_MODE_START" = '    start dessert_tablet_mode' ] || fail "$1: the program is not started"
+  _is=$(echo "$DESSERT_TABLET_MODE_SERVICE" | sed -n '1s,^service dessert_tablet_mode /system/bin/sh /postinstall/dessert/tablet_mode.sh /postinstall/dessert/logs/boot-7/tablet-mode.txt ,,p')
+  [ "$_is" = "$2" ] || fail "$1: started with '$_is', not '$2'"
+  for _line in 'seclabel u:r:shell:s0' oneshot disabled; do
+    echo "$DESSERT_TABLET_MODE_SERVICE" | grep -qx " *$_line" || fail "$1: the service has no line $_line"
+  done
+  [ "$DESSERT_ROTATION_OVERRIDE_PROP" = "${3:+    setprop config.override_forced_orient true}" ] || fail "$1: '$DESSERT_ROTATION_OVERRIDE_PROP'"
+}
+because() { # REASON: why the program is wanted; empty: it is not
+  _is=$(dessert_tablet_capable "$T/sys") || _is=; [ "$_is" = "$1" ] || fail "the reason is '$_is', not '$1'"
+}
 DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
-dessert_tablet_mode_config
-[ "$DESSERT_TABLET_MODE_START" = '    start dessert_tablet_mode' ] || fail "helper not started"
-case "$DESSERT_TABLET_MODE_SERVICE" in
-  'service dessert_tablet_mode /system/bin/sh /postinstall/dessert/tablet_mode.sh /postinstall/dessert/logs/boot-7/tablet-mode.txt 1 ime unbind desktop'*'seclabel u:r:shell:s0'*oneshot*disabled) ;;
-  *) fail "unexpected service: $DESSERT_TABLET_MODE_SERVICE" ;;
-esac
-[ -z "$DESSERT_ROTATION_OVERRIDE_PROP" ] || fail "override prop set by default"
-ROTATION_OVERRIDE=1 TABLET_KEYBOARD=unbind
-dessert_tablet_mode_config
-[ "$DESSERT_ROTATION_OVERRIDE_PROP" = '    setprop config.override_forced_orient true' ] || fail "ROTATION_OVERRIDE=1 ignored"
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "TABLET_KEYBOARD=unbind ignored" ;; esac
-TABLET_EXT_KEYBOARD=0; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind 0'*) ;; *) fail "TABLET_EXT_KEYBOARD=0 ignored" ;; esac
-TABLET_EXT_KEYBOARD=bogus; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 1 unbind unbind desktop'*) ;; *) fail "unknown TABLET_EXT_KEYBOARD not defaulted" ;; esac
+service "Latitude 7320 Detachable" '1 ime unbind desktop'
+because 'Latitude 7320 Detachable'
+ROTATION_OVERRIDE=1 TABLET_KEYBOARD=unbind; service "ROTATION_OVERRIDE=1, TABLET_KEYBOARD=unbind" '1 unbind unbind desktop' yes
+TABLET_EXT_KEYBOARD=0; service "TABLET_EXT_KEYBOARD=0" '1 unbind unbind 0' yes
+TABLET_EXT_KEYBOARD=bogus; service "an unknown TABLET_EXT_KEYBOARD" '1 unbind unbind desktop' yes
 unset TABLET_EXT_KEYBOARD
-DESSERT_SENSOR_ROTATION_POLICY_SELECTED=0
-dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 unbind unbind desktop'*) ;; *) fail "rotation enforced without the rotation trial" ;; esac
-[ -z "$DESSERT_ROTATION_OVERRIDE_PROP" ] || fail "override prop set without the rotation trial"
+DESSERT_SENSOR_ROTATION_POLICY_SELECTED=0; service "no motion sensors" '0 unbind unbind desktop'
 unset ROTATION_OVERRIDE TABLET_KEYBOARD
-TABLET_MODE=0
-dessert_tablet_mode_config
-[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "TABLET_MODE=0 still starts the helper"
-unset TABLET_MODE
-[ "$(dessert_tablet_capable "$T/sys")" = "Latitude 7320 Detachable" ] || fail "Latitude not named as the reason"
-# ThinkPad X380 Yoga: a convertible (chassis type 31), thinkpad_acpi's tablet switch. Rotation stays off (no trial there).
-printf 'LENOVO\n' > "$T/sys/class/dmi/id/sys_vendor"
-printf '20LH0024GE\n' > "$T/sys/class/dmi/id/product_name"
-printf '31\n' > "$T/sys/class/dmi/id/chassis_type"
-dessert_tablet_mode_config
-[ "$DESSERT_TABLET_MODE_START" = '    start dessert_tablet_mode' ] || fail "helper not started on a convertible"
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "convertible: unexpected service: $DESSERT_TABLET_MODE_SERVICE" ;; esac
-TABLET_POINTER=0; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "TABLET_POINTER=0 ignored" ;; esac
-TABLET_POINTER=bogus; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "unknown TABLET_POINTER not defaulted" ;; esac
-unset TABLET_POINTER
-[ "$(dessert_tablet_capable "$T/sys")" = "chassis type 31" ] || fail "chassis type not named as the reason"
-# A plain notebook (chassis type 10) that still reports SW_TABLET_MODE (sw=a: SW_TABLET_MODE + SW_RFKILL_ALL).
-printf '10\n' > "$T/sys/class/dmi/id/chassis_type"
-rm -rf "$T/sys/class/input"; mkdir -p "$T/sys/class/input/input14/capabilities" "$T/sys/class/input/input2/capabilities"
-echo 'ThinkPad Extra Buttons' > "$T/sys/class/input/input14/name"; echo a > "$T/sys/class/input/input14/capabilities/sw"
-echo 'Lid Switch' > "$T/sys/class/input/input2/name"; echo 1 > "$T/sys/class/input/input2/capabilities/sw"
-dessert_tablet_mode_config
-[ -n "$DESSERT_TABLET_MODE_START" ] || fail "helper not started with a SW_TABLET_MODE device"
-# Found only through the switch: the touchpad stays on by default (firmware may report tablet mode by mistake).
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: pointer not off by default: $DESSERT_TABLET_MODE_SERVICE" ;; esac
-TABLET_POINTER=unbind; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime unbind'*) ;; *) fail "switch-only notebook: TABLET_POINTER=unbind ignored" ;; esac
-TABLET_POINTER=bogus; dessert_tablet_mode_config
-case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "switch-only notebook: unknown TABLET_POINTER not defaulted to 0" ;; esac
-unset TABLET_POINTER
-[ "$(dessert_tablet_capable "$T/sys")" = "SW_TABLET_MODE on ThinkPad Extra Buttons" ] || fail "switch not named as the reason"
-# Multi-word bitmap: only the last word holds bit 1.
-echo '2 0' > "$T/sys/class/input/input14/capabilities/sw"
-dessert_tablet_mode_config
-[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "bit 1 of a higher word read as SW_TABLET_MODE"
-# A plain notebook with only a lid switch: no helper.
-rm -rf "$T/sys/class/input/input14"
-dessert_tablet_mode_config
-[ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "helper started on a plain laptop"
-if dessert_tablet_capable "$T/sys" > /dev/null; then fail "plain laptop reported as tablet-capable"; fi
+TABLET_MODE=0; service "TABLET_MODE=0" ''; unset TABLET_MODE
 
-grep -q '^\$DESSERT_TABLET_MODE_SERVICE$' "$ROOT/usb/hook.sh" || fail "service not in dessert.rc"
-grep -q '^\$DESSERT_TABLET_MODE_START$' "$ROOT/usb/hook.sh" || fail "start not in dessert.rc"
-grep -q '^\$DESSERT_ROTATION_OVERRIDE_PROP$' "$ROOT/usb/hook.sh" || fail "override prop not in dessert.rc"
-grep -q '^  dessert_tablet_mode_config$' "$ROOT/usb/hook.sh" || fail "dessert_tablet_mode_config not called"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh; do
-  grep -q 'tablet_mode\.sh' "$ROOT/$f" || fail "$f does not ship tablet_mode.sh"
+computer LENOVO 20LH0024GE 31                              # ThinkPad X380 Yoga, a convertible
+service "convertible" '0 ime unbind desktop'
+because 'chassis type 31'
+TABLET_POINTER=0; service "convertible, TABLET_POINTER=0" '0 ime 0 desktop'
+TABLET_POINTER=bogus; service "convertible, an unknown TABLET_POINTER" '0 ime unbind desktop'
+unset TABLET_POINTER
+
+# A notebook that has the switch all the same (bit 1 of "sw"; here with bit 3). Its touchpad is left alone unless that is asked for
+switch_on() { mkdir -p "$T/sys/class/input/$1/capabilities"; echo "$2" > "$T/sys/class/input/$1/name"; echo "$3" > "$T/sys/class/input/$1/capabilities/sw"; }
+computer LENOVO 20LH0024GE 10; rm -rf "$T/sys/class/input"
+switch_on input2 'Lid Switch' 1
+service "notebook" ''; because ''
+switch_on input14 'ThinkPad Extra Buttons' a
+service "notebook with the switch" '0 ime 0 desktop'
+because 'SW_TABLET_MODE on ThinkPad Extra Buttons'
+TABLET_POINTER=unbind; service "notebook with the switch, TABLET_POINTER=unbind" '0 ime unbind desktop'
+TABLET_POINTER=bogus; service "notebook with the switch, an unknown TABLET_POINTER" '0 ime 0 desktop'
+unset TABLET_POINTER
+switch_on input14 'ThinkPad Extra Buttons' '2 0'          # the last word counts, not the first
+service "bit 1 of another word" ''; because ''
+
+for _line in '^\$DESSERT_TABLET_MODE_SERVICE$' '^\$DESSERT_TABLET_MODE_START$' '^\$DESSERT_ROTATION_OVERRIDE_PROP$' '^  dessert_tablet_mode_config$'; do
+  grep -q "$_line" "$ROOT/usb/hook.sh" || fail "hook.sh has no line $_line"
 done
+for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh; do grep -q 'tablet_mode\.sh' "$ROOT/$f" || fail "$f does not copy tablet_mode.sh"; done
 sh -n "$ROOT/usb/tablet_mode.sh"
 # Android's /system/bin/sh is mksh, which reads "|" inside a ${var%pattern} as alternation (boot 28): none of those here.
 ! grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(%%?|##?)[^}]*\|' "$ROOT/usb/tablet_mode.sh" || fail "a | inside a \${...} pattern (mksh alternation)"

@@ -416,36 +416,37 @@ for _d in /dev/input /dev/dri /dev/snd; do
   sed -n '/^on early-init$/,/^on /p' "$HOOK" | grep -qx "    restorecon_recursive $_d" || { echo "early-init must relabel $_d" >&2; exit 1; }
 done
 
-# Qualcomm ath11k_pci Wi-Fi tuning: disables ASPM L1 substates, forced roaming, bgscan, and keeps 802.11 PS off only when ath11k_pci is loaded.
-sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p' "$HOOK" > "$TMP/ath11k_wifi.sh"
-sed -n '/^dessert_over() {/,/^}/p' "$HOOK" >> "$TMP/ath11k_wifi.sh"
-. "$TMP/ath11k_wifi.sh"
-AW_ROOT="$TMP/awroot"; AW_TMP="$TMP/awtmp"; AW_PCI="$TMP/awpci"
-command mkdir -p "$AW_ROOT/vendor/etc/wifi" "$AW_TMP" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link" "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power"
-printf 'ctrl_interface=wlan0\nandroid_force_roaming_enabled=1\nbgscan_enabled=1\n' > "$AW_ROOT/vendor/etc/wifi/wpa_supplicant.conf"
-printf 'disable_scan_offload=1\np2p_disabled=1\nbgscan="simple:64:-70:360"\n' > "$AW_ROOT/vendor/etc/wifi/wpa_supplicant_overlay.conf"
-echo auto > "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power/control"
-for _l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do echo 1 > "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/$_l"; done
-: > "$TMP/aw_mounts"; : > "$TMP/aw_proc"
-mount() { echo "$*" >> "$TMP/aw_mounts"; }
+# Qualcomm Wi-Fi with the ath11k driver: no power saving on its PCIe link and no searching for other networks while connected; both lost
+# the connection. Other computers are left alone.
+sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p; /^dessert_over() {/,/^}/p' "$HOOK" > "$TMP/ath11k.sh"
+. "$TMP/ath11k.sh"
+QC=$TMP/qualcomm; _card=$QC/pci/drivers/ath11k_pci/0000:71:00.0; _wifi=$QC/root/vendor/etc/wifi
+command mkdir -p "$_card/link" "$_card/power" "$_wifi" "$QC/tmp"
+echo auto > "$_card/power/control"
+for _state in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do echo 1 > "$_card/link/$_state"; done
+printf '%s\n' ctrl_interface=wlan0 android_force_roaming_enabled=1 bgscan_enabled=1 > "$_wifi/wpa_supplicant.conf"
+printf '%s\n' disable_scan_offload=1 'bgscan="simple:64:-70:360"' p2p_disabled=1 > "$_wifi/wpa_supplicant_overlay.conf"
 log() { :; }
-NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-[ ! -s "$TMP/aw_mounts" ] && [ -z "$DESSERT_ATH11K_PS_RC" ] || { echo "ath11k_wifi: applied without ath11k_pci" >&2; exit 1; }
-[ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/l1_aspm")" = 1 ] || { echo "ath11k_wifi: touched ASPM without ath11k_pci" >&2; exit 1; }
-echo "ath11k_pci 36864 0 - Live 0x0" > "$TMP/aw_proc"
-NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-[ "$(wc -l < "$TMP/aw_mounts")" = 2 ] || { echo "ath11k_wifi: expected 2 bind mounts, got $(wc -l < "$TMP/aw_mounts")" >&2; exit 1; }
-[ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/power/control")" = on ]
-for _l in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do [ "$(cat "$AW_PCI/drivers/ath11k_pci/0000:71:00.0/link/$_l")" = 0 ]; done
-grep -qx 'android_force_roaming_enabled=0' "$AW_TMP/wpa_supplicant.conf"
-grep -qx 'bgscan_enabled=0' "$AW_TMP/wpa_supplicant.conf"
-! grep -q '^bgscan=' "$AW_TMP/wpa_supplicant_overlay.conf"
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "while :; do /vendor/bin/iw dev wlan0 set power_save off'
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx 'on property:init.svc.wpa_supplicant_mainline=running'
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'
-! printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -qx '    oneshot'
-WIFI_COUNTRY=US NEWROOT="$AW_ROOT" DESSERT_PROC_MODULES="$TMP/aw_proc" DESSERT_TMP="$AW_TMP" DESSERT_SYS_PCI="$AW_PCI" dessert_ath11k_wifi_tuning
-printf '%s\n' "$DESSERT_ATH11K_PS_RC" | grep -q 'service dessert_ath11k_ps /system/bin/sh -c "/vendor/bin/iw reg set US; while :; do /vendor/bin/iw dev wlan0 set power_save off'
+mount() { echo "$*" >> "$QC/mounts"; }
+qualcomm() { : > "$QC/mounts"; NEWROOT=$QC/root DESSERT_PROC_MODULES=$QC/modules DESSERT_TMP=$QC/tmp DESSERT_SYS_PCI=$QC/pci dessert_ath11k_wifi_tuning; }
+qualcomm_is() { [ "$2" = "$3" ] || { echo "ath11k: $1: '$2', not '$3'" >&2; exit 1; }; }     # TEXT IS SHOULD-BE
+qualcomm_service() { printf '%s\n' "$DESSERT_ATH11K_PS_RC"; }
+
+: > "$QC/modules"; qualcomm
+qualcomm_is "without the driver" "$(cat "$QC/mounts" "$_card/power/control" "$_card"/link/* | tr '\n' ' ')$DESSERT_ATH11K_PS_RC" 'auto 1 1 1 1 1 '
+echo 'ath11k_pci 36864 0 - Live 0x0' > "$QC/modules"; qualcomm
+qualcomm_is "the PCIe link" "$(cat "$_card/power/control" "$_card"/link/* | tr '\n' ' ')" 'on 0 0 0 0 0 '
+qualcomm_is "files put over Google's" "$(wc -l < "$QC/mounts" | tr -d ' ')" 2
+qualcomm_is "wpa_supplicant.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant.conf")" 'ctrl_interface=wlan0 android_force_roaming_enabled=0 bgscan_enabled=0 '
+qualcomm_is "wpa_supplicant_overlay.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant_overlay.conf")" 'disable_scan_offload=1 p2p_disabled=1 '
+_loop='while :; do /vendor/bin/iw dev wlan0 set power_save off'
+qualcomm_is "the service" "$(qualcomm_service | sed -n '1s/;.*sleep.*//p')" "service dessert_ath11k_ps /system/bin/sh -c \"${_loop%%;*}"
+for _line in 'on property:init.svc.wpa_supplicant_mainline=running' '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'; do
+  qualcomm_service | grep -qxF -- "$_line" || { echo "ath11k: the service has no line $_line" >&2; exit 1; }
+done
+qualcomm_is "a service that starts again when it ends" "$(qualcomm_service | grep -c oneshot || true)" 0
+WIFI_COUNTRY=US; qualcomm; unset WIFI_COUNTRY
+qualcomm_service | grep -qF -- "-c \"/vendor/bin/iw reg set US; $_loop" || { echo "ath11k: WIFI_COUNTRY=US is not set" >&2; exit 1; }
 unset -f mount
 
 echo "BOOT_TUNING_TEST_PASS"

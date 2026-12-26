@@ -51,6 +51,10 @@ class Guest:
     def __init__(self, disk, n, limit, extra=(), gpu=''):
         self.n, self.port, self.k, self.up = n, 5640 + q.NAME.endswith('plain'), 0, False
         subprocess.run(['docker', 'rm', '-f', q.NAME], capture_output=True)
+        if os.environ.get('DESSERT_TEST_INIT'):      # a first stage to use instead of the kernel's, to try a change without building a kernel
+            from qemu_quiet_boot_test import cpio
+            open(os.path.join(q.W, 'init.cpio'), 'wb').write(cpio([('init', 0o100755, open(os.environ['DESSERT_TEST_INIT'], 'rb').read())]))
+            extra = [*extra, '-initrd', '/q/init.cpio']
         self.t0 = time.time()
         q.run(['docker', 'run', '-d', '--name', q.NAME, '--device', '/dev/kvm', '-v', '%s:/q' % q.W, '-p', '127.0.0.1:%d:5555' % self.port,
                'dessert-qemu', 'qemu-system-x86_64',

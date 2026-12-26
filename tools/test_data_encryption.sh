@@ -40,7 +40,7 @@ ans() { ( G=$ROOT/usb; CONFIRM=; say() { :; }; ask() { REPLY=$ANSWER; }; . "$T/a
 for w in "" n no y yes 1 ENCRYP "ENCRYPT now"; do ANSWER=$w; check "installer: '$w' = a normal install" '[ "$(ans)" = verity ]'; done
 for w in ENCRYPT encrypt; do ANSWER=$w; check "installer: '$w' = encryption on" '[ "$(ans)" = verity,encrypt ]'; done
 check "installer: a stick without data_encryption.sh never offers it" '[ "$(G=$T; . "$T/ask.sh"; ask_encryption; echo $DATA_FEATURES)" = verity ]'
-check "installer: asked after both confirmations; both mke2fs calls use the answer" '[ "$(grep -c "^  ask_encryption$" "$ROOT/usb/install.sh")" = 2 ] && [ "$(grep -c "DESSERT_DATA -m 0 -O .DATA_FEATURES " "$ROOT/usb/install.sh")" = 2 ] && ! grep -q "DESSERT_DATA -m 0 -O verity" "$ROOT/usb/install.sh"'
+check "installer: asked after both confirmations; the one mke2fs call uses the answer for DESSERT_DATA, and only there" '[ "$(grep -A1 "^  confirm_disk " "$ROOT/usb/install.sh" | grep -c "^  ask_encryption$")" = 2 ] && [ "$(grep -c "mke2fs -q" "$ROOT/usb/install.sh")" = 1 ] && grep -q "\[ .2 != DESSERT_DATA \] || _fo=\"-m 0 -O .DATA_FEATURES\"" "$ROOT/usb/install.sh"'
 mk "$T/dev/shrink" verity,encrypt DESSERT_DATA; e2fsck -fy "$T/dev/shrink" >/dev/null 2>&1
 check "an encrypted /data can still be shrunk (Update grows DESSERTSYS from it)" 'resize2fs "$T/dev/shrink" 24M >/dev/null 2>&1'
 for f in usb/install.sh tools/deploy_stick.sh tools/build_windows.py tools/install_dualboot.sh tools/make_dessert86_image.sh; do
