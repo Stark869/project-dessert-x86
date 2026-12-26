@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """build_windows.py: build the flashable Project Dessert x86 image with Python alone: no docker, sh or admin rights. build.cmd starts
-it on Windows and build-linux.sh on Linux; it works the same on macOS. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
+it on Windows, build-linux.sh on Linux and build-mac.command on macOS. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
 steps replaced: busybox comes straight from Debian's archive, and the GPT, FAT32 and ext4 file systems are written by
 tools/imgfs.py instead of sfdisk/mkfs.fat/mcopy/mke2fs.
 
@@ -23,7 +23,8 @@ import argparse, datetime, hashlib, lzma, os, re, shutil, subprocess, sys, tarfi
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WINDOWS = os.name == 'nt'
-START = 'build.cmd' if WINDOWS else './build-linux.sh'
+MAC = sys.platform == 'darwin'
+START = 'build.cmd' if WINDOWS else 'sh build-mac.command' if MAC else './build-linux.sh'
 sys.path.insert(0, HERE)
 import imgfs  # noqa: E402
 
@@ -430,6 +431,8 @@ def stage_tree(usb, args, super_img, super_layout):
         out = {}
         for e in sorted(os.listdir(path)):
             p = os.path.join(path, e)
+            if e == '.DS_Store':  # the Finder's notes about a folder it has shown
+                continue
             if os.path.isdir(p):
                 out[e] = dir_tree(p)
             elif os.path.isfile(p):
@@ -639,10 +642,6 @@ def main():
                     args.data_size = int(s)
 
     os.chdir(ROOT)
-    for d in ('.', 'dist', 'build', 'lapis', 'usb'):
-        if os.path.isdir(d) and not os.access(d, os.W_OK):
-            die('%s belongs to somebody else%s' % (os.path.abspath(d), '' if WINDOWS else
-                ' (./build.sh with docker does that). This gives it to you:\n  sudo chown -R "$(id -u)" "%s"' % os.path.abspath(d)))
     usb = os.path.join(ROOT, 'usb')
     pins = build_sh_pins()
     lb = lapis_build()
@@ -707,6 +706,10 @@ def main():
     if args.dry_run:
         print('(dry run: nothing changed)')
         return
+    for d in ('.', 'dist', 'build', 'lapis', 'usb'):
+        if os.path.isdir(d) and not os.access(d, os.W_OK):
+            die('no permission to write in %s%s' % (os.path.abspath(d), '' if WINDOWS else
+                ' (after ./build.sh with docker it belongs to root). This gives it to you:\n  sudo chown -R "$(id -u)" "%s"' % os.path.abspath(d)))
     if need and not args.yes:
         if input('\nContinue? [y/N] ').strip().lower() not in ('y', 'yes'):
             sys.exit(1)
@@ -852,6 +855,10 @@ def main():
     print('\nDone: %s (%.1f GB)' % (img, os.path.getsize(img) / 1e9))
     if WINDOWS:
         print('Write it to a USB stick with Rufus (choose "DD Image mode" if it asks) or balenaEtcher; this erases the stick.')
+    elif MAC:
+        print('Write it to a USB stick with balenaEtcher; this erases the stick. Or in the Terminal, where "diskutil list external"')
+        print('shows the number N of the stick:')
+        print('  diskutil unmountDisk /dev/diskN && sudo dd if=%s of=/dev/rdiskN bs=4m && diskutil eject /dev/diskN' % os.path.relpath(img, ROOT))
     else:
         print('Write it to a USB stick with balenaEtcher, or with dd (lsblk shows the name of the stick); this erases the stick:')
         print('  sudo dd if=%s of=/dev/NAME bs=4M conv=fsync status=progress' % os.path.relpath(img, ROOT))

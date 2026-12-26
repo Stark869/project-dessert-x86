@@ -56,7 +56,9 @@ build.cmd --standard
 </details>
 
 <details>
-<summary><b>🐧 Linux</b></summary>
+<summary><b>🐧 Linux (beta)</b></summary>
+
+New, and tried on Debian, Ubuntu, Fedora and Alpine. If something goes wrong, please open an issue with what it printed.
 
 ```bash
 git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
@@ -71,16 +73,17 @@ Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`. Withou
 </details>
 
 <details>
-<summary><b>🍎 macOS</b></summary>
+<summary><b>🍎 macOS (beta)</b></summary>
 
-Needs docker (running), python3 and curl.
+New, and **not yet tried on a real Mac**. Please open an issue to say how it went, with what it printed.
 
-```bash
-git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
-./build.sh
-```
+1. Download the repository (**Code → Download ZIP**, then open the ZIP) or `git clone` it.
+2. Open the **Terminal**, type `sh` and a space, drag **`build-mac.command`** from the folder into the window and press Enter.
+   No docker and no administrator password needed. If the Mac has no Python, it offers to download one into the folder (23 MB);
+   nothing is installed.
+3. Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`.
 
-More options for this script (`--auto`, `--looper`, `--dry-run`; it runs on Linux too) are in the
+If it does not work for you, the older docker build does the same and has more options (`./build.sh`, Linux and macOS): see the
 [technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
 
 </details>

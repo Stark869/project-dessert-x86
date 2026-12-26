@@ -475,6 +475,15 @@ unset TABLET_POINTER
 switch_on input14 'ThinkPad Extra Buttons' '2 0'          # the last word counts, not the first
 service "bit 1 of another word" ''; because ''
 
+# Surfaces with an Aggregator: their switch comes later, so its ACPI name counts. Surface Laptop 5 has one without a switch
+rm -rf "$T/sys/class/input/input14"; mkdir -p "$T/sys/bus/acpi/devices/MSHW0343:00"
+computer 'Microsoft Corporation' 'Surface Pro 9' 9
+service "Surface Pro 9" '0 ime 0 desktop'
+because 'SW_TABLET_MODE of the Surface Aggregator (MSHW0343)'
+rm -rf "$T/sys/bus/acpi"; mkdir -p "$T/sys/bus/acpi/devices/MSHW0350:00"
+service "Surface Laptop 5" ''; because ''
+rm -rf "$T/sys/bus/acpi"
+
 for _line in '^\$DESSERT_TABLET_MODE_SERVICE$' '^\$DESSERT_TABLET_MODE_START$' '^\$DESSERT_ROTATION_OVERRIDE_PROP$' '^  dessert_tablet_mode_config$'; do
   grep -q "$_line" "$ROOT/usb/hook.sh" || fail "hook.sh has no line $_line"
 done

@@ -10,9 +10,10 @@ repository: the build gets it from Google.
 
 | Computer | Needs | Command |
 |---|---|---|
-| Linux | Python 3.8 or newer; it offers to install it | `./build-linux.sh` |
+| Linux (beta) | Python 3.8 or newer; it offers to install it | `./build-linux.sh` |
 | Windows | Python 3.8 or newer; it offers to install it | `build.cmd` |
-| macOS, and Linux for the options only it has | docker (running), python3, curl | `./build.sh` |
+| macOS (beta, not yet run on a real Mac) | nothing; it offers to download Python into the folder | `sh build-mac.command` |
+| Linux and macOS, with more options | docker (running), python3, curl | `./build.sh` |
 
 Without options they ask what to build:
 
@@ -29,7 +30,7 @@ Every file is compared with a checksum in this repository.
 
 Write the image with Rufus (**DD mode**), balenaEtcher or `dd`, and start the computer from the stick.
 
-`build.cmd` and `build-linux.sh` run `tools/build_windows.py`, which needs nothing but Python: `tools/imgfs.py` writes the partition table and the FAT32 and
+`build.cmd`, `build-linux.sh` and `build-mac.command` run `tools/build_windows.py`, which needs nothing but Python: `tools/imgfs.py` writes the partition table and the FAT32 and
 ext4 file systems. The image has the same files as the one from `build.sh`. `build.sh` knows two things more: `--dualboot`, and the motion sensor
 program of the Latitude 7320. On Fedora and other systems with SELinux the docker mounts get their label from the scripts; leave SELinux on.
 

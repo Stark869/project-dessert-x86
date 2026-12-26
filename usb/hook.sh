@@ -1437,6 +1437,11 @@ dessert_tablet_capable() { # SYSFS: prints what makes it one, fails for an ordin
   esac
   _tc=$(cat "$_td/chassis_type" 2>/dev/null)
   case $_tc in 30|31|32) echo "chassis type $_tc"; return 0 ;; esac      # tablet, convertible, detachable
+  # Surfaces whose Aggregator reports the cover or the screen's posture (Pro 8, Pro 9 and later, Laptop Studio 1 and 2: Linux'
+  # surface_aggregator_registry.c). Their switch gets its driver only after this script, so the ACPI name of the Aggregator says it.
+  for _ts in MSHW0263 MSHW0343 MSHW0510 MSHW0583 MSHW0123 MSHW0360; do
+    [ ! -e "$1/bus/acpi/devices/$_ts:00" ] || { echo "SW_TABLET_MODE of the Surface Aggregator ($_ts)"; return 0; }
+  done
   # The switches an input device has are bits of a hexadecimal number, lowest last. "Tablet mode" (SW_TABLET_MODE) is number 1, worth 2.
   for _ts in "$1"/class/input/input*/capabilities/sw; do
     case "$(cat "$_ts" 2>/dev/null)" in
@@ -2789,6 +2794,18 @@ DROP="^ro.surface_flinger.has_(wide_color|HDR)_display=|^ro.boot.hypervisor.prot
 # which is what debugging the colour pipeline needs; DRMHWC_VERBOSE=1 in dessert.cfg keeps the vendor level.
 [ "${DRMHWC_VERBOSE:-0}" != 1 ] && DROP="$DROP|^log.tag.drmhwc=|^persist.log.tag.drmhwc="
 [ -n "$DENSITY" ] && DROP="$DROP|^ro.sf.lcd_density="
+# --- Bluetooth LE link speed (tested by tools/test_bt_link.sh) ---
+# Google's stack opens an LE link at 10-20 ms ("aggressive") and, once the services are known, slows it to its "relaxed" values, 30-50 ms
+# (l2cble_start_conn_update, "Relaxing aggressive initial connection parameters"). A mouse that asked for its own speed too early must
+# wait 30 s before it may ask again (Bluetooth Core, T_GAP(conn_param_timeout)): the pointer crawls for that long after every reconnect
+# (issue 125). So "relaxed" becomes 11.25-15 ms here, the usual speed of a mouse. A device that asks for a slower link still gets it.
+# Unit 1.25 ms. le_conn_params.cc puts all four values back to Google's if min > max, min < 6, or both "aggressive" values (8 and 16)
+# are above the "relaxed" ones.
+dessert_bt_link_props() {
+  echo "bluetooth.core.le.min_connection_interval_relaxed=9"
+  echo "bluetooth.core.le.max_connection_interval_relaxed=12"
+}
+# --- end Bluetooth LE link speed ---
 # --- night light (i915) ---
 # Night Light on i915 when the GPU draws (with GPU_SW=1 the block below already sets the colour pipeline off). Our kernel makes
 # the pipe ignore gamma and CTM (i915_ignore_gamma.sh) and gives planes a Bypass-only COLOR_PIPELINE (i915_color_pipeline.sh),
@@ -2880,6 +2897,7 @@ esac
   [ -n "$HWC_EXTERNAL" ] && echo "vendor.hwc.drm.enable_external_displays=$HWC_EXTERNAL"
   printf 'ro.surface_flinger.has_%s_display=false\n' wide_color HDR
   dessert_night_light_props
+  dessert_bt_link_props
   [ "${GPU_ARL:-0}" = 1 ] && printf '%s\n' ro.vendor.hwc.use_overlay_planes=true vendor.hwc.drm.use_overlay_planes=0 vendor.hwc.drm.enable_color_pipeline=false
   if [ "${DRMHWC_VERBOSE:-0}" != 1 ]; then
     printf '%slog.tag.drmhwc=WARN\n' '' persist.
