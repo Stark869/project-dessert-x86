@@ -3294,3 +3294,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Tested: `tools/berberis-vdso/test/run.py` (all 229 JNI functions, also on an emulated EPYC; `--google` crashes as in the reports) and `tools/qemu_arm_apps_test.py` (whole system, SELinux blocking on: our own ARM-only app runs, and dies with the reported crash when `berberis_vdso.so` is taken away).
   **Trap:** Settings search is no proof here: in QEMU it finds settings without loading its ARM library, with or without the fix. "Process system isn't responding" in a first start = QEMU short of processor time (system_server ran 11 s, waited 20 s).
   Open: Genshin Impact itself, JVMTI places of the table, a real AMD laptop.
+- 2026-12-26 **Update 202612261325 published** (commit 1b3429d, kernel #122, Google build 17068098): PR 230, ARM apps on AMD laptops. Against 202612261259 only `hook.sh` changed and `berberis_vdso.so` is new. Tree `build/upd-btl` (that of 202612261259).
+  `QEMU_ARM_APPS_TEST_PASS` before publishing. Waits for someone with an AMD laptop: Settings search, Genshin Impact.
