@@ -6,7 +6,8 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-$ROOT/usb/stage0_init.sh}
 T=$(mktemp -d "${TMPDIR:-/tmp}/startchoice.XXXXXX"); trap 'rm -rf "$T"' EXIT
-SH="$ROOT/kernel/out/busybox sh"; [ -x "$ROOT/kernel/out/busybox" ] || SH=sh
+SH="$ROOT/kernel/out/busybox sh"
+[ -x "$ROOT/kernel/out/busybox" ] || { echo "kernel/out/busybox is missing: tools/fetch_busybox.sh"; exit 1; }   # another shell reads the menu answer differently
 { sed -n '/^has_hda_controller() {/,/^}/p' "$SRC"; sed -n '/^cfg_value() {/,/^log "found dessert volume/p' "$SRC"; } |
   sed -e "s#/dessert/dessert#$T/stick/dessert#g; s#\([ \"]\)/a11y#\1$T/a11y#g; s#> */dev/tty1#>> $T/screen#; s#< */dev/tty1#< $T/keys#g" > "$T/block"
 grep -q '^boot_menu() {' "$T/block" && grep -q '^if \[ \$START = installed \]' "$T/block" || { echo "FAIL: the lines were not found in $SRC"; exit 1; }
