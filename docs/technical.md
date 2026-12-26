@@ -5,7 +5,8 @@ the repository map, installer details, debugging and porting. The short version 
 
 ## Try it: build and flash in 3 steps
 
-You need macOS or Linux with **docker** (running), **python3**, curl and about **35 GB** of free disk. Nothing from Google is
+The simple ways are `build.cmd` on Windows and `./build-linux.sh` on Linux: Python alone, no docker ([below](#on-windows-and-on-linux-without-docker)).
+`./build.sh`, described first, can do more. It needs macOS or Linux with **docker** (running), **python3**, curl and about **35 GB** of free disk. Nothing from Google is
 stored in this repository: the script downloads Google's public recovery image itself.
 
 ```sh
@@ -32,7 +33,7 @@ sudo dd if=dist/Dessert86-*.img of=/dev/rdiskN bs=4m status=progress
 ```
 Boot the laptop from the stick (**F12** at the logo, Secure Boot off).
 
-### On Windows
+### On Windows, and on Linux without docker
 
 Clone or download the repository and run `build.cmd` (double-click it, or run it in a Command Prompt or PowerShell; no admin rights
 needed). It needs **Python 3.8+**: when the PC has none, it offers to download Python from python.org (about 30 MB), checks
@@ -47,8 +48,13 @@ build.cmd --dry-run                    :: what it would download
 `build.cmd` runs `tools/build_windows.py`, which does what `build.sh` does with Python alone: the same downloads and sha256 pins
 (read from `build.sh`), busybox straight from Debian's archive instead of through docker, and the GPT, FAT32 and ext4 file
 systems written by `tools/imgfs.py` instead of `sfdisk`/`mkfs.fat`/`mcopy`/`mke2fs`. Files git checked out with CRLF
-(`core.autocrlf`) are put on the stick with LF again. It also runs on macOS/Linux (`python3 tools/build_windows.py`).
-Flash the `.img` with **Rufus** (DD image mode) or **balenaEtcher**. Not available there: `--auto`, `--dualboot`, the
+(`core.autocrlf`) are put on the stick with LF again.
+
+On Linux, `./build-linux.sh` starts the same builder with the same options. When there is no Python 3.8+, it offers to install it with
+apt, dnf, zypper, pacman, apk or xbps, and shows the command first; nothing else needs administrator rights. Its image has the same
+files as the one from `./build.sh`. `tools/test_build_linux.sh --docker` tries it on Debian, Ubuntu, Fedora and Alpine without Python.
+
+Flash the `.img` with **Rufus** (DD image mode) or **balenaEtcher**. Not available with these two: `--auto`, `--dualboot`, the
 experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed `usb/dessert_fp` is used); about 35 GB free disk
 is needed as on Linux. `tools/test_build_windows.sh` checks its output with the Linux tools.
 

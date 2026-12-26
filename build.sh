@@ -189,7 +189,7 @@ optional() {
 
 for _tool in python3 curl tar xz; do command -v $_tool >/dev/null || die "$_tool is not installed"; done
 if [ $DRY = 0 ] && { [ $KIND != dualboot ] || [ ! -x kernel/out/busybox ]; }; then
-  docker info >/dev/null 2>&1 || die "docker is not installed or not running"
+  docker info >/dev/null 2>&1 || die "docker is not installed or not running. On Linux, ./build-linux.sh makes the image without it"
 fi
 
 NEED=
