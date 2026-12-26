@@ -1,31 +1,22 @@
-# Open thermal HAL
+# Temperature service
 
-`android.hardware.thermal.IThermal/default` (AIDL version 3, what the Lapis image declares), written from AOSP's public
-`hardware/interfaces/thermal/aidl` and the kernel's sysfs thermal documentation. It replaces Google's
-`android.hardware.thermal-service.pixel` when `THERMAL_HAL=1` is set in `usb/dessert.cfg`. Off by default. `./build.sh --open-source-alpha` (the "Open-Source Reimplementation (Alpha)" question in the build menu, or `DESSERT_OPEN_SOURCE_ALPHA=1`) downloads the prebuilt binary from release `thermal-r1` (pinned sha256 in `build.sh`; `DESSERT_THERMAL_BUILD=1` builds it with `thermal/build.sh` instead, fetching the NDK after asking) and sets `THERMAL_HAL=1` in that image only.
-**Not tested on hardware.** Clean room: nothing here comes from Google's binaries, only the image's file names and VINTF manifest.
-
-What it does: reads `/sys/class/thermal/thermal_zone*` (temperature, trip points) and `cooling_device*` (fans, `Processor`).
-The kernel's passive/hot/critical trip points become the LIGHT/EMERGENCY/SHUTDOWN levels; a zone with no usable trip points
-gets fixed defaults (see `zones.cpp`). With no zones it answers with empty lists, logs one line, and polls nothing.
-It never throttles anything; Android's own ThermalManager only reads from it. Callbacks (`registerThermalChangedCallback`) are
-served by a 10 s poll that runs only while a client is registered.
+`usb/dessert_thermal_hal` tells Android how warm the laptop is: `android.hardware.thermal.IThermal/default`, version 3. Google's own
+service looks for the sensors of Google's laptops and finds none on a PC. This one is on unless `THERMAL_HAL=0` is set in
+`usb/dessert.cfg`. It is written from Android's public interface files and the kernel's documentation of `/sys/class/thermal`; nothing in
+it comes from Google's program. It only reports. The processor and the firmware protect themselves.
 
 | File | What |
 |---|---|
-| `zones.h`, `zones.cpp` | sysfs reading and level logic, no Android code |
-| `thermal_hal.cpp` | the Binder service (NDK backend) |
-| `binder_platform.h` | prototypes of the 3 platform-only libbinder_ndk calls the NDK has no headers for (declared weak, checked at start) |
-| `aidl/` | AOSP's frozen thermal AIDL, version 3 (Apache-2.0, unmodified) and its `.hash` |
-| `fetch_ndk.sh` | downloads the NDK r27d (about 660 MB), checks the SHA-1, unpacks into `~/Android/ndk` |
-| `build.sh` | builds `usb/dessert_thermal_hal` in the `dessert-android-build` Docker image (NDK + the SDK's `aidl` compiler) |
-| `qemu_test.sh`, `qemu_init.sh`, `test_client.cpp`, `test_props.c` | QEMU smoke test of the real Binder service with Google's system/vendor images (local only, `lapis/parts`): boots the repo kernel, runs Android's servicemanager + this HAL in a chroot, calls IThermal over Binder. Several minutes the first time (emulated x86), under a minute after |
-| `test.sh`, `test_zones.cpp` | host test of `zones.cpp` against fake `/sys/class/thermal` trees (any C++17 compiler) |
+| `sensors.h`, `sensors.cpp` | finds the sensors and fans, reads them, and decides how serious a temperature is; no Android code |
+| `sensors_test.cpp`, `test.sh` | their test on any PC, with made-up folders in place of `/sys` |
+| `thermal_hal.cpp` | the service: answers Android, and tells it about changes while somebody listens |
+| `binder_platform.h` | three functions of Android's binder library that the NDK does not declare |
+| `aidl/` | Android's interface files (Apache-2.0, unchanged) |
+| `build.sh` | builds it with the NDK and `aidl` of an Android SDK (`sdkmanager` installs both) |
+| `qemu_test.py`, `test_client.cpp`, `test_props.c` | a virtual machine with this service and Google's real `servicemanager` (needs `lapis/parts`) |
 
-How the hook wires it (`usb/hook.sh`, `dessert_thermal_hal_select` / `dessert_thermal_hal_hide_google`): a `dessert_thermal_hal` service
-in `dessert.rc` with `seclabel u:r:hal_thermal_default:s0` (like `soft_gk`), and Google's `android.hardware.thermal-service.pixel.rc`
-emptied by a bind mount so only one HAL registers. `tools/test_thermal_hal_hook.sh` tests that wiring.
+`usb/hook.sh` starts it and keeps Google's from starting (`dessert_thermal_hal_select`, `dessert_thermal_hal_hide_google`; test:
+`tools/test_thermal_hal_hook.sh`).
 
-Check on a boot (stick, `logs/boot-N/`): `stage0-dmesg.txt` has `hook: thermal HAL: open dessert_thermal_hal selected`; logcat has
-tag `dessert-thermal-hal` ("N thermal zone(s) ..." or "no readable thermal zones"), and `dumpsys thermalservice` lists the sensors.
-Compare with Google's HAL by booting once with `THERMAL_HAL=0`.
+On a laptop: `logs/boot-N/stage0-dmesg.txt` says `open dessert_thermal_hal selected`, logcat has the sensors it found under the tag
+`dessert-thermal-hal`, and `dumpsys thermalservice` shows the temperatures.

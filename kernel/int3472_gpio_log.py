@@ -2,7 +2,7 @@
 """int3472_gpio_log.py /build/src -- int3472-discrete prints each camera power GPIO (role, pin, polarity, raw _DSM value) at probe.
 
 Upstream has the line as dev_dbg, and this kernel has no DYNAMIC_DEBUG, so a report never showed how a laptop powers its camera (HP Elite x2
-1012 G2, 2026-12-18: the sensor streams but its picture is black). Runs after surface/apply.sh. Idempotent."""
+1012 G2, 2026-12-18: the sensor streams but its picture is black). Runs after the surface patches."""
 import os
 import sys
 

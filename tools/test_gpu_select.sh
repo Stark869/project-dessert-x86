@@ -1,182 +1,174 @@
 #!/bin/sh
-# Shell unit test of the software-GPU decision and bind logic in usb/hook.sh (fake /sys and fake /new trees, no root, no mounts).
-#   sh tools/test_gpu_select.sh
-# Pulls the dessert_gpu_* block out of hook.sh between its marker comments, so what is tested is what boots.
+# Who draws: the part of usb/hook.sh between "# --- software rendering for GPUs" and "# --- end software rendering ---", with a pretended /sys and
+# /new, and the lines of vendor/build.prop that go with it.
+# Run: sh tools/test_gpu_select.sh
 set -u
-HERE=$(cd "$(dirname "$0")" && pwd)
-HOOK=$HERE/../usb/hook.sh
-T=$(mktemp -d "${TMPDIR:-/tmp}/gpusel.XXXXXX"); trap 'rm -rf "$T"' EXIT
-sed -n '/^# --- software rendering for GPUs/,/^# --- end software rendering ---/p' "$HOOK" > "$T/block.sh"
-[ -s "$T/block.sh" ] || { echo "FAIL: marker block not found in hook.sh"; exit 1; }
-fails=0; n=0
+HOOK=$(cd "$(dirname "$0")/.." && pwd)/usb/hook.sh
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+failed=0 checks=0
+is() { # WHAT WANTED GOT
+  checks=$((checks + 1))
+  if [ "$2" = "$3" ]; then echo "ok   $1: $3"; return; fi
+  echo "FAIL $1: \"$3\" instead of \"$2\""; failed=$((failed + 1))
+  [ ! -s "$T/log" ] || sed 's/^/     /' "$T/log"
+}
+part() { sed -n "/$1/,/$2/p" "$HOOK" > "$T/$3"; [ -s "$T/$3" ] || { echo "FAIL not found in hook.sh: $1"; exit 1; }; }
+part '^# --- software rendering for GPUs' '^# --- end software rendering ---' gpu.sh
+part '^CPUPERF=0$' '^if .*CPUPERF=1; fi$' cpu.sh
+part '^DROP=' '^} > \/tmp\/vendor.build.prop' prop.sh
+sed -i "s,/new/vendor/build.prop,$T/google.prop,g; s,/tmp/vendor.build.prop,$T/our.prop,g" "$T/prop.sh"
+
+# What the part uses of the system. Google's files have the checksums hook.sh knows, unless NEW_BUILD names one of them.
+VK_1=5c687450523ea9ed9e8d4d9cc98ef4fef6c8d592d46db4bf425ad571dc6f7c73
+VK_2=1fd3a1230c4bbd3815d958d305548b7dd2d74f6ad84e7dfa6f96819352dfa5b3      # Google's build 17068098
 log() { echo "$*" >> "$T/log"; }
 sleep() { :; }
-mount() { echo "$*" >> "$T/mounts"; return ${MOUNT_RC:-0}; }
-sha256sum() { case "$1" in */libminigbm_gralloc.so) echo "${FAKE_GRALLOC_SHA:-d48536951fd0e9643e71a5c8843e90833ce3e212e182782185470e2fbbfad673}  $1";; */libgbm.so) echo "${FAKE_LIBGBM_SHA:-64a0f2537a5917822cb3f538dc74229e7ccf4ca45a30265bb97f742678ba294e}  $1";; */vulkan.intel.so) echo "${FAKE_VK_SHA:-5c687450523ea9ed9e8d4d9cc98ef4fef6c8d592d46db4bf425ad571dc6f7c73}  $1";; *) command sha256sum "$@" 2>/dev/null || shasum -a 256 "$@";; esac; }
-. "$T/block.sh"
+mount() { echo "$*" >> "$T/mounts"; [ "${NO_MOUNT:-0}" = 0 ]; }
+sha256sum() {
+  case $1 in
+    */"${NEW_BUILD:-none}") echo "0000  $1" ;;
+    */libminigbm_gralloc.so) echo "d48536951fd0e9643e71a5c8843e90833ce3e212e182782185470e2fbbfad673  $1" ;;
+    */libgbm.so) echo "64a0f2537a5917822cb3f538dc74229e7ccf4ca45a30265bb97f742678ba294e  $1" ;;
+    */vulkan.intel.so) echo "${VK:-$VK_1}  $1" ;;
+    *) command sha256sum "$@" ;;
+  esac
+}
+G=$T/stick NEWROOT=$T/new
+mkdir -p "$G/patched" "$NEWROOT/vendor/lib64/hw"
+touch "$NEWROOT/vendor/lib64/libgbm.so" "$NEWROOT/vendor/lib64/libminigbm_gralloc.so" "$NEWROOT/vendor/lib64/hw/vulkan.intel.so"
+. "$T/gpu.sh"
 
-# fake sysfs: $1 = list of "cardN:driver" ("none" = unbound), $2 = list of "vendor:class" PCI devices
-mk() {
-  rm -rf "$T/sys" "$T/log" "$T/mounts"; mkdir -p "$T/sys/class/drm" "$T/sys/bus/pci/devices" "$T/drivers"
-  for mc in $1; do
-    mn=${mc%%:*}; md=${mc#*:}; mkdir -p "$T/sys/class/drm/$mn/device" "$T/sys/class/drm/$mn-eDP-1"
-    [ "$md" = none ] || { mkdir -p "$T/drivers/$md"; ln -s "$T/drivers/$md" "$T/sys/class/drm/$mn/device/driver"; }
+chip() { case $1 in      # vendor class device, as in /sys/bus/pci/devices
+  intel) echo 0x8086 0x030000 0x9a49 ;; haswell) echo 0x8086 0x030000 0x0416 ;; broadwell) echo 0x8086 0x030000 0x1616 ;;
+  arrowlake) echo 0x8086 0x030000 0x7d51 ;; lunarlake) echo 0x8086 0x030000 0x64a0 ;;
+  amd) echo 0x1002 0x030000 0x1638 ;; nvidia) echo 0x10de 0x030200 0x1f91 ;;
+esac; }
+computer() { # "CHIP..." "DRIVER...", the driver of card0, card1 ...
+  rm -rf "$T/sys" "$T/log" "$T/mounts"; SYSFS=$T/sys; mkdir -p "$SYSFS/class/drm" "$SYSFS/bus/pci/devices"
+  i=0
+  for c in $1; do
+    p=$SYSFS/bus/pci/devices/0000:0$i:00.0; mkdir -p "$p"; i=$((i + 1))
+    chip $c | { read -r v k d; echo $v > "$p/vendor"; echo $k > "$p/class"; echo $d > "$p/device"; }
   done
-  mi=0
-  for mp in $2; do
-    mi=$((mi+1)); pdir="$T/sys/bus/pci/devices/0000:00:0$mi.0"; mkdir -p "$pdir"
-    echo "$mp" | cut -d: -f1 > "$pdir/vendor"
-    echo "$mp" | cut -d: -f2 > "$pdir/class"
-    mdev=$(echo "$mp" | cut -d: -f3)
-    [ -n "$mdev" ] && echo "$mdev" > "$pdir/device"
+  i=0
+  for d in $2; do
+    mkdir -p "$SYSFS/drivers/$d" "$SYSFS/class/drm/card$i/device" "$SYSFS/class/drm/card$i-eDP-1"
+    ln -s "$SYSFS/drivers/$d" "$SYSFS/class/drm/card$i/device/driver"; i=$((i + 1))
   done
 }
-check() { # name expected(GPU_SW) cards pci [GPU_SOFTWARE]
-  n=$((n+1)); mk "$3" "$4"; SYSFS=$T/sys; GPU_SOFTWARE=${5:-auto}; GPU_SW=x
+on_stick() { rm -f "$G"/patched/*; for f in $*; do echo x > "$G/patched/$f"; done; }
+
+echo "--- is Google's graphics driver of use? 1 = no"
+while IFS='|' read -r wanted chips drivers setting; do
+  computer "$chips" "$drivers"; GPU_SOFTWARE=${setting:-auto} GPU_SW=x
   dessert_gpu_decide 3
-  if [ "$GPU_SW" = "$2" ]; then echo "ok   $1 -> $GPU_SW ($(tail -n1 $T/log | cut -c1-110))"; else echo "FAIL $1: wanted $2, got $GPU_SW"; cat "$T/log"; fails=$((fails+1)); fi
-}
-AMD=0x1002:0x030000; INTEL=0x8086:0x030000; NV=0x10de:0x030200
-INTEL_BDW=0x8086:0x030000:0x1616; INTEL_HSW=0x8086:0x030000:0x0416
-check "Intel i915 laptop"              0 "card0:i915"                "$INTEL"
-check "Intel xe"                       0 "card0:xe"                  "$INTEL"
-check "Intel Broadwell Gen 8 (legacy)" 1 "card0:i915"                "$INTEL_BDW"
-check "Intel Haswell Gen 7.5 (legacy)" 1 "card0:i915"                "$INTEL_HSW"
-check "Intel, i915 not bound yet"      0 "card0:simpledrm"           "$INTEL"
-check "Intel Broadwell unbound"        1 "card0:simpledrm"           "$INTEL_BDW"
-check "Intel + AMD dGPU (hybrid)"      0 "card0:i915 card1:amdgpu"   "$INTEL $AMD"
-check "AMD amdgpu (reporter's laptop)" 1 "card0:amdgpu"              "$AMD"
-check "AMD, simpledrm replaced"        1 "card1:amdgpu card0:simpledrm" "$AMD"
-check "AMD but amdgpu did not bind"    0 "card0:simpledrm"           "$AMD"
-check "AMD, no card at all"            0 ""                          "$AMD"
-check "nouveau only"                   1 "card0:nouveau"             "$NV"
-check "forced on Intel"                1 "card0:i915"                "$INTEL" 1
-check "disabled on AMD"                0 "card0:amdgpu"              "$AMD" 0
-check "vkms only"                      0 "card0:vkms"                ""
+  is "${chips:-no chip}, driver ${drivers:-none}${setting:+, GPU_SOFTWARE=$setting}" $wanted "$GPU_SW"
+done <<'LIST'
+0|intel|i915
+0|intel|xe
+0|intel|simpledrm
+1|haswell|i915
+1|broadwell|i915
+1|broadwell|simpledrm
+0|intel amd|i915 amdgpu
+1|amd|amdgpu
+1|amd|simpledrm amdgpu
+0|amd|simpledrm
+0|amd|
+1|nvidia|nouveau
+0||vkms
+1|intel|i915|1
+0|amd|amdgpu|0
+LIST
 
-# enable: binds only over the exact originals, skips quietly when the stick has no files
-# runenable NAME GRALLOC LIBGBM VULKAN SW_AFTER: expected 1 = bind attempted
-runenable() {
-  n=$((n+1)); rm -f "$T/log" "$T/mounts"; GPU_SW=1; dessert_gpu_enable
-  m=$(cat "$T/mounts" 2>/dev/null)
-  g=0; b=0; v=0; case "$m" in *libminigbm_gralloc.so*) g=1;; esac; case "$m" in *lib64/libgbm.so*) b=1;; esac; case "$m" in *vulkan.intel.so*) v=1;; esac
-  if [ $g = $2 ] && [ $b = $3 ] && [ $v = $4 ] && [ "$GPU_SW" = $5 ]; then echo "ok   enable: $1 (gralloc=$g gbm=$b vk=$v sw=$GPU_SW)"
-  else echo "FAIL enable: $1: gralloc=$g gbm=$b vk=$v sw=$GPU_SW"; cat "$T/log"; fails=$((fails+1)); fi
+echo "--- which of Google's files are replaced (gralloc gbm vulkan), and is it still software rendering after that?"
+swap() { # WHAT WANTED
+  rm -f "$T/log" "$T/mounts"; touch "$T/mounts"; GPU_SW=1; dessert_gpu_enable
+  is "$1" "$2" "$(for f in libminigbm_gralloc.so lib64/libgbm.so vulkan.intel.so; do grep -q "$f" "$T/mounts" && printf '1 ' || printf '0 '; done; echo $GPU_SW)"
 }
-G=$T/dessert; NEWROOT=$T/new; mkdir -p $G/patched $NEWROOT/vendor/lib64/hw
-: > $NEWROOT/vendor/lib64/libgbm.so; : > $NEWROOT/vendor/lib64/libminigbm_gralloc.so; : > $NEWROOT/vendor/lib64/hw/vulkan.intel.so
-runenable "stick without the files (old stick)" 0 0 0 0
-: > $G/patched/libgbm.amdgpu.so; : > $G/patched/vulkan.swiftshader.so; : > $G/patched/libminigbm_gralloc.amdgpu.so
-runenable "all files, originals match" 1 1 1 1
-FAKE_VK_SHA=deadbeef; runenable "unknown vulkan.intel.so (new Google build)" 1 1 0 0; unset FAKE_VK_SHA
-FAKE_VK_SHA=1fd3a1230c4bbd3815d958d305548b7dd2d74f6ad84e7dfa6f96819352dfa5b3; runenable "vulkan.intel.so of build 17068098 (second listed)" 1 1 1 1; unset FAKE_VK_SHA
-FAKE_GRALLOC_SHA=deadbeef; runenable "unknown libminigbm_gralloc.so" 0 1 1 0; unset FAKE_GRALLOC_SHA
-FAKE_LIBGBM_SHA=deadbeef; runenable "unknown libgbm.so (not essential)" 1 0 1 1; unset FAKE_LIBGBM_SHA
-rm $G/patched/vulkan.swiftshader.so
-runenable "no SwiftShader HAL on the stick" 1 1 0 0
-: > $G/patched/vulkan.swiftshader.so; MOUNT_RC=1; runenable "bind fails" 1 1 1 0; unset MOUNT_RC
+computer nvidia nouveau
+ALL="libgbm.amdgpu.so libminigbm_gralloc.amdgpu.so vulkan.swiftshader.so"
+on_stick; swap "an old stick without our files" "0 0 0 0"
+on_stick $ALL; swap "all there" "1 1 1 1"
+VK=$VK_2; swap "Google's second driver we know" "1 1 1 1"; VK=
+NEW_BUILD=vulkan.intel.so; swap "new Google build, other driver" "1 1 0 0"
+NEW_BUILD=libminigbm_gralloc.so; swap "new Google build, other gralloc" "0 1 1 0"
+NEW_BUILD=libgbm.so; swap "new Google build, other libgbm: works without" "1 0 1 1"; NEW_BUILD=
+NO_MOUNT=1; swap "the files cannot be put in place" "1 1 1 0"; NO_MOUNT=0
+on_stick libgbm.amdgpu.so libminigbm_gralloc.amdgpu.so; swap "no SwiftShader" "1 1 0 0"
 
-# RADV: used when it is on the stick and amdgpu is bound; GPU_VULKAN forces either; falls back to SwiftShader when RADV cannot be bound
-radvmount() { grep -q "vulkan.radv.so" "$T/mounts" 2>/dev/null && echo radv || { grep -q "vulkan.hasvk.so" "$T/mounts" 2>/dev/null && echo hasvk || { grep -q "vulkan.swiftshader.so" "$T/mounts" 2>/dev/null && echo swiftshader || echo none; }; }; }
-rv() { # name expected GPU_VULKAN
-  n=$((n+1)); runenable_quiet; r=$(radvmount)
-  if [ "$r" = "$2" ]; then echo "ok   vulkan: $1 -> $r"; else echo "FAIL vulkan: $1: wanted $2, got $r"; cat "$T/log"; fails=$((fails+1)); fi
+echo "--- the driver that takes its place: in fact, and as GPU_VK says"
+while IFS='|' read -r wanted chips drivers files setting build; do
+  computer "$chips" "$drivers"; touch "$T/mounts"; on_stick $ALL $(for f in $files; do echo vulkan.$f.so; done)
+  GPU_VULKAN=${setting:-auto} NEW_BUILD=${build:-} GPU_SW=1 GPU_VK=
+  dessert_gpu_enable
+  got=$(sed -n 's,.*/patched/vulkan\.\([a-z]*\)\.so .*,\1,p' "$T/mounts")
+  is "$chips, driver $drivers, there is${files:+ $files and} swiftshader${setting:+, GPU_VULKAN=$setting}${build:+, new Google build}" "$wanted $wanted" "${got:-none} $GPU_VK"
+done <<'LIST'
+swiftshader|amd|amdgpu|
+radv|amd|amdgpu|radv
+radv|amd|amdgpu|radv hasvk
+swiftshader|amd|amdgpu|radv|swiftshader
+radv|amd|amdgpu|radv|radv
+none|amd|amdgpu|radv||vulkan.intel.so
+swiftshader|nvidia|nouveau|radv
+swiftshader|haswell|i915|radv
+hasvk|haswell|i915|radv hasvk
+hasvk|broadwell|i915|radv hasvk
+swiftshader|broadwell|simpledrm|radv hasvk
+swiftshader|intel|i915|radv hasvk
+hasvk|intel|i915|radv hasvk|hasvk
+swiftshader|haswell|i915|radv hasvk|swiftshader
+none|haswell|i915|radv hasvk||vulkan.intel.so
+LIST
+GPU_VULKAN=auto NEW_BUILD=
+
+echo "--- full speed for the processor when it does the drawing"
+for c in "1 swiftshader 1" "1 hasvk 0" "1 radv 1" "0 - 0"; do
+  set -- $c; is "GPU_SW=$1, $2" $3 "$(GPU_SW=$1 GPU_VK=${2#-} CPU_PERFORMANCE=0; . "$T/cpu.sh"; echo $CPUPERF)"
+done
+
+echo "--- Vulkan or OpenGL for the desktop"
+echo "... DESSERT_RADV_GFX_QUEUES=2 ..." > "$T/two-queues.so"; echo "..." > "$T/one-queue.so"
+for c in "vulkan radv two-queues auto" "gl radv one-queue auto" "gl radv missing auto" "gl swiftshader two-queues auto" "gl hasvk two-queues auto" \
+         "gl radv two-queues gl" "vulkan radv one-queue vulkan"; do
+  set -- $c; is "$2 with $3, GPU_UI=$4" $1 "$(GPU_UI=$4; dessert_gpu_ui $2 "$T/$3.so")"
+done
+
+echo "--- vendor/build.prop"
+prop() { # LINES_OF_GOOGLE'S: ours, with the GPU_... settings of now
+  printf '%s\n' "$@" > "$T/google.prop"; rm -f "$T/our.prop"
+  (DENSITY= DEVICE_MODEL= DEVICE_SERIAL=; . "$T/prop.sh") 2>/dev/null
 }
-runenable_quiet() { rm -f "$T/log" "$T/mounts"; GPU_SW=1; dessert_gpu_enable; }
-mk "card0:amdgpu" "$AMD"; SYSFS=$T/sys; : > $G/patched/vulkan.swiftshader.so
-rv "amdgpu, no RADV on the stick" swiftshader
-: > $G/patched/vulkan.radv.so
-rv "amdgpu + RADV on the stick" radv
-GPU_VULKAN=swiftshader; rv "forced SwiftShader" swiftshader
-GPU_VULKAN=radv; rv "forced RADV" radv; unset GPU_VULKAN
-mk "card0:nouveau" "$NV"; SYSFS=$T/sys; rv "other GPU driver, RADV present" swiftshader
-mk "card0:amdgpu" "$AMD"; SYSFS=$T/sys; FAKE_VK_SHA=deadbeef; rv "unknown vulkan.intel.so" none; unset FAKE_VK_SHA
-# hasvk (Mesa, Intel Gen 7.5/8): used when it is on the stick and i915 drives a pre-Gen 9 GPU; GPU_VK tells the CPU-power step who draws
-gv() { # name expected-GPU_VK
-  n=$((n+1)); if [ "$GPU_VK" = "$2" ]; then echo "ok   GPU_VK: $1 -> $GPU_VK"; else echo "FAIL GPU_VK: $1: wanted $2, got $GPU_VK"; fails=$((fails+1)); fi; }
-mk "card0:i915" "$INTEL_HSW"; SYSFS=$T/sys
-rv "Haswell, no hasvk on the stick" swiftshader; gv "Haswell, SwiftShader" swiftshader
-: > $G/patched/vulkan.hasvk.so
-rv "Haswell + hasvk on the stick" hasvk; gv "Haswell, hasvk" hasvk
-mk "card0:i915" "$INTEL_BDW"; SYSFS=$T/sys; rv "Broadwell + hasvk on the stick" hasvk
-mk "card0:simpledrm" "$INTEL_BDW"; SYSFS=$T/sys; rv "Broadwell, i915 not bound: hasvk needs i915" swiftshader
-mk "card0:i915" "$INTEL"; SYSFS=$T/sys; rv "Gen 9+ Intel forced into software mode, hasvk present" swiftshader
-GPU_VULKAN=hasvk; rv "forced hasvk" hasvk; unset GPU_VULKAN
-mk "card0:i915" "$INTEL_HSW"; SYSFS=$T/sys; GPU_VULKAN=swiftshader; rv "Haswell, forced SwiftShader" swiftshader; unset GPU_VULKAN
-mk "card0:amdgpu" "$AMD"; SYSFS=$T/sys; rv "amdgpu with RADV and hasvk on the stick" radv; gv "amdgpu, RADV" radv
-mk "card0:i915" "$INTEL_HSW"; SYSFS=$T/sys; FAKE_VK_SHA=deadbeef; rv "Haswell, unknown vulkan.intel.so" none; gv "nothing bound" none; unset FAKE_VK_SHA
-rm $G/patched/vulkan.hasvk.so
-# the CPU-power line after the block: performance for software rendering, not when hasvk draws
-sed -n '/^CPUPERF=0$/,/^if .*CPUPERF=1; fi$/p' "$HOOK" > "$T/cpuperf.sh"
-cp() { n=$((n+1)); ( GPU_SW=$2; GPU_VK=$3; CPU_PERFORMANCE=0; . "$T/cpuperf.sh"; [ "$CPUPERF" = "$4" ] ) && echo "ok   CPU power: $1 -> $4" || { echo "FAIL CPU power: $1"; fails=$((fails+1)); }; }
-[ -s "$T/cpuperf.sh" ] || { echo "FAIL: CPUPERF lines not found in hook.sh"; fails=$((fails+1)); }
-cp "SwiftShader" 1 swiftshader 1; cp "hasvk" 1 hasvk 0; cp "RADV (unchanged)" 1 radv 1; cp "Intel Gen 9+" 0 "" 0
-# vendor build.prop rewrite: in software-GPU mode Google's enable_color_pipeline=true must become false (drm_hwcomposer rejects every amdgpu plane otherwise)
-sed -n '/^DROP=/,/^} > \/tmp\/vendor.build.prop/p' "$HOOK" | sed "s#/new/vendor/build.prop#$T/vendor.build.prop#g; s#/tmp/vendor.build.prop#$T/out.prop#g; s#^} > .*#}#" > "$T/prop.sh"
-bp() { # name GPU_SW expected(enable_color_pipeline in the result)
-  n=$((n+1)); printf 'vendor.hwc.drm.enable_color_pipeline=true\nvendor.hwc.use_log_gamma_lut=true\nro.sf.lcd_density=260\n' > "$T/vendor.build.prop"; rm -f "$T/out.prop"
-  ( GPU_SW=$2; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-  r=$(grep '^vendor.hwc.drm.enable_color_pipeline=' "$T/out.prop" | tr '\n' ' ')
-  if [ "$r" = "vendor.hwc.drm.enable_color_pipeline=$3 " ]; then echo "ok   build.prop: $1 -> color_pipeline=$3"; else echo "FAIL build.prop: $1: got '$r'"; cat "$T/out.prop"; fails=$((fails+1)); fi
-}
-bp "software GPU mode (AMD)" 1 false
-n=$((n+1)); printf 'ro.hwui.use_vulkan=true\nvendor.hwc.drm.enable_color_pipeline=true\n' > "$T/vendor.build.prop"
-( GPU_SW=1; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-if [ "$(grep -c '^ro.hwui.use_vulkan=' "$T/out.prop")" = 1 ] && grep -q '^ro.hwui.use_vulkan=false$' "$T/out.prop"; then echo "ok   build.prop: software GPU mode -> ro.hwui.use_vulkan=false (once)"; else echo "FAIL build.prop hwui"; cat "$T/out.prop"; fails=$((fails+1)); fi
-n=$((n+1)); printf 'ro.hwui.use_vulkan=true\n' > "$T/vendor.build.prop"; ( GPU_SW=0; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-if grep -q '^ro.hwui.use_vulkan=true$' "$T/out.prop"; then echo "ok   build.prop: Intel keeps ro.hwui.use_vulkan=true"; else echo "FAIL build.prop hwui Intel"; fails=$((fails+1)); fi
-n=$((n+1)); ( GPU_SW=1; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-if grep -q '^ro.surface_flinger.default_composition_pixel_format=2$' "$T/out.prop" && grep -q '^vendor.hwc.drm.use_overlay_planes=0$' "$T/out.prop"; then
-  echo "ok   build.prop: software GPU mode -> default_composition_pixel_format=2 and use_overlay_planes=0"
-else
-  echo "FAIL build.prop pixel_format / overlay_planes"; cat "$T/out.prop"; fails=$((fails+1))
-fi
-n=$((n+1)); ( GPU_SW=0; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-if ! grep -q '^ro.surface_flinger.default_composition_pixel_format=' "$T/out.prop"; then
-  echo "ok   build.prop: Intel stock -> no forced default_composition_pixel_format"
-else
-  echo "FAIL build.prop Intel has unexpected default_composition_pixel_format"; cat "$T/out.prop"; fails=$((fails+1))
-fi
-# i915 with the GPU drawing (the last mk above is card0:i915): the Night Light step (tools/test_night_light.sh) turns the colour
-# pipeline off too; NIGHTLIGHT_FIX=0 keeps Google's value.
-bp "Intel i915 (Night Light fix, default)" 0 false
-NIGHTLIGHT_FIX=0; bp "Intel i915, NIGHTLIGHT_FIX=0 (stock, unchanged)" 0 true; unset NIGHTLIGHT_FIX
-# UI drawing (dessert_gpu_ui): Skia-Vulkan only on a RADV built with 2 graphics queues (marker string), else Skia-GL
-printf 'xx DESSERT_RADV_GFX_QUEUES=2 xx' > "$T/radv-new.so"; printf 'old radv' > "$T/radv-old.so"
-ui() { # name expected GPU_VK file [GPU_UI]
-  n=$((n+1)); got=$(GPU_UI=${5:-auto}; dessert_gpu_ui "$3" "$4")
-  [ "$got" = "$2" ] && echo "ok   UI: $1 -> $got" || { echo "FAIL UI $1: wanted $2, got $got"; fails=$((fails+1)); }
-}
-ui "RADV with 2 queues" vulkan radv "$T/radv-new.so"
-ui "older RADV (1 queue)" gl radv "$T/radv-old.so"
-ui "RADV file missing" gl radv "$T/nope.so"
-ui "SwiftShader" gl swiftshader "$T/radv-new.so"
-ui "hasvk" gl hasvk "$T/radv-new.so"
-ui "GPU_UI=gl on a 2-queue RADV" gl radv "$T/radv-new.so" gl
-ui "GPU_UI=vulkan forces it" vulkan radv "$T/radv-old.so" vulkan
-n=$((n+1)); printf 'ro.hwui.use_vulkan=false\ndebug.renderengine.backend=skiaglthreaded\n' > "$T/vendor.build.prop"
-( GPU_SW=1; GPU_UI_IS=vulkan; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-if [ "$(grep -c '^ro.hwui.use_vulkan=' "$T/out.prop")" = 1 ] && grep -q '^ro.hwui.use_vulkan=true$' "$T/out.prop" \
-   && grep -q '^debug.renderengine.vulkan=true$' "$T/out.prop" && ! grep -q 'skiaglthreaded\|^debug.renderengine.graphite' "$T/out.prop"; then
-  echo "ok   build.prop: RADV with 2 queues -> HWUI and RenderEngine on Vulkan (Google's backend defaults)"
-else echo "FAIL build.prop Vulkan UI"; cat "$T/out.prop"; fails=$((fails+1)); fi
-n=$((n+1)); ( GPU_SW=1; GPU_UI_IS=gl; DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-grep -q '^debug.renderengine.backend=skiaglthreaded$' "$T/out.prop" && grep -q '^ro.hwui.use_vulkan=false$' "$T/out.prop" \
-  && echo "ok   build.prop: GL UI keeps skiaglthreaded and HWUI on GL" || { echo "FAIL build.prop GL UI"; fails=$((fails+1)); }
-# Arrow Lake-H (8086:7d51) on xe: both patched libraries and the composer props; other GPUs, i915 and software rendering untouched
-ARL=0x8086:0x030000:0x7d51; printf 'ro.vendor.hwc.use_overlay_planes=false\nvendor.hwc.drm.enable_color_pipeline=true\n' > "$T/vendor.build.prop"
-: > $G/patched/libminigbm_gralloc.arl.so; : > $G/patched/libgbm.arl.so
-arl() { # name expected(GPU_ARL) cards pci GPU_SW
-  n=$((n+1)); mk "$3" "$4"; SYSFS=$T/sys; GPU_SW=$5; dessert_arl_gralloc; m=$(grep -c '\.arl\.so' "$T/mounts" 2>/dev/null)
-  if [ "$GPU_ARL" = "$2" ] && [ "${m:-0}" = $(( $2 * 2 )) ]; then echo "ok   Arrow Lake: $1 -> $GPU_ARL"; else echo "FAIL Arrow Lake: $1: GPU_ARL=$GPU_ARL, $m binds"; cat "$T/log"; fails=$((fails+1)); fi
-}
-arl "8086:7d51 on xe" 1 card0:xe $ARL 0
-grep -q 'Arrow Lake graphics: gralloc .* replaced' "$T/log" || { echo "FAIL Arrow Lake: log"; fails=$((fails+1)); }
-n=$((n+1)); ( DENSITY=; DEVICE_MODEL=; DEVICE_SERIAL=; . "$T/prop.sh" > "$T/out.prop" ) 2>/dev/null
-[ "$(grep -E '^(ro\.)?vendor\.hwc' "$T/out.prop" | tr '\n' ' ')" = "ro.vendor.hwc.use_overlay_planes=true vendor.hwc.drm.use_overlay_planes=0 vendor.hwc.drm.enable_color_pipeline=false " ] \
-  && echo "ok   Arrow Lake: build.prop" || { echo "FAIL Arrow Lake build.prop"; cat "$T/out.prop"; fails=$((fails+1)); }
-arl "8086:7d51 still on i915" 0 card0:i915 $ARL 0
-arl "Lunar Lake on xe" 0 card0:xe 0x8086:0x030000:0x64a0 0
-arl "software rendering" 0 card0:xe $ARL 1
-FAKE_GRALLOC_SHA=deadbeef; mk card0:xe $ARL; GPU_SW=0; dessert_arl_gralloc; n=$((n+1)); [ $GPU_ARL = 0 ] && echo "ok   Arrow Lake: new Google build -> not bound" || { echo "FAIL Arrow Lake: new build"; fails=$((fails+1)); }; unset FAKE_GRALLOC_SHA
-[ $fails = 0 ] && echo "GPU_SELECT_TEST_PASS ($n checks)" || { echo "$fails FAILED"; exit 1; }
+value() { sed -n "s/^$1=//p" "$T/our.prop" | tr '\n' ' '; }      # all of them, if there is more than one
+COLOUR=vendor.hwc.drm.enable_color_pipeline
+GOOGLE="$COLOUR=true ro.hwui.use_vulkan=true vendor.hwc.use_log_gamma_lut=true debug.renderengine.backend=skiaglthreaded"
+computer amd amdgpu; GPU_ARL=0
+GPU_SW=1 GPU_UI_IS=gl; prop $GOOGLE
+is "AMD: no colour pipeline, amdgpu refuses it" "false " "$(value $COLOUR)"
+is "AMD, OpenGL: apps" "false " "$(value ro.hwui.use_vulkan)"
+is "AMD, OpenGL: SurfaceFlinger" "skiaglthreaded " "$(value debug.renderengine.backend)"
+is "AMD: pixels without alpha tricks, no overlays" "2 0 " "$(value ro.surface_flinger.default_composition_pixel_format)$(value vendor.hwc.drm.use_overlay_planes)"
+GPU_UI_IS=vulkan; prop $GOOGLE
+is "AMD, Vulkan: apps and SurfaceFlinger" "true true " "$(value ro.hwui.use_vulkan)$(value debug.renderengine.vulkan)"
+is "AMD, Vulkan: SurfaceFlinger chooses the rest" "" "$(value debug.renderengine.backend)$(value debug.renderengine.graphite)"
+computer intel i915; GPU_SW=0 GPU_UI_IS=; prop $GOOGLE
+is "Intel: apps as Google has it" "true " "$(value ro.hwui.use_vulkan)"
+is "Intel: pixels as Google has it" "" "$(value ro.surface_flinger.default_composition_pixel_format)"
+is "Intel, i915: no colour pipeline, for Night Light" "false " "$(value $COLOUR)"
+NIGHTLIGHT_FIX=0; prop $GOOGLE; unset NIGHTLIGHT_FIX
+is "Intel, i915, NIGHTLIGHT_FIX=0: as Google has it" "true " "$(value $COLOUR)"
+
+echo "--- Arrow Lake: two files of its own"
+arl() { rm -f "$T/mounts"; touch "$T/mounts"; dessert_arl_gralloc; echo "$GPU_ARL $(grep -c '\.arl\.so' "$T/mounts")" > "$T/arl"; }
+on_stick libminigbm_gralloc.arl.so libgbm.arl.so
+computer arrowlake i915; arl; is "with i915" "0 0" "$(cat "$T/arl")"
+computer lunarlake xe; arl; is "Lunar Lake" "0 0" "$(cat "$T/arl")"
+computer arrowlake xe; GPU_SW=1; arl; is "software rendering" "0 0" "$(cat "$T/arl")"; GPU_SW=0
+NEW_BUILD=libminigbm_gralloc.so; arl; is "new Google build" "0" "$(cut -d' ' -f1 "$T/arl")"; NEW_BUILD=
+rm -f "$T/log"; arl; is "Arrow Lake with xe" "1 2" "$(cat "$T/arl")"
+is "... and the log says so" 1 "$(grep -c 'Arrow Lake graphics: gralloc .* replaced' "$T/log")"
+prop ro.vendor.hwc.use_overlay_planes=false $COLOUR=true
+is "... overlays and colours" "true 0 false " "$(value ro.vendor.hwc.use_overlay_planes)$(value vendor.hwc.drm.use_overlay_planes)$(value $COLOUR)"
+
+if [ $failed = 0 ]; then echo "GPU_SELECT_TEST_PASS ($checks checks)"; else echo "$failed of $checks failed"; exit 1; fi

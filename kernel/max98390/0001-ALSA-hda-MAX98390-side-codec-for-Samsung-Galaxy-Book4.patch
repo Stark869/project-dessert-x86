@@ -9,7 +9,7 @@ Source: thesofproject/linux pull request 5616 ("Sound support for the Samsung Ga
 - the sound/hda/codecs/realtek/alc269.c part is not in this file: its context differs in this 6.18.21 tree (for example
   ALC298_FIXUP_LG_GRAM_STYLE_14 in the enum), so kernel/max98390/alc269_max98390.py makes the same changes by anchor.
 - max98390_hda_init(): the three unused locals global_en, amp_en, pcm_rx are dropped (-Werror,-Wunused-variable).
-See kernel/max98390/apply.sh.
+See kernel/max98390/series.
 ---
 diff --git a/drivers/acpi/scan.c b/drivers/acpi/scan.c
 index ef16d58b29499d..b33e5e984ef186 100644

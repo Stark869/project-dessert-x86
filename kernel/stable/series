@@ -1,0 +1,20 @@
+# Dock fixes that android17-6.18-lts at 6.18.70 does not have, applied to the kernel source root (default /build/src). Run inside dessert-kbuild.
+# Each file is the upstream commit itself (its id is on the "From" line).
+#   0012       Thunderbolt: work still running after another PC on the cable is gone. In 6.18.71: drop it there.
+#   0013-0016  Copy protection (HDCP) on a dock's monitor locked the dock's state through a lock context that no longer existed: the kernel
+#              crashed in modeset_lock, or the monitor went black (Latitude 7400 + WD19TBS, report bb527efb). From mainline; no 6.18.y has
+#              them (0016's context follows the stream limit check, which 6.18.70 has).
+#   0020       Ours: copy protection is never started on a dock's monitor with graphics older than display version 12 (up to Ice Lake): it cannot work there and
+#              kept the monitor black with red flashes (same laptop, kernel #110).
+# 0001-0011 and 0017-0019 (MST, Thunderbolt, HDCP, btusb) came with 6.18.70.
+#   0021       Upstream 493daf5bf2 (7.4): 6.18.70 made debugfs_create_str() read-only without it, so Google's interconnect test client gave two
+#              kernel warnings at every start.
+#   0022       Ours: a dock that did not answer while it was starting is asked again (monitor black until replugged, same laptop, kernel #116).
+0012-thunderbolt-Prevent-XDomain-delayed-work-use-after-free-on.patch
+0013-drm-i915-display-vcpi-is-always-greater-than-zero.patch
+0014-drm-i915-hdcp-Use-new-MST-topology-state.patch
+0015-drm-i915-hdcp-Drop-mgr-base-lock-acquisition.patch
+0016-drm-i915-hdcp-Skip-inactive-MST-connectors.patch
+0020-drm-i915-hdcp-never-start-on-MST-before-display-version-12.patch
+0021-interconnect-debugfs-replace-writable-string-helper.patch
+0022-drm-dp_mst-ask-a-hub-again-that-did-not-answer.patch

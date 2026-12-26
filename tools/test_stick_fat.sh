@@ -34,7 +34,7 @@ grep -q 'dessert_fat_release "\$DEV" /dessert "\$L"; "\$1" -f; }$' "$U/install.s
 [ "$(grep -n 'dessert_fat_boot_check "\$DEV"' "$U/hook.sh" | cut -d: -f1)" -lt "$(grep -n '^dessert_bind_patches() {' "$U/hook.sh" | cut -d: -f1)" ] \
   || fail "the FAT check must run before hook.sh starts binding and writing"
 ! grep -nE '^[[:space:]]*(poweroff|reboot) -f' "$U/install.sh" || fail "install.sh powers off without fat_off"
-[ "$(grep -cE '^[[:space:]]*fat_off (poweroff|reboot)$' "$U/install.sh")" -ge 6 ] || fail "install.sh: fat_off calls missing"
+[ "$(grep -v '^ *#' "$U/install.sh" | grep -cE '(^|; ) *fat_off (poweroff|reboot)( ;;|; fi)?$')" = 5 ] || fail "install.sh: fat_off calls missing"
 grep -q '^FILES="super.img super.layout hook.sh stick_fat.sh ' "$U/install.sh" || fail "install.sh FILES lacks stick_fat.sh"
 grep -q '^\[ -f \$G/stick_fat.sh \] && \. \$G/stick_fat.sh && dessert_fat_boot_check "\$DEV" /dessert "\$L"$' "$U/install.sh" || fail "install.sh: no boot check"
 for t in deploy_stick.sh make_dessert86_image.sh install_dualboot.sh; do grep -q 'for f in hook.sh stick_fat.sh ' "$ROOT/tools/$t" || fail "tools/$t does not ship stick_fat.sh"; done

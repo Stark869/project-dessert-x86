@@ -18,18 +18,31 @@ am() { :; }
 getprop() { case "$1" in ro.dessert.software_rendering) echo "$SW";; persist.dessert.anim_restored) echo "$RESTORED";; esac; }
 UI_RE='^settings put global (disable_window_blurs|window_animation_scale|transition_animation_scale|animator_duration_scale) |^cmd window disable-blur |^setprop persist.sys.sf.disable_blurs '
 
-# 1. dessert_skip_setup leaves blur and animations alone
-CMD=$(sed -n 's#^service dessert_skip_setup /system/bin/sh -c "\(.*\)"$#\1#p' "$HOOK")
-[ -n "$CMD" ] || { echo "FAIL: dessert_skip_setup command not found"; exit 1; }
-: > "$LOG"; eval "$CMD"
-! grep -Eq "$UI_RE" "$LOG" || { echo "FAIL: dessert_skip_setup changes blur/animation settings"; exit 1; }
+touch() { : > "$1"; }
 
-# The blur/animation section of optimize.sh (between its headings 2 and 3)
-SEC=$(sed -n '/^# 2\. DISABLE WINDOW BLURS/,/^# 3\. /p' "$OPT")
-[ -n "$SEC" ] || { echo "FAIL: blur/animation section not found in optimize.sh"; exit 1; }
-
+# 1. setup done (service dessert_skip_setup): both users, and blur and animations left alone
+part() { sed -n "/^# --- $1 (tested/,/^# --- end $1 ---/p" "$OPT"; }
+SETUP=$(part "setup done and screen reader" | sed '/^if \[/,$d')
+[ -n "$SETUP" ] || { echo "FAIL: setup part not found in optimize.sh"; exit 1; }
+eval "$SETUP"
+grep -q '^service dessert_skip_setup .*/optimize.sh setup-done$' "$HOOK" && grep -q '^service dessert_talkback .*/optimize.sh talkback \$ACCESSIBILITY$' "$HOOK" || { echo "FAIL: services in hook.sh"; exit 1; }
+: > "$LOG"; dessert_setup_done
+! grep -Eq "$UI_RE" "$LOG" || { echo "FAIL: dessert_setup_done changes blur/animation settings"; exit 1; }
+CASE=setup
 expect() { grep -Fx "$1" "$LOG" >/dev/null || { echo "FAIL ($CASE): missing: $1"; exit 1; }; }
+for l in "settings put --user 0 secure user_setup_complete 1" "settings put --user 10 secure user_setup_complete 1" "settings put global device_provisioned 1" \
+         "settings put global auto_system_update 0" "setprop ro.setupwizard.mode DISABLED"; do expect "$l"; done
+# the screen reader: only when asked for, and once for each /data
+CASE=talkback; DESSERT_TALKBACK_MARK=$T/mark
+: > "$LOG"; dessert_talkback ""; [ ! -s "$LOG" ] && [ ! -e "$T/mark" ] || { echo "FAIL: screen reader on without ACCESSIBILITY"; exit 1; }
+dessert_talkback talkback
+for u in 0 10; do expect "settings put --user $u secure accessibility_enabled 1"
+  expect "settings put --user $u secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService"; done
+: > "$LOG"; dessert_talkback talkback; [ ! -s "$LOG" ] || { echo "FAIL: screen reader switched on again"; exit 1; }
 
+
+SEC=$(part "animations and blur")
+[ -n "$SEC" ] || { echo "FAIL: animations part not found in optimize.sh"; exit 1; }
 # 2. software rendering: blur and animations off
 CASE=software; SW=1; RESTORED=; : > "$LOG"; eval "$SEC"
 for l in "settings put global disable_window_blurs 1" "cmd window disable-blur 1" "settings put global window_animation_scale 0" \

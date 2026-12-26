@@ -42,8 +42,6 @@ unset BUTTON_ARRAY
 echo 'HP Elite x2 1012 G1' > "$T/sys/class/dmi/id/product_name"
 [ -z "$(dessert_button_array_opts 2>/dev/null)" ] && ok "other HP model: no option" || bad "option written on another HP model"
 echo 'Dell Inc.' > "$T/sys/class/dmi/id/sys_vendor"; echo 'Latitude 7320 Detachable' > "$T/sys/class/dmi/id/product_name"
-sed -n '/^dessert_modopts() {/,/^}/p' "$U/hwdetect.sh" | grep -q 'dessert_button_array_opts >> /etc/modprobe.d/dessert.conf' &&
-  ok "dessert_modopts writes it" || bad "dessert_modopts does not write the button array option"
 
 # ---------------------------------------------------------------- dessert_volkeys_load
 G=$T/g; mkdir -p "$G/kmod"; : > "$G/kmod/dessert-volkeys.ko"

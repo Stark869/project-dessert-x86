@@ -1,347 +1,285 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Userspace emulation of x86 instructions that Skylake-family CPUs lack
- * (GFNI, AVX-VNNI(-INT8), SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA), and the ADX
- * instructions (ADCX/ADOX) and RDSEED that Haswell lacks, and CLFLUSHOPT, which Haswell and Broadwell lack.
- * Entered from the #UD handler for user-mode faults. AVX-512 and AMX are not handled.
+ * Instructions Google's Android build uses and older processors do not have, done in software when a program runs into one.
+ *
+ * Google compiles for a newer processor than many supported laptops have. Such an instruction raises #UD; traps.c asks
+ * isa_emu_handle_ud() before it sends SIGILL. Covered: GFNI, AVX-VNNI (also INT8), AVX-IFMA, 256-bit VAES and VPCLMULQDQ, SHA,
+ * ADCX/ADOX, RDSEED and CLFLUSHOPT. Not covered: AVX-512 (EVEX) and AMX.
+ *
+ * The operands are read from and written to the processor's own vector registers, as KVM does (fpregs_lock_and_load()), so the
+ * upper half of a register follows the hardware's rules by itself: a VEX instruction clears it, an SSE one keeps it.
+ *
+ * "noisaemu" on the kernel command line turns it off.
  */
-#include <linux/sched.h>
-#include <linux/sched/signal.h>
-#include <linux/printk.h>
-#include <linux/uaccess.h>
-#include <linux/init.h>
 #include <linux/atomic.h>
-#include <linux/mm.h>
-#include <linux/fs.h>
-#include <linux/path.h>
 #include <linux/dcache.h>
-#include <linux/spinlock.h>
-#include <linux/sort.h>
-#include <linux/string.h>
-#include <linux/stddef.h>
+#include <linux/file.h>
+#include <linux/fs.h>
+#include <linux/init.h>
+#include <linux/mm.h>
 #include <linux/random.h>
+#include <linux/sched/signal.h>
+#include <linux/slab.h>
+#include <linux/spinlock.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
 #include <asm/asm.h>
+#include <asm/cpufeature.h>
+#include <asm/fpu/api.h>
 #include <asm/insn.h>
 #include <asm/insn-eval.h>
 #include <asm/ptrace.h>
-#include <asm/traps.h>
-#include <asm/fpu/api.h>
-#include <asm/fpu/types.h>
-#include <asm/fpu/xstate.h>
 #include "isa_emu_core.h"
-#include "isa_emu.h"
 
-static bool isa_emu_enabled __ro_after_init = true;
+bool isa_emu_handle_ud(struct pt_regs *regs);
 
-static int __init isa_emu_setup(char *s)
+static bool isa_emu_off __ro_after_init;
+
+static int __init isa_emu_param(char *unused)
 {
-	isa_emu_enabled = false;
+	isa_emu_off = true;
 	return 1;
 }
-__setup("noisaemu", isa_emu_setup);
+__setup("noisaemu", isa_emu_param);
 
-static int __init isa_emu_boot_init(void)
+static int __init isa_emu_init(void)
 {
 	isa_emu_core_init();
 	return 0;
 }
-early_initcall(isa_emu_boot_init);
+early_initcall(isa_emu_init);
 
-enum op_kind {
-	K_NONE, K_GF2P8MUL, K_GF2P8AFF, K_GF2P8AFFINV, K_VNNI_BUSD, K_VNNI_WSSD, K_VNNI8,
-	K_IFMA_L, K_IFMA_H, K_VAES, K_CLMUL,
-	K_SHA1NEXTE, K_SHA1MSG1, K_SHA1MSG2, K_SHA256RNDS2, K_SHA256MSG1, K_SHA256MSG2, K_SHA1RNDS4,
-	K_ADCX, K_ADOX,		/* general-purpose registers, handled by try_adx() */
-	K_RDSEED, K_CLFLUSHOPT,	/* handled by try_two_byte() */
+/* ---- which instruction is it ---- */
+
+enum { NP, P66, PF3, PF2 };		/* the mandatory prefix, numbered like VEX.pp */
+enum { SSE = 1, VEX = 2, BOTH = SSE | VEX };
+enum { W0, W1, WIG };
+enum { L_ANY, L256 };			/* L256: the 128-bit form exists in every processor that gets here */
+
+static const struct encoding {
+	u8 op, map, prefix, opcode, form, w, l;	/* map 2 = 0F 38, map 3 = 0F 3A (with an immediate byte). w and l: VEX form only */
+} encodings[] = {
+	{ ISA_GF2P8MULB,	2, P66, 0xcf, BOTH, W0 },
+	{ ISA_GF2P8AFFINEQB,	3, P66, 0xce, BOTH, W1 },
+	{ ISA_GF2P8AFFINEINVQB,	3, P66, 0xcf, BOTH, W1 },
+	{ ISA_DPBUSD,		2, P66, 0x50, VEX, W0 },
+	{ ISA_DPBUSDS,		2, P66, 0x51, VEX, W0 },
+	{ ISA_DPWSSD,		2, P66, 0x52, VEX, W0 },
+	{ ISA_DPWSSDS,		2, P66, 0x53, VEX, W0 },
+	{ ISA_DPBSSD,		2, PF2, 0x50, VEX, W0 },
+	{ ISA_DPBSSDS,		2, PF2, 0x51, VEX, W0 },
+	{ ISA_DPBSUD,		2, PF3, 0x50, VEX, W0 },
+	{ ISA_DPBSUDS,		2, PF3, 0x51, VEX, W0 },
+	{ ISA_DPBUUD,		2, NP,  0x50, VEX, W0 },
+	{ ISA_DPBUUDS,		2, NP,  0x51, VEX, W0 },
+	{ ISA_MADD52LO,		2, P66, 0xb4, VEX, W1 },
+	{ ISA_MADD52HI,		2, P66, 0xb5, VEX, W1 },
+	{ ISA_AESENC,		2, P66, 0xdc, VEX, WIG, L256 },
+	{ ISA_AESENCLAST,	2, P66, 0xdd, VEX, WIG, L256 },
+	{ ISA_AESDEC,		2, P66, 0xde, VEX, WIG, L256 },
+	{ ISA_AESDECLAST,	2, P66, 0xdf, VEX, WIG, L256 },
+	{ ISA_CLMULQDQ,		3, P66, 0x44, VEX, WIG, L256 },
+	{ ISA_SHA1NEXTE,	2, NP,  0xc8, SSE },
+	{ ISA_SHA1MSG1,		2, NP,  0xc9, SSE },
+	{ ISA_SHA1MSG2,		2, NP,  0xca, SSE },
+	{ ISA_SHA256RNDS2,	2, NP,  0xcb, SSE },
+	{ ISA_SHA256MSG1,	2, NP,  0xcc, SSE },
+	{ ISA_SHA256MSG2,	2, NP,  0xcd, SSE },
+	{ ISA_SHA1RNDS4,	3, NP,  0xcc, SSE },
+	{ ISA_ADCX,		2, P66, 0xf6, SSE },
+	{ ISA_ADOX,		2, PF3, 0xf6, SSE },
 };
 
-struct op {
-	enum op_kind kind;
-	bool vex, has_imm, three_op;
-	int len;            /* 16 or 32 */
-	int dst, src1, rm;  /* vector register numbers; rm < 0 means memory */
-	int sat, a_signed, b_signed, aes_op;
-	u8 imm;
+static const char * const op_names[ISA_OPS] = {
+	[ISA_GF2P8MULB] = "gf2p8mulb", [ISA_GF2P8AFFINEQB] = "gf2p8affineqb", [ISA_GF2P8AFFINEINVQB] = "gf2p8affineinvqb",
+	[ISA_DPBUSD] = "vpdpbusd", [ISA_DPBUSDS] = "vpdpbusds", [ISA_DPWSSD] = "vpdpwssd", [ISA_DPWSSDS] = "vpdpwssds",
+	[ISA_DPBSSD] = "vpdpbssd", [ISA_DPBSSDS] = "vpdpbssds", [ISA_DPBSUD] = "vpdpbsud", [ISA_DPBSUDS] = "vpdpbsuds",
+	[ISA_DPBUUD] = "vpdpbuud", [ISA_DPBUUDS] = "vpdpbuuds", [ISA_MADD52LO] = "vpmadd52luq", [ISA_MADD52HI] = "vpmadd52huq",
+	[ISA_AESENC] = "vaesenc", [ISA_AESENCLAST] = "vaesenclast", [ISA_AESDEC] = "vaesdec", [ISA_AESDECLAST] = "vaesdeclast",
+	[ISA_CLMULQDQ] = "vpclmulqdq", [ISA_SHA1RNDS4] = "sha1rnds4", [ISA_SHA1NEXTE] = "sha1nexte", [ISA_SHA1MSG1] = "sha1msg1",
+	[ISA_SHA1MSG2] = "sha1msg2", [ISA_SHA256RNDS2] = "sha256rnds2", [ISA_SHA256MSG1] = "sha256msg1", [ISA_SHA256MSG2] = "sha256msg2",
+	[ISA_ADCX] = "adcx", [ISA_ADOX] = "adox", [ISA_RDSEED] = "rdseed", [ISA_CLFLUSHOPT] = "clflushopt",
 };
 
-/* Classify a decoded instruction; returns false if not one we emulate. */
-static bool classify(struct insn *insn, struct op *o)
+struct request {
+	enum isa_op op;
+	bool vex;
+	u8 lanes;
+	u8 reg, vvvv, rm;		/* vector register numbers; rm only when the operand is not in memory */
+	bool memory;
+	u8 rex_w;
+};
+
+/* The last of F2/F3 decides, and 66 counts only without them. LOCK makes all of these instructions invalid. */
+static int mandatory_prefix(struct insn *insn)
 {
-	u8 modrm, opc, pp, m;
-	int i, reg, rm, vv = 0, w = 0, l = 0;
+	bool opsize = false;
+	int i, rep = NP;
+	insn_byte_t p;
 
-	memset(o, 0, sizeof(*o));
-	modrm = insn->modrm.value;
-	reg = X86_MODRM_REG(modrm);
-	rm = X86_MODRM_RM(modrm);
+	for_each_insn_prefix(insn, i, p) {
+		if (p == 0xf0)
+			return -EINVAL;
+		if (p == 0x66)
+			opsize = true;
+		else if (p == 0xf2)
+			rep = PF2;
+		else if (p == 0xf3)
+			rep = PF3;
+	}
+	return rep ? rep : opsize ? P66 : NP;
+}
 
-	if (insn->vex_prefix.nbytes) {
-		u8 *vp = insn->vex_prefix.bytes;
+static bool classify(struct insn *insn, struct request *rq)
+{
+	int map, prefix = mandatory_prefix(insn), opcode, i;
+	bool vex_w = false;
+	u8 rex;
 
-		if (vp[0] != 0xc4 && vp[0] != 0xc5)
-			return false;		/* EVEX/XOP */
-		o->vex = true;
-		m = insn_vex_m_bits(insn);
-		pp = insn_vex_p_bits(insn);
-		w = !!X86_VEX_W(vp[2]);
-		l = !!X86_VEX_L(vp[2]);
-		vv = (~X86_VEX_V(vp[2])) & 0xf;
-		if (!X86_VEX_R(vp[1]))
-			reg += 8;
-		if (insn->vex_prefix.nbytes == 3 && !X86_VEX_B(vp[1]))
-			rm += 8;
-		if (insn->opcode.nbytes != 1)
+	if (prefix < 0)
+		return false;
+	memset(rq, 0, sizeof(*rq));
+	rq->lanes = 1;
+	rq->vex = insn->vex_prefix.nbytes != 0;
+
+	if (rq->vex) {
+		const u8 *v = insn->vex_prefix.bytes;
+
+		/* only C4 can name the maps 0F 38 and 0F 3A; 62 is EVEX. 66, F2, F3 or REX in front of VEX is invalid. */
+		if (insn->vex_prefix.nbytes != 3 || v[0] != 0xc4 || prefix != NP || insn->rex_prefix.nbytes || insn->opcode.nbytes != 1)
 			return false;
-		opc = insn->opcode.bytes[0];
+		/* R, X and B are stored inverted in the top bits. The decoder's helpers for addresses only know REX: hand them over. */
+		rex = 0x40 | (~v[1] >> 5 & 7);
+		insn->rex_prefix.value = rex;
+		insn->rex_prefix.nbytes = 1;
+		map = v[1] & 0x1f;
+		prefix = v[2] & 3;
+		vex_w = v[2] >> 7;
+		rq->lanes = v[2] & 4 ? 2 : 1;
+		rq->vvvv = ~v[2] >> 3 & 15;
+		opcode = insn->opcode.bytes[0];
 	} else {
-		/* legacy SSE encodings: 0F 38 xx / 0F 3A xx, with optional 66 */
-		if (insn->opcode.nbytes != 3 || insn->opcode.bytes[0] != 0x0f)
-			return false;
-		m = insn->opcode.bytes[1] == 0x38 ? 2 : insn->opcode.bytes[1] == 0x3a ? 3 : 0;
-		if (!m)
-			return false;
-		opc = insn->opcode.bytes[2];
-		pp = 0;
-		for (i = 0; i < insn->prefixes.nbytes; i++) {
-			if (insn->prefixes.bytes[i] == 0x66)
-				pp = 1;
-			else if (insn->prefixes.bytes[i] == 0xf3)
-				pp = 2;
-			else if (insn->prefixes.bytes[i] == 0xf2)
-				pp = 3;
+		if (insn->rex_prefix.nbytes > 1 || insn->opcode.bytes[0] != 0x0f)
+			return false;				/* two bytes: REX2 */
+		rex = insn->rex_prefix.nbytes ? insn->rex_prefix.value : 0;
+		rq->rex_w = rex >> 3 & 1;
+		rq->memory = X86_MODRM_MOD(insn->modrm.value) != 3;
+		if (insn->opcode.nbytes == 2 && X86_MODRM_REG(insn->modrm.value) == 7) {
+			/* with F3 0F C7 /7 is RDPID; in memory it is another instruction. 0F AE /7 without 66 is CLFLUSH. */
+			if (insn->opcode.bytes[1] == 0xc7 && !rq->memory && (prefix == NP || prefix == P66))
+				rq->op = ISA_RDSEED;
+			else if (insn->opcode.bytes[1] == 0xae && rq->memory && prefix == P66)
+				rq->op = ISA_CLFLUSHOPT;
+			return rq->op != ISA_NONE;
 		}
-		if (insn->rex_prefix.nbytes) {
-			if (X86_REX_R(insn->rex_prefix.value))
-				reg += 8;
-			if (X86_REX_B(insn->rex_prefix.value))
-				rm += 8;
-		}
-		/* register-form r/m below; memory form is flagged by mod != 3 */
+		if (insn->opcode.nbytes != 3)
+			return false;
+		map = insn->opcode.bytes[1] == 0x38 ? 2 : insn->opcode.bytes[1] == 0x3a ? 3 : 0;
+		opcode = insn->opcode.bytes[2];
 	}
 
-	o->len = (o->vex && l) ? 32 : 16;
-	o->dst = reg;
-	o->src1 = o->vex ? vv : reg;
-	o->rm = X86_MODRM_MOD(modrm) == 3 ? rm : -1;
-	o->three_op = o->vex;
+	rq->memory = X86_MODRM_MOD(insn->modrm.value) != 3;
+	rq->reg = X86_MODRM_REG(insn->modrm.value) | (rex & 4) << 1;
+	rq->rm = X86_MODRM_RM(insn->modrm.value) | (rex & 1) << 3;
+	if (!rq->vex)
+		rq->vvvv = rq->reg;
 
-	if (m == 2) {
-		if (o->vex) {
-			if (pp == 1 && !w && opc == 0xcf) { o->kind = K_GF2P8MUL; return true; }
-			if (pp == 1 && !w && opc >= 0x50 && opc <= 0x51) {
-				o->kind = K_VNNI_BUSD; o->sat = opc & 1; return true;
-			}
-			if (pp == 1 && !w && opc >= 0x52 && opc <= 0x53) {
-				o->kind = K_VNNI_WSSD; o->sat = opc & 1; return true;
-			}
-			if (!w && (opc == 0x50 || opc == 0x51) && pp != 1) {
-				o->kind = K_VNNI8; o->sat = opc & 1;
-				o->a_signed = pp == 3 || pp == 2;	/* F2: bssd, F3: bsud */
-				o->b_signed = pp == 3;
-				return true;
-			}
-			if (pp == 1 && w && (opc == 0xb4 || opc == 0xb5)) {
-				o->kind = opc == 0xb4 ? K_IFMA_L : K_IFMA_H; return true;
-			}
-			if (pp == 1 && l && opc >= 0xdc && opc <= 0xdf) {
-				o->kind = K_VAES; o->aes_op = opc - 0xdc; return true;
-			}
+	for (i = 0; i < ARRAY_SIZE(encodings); i++) {
+		const struct encoding *e = &encodings[i];
+
+		if (e->opcode != opcode || e->map != map || e->prefix != prefix || !(e->form & (rq->vex ? VEX : SSE)))
+			continue;
+		if (rq->vex && ((e->w != WIG && e->w != (vex_w ? W1 : W0)) || (e->l == L256 && rq->lanes != 2)))
 			return false;
-		}
-		switch (opc) {
-		case 0xc8: o->kind = K_SHA1NEXTE; break;
-		case 0xc9: o->kind = K_SHA1MSG1; break;
-		case 0xca: o->kind = K_SHA1MSG2; break;
-		case 0xcb: o->kind = K_SHA256RNDS2; break;
-		case 0xcc: o->kind = K_SHA256MSG1; break;
-		case 0xcd: o->kind = K_SHA256MSG2; break;
-		case 0xcf: if (pp != 1) return false; o->kind = K_GF2P8MUL; break;
-		default: return false;
-		}
+		rq->op = e->op;
 		return true;
-	}
-	if (m == 3) {
-		o->has_imm = true;
-		o->imm = insn->immediate.value;
-		if (o->vex) {
-			if (pp == 1 && w && opc == 0xce) { o->kind = K_GF2P8AFF; return true; }
-			if (pp == 1 && w && opc == 0xcf) { o->kind = K_GF2P8AFFINV; return true; }
-			if (pp == 1 && l && opc == 0x44) { o->kind = K_CLMUL; return true; }
-			return false;
-		}
-		if (opc == 0xcc && pp == 0) { o->kind = K_SHA1RNDS4; return true; }
-		if (pp == 1 && opc == 0xce) { o->kind = K_GF2P8AFF; return true; }
-		if (pp == 1 && opc == 0xcf) { o->kind = K_GF2P8AFFINV; return true; }
 	}
 	return false;
 }
 
-/* ---- register file access, on the saved xsave image ---- */
+/* ---- the processor's vector registers; only between fpregs_lock_and_load() and fpregs_unlock() ---- */
 
-static void vreg_load(struct xregs_state *xs, int n, int len, u8 *out)
+#define EACH_REG(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)
+
+static void read_vec(int reg, union isa_vec *v, bool ymm)
 {
-	if (xs->header.xfeatures & XFEATURE_MASK_SSE)
-		memcpy(out, &xs->i387.xmm_space[4 * n], 16);
-	else
-		memset(out, 0, 16);
-	if (len == 32) {
-		u8 *hi = get_xsave_addr(xs, XFEATURE_YMM);
-
-		if (hi)
-			memcpy(out + 16, hi + 16 * n, 16);
-		else
-			memset(out + 16, 0, 16);
+	switch (reg | ymm << 4) {
+#define READ_XMM(n) case n: asm volatile("movdqu %%xmm" #n ", %0" : "=m" (*v)); break;
+#define READ_YMM(n) case n + 16: asm volatile("vmovdqu %%ymm" #n ", %0" : "=m" (*v)); break;
+	EACH_REG(READ_XMM)
+	EACH_REG(READ_YMM)
 	}
 }
 
-static void vreg_store(struct xregs_state *xs, int n, int len, const u8 *in, bool vex)
+static void write_vec(int reg, const union isa_vec *v, bool vex, int lanes)
 {
-	if (!(xs->header.xfeatures & XFEATURE_MASK_SSE)) {
-		memset(xs->i387.xmm_space, 0, sizeof(xs->i387.xmm_space));
-		xs->header.xfeatures |= XFEATURE_MASK_SSE;
-	}
-	memcpy(&xs->i387.xmm_space[4 * n], in, 16);
-	if (vex) {		/* VEX writes zero-extend to the full register */
-		u8 *hi = xstate_addr_for_write(xs, XFEATURE_YMM);
-
-		if (hi) {
-			if (len == 32)
-				memcpy(hi + 16 * n, in + 16, 16);
-			else
-				memset(hi + 16 * n, 0, 16);
-		}
+	switch (reg | (vex ? lanes : 0) << 4) {
+#define WRITE_SSE(n) case n: asm volatile("movdqu %0, %%xmm" #n : : "m" (*v)); break;
+#define WRITE_XMM(n) case n + 16: asm volatile("vmovdqu %0, %%xmm" #n : : "m" (*v)); break;
+#define WRITE_YMM(n) case n + 32: asm volatile("vmovdqu %0, %%ymm" #n : : "m" (*v)); break;
+	EACH_REG(WRITE_SSE)
+	EACH_REG(WRITE_XMM)
+	EACH_REG(WRITE_YMM)
 	}
 }
 
-static void do_emulate(struct op *o, struct xregs_state *xs, const u8 *mem)
+static void vector_op(const struct request *rq, union isa_vec *operand, u8 imm)
 {
-	u8 a[32], b[32], d[32];
-	int len = o->len;
+	union isa_vec dst = {}, a = {}, xmm0 = {};
+	bool ymm = rq->lanes == 2;
 
-	vreg_load(xs, o->src1, len, a);
-	if (o->rm >= 0)
-		vreg_load(xs, o->rm, len, b);
-	else
-		memcpy(b, mem, len);
-	vreg_load(xs, o->dst, len, d);
-
-	switch (o->kind) {
-	case K_GF2P8MUL:    emu_gf2p8mulb(d, a, b, len); break;
-	case K_GF2P8AFF:    emu_gf2p8affineqb(d, a, b, o->imm, len); break;
-	case K_GF2P8AFFINV: emu_gf2p8affineinvqb(d, a, b, o->imm, len); break;
-	case K_VNNI_BUSD:   emu_vpdpbusd(d, a, b, len, o->sat); break;
-	case K_VNNI_WSSD:   emu_vpdpwssd(d, a, b, len, o->sat); break;
-	case K_VNNI8:       emu_vpdp8(d, a, b, len, o->sat, o->a_signed, o->b_signed); break;
-	case K_IFMA_L:      emu_vpmadd52(d, a, b, len, 0); break;
-	case K_IFMA_H:      emu_vpmadd52(d, a, b, len, 1); break;
-	case K_VAES:        emu_vaes(d, a, b, len, o->aes_op); break;
-	case K_CLMUL:       emu_vpclmulqdq(d, a, b, o->imm, len); break;
-	case K_SHA1NEXTE:   emu_sha1nexte(d, b); break;
-	case K_SHA1MSG1:    emu_sha1msg1(d, b); break;
-	case K_SHA1MSG2:    emu_sha1msg2(d, b); break;
-	case K_SHA1RNDS4:   emu_sha1rnds4(d, b, o->imm); break;
-	case K_SHA256MSG1:  emu_sha256msg1(d, b); break;
-	case K_SHA256MSG2:  emu_sha256msg2(d, b); break;
-	case K_SHA256RNDS2: {
-		u8 x0[16];
-
-		vreg_load(xs, 0, 16, x0);
-		emu_sha256rnds2(d, b, x0);
-		break;
-	}
-	default: return;
-	}
-	vreg_store(xs, o->dst, len, d, o->vex);
+	fpregs_lock_and_load();
+	read_vec(rq->reg, &dst, ymm);
+	read_vec(rq->vvvv, &a, ymm);
+	if (!rq->memory)
+		read_vec(rq->rm, operand, ymm);
+	if (rq->op == ISA_SHA256RNDS2)
+		read_vec(0, &xmm0, false);
+	isa_vec_op(rq->op, &dst, &a, operand, &xmm0, imm, rq->lanes);
+	write_vec(rq->reg, &dst, rq->vex, rq->lanes);
+	fpregs_unlock();
 }
 
-/* ---- ADX: ADCX/ADOX on general-purpose registers (no FPU state) ---- */
+/* ---- the instructions on general registers and memory ---- */
 
-/* ModRM register number -> pt_regs slot */
-static const unsigned short gpr_off[16] = {
-	offsetof(struct pt_regs, ax), offsetof(struct pt_regs, cx), offsetof(struct pt_regs, dx),
-	offsetof(struct pt_regs, bx), offsetof(struct pt_regs, sp), offsetof(struct pt_regs, bp),
-	offsetof(struct pt_regs, si), offsetof(struct pt_regs, di), offsetof(struct pt_regs, r8),
-	offsetof(struct pt_regs, r9), offsetof(struct pt_regs, r10), offsetof(struct pt_regs, r11),
-	offsetof(struct pt_regs, r12), offsetof(struct pt_regs, r13), offsetof(struct pt_regs, r14),
-	offsetof(struct pt_regs, r15),
-};
-
-static unsigned long *gpr(struct pt_regs *regs, int n)
+static unsigned long *gpr(struct pt_regs *regs, int offset)
 {
-	return (unsigned long *)((char *)regs + gpr_off[n]);
+	return offset < 0 ? NULL : (unsigned long *)((char *)regs + offset);
 }
 
-/*
- * ADCX Gy,Ey = 66 [REX] 0F 38 F6 /r (dst += src + CF, sets CF only)
- * ADOX Gy,Ey = F3 [REX] 0F 38 F6 /r (dst += src + OF, sets OF only)
- * BoringSSL's bn_mulx4x_mont / bn_sqrx8x_internal / ecp_nistz256 *x paths use them unconditionally in
- * Google's builds (compiled for an ADX-capable CPU). The 66 here is a mandatory prefix, not an operand-size
- * override: the operand is 64-bit with REX.W, else 32-bit (zero-extended into the destination).
- * Returns K_ADCX/K_ADOX once the instruction was handled (emulated, or SIGSEGV sent), else K_NONE.
- */
-static int try_adx(struct insn *insn, struct pt_regs *regs)
+static bool add_carry(struct insn *insn, struct pt_regs *regs, const struct request *rq, u64 operand)
 {
-	insn_byte_t p;
-	u8 modrm, rex = 0;
-	int i, pfx = 0, wide, reg, cout, kind;
-	unsigned long flag, *dst;
-	u64 src = 0;
+	unsigned long flag = rq->op == ISA_ADCX ? X86_EFLAGS_CF : X86_EFLAGS_OF;
+	unsigned long *dst = gpr(regs, insn_get_modrm_reg_off(insn, regs));
+	bool carry = regs->flags & flag;
 
-	if (insn->vex_prefix.nbytes || insn->opcode.nbytes != 3 || insn->opcode.bytes[0] != 0x0f ||
-	    insn->opcode.bytes[1] != 0x38 || insn->opcode.bytes[2] != 0xf6)
-		return K_NONE;
-	for_each_insn_prefix(insn, i, p) {
-		if (p == 0x66)
-			pfx |= 1;
-		else if (p == 0xf3)
-			pfx |= 2;
-		else if (p == 0xf2 || p == 0xf0)
-			return K_NONE;		/* not ADX (LOCK is #UD on real hardware too) */
-	}
-	if (pfx != 1 && pfx != 2)
-		return K_NONE;
-	if (insn->rex_prefix.nbytes) {
-		if (insn->rex_prefix.nbytes != 1)
-			return K_NONE;		/* REX2 (APX) */
-		rex = insn->rex_prefix.value;
-	}
-	kind = pfx == 1 ? K_ADCX : K_ADOX;
-	modrm = insn->modrm.value;
-	wide = !!X86_REX_W(rex);
-	reg = X86_MODRM_REG(modrm) + (X86_REX_R(rex) ? 8 : 0);
-
-	if (X86_MODRM_MOD(modrm) == 3) {
-		src = *gpr(regs, X86_MODRM_RM(modrm) + (X86_REX_B(rex) ? 8 : 0));
-	} else {
-		void __user *addr = insn_get_addr_ref(insn, regs);
-
-		if (addr == (void __user *)-1L)
-			return K_NONE;
-		if (copy_from_user(&src, addr, wide ? 8 : 4)) {
-			force_sig_fault(SIGSEGV, SEGV_MAPERR, addr);
-			return kind;
-		}
-	}
-
-	flag = kind == K_ADCX ? X86_EFLAGS_CF : X86_EFLAGS_OF;
-	dst = gpr(regs, reg);
-	*dst = emu_adx(*dst, src, !!(regs->flags & flag), wide, &cout);
-	if (cout)
-		regs->flags |= flag;
-	else
-		regs->flags &= ~flag;
-	regs->ip += insn->length;
-	return kind;
+	if (!dst)
+		return false;
+	/* a 32-bit result clears the upper half of the register, like every 32-bit operation */
+	*dst = isa_add_carry(*dst, operand, rq->rex_w ? 64 : 32, &carry);
+	regs->flags = (regs->flags & ~flag) | (carry ? flag : 0);
+	return true;
 }
 
-/* CLFLUSH on a user address; false when it is not mapped. CLFLUSH is in every x86-64 CPU. */
-static bool clflush_user(void __user *addr)
+static bool rdseed(struct insn *insn, struct pt_regs *regs, const struct request *rq)
+{
+	unsigned long *dst = gpr(regs, insn_get_modrm_rm_off(insn, regs));
+
+	if (!dst)
+		return false;
+	insn_assign_reg(dst, get_random_u64(), rq->rex_w ? 8 : mandatory_prefix(insn) == P66 ? 2 : 4);
+	/* CF = 1: there was a number. The other arithmetic flags are cleared. */
+	regs->flags &= ~(X86_EFLAGS_OF | X86_EFLAGS_SF | X86_EFLAGS_ZF | X86_EFLAGS_AF | X86_EFLAGS_PF);
+	regs->flags |= X86_EFLAGS_CF;
+	return true;
+}
+
+/* CLFLUSH does the same as CLFLUSHOPT, only with stricter ordering, and every x86-64 processor has it. */
+static bool flush_line(const void __user *addr)
 {
 	if (!user_access_begin(addr, 1))
 		return false;
-	asm goto("1: clflush %0\n"
-		 _ASM_EXTABLE_UA(1b, %l[fault])
-		 : : "m" (*(const char __force *)addr) : : fault);
+	asm goto("1: clflush %0\n" _ASM_EXTABLE_UA(1b, %l[fault]) : : "m" (*(const char __force *)addr) : : fault);
 	user_access_end();
 	return true;
 fault:
@@ -349,225 +287,153 @@ fault:
 	return false;
 }
 
-/*
- * RDSEED r16/r32/r64 = [66] [REX] 0F C7 /7, register form (F3 makes it RDPID, the memory form is VMPTRST)
- * CLFLUSHOPT m8      = 66 [REX] 0F AE /7, memory form (without the 66 it is CLFLUSH, the register form is SFENCE)
- * CLFLUSHOPT is CLFLUSH with weaker ordering, so CLFLUSH is a correct replacement.
- * Returns the kind once the instruction was handled (emulated, or SIGSEGV sent), else K_NONE.
- */
-static int try_two_byte(struct insn *insn, struct pt_regs *regs)
+/* ---- statistics: which files need the emulator most (dmesg, every 2^20 instructions) ---- */
+
+#define SAMPLE		61		/* only every 61st instruction is looked up (that takes a lock); prime, so loops do not fall in step */
+#define REPORT		(1UL << 20)
+#define NAMES		64
+
+static struct usage {
+	char name[96];
+	enum isa_op op;
+	unsigned long hits;
+} usage[NAMES];
+static DEFINE_SPINLOCK(usage_lock);
+
+static void sample(unsigned long ip, enum isa_op op)
 {
-	insn_byte_t p;
-	u8 modrm, rex = 0;
-	bool opsize = false;
+	struct file *file = NULL;
+	struct vm_area_struct *vma;
+	char *buf, *path;
 	int i;
 
-	if (insn->vex_prefix.nbytes || insn->opcode.nbytes != 2 || insn->opcode.bytes[0] != 0x0f)
-		return K_NONE;
-	for_each_insn_prefix(insn, i, p) {
-		if (p == 0x66)
-			opsize = true;
-		else if (p == 0xf2 || p == 0xf3 || p == 0xf0)
-			return K_NONE;
-	}
-	if (insn->rex_prefix.nbytes) {
-		if (insn->rex_prefix.nbytes != 1)
-			return K_NONE;		/* REX2 (APX) */
-		rex = insn->rex_prefix.value;
-	}
-	modrm = insn->modrm.value;
-	if (X86_MODRM_REG(modrm) != 7)
-		return K_NONE;
-
-	if (insn->opcode.bytes[1] == 0xc7 && X86_MODRM_MOD(modrm) == 3) {
-		unsigned long *dst = gpr(regs, X86_MODRM_RM(modrm) + (X86_REX_B(rex) ? 8 : 0));
-		unsigned long v = get_random_long();
-
-		if (X86_REX_W(rex))
-			*dst = v;
-		else if (opsize)
-			*dst = (*dst & ~0xffffUL) | (v & 0xffff);
-		else
-			*dst = (u32)v;
-		regs->flags &= ~(X86_EFLAGS_OF | X86_EFLAGS_SF | X86_EFLAGS_ZF | X86_EFLAGS_AF | X86_EFLAGS_PF);
-		regs->flags |= X86_EFLAGS_CF;	/* a value was available */
-		regs->ip += insn->length;
-		return K_RDSEED;
-	}
-	if (insn->opcode.bytes[1] == 0xae && X86_MODRM_MOD(modrm) != 3 && opsize) {
-		void __user *addr = insn_get_addr_ref(insn, regs);
-
-		if (addr == (void __user *)-1L)
-			return K_NONE;
-		if (!clflush_user(addr)) {
-			force_sig_fault(SIGSEGV, SEGV_MAPERR, addr);
-			return K_CLFLUSHOPT;
-		}
-		regs->ip += insn->length;
-		return K_CLFLUSHOPT;
-	}
-	return K_NONE;
-}
-
-/* ---- profile: which (file, offset) traps most ---- */
-#define PROF_SLOTS 16384
-struct prof_ent {
-	u64 key;		/* (ino << 24) ^ file offset, never 0 once used */
-	u64 off;
-	atomic64_t count;
-	int kind;
-	char path[112];
-};
-static struct prof_ent prof[PROF_SLOTS];
-static DEFINE_SPINLOCK(prof_lock);
-
-static void prof_hit(unsigned long ip, int kind)
-{
-	struct vm_area_struct *vma;
-	struct file *f = NULL;
-	u64 off = 0, key;
-	char *tmp, *p = NULL;
-	unsigned int h, i;
-
+	buf = kmalloc(PATH_MAX, GFP_KERNEL);
+	if (!buf)
+		return;
 	mmap_read_lock(current->mm);
-	vma = find_vma(current->mm, ip);
-	if (vma && vma->vm_start <= ip) {
-		f = vma->vm_file ? get_file(vma->vm_file) : NULL;
-		off = ((u64)vma->vm_pgoff << PAGE_SHIFT) + (ip - vma->vm_start);
-	}
+	vma = vma_lookup(current->mm, ip);
+	if (vma && vma->vm_file)
+		file = get_file(vma->vm_file);
 	mmap_read_unlock(current->mm);
-	key = f ? ((u64)file_inode(f)->i_ino << 28) ^ off ^ ((u64)file_inode(f)->i_sb->s_dev << 52) : (u64)ip | (1ULL << 63);
-	key |= 1;
-	h = (key * 0x9E3779B97F4A7C15ULL) >> 50;
-	for (i = 0; i < PROF_SLOTS; i++) {
-		struct prof_ent *e = &prof[(h + i) % PROF_SLOTS];
+	path = file ? d_path(&file->f_path, buf, PATH_MAX) : current->comm;
+	if (IS_ERR(path))
+		path = "?";
 
-		if (READ_ONCE(e->key) == key) {
-			atomic64_inc(&e->count);
-			goto out;
-		}
-		if (!READ_ONCE(e->key)) {
-			char name[sizeof(e->path)] = "";
+	spin_lock(&usage_lock);
+	for (i = 0; i < NAMES; i++) {
+		struct usage *u = &usage[i];
 
-			/* resolve the name outside the lock; d_path may sleep */
-			tmp = kmalloc(PATH_MAX, GFP_KERNEL);
-			if (f && tmp)
-				p = d_path(&f->f_path, tmp, PATH_MAX);
-			strscpy(name, IS_ERR_OR_NULL(p) ? (f ? "?" : current->comm) : p, sizeof(name));
-			kfree(tmp);
-			spin_lock(&prof_lock);
-			if (!e->key) {
-				memcpy(e->path, name, sizeof(name));
-				e->off = off;
-				e->kind = kind;
-				atomic64_set(&e->count, 1);
-				smp_wmb();
-				WRITE_ONCE(e->key, key);
-				spin_unlock(&prof_lock);
-				goto out;
-			}
-			spin_unlock(&prof_lock);
-			i--;	/* slot got taken meanwhile; recheck it */
-		}
-	}
-out:
-	if (f)
-		fput(f);
-}
-
-static void prof_dump(void)
-{
-	int top[24], n = 0, i, j;
-
-	for (i = 0; i < PROF_SLOTS; i++) {
-		long c = READ_ONCE(prof[i].key) ? atomic64_read(&prof[i].count) : 0;
-
-		if (!c)
+		if (!u->hits) {
+			strscpy(u->name, path, sizeof(u->name));
+			u->op = op;
+		} else if (u->op != op || strncmp(u->name, path, sizeof(u->name) - 1)) {
 			continue;
-		for (j = n; j > 0 && atomic64_read(&prof[top[j - 1]].count) < c; j--)
-			if (j < 24)
-				top[j] = top[j - 1];
-		if (j < 24) {
-			top[j] = i;
-			if (n < 24)
-				n++;
 		}
+		u->hits++;
+		break;
 	}
-	for (i = 0; i < n; i++)
-		pr_info("isa_emu_prof: %9lld kind=%d off=%#llx %s\n", atomic64_read(&prof[top[i]].count),
-			prof[top[i]].kind, prof[top[i]].off, prof[top[i]].path);
+	spin_unlock(&usage_lock);
+	if (file)
+		fput(file);
+	kfree(buf);
 }
 
-/* Statistics for one emulated instruction at `ip`. */
-static void count_hit(unsigned long ip, int kind)
+static void report(unsigned long total)
 {
-	static atomic64_t total;
-	long n = atomic64_inc_return(&total);
+	unsigned long limit = ULONG_MAX;
+	int line, i;
 
-	prof_hit(ip, kind);
-	if (!(n & 0xfffff)) {
-		pr_info("isa_emu: %ld instructions emulated (last: %s[%d] kind=%d)\n",
-			n, current->comm, task_pid_nr(current), kind);
-		prof_dump();
+	pr_info("isa_emu: %lu instructions emulated\n", total);
+	/* the 16 largest entries, largest first; entries with the same count share a turn */
+	for (line = 0; line < 16;) {
+		unsigned long best = 0;
+
+		for (i = 0; i < NAMES; i++)
+			if (READ_ONCE(usage[i].hits) < limit)
+				best = max(best, READ_ONCE(usage[i].hits));
+		if (!best)
+			break;
+		for (i = 0; i < NAMES && line < 16; i++) {
+			if (READ_ONCE(usage[i].hits) != best)
+				continue;
+			pr_info("isa_emu_prof: ~%lu %s %s\n", best * SAMPLE, op_names[usage[i].op], usage[i].name);
+			line++;
+		}
+		limit = best;
 	}
 }
 
+static void count(unsigned long ip, enum isa_op op)
+{
+	static atomic_long_t total;
+	unsigned long n = atomic_long_inc_return(&total);
+
+	if (n % SAMPLE == 0)
+		sample(ip, op);
+	if (n % REPORT == 0)
+		report(n);
+}
+
+/* ---- the entry from the #UD handler ---- */
+
+/*
+ * True when the instruction is dealt with: done, or its memory operand was not readable and SIGSEGV is on its way. Runs with
+ * interrupts on, because reading the program's memory may sleep.
+ */
 bool isa_emu_handle_ud(struct pt_regs *regs)
 {
-	unsigned char buf[MAX_INSN_SIZE];
-	struct insn insn;
-	struct op o;
-	u8 mem[32];
-	struct xregs_state *xs;
+	unsigned char code[MAX_INSN_SIZE];
+	union isa_vec operand = {};
 	unsigned long ip = regs->ip;
-	int nbuf, kind;
+	void __user *addr = NULL;
+	struct request rq;
+	struct insn insn;
+	bool done = true;
+	int n;
 
-	if (!isa_emu_enabled || !user_mode(regs))
+	if (isa_emu_off || !user_mode(regs))
 		return false;
-	nbuf = insn_fetch_from_user(regs, buf);
-	if (nbuf <= 0 || !insn_decode_from_regs(&insn, regs, buf, nbuf))
+	n = insn_fetch_from_user(regs, code);
+	if (n <= 0 || !insn_decode_from_regs(&insn, regs, code, n) || !classify(&insn, &rq))
 		return false;
-	kind = try_adx(&insn, regs);
-	if (kind == K_NONE)
-		kind = try_two_byte(&insn, regs);
-	if (kind != K_NONE) {
-		count_hit(ip, kind);
-		return true;
-	}
-	if (!boot_cpu_has(X86_FEATURE_XSAVE) || !classify(&insn, &o))
+	if (rq.vex && !cpu_feature_enabled(X86_FEATURE_AVX))
 		return false;
 
-	if (o.rm < 0) {
-		void __user *addr;
+	if (rq.memory) {
+		int size = rq.op == ISA_ADCX || rq.op == ISA_ADOX ? (rq.rex_w ? 8 : 4) : 16 * rq.lanes;
 
-		/* the decoder does not fold VEX.X/B into the REX bits it uses for addressing */
-		if (o.vex) {
-			u8 *vp = insn.vex_prefix.bytes;
-			u8 rex = 0x40;
-
-			if (insn.vex_prefix.nbytes == 3) {
-				if (!X86_VEX_X(vp[1]))
-					rex |= 2;
-				if (!X86_VEX_B(vp[1]))
-					rex |= 1;
-			}
-			insn.rex_prefix.value = rex;
-			insn.rex_prefix.nbytes = 1;
-		}
 		addr = insn_get_addr_ref(&insn, regs);
 		if (addr == (void __user *)-1L)
 			return false;
-		if (copy_from_user(mem, addr, o.len)) {
+		if (rq.op == ISA_CLFLUSHOPT ? !flush_line(addr) : copy_from_user(&operand, addr, size) != 0) {
 			force_sig_fault(SIGSEGV, SEGV_MAPERR, addr);
 			return true;
 		}
 	}
 
-	xs = fpu_emu_begin();
-	do_emulate(&o, xs, mem);
-	fpu_emu_end();
+	switch (rq.op) {
+	case ISA_ADCX:
+	case ISA_ADOX:
+		if (!rq.memory) {
+			unsigned long *src = gpr(regs, insn_get_modrm_rm_off(&insn, regs));
 
-	regs->ip += insn.length;
-	count_hit(regs->ip - insn.length, o.kind);
+			if (!src)
+				return false;
+			operand.q[0] = *src;
+		}
+		done = add_carry(&insn, regs, &rq, operand.q[0]);
+		break;
+	case ISA_RDSEED:
+		done = rdseed(&insn, regs, &rq);
+		break;
+	case ISA_CLFLUSHOPT:
+		break;
+	default:
+		vector_op(&rq, &operand, insn.immediate.value);
+	}
+	if (!done)
+		return false;
+	regs->ip = ip + insn.length;
+	count(ip, rq.op);
 	return true;
 }

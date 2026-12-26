@@ -1,69 +1,63 @@
-# Porting Project Dessert x86 to a new Google build
+# Moving to a new Google build
 
-Google's lapis build is pinned in [`lapis/BUILD`](lapis/BUILD) (currently `17068098`, `CL3B.260622.301.R2`, made from Google's delta OTA before its recovery image was published). A new build changes the
-files our patches were made from. This page is the whole procedure; the tools do the mechanical parts and say what a person
-has to look at.
+[`lapis/BUILD`](lapis/BUILD) names the Google build that Project Dessert x86 is made for. Some of Google's files are replaced by changed ones, and the scripts
+of the start expect things in certain places. A new build can move both. The tools find that out; this page says in which order to use
+them, and what they cannot know.
 
-```sh
-tools/check_new_build.py            # is there a newer lapis build? (or: tools/check_new_build.py <build number you heard of>)
-# edit lapis/BUILD (BUILD_ID, VERSION, URL); lapis/recovery.zip.sha256 is optional (see below), then:
-rm -rf lapis/parts && python3 tools/fetch_google_parts.py recovery.zip lapis/parts   # or the delta, below
-tools/pin_parts.sh                  # lapis/parts.sha256: the partitions build.sh accepts (port_build.sh --write also does it)
-tools/port_build.sh --isa           # DRY RUN: re-patch, check anchors, scan for unsupported instructions. Touches nothing.
-tools/port_build.sh --write --product   # when it says 0 FAIL: writes usb/patched/*, usb/libkm_compat.so, usb/system_ext_manifest.xml, usb/patched/MANIFEST, lapis/parts.sha256
-tools/patch_sysui_login.py SystemUITitan.apk   # new SystemUI (port_build.sh warns): the PIN page on monitors without HDCP, usb/patched/sysui-login.patch
-sh tools/test_port_scripts.sh       # the boot scripts' patch logic under the stick's busybox: PORT_SCRIPTS_PASS
-tools/deploy_stick.sh               # then boot the stick, choose 1 (Update), read stage0-dmesg.txt (below)
-```
+## Steps
 
-**Faster: Google's delta update instead of the recovery image.** A Googlebook gets new builds as OTA packages; the same
-packages work here, and Google's update server offers a build before its recovery image is published:
+**1. Is there one?** `tools/check_new_build.py` asks Google. A build number you have heard of can be given to it.
+
+**2. Get it.** There are two ways. The update that Google's own laptops get is there first, and it is much smaller:
 
 ```sh
-tools/ota_check.py --partitions     # what Google offers lapis/parts' build: delta or full, size, target build, partition hashes
-tools/ota_apply.py                  # downloads that package (16833189 -> 17068098: 120 MB), writes lapis/parts-<new build>
-tools/port_build.sh lapis/parts-17068098 --isa   # dry run on the new set, as above
+tools/ota_check.py --partitions      # what would Google give a laptop with the build we have?
+tools/ota_apply.py                   # gets it and writes lapis/parts-NUMBER
 ```
 
-`ota_apply.py` checks every source partition's sha256 against the one the delta was made from before it writes anything, and
-every result against the payload's own hash. The patching is AOSP's `ota_extractor` (update_engine code) from a pinned AOSP
-CI `otatools.zip` (~520 MB once, cached in `build/ota/`), run in the dessert-erofs container with no network. `ota_check.py`
-sends only the build fingerprint, build time and device name (no IMEI, MAC or serial; `tools/test_ota_tools.py` checks
-that). `./build.sh` needs no checksum of the recovery image: it checks every partition it extracts against
-`lapis/parts.sha256` (sizes and sha256 of the six partitions, `tools/pin_parts.sh`), which a delta-made `lapis/parts` gives as
-well as the full image. A sha256 in `lapis/recovery.zip.sha256` is checked too when one is there. The image itself must be on
-dl.google.com before `./build.sh` can make a stick (Google published 17068098's hours after its delta); laptops with the Updater
-take Google's delta and need only the signed delta list (`tools/google_delta_feed.py`).
+Every partition is compared with the checksums in the update, before and after. Google is told the build and the kind of device, nothing about you.
+The program that applies it is Google's, from a fixed AOSP build (520 MB, once). The other way is the recovery image, once Google has published it:
+put its number, version and address into `lapis/BUILD`, move `lapis/parts` out of the way, and
 
-`PORT_KEEP=1 tools/port_build.sh ...` keeps the unpacked build in a docker volume (`dessert-port-work`), so re-runs skip the unpacking.
-`docker volume rm dessert-port-work` forgets it.
-
-## What is generated, and how it finds its place
-
-Nothing is located by address or pinned by hash in a script any more. Patchers find their site by pattern or exported symbol,
-and the scripts on the stick read [`usb/patched/MANIFEST`](usb/patched/MANIFEST), which `port_build.py` writes.
-
-| Substitution | Tool | How it finds the site | If it finds nothing |
-|---|---|---|---|
-| `libz.so` (system, vendor): `adler32_z` stays on its plain loop | `tools/patch_libz_adler.py` | the exported `adler32_z`, then the jump between the "SIMD is on" test and the call of the helper | exit 3; read `adler32_z` in `objdump -d` |
-| `libcrypto.so` (system, vendor, every APEX copy): our source-built BoringSSL `usb/patched/libcrypto.so`, one file for all | `tools/boringssl_replace.py` | `tools/boringssl-android/compare_exports.py`: every Google export present with the same type/size, same NEEDED and SONAME | falls back to `tools/sha_redirect.py` (WARN). For a new Google build, rebuild with `BORINGSSL_COMMIT=` set to the upstream commit whose exports match (`git log -S<new symbol>` in boringssl.googlesource.com), run `test.py`, copy `build/boringssl/libcrypto.so` to `usb/patched/` |
-| `libcrypto_httpengine.so` (tethering APEX; Cronet's own BoringSSL, 323 exports under the version `INTERSECTED_SYMBOLS`): `usb/patched/libcrypto_httpengine.so`, our source-built BoringSSL of the `httpengine` flavour (`BORINGSSL_FLAVOR=httpengine tools/boringssl-android/build.sh`) | `tools/httpengine_replace.py` | `compare_exports.py`: every export with the same type, object size and symbol version, same SONAME, nothing extra NEEDED | exit 3, FAIL: Cronet TLS (every download in Play, Chrome-based apps) runs on the kernel emulator again |
-| (fallback) `libcrypto.so`: the SHA-NI functions jump to the plain ones | `tools/sha_redirect.py` | function limits from the unwind tables; the plain version uses the same constants and no vector register | exit 3 with `UNMATCHED` and the addresses |
-| `libkm_compat.so`: software KeyMint for every security level | `tools/patch_km_compat.py` | the exported `KeystoreCompatService::getKeyMintDevice`, where it copies its level (`edx`) to another register | exit 3; read the function in `objdump -d` |
-| `system_ext_manifest.xml`: VINTF without the Trusty KeyMint/RKP/SecureClock `<hal>`s | `port_build.py` | removes those three blocks from Google's own manifest, so it is always in sync with the build | WARN names the HAL that is no longer declared |
-
-On the device, `hook.sh` (`dessert_bind_patches`), `early_patch.sh` and `apex_patch.sh` bind a patched file only over a file whose sha256 is
-the one recorded in the MANIFEST, so a stale patch is never bound over a different library. They now log why when they do not:
-
-```
-hook: /new/system/lib64/libz.so NOT patched (original is 77f1..., patch was made for 371f...: run tools/port_build.sh)
-hook: PATCH-STATUS 4 applied, 1 not applied
+```sh
+python3 tools/fetch_google_parts.py recovery.zip lapis/parts
 ```
 
-`PATCH-STATUS N applied, 0 not applied` in `stage0-dmesg.txt` is the one line that says a build is fully patched.
-`apex_patch: ... left alone (sha256 ...)` lists APEX copies of libcrypto that no patch covers.
+`./build.sh`, and so everybody who builds a stick, always needs the recovery image. It accepts only the partitions whose checksums are in `lapis/parts.sha256`.
 
-## Reading the `port_build` output
+**3. See what fits.** This changes nothing. `--isa` also looks for instructions the kernel does not know, which takes longer:
+
+```sh
+tools/port_build.sh lapis/parts-NUMBER --isa
+```
+
+**4. Repair what does not**, with the tables below, until it reports no `FAIL`. For a new SystemUI it also says when to run `tools/patch_sysui_login.py`.
+
+**5. Write the results and try them.**
+
+```sh
+tools/port_build.sh --write --product      # with the new partitions in lapis/parts
+sh tools/test_port_scripts.sh              # do the scripts find and place the files? PORT_SCRIPTS_PASS
+tools/qemu_boot_test.py                    # does it reach the desktop in a virtual computer?
+tools/deploy_stick.sh                      # then a laptop: start the stick, choose 2, then 1 (Update)
+```
+
+With `PORT_KEEP=1` the unpacked files stay in the docker volume `dessert-port-work` for the next run.
+
+## The replaced files
+
+Each tool finds its place by what the code looks like or by a name the library exports, never by a fixed address. `--write` puts the results and
+`usb/patched/MANIFEST` in place. The manifest has the checksum of every Google file that was replaced, and the scripts of the start leave any other file alone.
+
+| File | Made by | If it does not fit |
+|---|---|---|
+| `libz.so` | `tools/patch_libz_adler.py`: its checksum always takes the plain way | Exit code 3. Look at `adler32_z` with `objdump -d`: a test and a jump in front of the call of the fast version |
+| `libcrypto.so` | Our own build of Google's BoringSSL, if it has all that Google's exports (`tools/boringssl_replace.py`) | Google's is newer. Find the commit that added the missing name (`git log -S NAME` in BoringSSL), build it with `BORINGSSL_COMMIT=`, run its test, copy it to `usb/patched/`. Until then `tools/sha_redirect.py` changes Google's: slower, and a `WARN` |
+| `libcrypto_httpengine.so` | The same source with `BORINGSSL_FLAVOR=httpengine` (`tools/httpengine_replace.py`) | The same. Without it every download in Google Play is slow |
+| `libkm_compat.so` | `tools/patch_km_compat.py`: software keys for all levels of security | Exit code 3. Look at `KeystoreCompatService::getKeyMintDevice`: the level comes in `edx` and is copied |
+| `system_ext_manifest.xml` | `tools/port_build.py`: Google's without the three services that need the security chip | A `WARN` names one it did not find |
+
+## What `port_build` says
 
 | Line | Meaning | What to do |
 |---|---|---|
@@ -77,26 +71,25 @@ hook: PATCH-STATUS 4 applied, 1 not applied
 | `FAIL <partition>: <feature> ... not emulated` | instructions nobody used before | add them to `kernel/isa_emu_patch/`, or keep the programs from choosing them |
 | `INFO ... Google's own copy stays` | an APEX package with a libcrypto ours does not fit | nothing, it is only slower |
 
-## What no tool can check (needs the laptop)
+## What only a laptop shows
 
-1. SELinux: `dessert.rc` names `u:r:shell:s0` and `u:r:hal_gatekeeper_default:s0`; a policy change would make init refuse a service.
-2. First-stage init expectations of the new build (dm-linear layout, `super.layout`, bootdisk/vbmeta faking).
-3. New Trusty-backed or GSC-backed services that did not exist before (they show up as a hang waiting on one).
-4. Kernel: the vendor/system DLKMs are for Google's kernel and are not used, but the userspace may need newer kernel features
-   than our android17-6.18-lts tree (`port_build` prints Google's kernel version for comparison).
+Start the stick, choose 2 and then 1, start the laptop from its disk, and copy its logs with the stick (2, then 3). In `stage0-dmesg.txt` look for:
 
-Boot once, choose **1 (Update)** from the stick on the installed system to collect the logs, and read, in this order:
-`stage0-dmesg.txt` (`PATCH-STATUS`, `hook:` lines, `FATAL`), `kmsg.log` (confirm `Linux version ... #N`), `logcat.txt` (crash loops, `drmhwc`).
-Data carries over to a newer build; going back to an older one needs a data wipe.
+- `PATCH-STATUS N applied, 0 not applied`: every file has found its place. `NOT patched` says which one has not, and why.
+- `FATAL`: the start ended there. The way Android opens its partitions may have changed.
 
-## After a successful port
+In `logcat.txt`:
 
-* Commit `usb/patched/`, `usb/libkm_compat.so`, `usb/system_ext_manifest.xml`, `lapis/BUILD`, `lapis/parts.sha256` (and `lapis/recovery.zip.sha256` when known).
-* Add a dated line to `HANDOFF.md` (build id, what the tool reported, what the laptop showed).
-* To ship the port to installed laptops without the stick: push the port commit, then `tools/publish_system_update.sh --key KEY.pem --tree <stick's dessert/>`
-  (the laptops' app finds it on GitHub; the new `super.img` comes from the stick or, with the app's experimental setting, from Google's own
-  download, which `tools/super_parts.py` checks is possible: see `docs/system-update.md`). For a bundle to copy by hand:
-  `tools/make_system_update.sh build --key KEY.pem --tree <stick's dessert/> --commit <the port commit> --base <the last bundle's manifest>`
-  ([`docs/system-update.md`](docs/system-update.md)). The bundle carries `super.img`, `super.layout` and the patches of the same commit; the laptop
-  refuses it if `super.img` is another build than `patched/MANIFEST` names.
-* `usb/make_super.py`, `tools/make_dessert86_image.sh` and the installer need no change: they take whatever is in `lapis/parts`.
+- Programs that end again and again, or "Waited one second for ...": a new service that wants the security chip. `hook.sh` has to take it out of the list.
+- `drmhwc`: the display.
+- `apex_patch: ... left alone`: a `libcrypto` in a package that nobody knows yet. It only costs time.
+
+`kmsg.log` begins with the kernel's number; make sure it is the one you wanted to test. If Android asks for something the kernel does not have,
+compare with Google's version, which `port_build` prints. And try it with SELinux blocking on: Google may have changed the rules for the services we add.
+
+Apps and data stay when the build gets newer. For the way back they have to be erased.
+
+## Afterwards
+
+Commit `lapis/BUILD`, `lapis/parts.sha256`, `usb/patched/`, `usb/libkm_compat.so` and `usb/system_ext_manifest.xml`, and write down in `HANDOFF.md` what was
+found. Then it can go out as an update: [`docs/system-update.md`](docs/system-update.md). The laptop takes the system image and our replacements only together.

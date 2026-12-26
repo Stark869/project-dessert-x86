@@ -1,76 +1,35 @@
 #!/system/bin/sh
-# aidiag.sh N: AI-feature diagnostics (Magic Pointer "Gemini is not available", AICore). Run by the
-# dessert_aidiag service from dessert.rc. Writes logs/boot-N/ai-1.txt (90 s after boot) and ai-2.txt (4 min).
-#
-# What it answers:
-#  - does AICore's uid (10107) resolve Google hosts, as the Gemini/Private-Compute uid (as.oss, 10118) does?
-#    (logcat: AICore "Unable to resolve host ondevicesafety-pa.googleapis.com" while as.oss is online)
-#  - does AICore hold INTERNET / is its uid blocked by connectivity or the PCC sandbox?
-#  - which AI system features, services and Phenotype flags are present?
-N=$1
-L=/postinstall/dessert/logs/boot-$N
-H=ondevicesafety-pa.googleapis.com
+# What Google's AI services on this computer say about themselves, for "Gemini is not available", Magic Pointer and the like.
+#   aidiag.sh OUT       (service dessert_aidiag in hook.sh, with DEBUG_LOGS=1)
+# Once when the start is over and there is a network, and again two minutes later: they fetch their models and settings in between.
+out=$1
 
-run() {
-  T=$1
-  O=$L/ai-$T.txt
-  {
-    echo "== date"; date
-    echo "== AI features"; pm list features | grep -i -E 'aicore|npu|gemini|ondevice|genai|pointer|intelligence'
-    echo "== processes"; ps -A -o USER,PID,NAME | grep -i -E 'aicore|as\.oss|com.google.android.as|gpointer|bard|quicksearch'
+packages="com.google.android.aicore com.google.android.as com.google.android.as.oss com.google.android.desktop.gpointer.app
+  com.google.android.googlequicksearchbox com.google.android.apps.bard com.google.android.apps.pixel.psi"
 
-    # DNS and ICMP as each uid, through the same resolver path the apps use. Services are started
-    # here (not inline) because only init can switch uid and keep the right SELinux context.
-    for u in 10107 10118 10119 2000; do : > /dev/aidns_$u.txt; chmod 666 /dev/aidns_$u.txt; done
-    for u in 10107 10118 10119 2000; do start dessert_aidns_$u; done
-    sleep 15
-    for u in 10107 10118 10119 2000; do echo "== ping $H as uid $u"; cat /dev/aidns_$u.txt; done
-    echo "== resolver, as root"; ping -c 1 -W 5 $H
+section() { printf '\n== %s\n' "$*"; }
 
-    echo "== packages"
-    for p in com.google.android.aicore com.google.android.as com.google.android.as.oss \
-             com.google.android.desktop.gpointer.app com.google.android.apps.bard \
-             com.google.android.googlequicksearchbox com.google.android.apps.pixel.psi; do
-      echo "-- $p"
-      dumpsys package $p | grep -E 'userId=|versionName|versionCode|lastUpdateTime|gids=|android.permission.INTERNET|installed=|enabled=|stopped=|flags=|privateFlags=|Package \[' | head -30
-    done
-
-    echo "== connectivity (uid 10107 / 1010107 / PCC)"
-    dumpsys connectivity | grep -i -E '10107|1010107|pcc|blocked|restricted' | head -60
-    echo "== netpolicy"
-    dumpsys netpolicy | grep -i -E '10107|1010107|restrict|blocked|firewall' | head -40
-    echo "== bpf uid permission maps"
-    ls -l /sys/fs/bpf/netd_shared 2>&1 | head -30
-
-    echo "== PCC sandbox"
-    dumpsys pcc_sandbox_manager 2>&1 | head -80
-    dumpsys private_compute 2>&1 | head -40
-    service list | grep -i -E 'pcc|privatecompute|intelligence|aicore|npu'
-
-    echo "== on-device intelligence"
-    dumpsys on_device_intelligence 2>&1 | head -80
-    dumpsys ondeviceintelligence 2>&1 | head -80
-
-    echo "== AICore / as.oss services"
-    dumpsys activity services com.google.android.aicore | head -80
-    dumpsys activity services com.google.android.as.oss | head -80
-
-    echo "== system properties"
-    getprop | grep -i -E 'aicore|gemini|npu|ai\.|ml\.|model|ro.product|ro.build.fingerprint|persist.device_config'
-
-    echo "== network"
-    ip addr show wlan0; ip route; getprop | grep -i dns
-    echo "== cpu"
-    grep -m1 flags /proc/cpuinfo
-    echo "== listening"
-    dumpsys wifi | grep -i -E 'mNetworkInfo|validated|Wifi is' | head -5
-  } > $O 2>&1
+look() {
+  section "$1, $(date)"
+  section "features of this computer"; pm list features | grep -iE 'aicore|npu|gemini|genai|ondevice|intelligence|pointer'
+  section "running"; ps -A -o PID,USER,NAME | grep -iE 'aicore|android\.as|gpointer|quicksearch|bard'
+  section "network"; ip addr show wlan0; ip route
+  # Their servers' names: when these do not resolve, or an app has no network of its own, nothing else matters.
+  for host in www.google.com ondevicesafety-pa.googleapis.com; do ping -c 1 -W 5 $host | head -n 2; done
+  uids=
+  for p in $packages; do
+    section "$p"
+    dumpsys package $p | grep -E '^ *(appId|userId|versionName|lastUpdateTime|flags|privateFlags|User [0-9]+)[=:]|permission.INTERNET'
+    id=$(pm list packages -U $p | sed -n "s/^package:$p uid:\([0-9]*\).*/\1/p"); [ -z "$id" ] || uids="$uids|$id"
+  done
+  section "network rules of these apps (${uids#|})"
+  for service in connectivity netpolicy; do dumpsys $service | grep -E "${uids#|}" | head -n 40; done
+  for service in on_device_intelligence pcc_sandbox_manager; do section "$service"; dumpsys $service | head -n 80; done
+  for p in com.google.android.aicore com.google.android.as.oss; do section "services of $p"; dumpsys activity services $p | head -n 80; done
+  section "properties"; getprop | grep -iE 'aicore|gemini|npu|persist.device_config|ro.product|fingerprint'
 }
 
-# Without a network every ping fails and the dump says nothing (boot-20 ran with no Wi-Fi), so wait for it.
-waitnet() { i=0; while [ $i -lt 60 ] && ! ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; do sleep 5; i=$((i+1)); done; echo "net wait $((i*5))s" > $L/ai-net.txt; }
 sleep 90
-waitnet
-run 1
-sleep 120
-run 2
+tries=0
+until ping -c 1 -W 2 www.google.com > /dev/null 2>&1 || [ $tries = 60 ]; do sleep 5; tries=$((tries + 1)); done
+{ echo "waited $((tries * 5)) s for the network"; look first; sleep 120; look second; } > "$out" 2>&1

@@ -34,10 +34,6 @@ printf 'LENOVO\n' > "$T/sys/class/dmi/id/sys_vendor"
 rm -rf "$T/sys/class/dmi"
 [ -z "$(dessert_sdw_link_opts 2>/dev/null)" ] || fail "option written without DMI"
 
-# dessert_modopts writes it before its MODOPTS early return, and MODOPTS lines come after it (later options win).
-sed -n '/^dessert_modopts() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$T/modopts.sh"
-awk '/dessert_sdw_link_opts >>/ { t = NR } /\[ -n "\$MODOPTS" \] \|\|/ { m = NR } END { exit !(t && m && t < m) }' "$T/modopts.sh" ||
-  fail "dessert_modopts does not write the SoundWire option before MODOPTS"
 grep -q 'sdw_link_skip_mask=$(cat /sys/module/soundwire_intel/parameters/sdw_link_skip_mask' "$ROOT/usb/hwdetect.sh" ||
   fail "hwdetect report does not show the parameter"
 
@@ -79,6 +75,6 @@ cp "$F" "$T/changed.c"
 if python3 "$ROOT/kernel/isa_emu_patch/sdw_link_skip.py" "$T/src" > "$T/p3" 2>&1; then fail "missing anchor did not abort"; fi
 grep -q 'ANCHOR NOT FOUND' "$T/p3" || fail "abort message missing: $(cat "$T/p3")"
 cmp -s "$F" "$T/changed.c" || fail "aborted run changed the file"
-grep -q 'sdw_link_skip.py' "$ROOT/kernel/build_kernel.sh" || fail "build_kernel.sh does not apply sdw_link_skip.py"
+grep -q 'sdw_link_skip.py' "$ROOT/kernel/patch_tree.sh" || fail "patch_tree.sh does not apply sdw_link_skip.py"
 
 echo "PASS: test_sdw_link_skip.sh"

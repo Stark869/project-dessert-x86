@@ -1,11 +1,7 @@
 #!/bin/sh
-# Host test for the thermal HAL's sysfs logic (zones.cpp) against fake /sys/class/thermal trees.
-# Needs only a C++17 compiler on the machine (c++ / clang++ / g++); no Android, no Docker.
+# The part of the temperature service that reads the kernel's files, on a PC with any C++20 compiler.
 set -eu
-D=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CXX=${CXX:-c++}
-T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
-$CXX -std=c++17 -O1 -Wall -Wextra -Werror -I"$D" "$D/zones.cpp" "$D/test_zones.cpp" -o "$T/test_zones"
-"$T/test_zones" "$T/tree" | tee "$T/out"
-grep -q THERMAL_ZONES_TEST_PASS "$T/out"
+cd "$(dirname "$0")"
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror sensors.cpp sensors_test.cpp -o "$work/test"
+"$work/test" "$work/zones"

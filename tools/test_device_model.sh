@@ -1,52 +1,50 @@
 #!/bin/sh
-# Test of the vendor/build.prop rewrite in usb/hook.sh (DEVICE_MODEL, DENSITY, the always-on overrides): the block is cut out of
-# hook.sh and run on a fake vendor/build.prop, so what is tested is the shipped code.
-# Run: sh tools/test_device_model.sh
+# usb/hook.sh makes its own copy of Google's vendor/build.prop. Here: the computer's name (DEVICE_MODEL), the size of everything on the
+# screen (DENSITY), and a line that always goes. That part of hook.sh runs on a small file.   Prints DEVICE_MODEL_TEST_PASS.
 set -u
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-W=$(mktemp -d "${TMPDIR:-/tmp}/devmodel.XXXXXX"); trap 'rm -rf "$W"' EXIT
-fail=0; n=0
-ok()  { n=$((n+1)); echo "ok   $*"; }
-bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
+cd "$(dirname "$0")/.."
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+bad=0
+check() { # TEXT COMMAND...
+  _text=$1; shift
+  if "$@"; then echo "ok   $_text"; else echo "FAIL $_text"; bad=$((bad + 1)); fi
+}
 
-# the block: from 'case "$DENSITY" in' to the '} > /tmp/vendor.build.prop' redirect (the bind mount after it is cut off)
-awk '/^case "\$DENSITY" in/{p=1} p{print} /^\} > \/tmp\/vendor.build.prop/{exit}' "$ROOT/usb/hook.sh" \
-  | sed -e 's# && mount --bind.*$##' -e "s#/new/vendor/build.prop#$W/in.prop#g" -e "s#/tmp/vendor.build.prop#$W/out.prop#g" > "$W/block.sh"
-# a function from further up that it calls: no lines without CPU limits
-sed -i '1i dessert_cpu_limits_props() { :; }' "$W/block.sh"
-[ -s "$W/block.sh" ] && ok "block extracted from hook.sh ($(wc -l < "$W/block.sh") lines)" || { bad "block not found in hook.sh"; exit 1; }
-
-cat > "$W/in.prop" <<'EOF'
+echo 'dessert_cpu_limits_props() { :; }' > "$T/part"        # has a test of its own (test_power.sh)
+sed -n '/^case "\$DENSITY" in/,/^} > \/tmp\/vendor.build.prop/p' usb/hook.sh |
+  sed "s,/new/vendor/build.prop,$T/google,g; s,/tmp/vendor.build.prop,$T/ours,g; s/ && mount --bind.*//" >> "$T/part"
+check "the part of hook.sh is there" grep -q DEVICE_MODEL "$T/part"
+cat > "$T/google" <<'PROPS'
+ro.product.vendor.brand=google
 ro.product.vendor.model=Lapis
 ro.product.vendor.marketname=Lapis Googlebook
-ro.product.vendor.brand=google
-ro.boot.hypervisor.protected_vm.supported=1
 ro.sf.lcd_density=260
-EOF
-count() { grep -c "^$1\$" "$W/out.prop"; }
+ro.boot.hypervisor.protected_vm.supported=1
+PROPS
+# value NAME: what the new file says, all lines of that name in one
+value() { sed -n "s/^$1=//p" "$T/ours" | tr '\n' ';'; }
+is() { check "$1 is '$2'" [ "$(value "$1")" = "$2" ]; }     # NAME VALUES
 
-# with DEVICE_MODEL: old model/marketname lines replaced (each key exactly once), other lines kept
-DEVICE_MODEL="Surface Laptop 7" GPU_SW=0 DENSITY= sh "$W/block.sh"
-for k in "ro.product.model=Surface Laptop 7" "ro.product.vendor.model=Surface Laptop 7" "ro.product.marketname=Surface Laptop 7" "ro.product.vendor.marketname=Surface Laptop 7"; do
-  [ "$(count "$k")" = 1 ] && ok "out.prop has: $k" || bad "out.prop lacks (or repeats): $k"
-done
-grep -q 'Lapis' "$W/out.prop" && bad "old model/marketname lines survived" || ok "old model/marketname lines are gone"
-grep -q '^ro.product.vendor.brand=google$' "$W/out.prop" && ok "brand untouched" || bad "brand changed"
-grep -q 'protected_vm' "$W/out.prop" && bad "protected_vm line not hidden" || ok "protected_vm.supported still hidden"
-grep -q '^ro.sf.lcd_density=260$' "$W/out.prop" && ok "stock density kept when DENSITY unset" || bad "density changed without DENSITY"
+echo "-- a name, Google's size"
+DEVICE_MODEL='Surface Laptop 7' DENSITY= GPU_SW=0 sh "$T/part"
+for name in model marketname vendor.model vendor.marketname; do is ro.product.$name 'Surface Laptop 7;'; done
+is ro.product.vendor.brand 'google;'
+is ro.sf.lcd_density '260;'
+is ro.boot.hypervisor.protected_vm.supported ''
 
-# without DEVICE_MODEL: nothing about the model changes
-DEVICE_MODEL= GPU_SW=0 DENSITY=180 sh "$W/block.sh"
-grep -q '^ro.product.vendor.model=Lapis$' "$W/out.prop" && grep -q '^ro.product.vendor.marketname=Lapis Googlebook$' "$W/out.prop" && ok "DEVICE_MODEL unset: model lines untouched" || bad "DEVICE_MODEL unset but model lines changed"
-grep -q '^ro.product.model=' "$W/out.prop" && bad "ro.product.model added although DEVICE_MODEL unset" || ok "DEVICE_MODEL unset: no ro.product.model added"
-grep -q '^ro.sf.lcd_density=180$' "$W/out.prop" && ok "DENSITY still applied" || bad "DENSITY not applied"
+echo "-- no name, another size"
+DEVICE_MODEL= DENSITY=180 GPU_SW=0 sh "$T/part"
+is ro.product.vendor.model 'Lapis;'
+is ro.product.vendor.marketname 'Lapis Googlebook;'
+is ro.product.model ''
+is ro.sf.lcd_density '180;'
 
-# the service that sets the Settings "Device name"
-H=$ROOT/usb/hook.sh
-grep -qF 'service dessert_devname /system/bin/sh /postinstall/dessert/device_name.sh "$DEVICE_MODEL"' "$H" && ok "hook: dessert_devname sets the device name (test_device_name.sh)" || bad "hook: no device_name service"
-grep -qF 'start dessert_devname' "$H" && ok "hook: dessert_devname is started" || bad "hook: dessert_devname never started"
-sh -n "$H" && ok "sh -n hook.sh" || bad "syntax"
+echo "-- a size that is no number"
+DEVICE_MODEL= DENSITY=big GPU_SW=0 sh "$T/part"
+is ro.sf.lcd_density '260;'
 
-echo "$n checks, $fail failed"
-[ $fail = 0 ] && echo DEVICE_MODEL_TEST_PASS
-exit $fail
+echo "-- the name in Android's settings"
+check "a service writes it" grep -q '^service dessert_devname .*/device_name.sh' usb/hook.sh
+check "the service is started" grep -qF 'start dessert_devname' usb/hook.sh
+[ $bad = 0 ] && echo DEVICE_MODEL_TEST_PASS
+exit $bad

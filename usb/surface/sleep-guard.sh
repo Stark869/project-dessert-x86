@@ -1,408 +1,214 @@
 #!/system/bin/sh
-# sleep-guard.sh: Lid & Sleep Guard + Power Profile Daemon for Surface Laptop 7 (Intel Lunar Lake) on Project Dessert x86
-# Manages lid close / open events, prevents unhandled s2idle sleep freezes,
-# and dynamically optimizes Intel P-state / EPP power profiles.
+# sleep-guard.sh -- runs all the time on Microsoft Surface laptops (service dessert_sleep_guard in hook.sh). Once a second:
+#
+#   sleep        The Surface Laptop 7 does not wake up from deep sleep, so it is kept awake, and saves power with the lid closed instead.
+#                (The Surface Pro 8 sleeps properly and is left alone.)
+#   lid          When it opens: screen, brightness and input devices are brought back.
+#   power        One of four power profiles, chosen in the "Surface Power" app (com.dessert.surfacepower, a separate download).
+#   battery saver   Android's Battery Saver also means the lowest profile and 60 Hz, and everything back afterwards.
+#   touch        iptsd is ended when the touch screen's device was replaced during sleep; iptsd-run.sh starts it again.
+#
+# The app and this script talk through files in the app's folder: desired_profile.txt and desired_refresh.txt (both sides write them, the
+# app reads them back to show what is chosen), and status.prop, which only this script writes.
+#
+# Tests: tools/test_sleep_guard.sh, with ROOT as a made-up / and ROUNDS as the number of rounds.
+ROOT=${ROOT:-}
+CPU=$ROOT/sys/devices/system/cpu
+LIGHT=$ROOT/sys/class/backlight/intel_backlight
+APPS="$ROOT/data/user/10/com.dessert.surfacepower $ROOT/data/user/0/com.dessert.surfacepower"
 
-# Exit immediately on non-Surface hardware
-if ! grep -qi 'Surface' /sys/class/dmi/id/product_name 2>/dev/null; then
-    exit 0
-fi
+model=$(cat $ROOT/sys/class/dmi/id/product_name 2>/dev/null)
+case $model in *[Ss][Uu][Rr][Ff][Aa][Cc][Ee]*) ;; *) exit 0;; esac
 
-PROFILE_FILE="/data/local/tmp/dessert_surface_power_profile"
-KSU_PROFILE_FILE="/data/adb/modules/dessert_surface_touchpad_fix/active_profile"
+# first word of a file, or nothing
+first() { [ -r "$1" ] && read -r first_ _ < "$1" 2>/dev/null; echo "${first_:-}"; first_=; }
+# write VALUE FILE...: to every one of them that is there
+write() { value=$1; shift; for file; do [ -e "$file" ] && echo "$value" > "$file"; done 2>/dev/null; }
 
-if [ -f "$KSU_PROFILE_FILE" ]; then
-    PROFILE_FILE="$KSU_PROFILE_FILE"
-elif [ ! -f "$PROFILE_FILE" ]; then
-    echo "balance_performance" > "$PROFILE_FILE" 2>/dev/null
-fi
-chmod 0666 "$PROFILE_FILE" 2>/dev/null
+# ---- the app's files ----
 
-# Ensure sysfs nodes are readable by non-root Android apps
-chmod 0644 /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>/dev/null
-chmod 0644 /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null
-chmod 0644 /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq 2>/dev/null
-chmod 0644 /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null
-chmod 0644 /sys/devices/system/cpu/intel_pstate/* 2>/dev/null
-chmod 0644 /sys/firmware/acpi/platform_profile 2>/dev/null
-chmod 0644 /sys/class/power_supply/*/capacity /sys/class/power_supply/*/status /sys/class/power_supply/*/power_now /sys/class/power_supply/*/current_now /sys/class/power_supply/*/voltage_now 2>/dev/null
+# put NAME TEXT: into the folder of every user who has the app, owned by the app and with its SELinux label. By renaming, so that the app
+# never reads half a file.
+put() {
+  for app in $APPS; do
+    [ -d $app ] || continue
+    mkdir -p $app/files
+    echo "$2" > $app/files/$1.new
+    chmod 666 $app/files/$1.new; chmod 777 $app/files
+    chown "$(stat -c %u:%g $app)" $app/files $app/files/$1.new
+    chcon --reference=$app $app/files $app/files/$1.new
+    mv -f $app/files/$1.new $app/files/$1
+  done 2>/dev/null
+}
+# what somebody chose in the app and is not NOW yet
+asked() { # asked NAME NOW ALLOWED...
+  name=$1 now=$2; shift 2
+  for app in $APPS; do
+    wish=$(first $app/files/$name)
+    for allowed; do [ "$wish" = "$allowed" ] && [ "$wish" != "$now" ] && { echo "$wish"; return; }; done
+  done
+}
 
-apply_cpu_profile() {
-  mode="$1"
-  case "$mode" in
-    power)
-      gov="powersave"
-      epp="power"
-      max_freq="1200000"
-      no_turbo="1"
-      max_pct="30"
-      plat="low-power"
-      ;;
-    balance_power)
-      gov="powersave"
-      epp="balance_power"
-      max_freq="2200000"
-      no_turbo="1"
-      max_pct="55"
-      plat="balanced"
-      ;;
-    balance_performance)
-      gov="powersave"
-      epp="balance_performance"
-      max_freq="3800000"
-      no_turbo="0"
-      max_pct="85"
-      plat="balanced"
-      ;;
-    performance)
-      gov="performance"
-      epp="performance"
-      max_freq="4900000"
-      no_turbo="0"
-      max_pct="100"
-      plat="performance"
-      ;;
-    *)
-      gov="powersave"
-      epp="balance_performance"
-      max_freq="3800000"
-      no_turbo="0"
-      max_pct="85"
-      plat="balanced"
-      ;;
+# ---- power profiles: named after the processor's own "energy performance preference" ----
+
+PROFILES="power balance_power balance_performance performance"
+
+# highest frequency in kHz, turbo off, percent of full speed, governor, the firmware's profile
+settings_of() {
+  case $1 in
+    power)         echo 1200000 1 30 powersave low-power;;
+    balance_power) echo 2200000 1 55 powersave balanced;;
+    performance)   echo 4900000 0 100 performance performance;;
+    *)             echo 3800000 0 85 powersave balanced;;
   esac
-
-  # 1. Set scaling_governor
-  for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-    echo "$gov" > "$g" 2>/dev/null
-  done
-
-  # 2. Set frequency cap and turbo state
-  if [ "$no_turbo" = "0" ]; then
-    echo 0 > /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null
-    echo "$max_pct" > /sys/devices/system/cpu/intel_pstate/max_perf_pct 2>/dev/null
-  fi
-  for m in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-    echo "$max_freq" > "$m" 2>/dev/null
-  done
-  if [ "$no_turbo" = "1" ]; then
-    echo "$max_pct" > /sys/devices/system/cpu/intel_pstate/max_perf_pct 2>/dev/null
-    echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null
-  fi
-
-  # 3. Set energy_performance_preference
-  for e in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
-    echo "$epp" > "$e" 2>/dev/null
-  done
-
-  if [ -w /sys/firmware/acpi/platform_profile ]; then
-    echo "$plat" > /sys/firmware/acpi/platform_profile 2>/dev/null
-  fi
+}
+in_force=
+use_profile() {
+  in_force=$1
+  set -- $(settings_of $1)
+  write $4 $CPU/cpu*/cpufreq/scaling_governor
+  # turbo has to be on before a frequency above the normal ones is accepted, and may only go off after they are lowered
+  [ $2 = 0 ] && write 0 $CPU/intel_pstate/no_turbo
+  write $3 $CPU/intel_pstate/max_perf_pct
+  write $1 $CPU/cpu*/cpufreq/scaling_max_freq
+  [ $2 = 1 ] && write 1 $CPU/intel_pstate/no_turbo
+  write $in_force $CPU/cpu*/cpufreq/energy_performance_preference     # after the governor, which resets it
+  write $5 $ROOT/sys/firmware/acpi/platform_profile
 }
 
-sync_app_desired_files() {
-  target_prof="$1"
-  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
-    [ -d "$pkg_dir" ] || continue
-    app_dir="$pkg_dir/files"
-    mkdir -p "$app_dir" 2>/dev/null
-    owner=$(stat -c "%u:%g" "$pkg_dir" 2>/dev/null)
-    req_file="$app_dir/desired_profile.txt"
-    echo "$target_prof" > "$req_file" 2>/dev/null
-    [ -n "$owner" ] && chown "$owner" "$app_dir" "$req_file" 2>/dev/null
-    chcon --reference="$pkg_dir" "$app_dir" "$req_file" 2>/dev/null
-    chmod 0777 "$app_dir" 2>/dev/null
-    chmod 0666 "$req_file" 2>/dev/null
-  done
+# where the choice survives a restart: the KernelSU module's file, if somebody still has that
+SAVED=$ROOT/data/adb/modules/dessert_surface_touchpad_fix/active_profile
+[ -f $SAVED ] || SAVED=$ROOT/data/local/tmp/dessert_surface_power_profile
+choose_profile() {
+  profile=$1
+  echo $1 > $SAVED; chmod 666 $SAVED
+  put desired_profile.txt $1
+} 2>/dev/null
+
+# ---- refresh rate ----
+
+android_user() { user=$(am get-current-user 2>/dev/null | tr -dc 0-9); echo ${user:-10}; }
+# use_refresh 60|120, or "" for Android's own choice
+use_refresh() {
+  refresh=$1
+  user=$(android_user)
+  for u in $user $([ $user = 0 ] || echo 0); do
+    if [ -n "$1" ]; then settings --user $u put system peak_refresh_rate $1.0
+    else settings --user $u delete system peak_refresh_rate; fi
+  done > /dev/null 2>&1
+  if [ -n "$1" ]; then put desired_refresh.txt $1
+  else for app in $APPS; do rm -f $app/files/desired_refresh.txt; done; fi
+}
+# as set in Android's settings
+refresh_now() {
+  case $(settings --user $(android_user) get system peak_refresh_rate 2>/dev/null) in 60|60.*) echo 60;; 120|120.*) echo 120;; esac
 }
 
-sync_app_desired_refresh() {
-  target_rr="$1"
-  [ -n "$target_rr" ] || return 0
-  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
-    [ -d "$pkg_dir" ] || continue
-    app_dir="$pkg_dir/files"
-    mkdir -p "$app_dir" 2>/dev/null
-    owner=$(stat -c "%u:%g" "$pkg_dir" 2>/dev/null)
-    rr_file="$app_dir/desired_refresh.txt"
-    echo "$target_rr" > "$rr_file" 2>/dev/null
-    [ -n "$owner" ] && chown "$owner" "$app_dir" "$rr_file" 2>/dev/null
-    chcon --reference="$pkg_dir" "$app_dir" "$rr_file" 2>/dev/null
-    chmod 0777 "$app_dir" 2>/dev/null
-    chmod 0666 "$rr_file" 2>/dev/null
-  done
-}
+# ---- one round ----
 
-clear_app_desired_refresh() {
-  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
-    rm -f "$pkg_dir/files/desired_refresh.txt" 2>/dev/null
-  done
-}
-
-current_android_user() {
-  _u=$(am get-current-user 2>/dev/null | tr -d ' \r\n')
-  case "$_u" in
-    ''|*[!0-9]*) echo "10" ;;
-    *) echo "$_u" ;;
+battery_saver() {
+  case $(settings get global low_power 2>/dev/null) in   # anything else is a failed question, not an answer
+    1) [ $saving = 1 ] && return
+       saving=1 profile_before=$profile refresh_before=${refresh:-$(refresh_now)}
+       profile=power; put desired_profile.txt power
+       use_refresh 60;;
+    0) [ $saving = 1 ] || return
+       saving=0
+       profile=$profile_before; put desired_profile.txt $profile
+       use_refresh "$refresh_before";;
   esac
 }
 
-apply_peak_refresh_rate() {
-  _mode="$1"
-  _au=$(current_android_user)
-  _users="$_au"
-  [ "$_au" = "0" ] || _users="$_au 0"
-  for _u in $_users; do
-    if [ "$_mode" = "unset" ]; then
-      settings --user "$_u" delete system peak_refresh_rate 2>/dev/null
-    else
-      settings --user "$_u" put system peak_refresh_rate "${_mode}.0" 2>/dev/null
-    fi
+app_wishes() {
+  wish=$(asked desired_refresh.txt "$refresh" 60 120)
+  [ -n "$wish" ] && { use_refresh $wish; refresh_before=$wish; }
+  wish=$(asked desired_profile.txt $profile $PROFILES)
+  [ -n "$wish" ] && { choose_profile $wish; profile_before=$wish; }
+  for app in $APPS; do [ -d $app ] && [ ! -f $app/files/desired_profile.txt ] && put desired_profile.txt $profile; done
+}
+
+lid() {
+  now=open
+  grep -q closed $ROOT/proc/acpi/button/lid/*/state 2>/dev/null && now=closed
+  for screen in $ROOT/sys/class/drm/card*-eDP-*/dpms; do [ "$(first $screen)" = Off ] && now=closed; break; done
+  level=$(first $LIGHT/brightness)
+  [ "${level:-0}" -gt 100 ] && brightness=$level
+  if [ $now = closed ]; then
+    [ $in_force = power ] || use_profile power
+  elif [ $lid = closed ]; then
+    use_profile $profile
+    write 0 $ROOT/sys/class/input/input*/inhibited
+    cmd power wakeup > /dev/null 2>&1
+    write 0 $LIGHT/bl_power
+    [ "$(first $LIGHT/brightness)" = 0 ] && write $brightness $LIGHT/brightness
+  elif [ $in_force != $profile ] || [ "$(first $CPU/cpu0/cpufreq/energy_performance_preference)" != $profile ]; then
+    use_profile $profile          # another choice, or somebody else changed it
+  fi
+  lid=$now
+}
+
+lost_touch() {
+  for pid in $(pidof iptsd 2>/dev/null); do
+    case $(ls -l $ROOT/proc/$pid/fd 2>/dev/null) in *"/dev/hidraw"*"(deleted)"*) kill -9 $pid;; esac
   done
 }
 
-# Safeguard: if SAM timed out (-ETIMEDOUT) on warm reboot, rebind unbound MSHW0084 serdev to surface_serial_hub
-if [ -w /sys/bus/serial/drivers/surface_serial_hub/bind ]; then
-  for _sdev in /sys/bus/serial/devices/*; do
-    [ -e "$_sdev" ] || continue
-    [ -e "$_sdev/driver" ] && continue
-    case "$(cat "$_sdev/modalias" 2>/dev/null)" in
-      acpi:MSHW0084:*)
-        _sname=${_sdev##*/}
-        for _sam_try in 1 2 3; do
-          echo "$_sname" > /sys/bus/serial/drivers/surface_serial_hub/bind 2>/dev/null && break
-          sleep 2
-        done
-        ;;
-    esac
+status() {
+  sum=0 count=0 highest=0
+  for file in $CPU/cpu*/cpufreq/scaling_cur_freq; do
+    mhz=$(first $file); mhz=$(( ${mhz:-0} / 1000 ))
+    [ $mhz -gt 0 ] || continue
+    sum=$((sum + mhz)) count=$((count + 1))
+    [ $mhz -gt $highest ] && highest=$mhz
   done
-fi
-
-# Surface Pro 8 (Tiger Lake) supports real s2idle suspend cleanly once ithc is hidraw-only;
-# only hold dessert_nos2idle on other Surface models (e.g. Surface Laptop 7 Lunar Lake).
-ALLOW_S2IDLE=0
-if grep -qx 'Surface Pro 8' /sys/class/dmi/id/product_name 2>/dev/null; then
-  ALLOW_S2IDLE=1
-fi
-[ "$ALLOW_S2IDLE" = "0" ] && echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
-settings put global lid_behavior 1 2>/dev/null
-
-# Check if User 10 already requested a profile before daemon restart (skip while Battery Saver is active)
-_init_bs=$(settings get global low_power 2>/dev/null | tr -d ' \r\n')
-if [ "$_init_bs" != "1" ] && [ -f /data/user/10/com.dessert.surfacepower/files/desired_profile.txt ]; then
-  u10_prof=$(cat /data/user/10/com.dessert.surfacepower/files/desired_profile.txt 2>/dev/null | tr -d ' \r\n')
-  case "$u10_prof" in
-    power|balance_power|balance_performance|performance)
-      echo "$u10_prof" > "$PROFILE_FILE" 2>/dev/null
-      ;;
-  esac
-fi
-
-active_profile=$(cat "$PROFILE_FILE" 2>/dev/null | tr -d ' \r\n')
-[ -z "$active_profile" ] && active_profile="balance_performance"
-sync_app_desired_files "$active_profile"
-apply_cpu_profile "$active_profile"
-last_applied_profile="$active_profile"
-
-last_lid="open"
-saved_brt=26786
-last_applied_rr=""
-bs_active=0
-bs_saved_profile=""
-bs_saved_rr=""
-
-while true; do
-  [ "$ALLOW_S2IDLE" = "0" ] && echo "dessert_nos2idle" > /sys/power/wake_lock 2>/dev/null
-  # Link Android Battery Saver (low_power=1) to hardware low-power + 60 Hz.
-  # Only transition on explicit "1" / "0" so transient settings failures never flap state.
-  bs_now=$(settings get global low_power 2>/dev/null | tr -d ' \r\n')
-  if [ "$bs_now" = "1" ] && [ "$bs_active" != "1" ]; then
-    bs_saved_profile="$active_profile"
-    bs_saved_rr="$last_applied_rr"
-    if [ -z "$bs_saved_rr" ]; then
-      _au=$(current_android_user)
-      _cur_peak=$(settings --user "$_au" get system peak_refresh_rate 2>/dev/null | tr -d ' \r\n')
-      case "$_cur_peak" in
-        60|60.*) bs_saved_rr="60" ;;
-        120|120.*) bs_saved_rr="120" ;;
-        *) bs_saved_rr="unset" ;;
-      esac
-    fi
-    bs_active=1
-    active_profile="power"
-    apply_cpu_profile "$active_profile"
-    last_applied_profile="$active_profile"
-    sync_app_desired_files "$active_profile"
-    if [ "$last_applied_rr" != "60" ]; then
-      apply_peak_refresh_rate "60"
-      last_applied_rr="60"
-    fi
-    sync_app_desired_refresh "60"
-  elif [ "$bs_now" = "0" ] && [ "$bs_active" = "1" ]; then
-    bs_active=0
-    active_profile="${bs_saved_profile:-balance_performance}"
-    if [ "$last_lid" != "closed" ]; then
-      apply_cpu_profile "$active_profile"
-      last_applied_profile="$active_profile"
-    fi
-    sync_app_desired_files "$active_profile"
-    if [ "$bs_saved_rr" = "unset" ] || [ -z "$bs_saved_rr" ]; then
-      apply_peak_refresh_rate "unset"
-      last_applied_rr=""
-      clear_app_desired_refresh
-    else
-      apply_peak_refresh_rate "$bs_saved_rr"
-      last_applied_rr="$bs_saved_rr"
-      sync_app_desired_refresh "$bs_saved_rr"
-    fi
-  fi
-
-  # After s2idle resume, ithc tears down and recreates /dev/hidraw*; kill any iptsd still
-  # blocked on a deleted hidraw fd immediately so iptsd-run.sh restarts it in <1s.
-  for _p in $(pidof iptsd 2>/dev/null); do
-    for _fd in "/proc/$_p/fd"/*; do
-      case "$(readlink "$_fd" 2>/dev/null)" in
-        /dev/hidraw*"(deleted)")
-          kill -9 "$_p" 2>/dev/null
-          break
-          ;;
-      esac
-    done
-  done
-
-  # Check if companion app requested a profile change
-  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
-    [ -d "$pkg_dir" ] || continue
-    app_dir="$pkg_dir/files"
-    if [ ! -d "$app_dir" ]; then
-      mkdir -p "$app_dir" 2>/dev/null
-      owner=$(stat -c "%u:%g" "$pkg_dir" 2>/dev/null)
-      [ -n "$owner" ] && chown "$owner" "$app_dir" 2>/dev/null
-      chcon --reference="$pkg_dir" "$app_dir" 2>/dev/null
-      chmod 0777 "$app_dir" 2>/dev/null
-    fi
-    rr_file="$app_dir/desired_refresh.txt"
-    if [ -f "$rr_file" ]; then
-      rr=$(tr -d ' \r\n' < "$rr_file" 2>/dev/null)
-      case "$rr" in
-        60|120)
-          if [ "$rr" != "$last_applied_rr" ]; then
-            apply_peak_refresh_rate "$rr"
-            last_applied_rr="$rr"
-            [ "$bs_active" = "1" ] && bs_saved_rr="$rr"
-            sync_app_desired_refresh "$rr"
-          fi
-          ;;
-      esac
-    fi
-    req_file="$app_dir/desired_profile.txt"
-    if [ -f "$req_file" ]; then
-      req=$(cat "$req_file" 2>/dev/null | tr -d ' \r\n')
-      case "$req" in
-        power|balance_power|balance_performance|performance)
-          if [ "$req" != "$active_profile" ]; then
-            active_profile="$req"
-            [ "$bs_active" = "1" ] && bs_saved_profile="$req"
-            echo "$active_profile" > "$PROFILE_FILE" 2>/dev/null
-            sync_app_desired_files "$active_profile"
-            break
-          fi
-          ;;
-      esac
-    else
-      sync_app_desired_files "$active_profile"
-    fi
-  done
-
-  lid_state="open"
-  if grep -q "closed" /proc/acpi/button/lid/*/state 2>/dev/null; then
-    lid_state="closed"
-  fi
-  dpms_state=$(cat /sys/class/drm/card*-eDP-*/dpms 2>/dev/null | head -n 1)
-  cur_brt=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null)
-  if [ -n "$cur_brt" ] && [ "$cur_brt" -gt 100 ] 2>/dev/null; then
-    saved_brt=$cur_brt
-  fi
-
-  if [ "$lid_state" = "closed" ] || [ "$dpms_state" = "Off" ]; then
-    if [ "$last_lid" != "closed" ]; then
-      apply_cpu_profile "power"
-      last_applied_profile="power"
-      last_lid="closed"
-    fi
-  else
-    if [ "$last_lid" = "closed" ]; then
-      apply_cpu_profile "$active_profile"
-      last_applied_profile="$active_profile"
-      for inh in /sys/class/input/input*/inhibited; do
-        [ -w "$inh" ] && echo 0 > "$inh" 2>/dev/null
-      done
-      cmd power wakeup 2>/dev/null
-      echo 0 > /sys/class/backlight/intel_backlight/bl_power 2>/dev/null
-      cur_brt=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null)
-      if [ "$cur_brt" = "0" ]; then
-        echo "$saved_brt" > /sys/class/backlight/intel_backlight/brightness 2>/dev/null
-      fi
-      last_lid="open"
-    else
-      cur_sys_epp=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null | tr -d ' \r\n')
-      if [ "$active_profile" != "$last_applied_profile" ] || [ "$cur_sys_epp" != "$active_profile" ]; then
-        apply_cpu_profile "$active_profile"
-        last_applied_profile="$active_profile"
-      fi
-    fi
-  fi
-
-  # Live telemetry export
-  cur_epp=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null | tr -d ' \r\n')
-  cur_gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null | tr -d ' \r\n')
-  cur_freq_khz=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null | tr -d ' \r\n')
-  cur_max_khz=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null | tr -d ' \r\n')
-  cur_freq_mhz=$(( ${cur_freq_khz:-0} / 1000 ))
-  cap_freq_mhz=$(( ${cur_max_khz:-0} / 1000 ))
-  max_freq_mhz=0
-  sum_freq_mhz=0
-  cnt_cores=0
-  for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq; do
-    fk=$(cat "$f" 2>/dev/null | tr -d ' \r\n')
-    fm=$(( ${fk:-0} / 1000 ))
-    if [ "$fm" -gt 0 ] 2>/dev/null; then
-      sum_freq_mhz=$(( sum_freq_mhz + fm ))
-      cnt_cores=$(( cnt_cores + 1 ))
-      [ "$fm" -gt "$max_freq_mhz" ] 2>/dev/null && max_freq_mhz=$fm
-    fi
-  done
-  if [ "$cnt_cores" -gt 0 ]; then
-    avg_freq_mhz=$(( sum_freq_mhz / cnt_cores ))
-  else
-    avg_freq_mhz=$cur_freq_mhz
-  fi
-  bat_cap=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1 | tr -d ' \r\n')
-  bat_stat=$(cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -n 1 | tr -d ' \r\n')
-
-  for pkg_dir in /data/user/10/com.dessert.surfacepower /data/user/0/com.dessert.surfacepower; do
-    app_dir="$pkg_dir/files"
-    [ -d "$app_dir" ] || continue
-    owner=$(stat -c "%u:%g" "$pkg_dir" 2>/dev/null)
-    stat_tmp="$app_dir/status.prop.tmp"
-    stat_file="$app_dir/status.prop"
-    cat << EOF_STAT > "$stat_tmp" 2>/dev/null
-active_profile=$active_profile
-applied_epp=$cur_epp
-governor=$cur_gov
-cpu0_freq_mhz=$avg_freq_mhz
-max_core_freq_mhz=$max_freq_mhz
-scaling_max_freq_mhz=$cap_freq_mhz
-lid_state=$lid_state
+  limit=$(first $CPU/cpu0/cpufreq/scaling_max_freq)
+  for battery in $ROOT/sys/class/power_supply/BAT*; do break; done
+  charge=$(first $battery/capacity)
+  charging=$(cat $battery/status 2>/dev/null)
+  put status.prop "active_profile=$profile
+applied_epp=$(first $CPU/cpu0/cpufreq/energy_performance_preference)
+governor=$(first $CPU/cpu0/cpufreq/scaling_governor)
+cpu0_freq_mhz=$((sum / (count ? count : 1)))
+max_core_freq_mhz=$highest
+scaling_max_freq_mhz=$(( ${limit:-0} / 1000 ))
+lid_state=$lid
 sleep_guard=active
-battery_capacity=${bat_cap:-100}
-battery_status=${bat_stat:-Unknown}
-EOF_STAT
-    [ -n "$owner" ] && chown "$owner" "$stat_tmp" 2>/dev/null
-    chcon --reference="$pkg_dir" "$stat_tmp" 2>/dev/null
-    chmod 0666 "$stat_tmp" 2>/dev/null
-    mv -f "$stat_tmp" "$stat_file" 2>/dev/null
-  done
+battery_capacity=${charge:-100}
+battery_status=${charging:-Unknown}"
+}
 
-  sleep 1
+# ---- start ----
+
+# the app reads some of these itself
+chmod 644 $CPU/cpu*/cpufreq/energy_performance_preference $CPU/cpu*/cpufreq/scaling_* $CPU/intel_pstate/* $ROOT/sys/firmware/acpi/platform_profile \
+  $ROOT/sys/class/power_supply/*/capacity $ROOT/sys/class/power_supply/*/status $ROOT/sys/class/power_supply/*/*_now 2>/dev/null
+
+# After a restart without power off the Surface Aggregator (keyboard, battery) sometimes answers too late, and its driver has given up.
+HUB=$ROOT/sys/bus/serial/drivers/surface_serial_hub/bind
+for device in $ROOT/sys/bus/serial/devices/*; do
+  [ -w $HUB ] && [ ! -e $device/driver ] || continue
+  case $(first $device/modalias) in
+    acpi:MSHW0084:*) for try in 1 2 3; do echo ${device##*/} 2>/dev/null > $HUB && break; sleep 2; done;;
+  esac
+done
+
+settings put global lid_behavior 1 > /dev/null 2>&1
+
+lid=open saving=0 brightness=26786 refresh= refresh_before= profile_before=
+profile=$(first $SAVED)
+# what was chosen in the app while this script was not running; not with Battery Saver on, whose profile would be in there
+[ "$(settings get global low_power 2>/dev/null)" = 1 ] || profile=$(asked desired_profile.txt "$profile" $PROFILES | grep . || echo "$profile")
+case " $PROFILES " in *" ${profile:-none} "*) ;; *) profile=balance_performance;; esac
+choose_profile $profile
+use_profile $profile
+
+while [ "${ROUNDS:-1}" -gt 0 ]; do
+  [ "$model" = 'Surface Pro 8' ] || echo dessert_nos2idle 2>/dev/null > $ROOT/sys/power/wake_lock
+  battery_saver
+  lost_touch
+  app_wishes
+  lid
+  status
+  [ -n "${ROUNDS:-}" ] && ROUNDS=$((ROUNDS - 1))
+  [ "${ROUNDS:-1}" = 0 ] || ${SLEEP:-sleep} 1
 done
