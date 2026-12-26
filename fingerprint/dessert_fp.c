@@ -40,10 +40,6 @@
 #include <stdarg.h>
 
 /* ---- bionic ---- */
-typedef struct { void (**preinit_array)(void); void (**init_array)(void); void (**fini_array)(void);
-		 size_t preinit_array_count, init_array_count, fini_array_count; } structors_array_t;
-void __libc_init(void *raw_args, void (*onexit)(void), int (*main)(int, char **, char **),
-		 const structors_array_t *structors) __attribute__((noreturn));
 void *malloc(size_t); void *calloc(size_t, size_t); void free(void *);
 void *memcpy(void *, const void *, size_t); void *memset(void *, int, size_t);
 int memcmp(const void *, const void *, size_t); size_t strlen(const char *);
@@ -140,9 +136,8 @@ int EVP_EncryptFinal_ex(EVP_CIPHER_CTX *, uint8_t *out, int *out_len);
 int EVP_DecryptInit_ex(EVP_CIPHER_CTX *, const EVP_CIPHER *, ENGINE *, const uint8_t *key, const uint8_t *iv);
 int EVP_DecryptUpdate(EVP_CIPHER_CTX *, uint8_t *out, int *out_len, const uint8_t *in, int in_len);
 int EVP_DecryptFinal_ex(EVP_CIPHER_CTX *, uint8_t *out, int *out_len);
-uint8_t *HMAC(const EVP_MD *, const void *key, size_t key_len, const uint8_t *data, size_t data_len,
-	      uint8_t *out, unsigned int *out_len);
-int CRYPTO_memcmp(const void *, const void *, size_t);
+uint8_t *HMAC(const EVP_MD *hash, const void *key, size_t key_size, const uint8_t *data, size_t size, uint8_t *mac, unsigned int *mac_size);
+int CRYPTO_memcmp(const void *a, const void *b, size_t size);
 BIGNUM *BN_new(void);
 void BN_free(BIGNUM *);
 BIGNUM *BN_bin2bn(const uint8_t *, size_t, BIGNUM *);
@@ -168,48 +163,7 @@ int ECDSA_sign(int type, const uint8_t *digest, size_t digest_len, uint8_t *sig,
 int ECDSA_verify(int type, const uint8_t *digest, size_t digest_len, const uint8_t *sig, size_t sig_len,
 		 const EC_KEY *);
 
-/* ---- libbinder_ndk ---- */
-typedef struct AIBinder AIBinder; typedef struct AIBinder_Class AIBinder_Class;
-typedef struct AParcel AParcel; typedef struct AStatus AStatus;
-typedef int32_t binder_status_t; typedef uint32_t transaction_code_t; typedef uint32_t binder_flags_t;
-AIBinder_Class *AIBinder_Class_define(const char *descriptor, void *(*on_create)(void *),
-	void (*on_destroy)(void *),
-	binder_status_t (*on_transact)(AIBinder *, transaction_code_t, const AParcel *, AParcel *));
-AIBinder *AIBinder_new(const AIBinder_Class *, void *args);
-void *AIBinder_getUserData(AIBinder *);
-bool AIBinder_associateClass(AIBinder *, const AIBinder_Class *);
-void AIBinder_incStrong(AIBinder *); void AIBinder_decStrong(AIBinder *);
-void AIBinder_markVintfStability(AIBinder *);
-uint32_t AIBinder_getCallingUid(void);
-binder_status_t AIBinder_prepareTransaction(AIBinder *, AParcel **in);
-binder_status_t AIBinder_transact(AIBinder *, transaction_code_t, AParcel **in, AParcel **out, binder_flags_t);
-void AParcel_delete(AParcel *);
-int32_t AServiceManager_addService(AIBinder *, const char *instance);
-bool ABinderProcess_setThreadPoolMaxThreadCount(uint32_t);
-void ABinderProcess_joinThreadPool(void);
-binder_status_t AParcel_readInt32(const AParcel *, int32_t *);
-binder_status_t AParcel_readInt64(const AParcel *, int64_t *);
-binder_status_t AParcel_readStrongBinder(const AParcel *, AIBinder **);
-binder_status_t AParcel_readByteArray(const AParcel *, void *data,
-	bool (*alloc)(void *data, int32_t len, int8_t **out));
-binder_status_t AParcel_readInt32Array(const AParcel *, void *data,
-	bool (*alloc)(void *data, int32_t len, int32_t **out));
-binder_status_t AParcel_writeInt32(AParcel *, int32_t);
-binder_status_t AParcel_writeInt64(AParcel *, int64_t);
-binder_status_t AParcel_writeByte(AParcel *, int8_t);
-binder_status_t AParcel_writeBool(AParcel *, bool);
-binder_status_t AParcel_writeByteArray(AParcel *, const int8_t *, int32_t len);
-binder_status_t AParcel_writeInt32Array(AParcel *, const int32_t *, int32_t len);
-binder_status_t AParcel_writeString(AParcel *, const char *, int32_t len);
-binder_status_t AParcel_writeStrongBinder(AParcel *, AIBinder *);
-int32_t AParcel_getDataPosition(const AParcel *);
-binder_status_t AParcel_setDataPosition(const AParcel *, int32_t);
-binder_status_t AParcel_writeStatusHeader(AParcel *, const AStatus *);
-AStatus *AStatus_newOk(void); void AStatus_delete(AStatus *);
-#define STATUS_OK 0
-#define STATUS_BAD_VALUE (-22)
-#define STATUS_PERMISSION_DENIED (-1)
-#define STATUS_UNKNOWN_TRANSACTION (-74)
+#include "binder.h"
 
 /* ---- Sensors (Goodix + Validity) ---- */
 #define GOODIX_ERRNO errno
@@ -628,24 +582,26 @@ static void settle_after_cancel(void)
 
 static uint64_t bswap64(uint64_t v) { return __builtin_bswap64(v); }
 
-/* KeyMint layout, as soft_gk signs it: 0 || challenge || user_id || authenticator_id || htonl(type) || htonq(ts) */
+/* What gatekeeper/soft_gk.c signs, in this order: version 0, challenge, user, authenticator, then type and time with the high byte first */
+static uint8_t *put(uint8_t *at, const void *value, size_t size) { memcpy(at, value, size); return at + size; }
+
 static bool hat_signed(const struct hat *h)
 {
-	uint8_t buf[1 + 8 + 8 + 8 + 4 + 8], mac[32];
-	uint32_t type_be = __builtin_bswap32((uint32_t)h->type);
-	uint64_t ts_be = bswap64((uint64_t)h->timestamp_ms);
-	unsigned int len;
+	uint8_t signed_part[37], mac[32], *at;
+	uint32_t type = __builtin_bswap32((uint32_t)h->type);
+	uint64_t time = bswap64((uint64_t)h->timestamp_ms);
+	unsigned int size;
 
-	if (h->mac_len != 32)
+	if (h->mac_len != sizeof(mac))
 		return false;
-	buf[0] = 0;
-	memcpy(buf + 1, &h->challenge, 8);
-	memcpy(buf + 9, &h->user_id, 8);
-	memcpy(buf + 17, &h->authenticator_id, 8);
-	memcpy(buf + 25, &type_be, 4);
-	memcpy(buf + 29, &ts_be, 8);
-	HMAC(EVP_sha256(), auth_key, sizeof(auth_key), buf, sizeof(buf), mac, &len);
-	return CRYPTO_memcmp(mac, h->mac, 32) == 0;
+	signed_part[0] = 0;
+	at = put(signed_part + 1, &h->challenge, sizeof(h->challenge));
+	at = put(at, &h->user_id, sizeof(h->user_id));
+	at = put(at, &h->authenticator_id, sizeof(h->authenticator_id));
+	at = put(at, &type, sizeof(type));
+	put(at, &time, sizeof(time));
+	HMAC(EVP_sha256(), auth_key, sizeof(auth_key), signed_part, sizeof(signed_part), mac, &size);
+	return !CRYPTO_memcmp(mac, h->mac, sizeof(mac));
 }
 
 /* A password token from soft_gk, signed, and recent (soft_gk stamps CLOCK_BOOTTIME milliseconds). */
@@ -669,14 +625,14 @@ static bool hat_password_ok(const struct hat *h, const char *what)
 struct bytes { int8_t *p; int32_t len; };
 struct ints { int32_t *p; int32_t len; };
 
-static bool byte_alloc(void *data, int32_t len, int8_t **out)
+static bool allocate_bytes(void *into, int32_t size, int8_t **out)
 {
-	struct bytes *b = data;
+	struct bytes *bytes = into;
 
-	b->len = len;
-	b->p = len > 0 && len <= 4096 ? malloc((size_t)len) : NULL;
-	*out = b->p;
-	return len <= 0 || b->p;
+	bytes->len = size;
+	bytes->p = size > 0 && size <= 4096 ? malloc((size_t)size) : NULL;	/* a longer one is no token */
+	*out = bytes->p;
+	return size <= 0 || bytes->p;
 }
 
 static bool int_alloc(void *data, int32_t len, int32_t **out)
@@ -689,32 +645,31 @@ static bool int_alloc(void *data, int32_t len, int32_t **out)
 	return len <= 0 || a->p;
 }
 
-/* Parcelable framing: a non-null marker, then a size-prefixed body. */
-static int32_t begin_parcelable(AParcel *out)
+/* An object in a parcel: 1 (it is not null), its size with these four bytes, its fields. The size is known only at the end. */
+static int32_t object_begins(AParcel *parcel)
 {
-	int32_t start;
-
-	AParcel_writeInt32(out, 1);
-	start = AParcel_getDataPosition(out);
-	AParcel_writeInt32(out, 0);
-	return start;
+	AParcel_writeInt32(parcel, 1);
+	int32_t at = AParcel_getDataPosition(parcel);
+	AParcel_writeInt32(parcel, 0);
+	return at;
 }
 
-static void end_parcelable(AParcel *out, int32_t start)
+static void object_ends(AParcel *parcel, int32_t at)
 {
-	int32_t end = AParcel_getDataPosition(out);
+	int32_t here = AParcel_getDataPosition(parcel);
 
-	AParcel_setDataPosition(out, start);
-	AParcel_writeInt32(out, end - start);
-	AParcel_setDataPosition(out, end);
+	AParcel_setDataPosition(parcel, at);
+	AParcel_writeInt32(parcel, here - at);
+	AParcel_setDataPosition(parcel, here);
 }
 
-static void write_ok_header(AParcel *out)
+/* Every answer begins with whether there was an exception */
+static void no_exception(AParcel *parcel)
 {
-	AStatus *st = AStatus_newOk();
+	AStatus *good = AStatus_newOk();
 
-	AParcel_writeStatusHeader(out, st);
-	AStatus_delete(st);
+	AParcel_writeStatusHeader(parcel, good);
+	AStatus_delete(good);
 }
 
 static void write_str(AParcel *out, const char *s) { AParcel_writeString(out, s, (int32_t)strlen(s)); }
@@ -773,7 +728,7 @@ static binder_status_t read_hat(const AParcel *in, struct hat *h)
 		}
 	}
 	if (pin_more(&p)) {
-		if ((r = AParcel_readByteArray(in, &mac, byte_alloc)))
+		if ((r = AParcel_readByteArray(in, &mac, allocate_bytes)))
 			return r;
 		h->mac_len = mac.len;
 		if (mac.len == 32)
@@ -816,16 +771,16 @@ static void fill_auth_ok(AParcel *in, const struct cbargs *a)
 	int32_t start, ts;
 
 	AParcel_writeInt32(in, a->a);
-	start = begin_parcelable(in);
+	start = object_begins(in);
 	AParcel_writeInt64(in, 0);	/* challenge */
 	AParcel_writeInt64(in, 0);	/* userId */
 	AParcel_writeInt64(in, 0);	/* authenticatorId */
 	AParcel_writeInt32(in, 0);	/* authenticatorType NONE */
-	ts = begin_parcelable(in);
+	ts = object_begins(in);
 	AParcel_writeInt64(in, 0);
-	end_parcelable(in, ts);
+	object_ends(in, ts);
 	AParcel_writeByteArray(in, NULL, 0);
-	end_parcelable(in, start);
+	object_ends(in, start);
 }
 
 static void cb_void(struct session *ss, transaction_code_t code) { cb_send(ss, code, NULL, NULL); }
@@ -910,7 +865,7 @@ static int64_t enqueue(struct session *ss, struct op *op)
 
 /* ---- ICancellationSignal ---- */
 
-static void *on_create(void *args) { return args; }
+static void *keep_args(void *args) { return args; }
 static void on_destroy_free(void *data) { free(data); }
 
 static binder_status_t cancel_transact(AIBinder *b, transaction_code_t code, const AParcel *in, AParcel *out)
@@ -933,13 +888,13 @@ static binder_status_t cancel_transact(AIBinder *b, transaction_code_t code, con
 		pthread_mutex_unlock(&mu);
 		return STATUS_OK;
 	case 0xffffff:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeInt32(out, COMMON_VERSION);
 	case 0xfffffe:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeString(out, COMMON_HASH, sizeof(COMMON_HASH) - 1);
 	default:
-		return STATUS_UNKNOWN_TRANSACTION;
+		return UNKNOWN_TRANSACTION;
 	}
 }
 
@@ -957,7 +912,7 @@ static binder_status_t reply_cancel_signal(AParcel *out, int64_t id)
 		return STATUS_BAD_VALUE;
 	}
 	AIBinder_markVintfStability(b);
-	write_ok_header(out);
+	no_exception(out);
 	r = AParcel_writeStrongBinder(out, b);
 	AIBinder_decStrong(b);
 	return r;
@@ -1566,7 +1521,7 @@ static binder_status_t queue_simple(struct session *ss, int kind, int64_t arg, A
 	op->kind = kind;
 	op->arg = arg;
 	enqueue(ss, op);
-	write_ok_header(out);
+	no_exception(out);
 	return STATUS_OK;
 }
 
@@ -1626,7 +1581,7 @@ static binder_status_t session_transact(AIBinder *b, transaction_code_t code, co
 		op->ids = ids.p;
 		op->n = ids.len > 0 ? ids.len : 0;
 		enqueue(ss, op);
-		write_ok_header(out);
+		no_exception(out);
 		return STATUS_OK;
 	case 8:		/* getAuthenticatorId */
 		return queue_simple(ss, OP_AUTHID, 0, out);
@@ -1640,22 +1595,22 @@ static binder_status_t session_transact(AIBinder *b, transaction_code_t code, co
 		op->kind = OP_RESET_LOCKOUT;
 		op->hat = hat;
 		enqueue(ss, op);
-		write_ok_header(out);
+		no_exception(out);
 		return STATUS_OK;
 	case 11:	/* close */
 		return queue_simple(ss, OP_CLOSE, 0, out);
 	case 12: case 13: case 14: case 18: case 19: case 20: case 21: case 22:
 		/* pointer / UI / context notifications: only for under-display sensors */
-		write_ok_header(out);
+		no_exception(out);
 		return STATUS_OK;
 	case 0xffffff:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeInt32(out, FP_VERSION);
 	case 0xfffffe:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeString(out, FP_HASH, sizeof(FP_HASH) - 1);
 	default:
-		return STATUS_UNKNOWN_TRANSACTION;
+		return UNKNOWN_TRANSACTION;
 	}
 }
 
@@ -1665,22 +1620,22 @@ static binder_status_t write_sensor_props(AParcel *out)
 {
 	int32_t props, common, comp;
 
-	write_ok_header(out);
+	no_exception(out);
 	AParcel_writeInt32(out, 1);		/* SensorProps[1] */
-	props = begin_parcelable(out);
-	common = begin_parcelable(out);		/* CommonProps */
+	props = object_begins(out);
+	common = object_begins(out);		/* CommonProps */
 	AParcel_writeInt32(out, SENSOR_ID);
 	AParcel_writeByte(out, STRENGTH_WEAK);
 	AParcel_writeInt32(out, MAX_ENROLL);
 	AParcel_writeInt32(out, 1);		/* ComponentInfo[1] */
-	comp = begin_parcelable(out);
+	comp = object_begins(out);
 	write_str(out, sensor_desc);
 	write_str(out, hw_version);
 	write_str(out, fw_version);
 	write_str(out, serial);
 	write_str(out, "dessert_fp 1");
-	end_parcelable(out, comp);
-	end_parcelable(out, common);
+	object_ends(out, comp);
+	object_ends(out, common);
 	AParcel_writeByte(out, TYPE_UNKNOWN);
 	AParcel_writeInt32(out, 0);		/* SensorLocation[0]: no unverified position */
 	AParcel_writeBool(out, false);		/* supportsNavigationGestures */
@@ -1688,7 +1643,7 @@ static binder_status_t write_sensor_props(AParcel *out)
 	AParcel_writeBool(out, false);		/* halHandlesDisplayTouches */
 	AParcel_writeBool(out, false);		/* halControlsIllumination */
 	AParcel_writeInt32(out, 0);		/* touchDetectionParameters: null */
-	end_parcelable(out, props);
+	object_ends(out, props);
 	return STATUS_OK;
 }
 
@@ -1747,7 +1702,7 @@ static binder_status_t create_session(const AParcel *in, AParcel *out)
 		}
 	}
 
-	write_ok_header(out);
+	no_exception(out);
 	r = AParcel_writeStrongBinder(out, b);
 	AIBinder_decStrong(b);
 	return r;
@@ -1764,13 +1719,13 @@ static binder_status_t fp_transact(AIBinder *b, transaction_code_t code, const A
 	case 2:		/* createSession(sensorId, userId, cb) */
 		return create_session(in, out);
 	case 0xffffff:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeInt32(out, FP_VERSION);
 	case 0xfffffe:
-		write_ok_header(out);
+		no_exception(out);
 		return AParcel_writeString(out, FP_HASH, sizeof(FP_HASH) - 1);
 	default:
-		return STATUS_UNKNOWN_TRANSACTION;
+		return UNKNOWN_TRANSACTION;
 	}
 }
 
@@ -1778,7 +1733,7 @@ static void on_destroy_none(void *data) { (void)data; }
 static binder_status_t no_transact(AIBinder *b, transaction_code_t code, const AParcel *in, AParcel *out)
 {
 	(void)b; (void)code; (void)in; (void)out;
-	return STATUS_UNKNOWN_TRANSACTION;
+	return UNKNOWN_TRANSACTION;
 }
 
 int main(int argc, char **argv, char **envp)
@@ -1874,10 +1829,10 @@ int main(int argc, char **argv, char **envp)
 	LOGI("sensor %s firmware %s, install %s", hw_version, fw_version, instance);
 
 	ABinderProcess_setThreadPoolMaxThreadCount(0);
-	fp_cls = AIBinder_Class_define(FP_DESCRIPTOR, on_create, on_destroy_none, fp_transact);
-	session_cls = AIBinder_Class_define(SESSION_DESCRIPTOR, on_create, session_destroy, session_transact);
-	cb_cls = AIBinder_Class_define(CALLBACK_DESCRIPTOR, on_create, on_destroy_none, no_transact);
-	cancel_cls = AIBinder_Class_define(CANCEL_DESCRIPTOR, on_create, on_destroy_free, cancel_transact);
+	fp_cls = AIBinder_Class_define(FP_DESCRIPTOR, keep_args, on_destroy_none, fp_transact);
+	session_cls = AIBinder_Class_define(SESSION_DESCRIPTOR, keep_args, session_destroy, session_transact);
+	cb_cls = AIBinder_Class_define(CALLBACK_DESCRIPTOR, keep_args, on_destroy_none, no_transact);
+	cancel_cls = AIBinder_Class_define(CANCEL_DESCRIPTOR, keep_args, on_destroy_free, cancel_transact);
 	if (pthread_create(&t, NULL, worker, NULL) != 0) {
 		LOGE("worker thread: %d", errno);
 		return 1;
@@ -1894,13 +1849,11 @@ int main(int argc, char **argv, char **envp)
 	return 0;
 }
 
-static const structors_array_t structors;
+/* The kernel starts a program with what it gets on the stack; __libc_init sets the C library up from that and calls main */
+static const struct init_arrays none;
 
-int start_main(void *raw_args) __asm__("fp_start_main");
-__attribute__((used)) int start_main(void *raw_args)
-{
-	__libc_init(raw_args, NULL, main, &structors);
-}
+int fp_start_main(void *stack);
+__attribute__((used)) int fp_start_main(void *stack) { __libc_init(stack, NULL, main, &none); }
 
-__asm__(".text\n.globl _start\n.type _start,@function\n_start:\n"
-	"  xorl %ebp, %ebp\n  movq %rsp, %rdi\n  andq $-16, %rsp\n  call fp_start_main\n  hlt\n");
+__asm__(".globl _start\n.type _start, @function\n.text\n"
+	"_start: xor %ebp, %ebp\n\tmov %rsp, %rdi\n\tand $-16, %rsp\n\tcall fp_start_main\n\thlt\n");
