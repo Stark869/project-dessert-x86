@@ -6,7 +6,7 @@
 TREE is a complete dessert/ folder with a kernel that has the dessert_selinux_enforce switch (as for qemu_encryption_test.py, which this uses).
 Two starts of one disk, SELINUX_ENFORCE=1 (or, with --off, the option left alone), /data encrypted or not. The same checks run in every mode, so
 "on" can be compared with "off": build/qemu-selinux-<mode>/services.txt lists services and packages. Refusals go to denials.txt.
-Not here: Wi-Fi, camera, sound, a real GPU, sleep. tools/selinux_audit.py checks laptops' logs for those.
+Not here: Wi-Fi, camera, sound, a real GPU, sleep, a Bluetooth chip (--bluetooth starts Bluetooth anyway, BLUETOOTH_CHECK=0; its app then crashes). tools/selinux_audit.py checks laptops' logs for those.
 Prints QEMU_SELINUX_TEST_PASS. Needs docker, /dev/kvm and about 6 GB of free memory.
 """
 import argparse, base64, gzip, os, re, shutil, subprocess, sys, time
@@ -45,12 +45,13 @@ def shutdown_text(n):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--usb', required=True); ap.add_argument('--off', action='store_true'); ap.add_argument('--encrypt', action='store_true')
+    ap.add_argument('--bluetooth', action='store_true', help='start Bluetooth although QEMU has no chip (BLUETOOTH_CHECK=0)')
     ap.add_argument('--image'); ap.add_argument('--timeout', type=int, default=600)
     a = ap.parse_args()
-    mode = ('off' if a.off else 'on') + ('-enc' if a.encrypt else '')
+    mode = ('off' if a.off else 'on') + ('-enc' if a.encrypt else '') + ('-bt' if a.bluetooth else '')
     q.W = os.path.join(q.ROOT, 'build', 'qemu-selinux-' + mode); q.NAME = 'dessert-qemu-selinux'
     os.makedirs(q.W, exist_ok=True)
-    os.environ['DESSERT_TEST_CFG'] = 'LEGACY_BOOT_SCREEN=0' + ('' if a.off else ' SELINUX_ENFORCE=1')
+    os.environ['DESSERT_TEST_CFG'] = 'LEGACY_BOOT_SCREEN=0' + ('' if a.off else ' SELINUX_ENFORCE=1') + (' BLUETOOTH_CHECK=0' if a.bluetooth else '')
     img, disk = a.image or t.build(a.usb, not a.encrypt), os.path.join(q.W, 'run.img')
     q.run(['cp', '--sparse=always', img, disk]); shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
     subprocess.run(['docker', 'run', '--rm', '-v', HERE + '/selinux_test:/s:ro', '-v', q.W + ':/o', 'dessert-kbuild', 'sh', '-c',
@@ -98,7 +99,8 @@ def main():
             # a report a person sends: its Bluetooth part asks system_server and the Bluetooth app, which must be able to answer into our pipe
             c = g.sh('mkdir -p /data/local/tmp/rep; SU_REPORT_ID=/data/local/tmp/rep/id sh /postinstall/dessert/sysupdate.sh report /postinstall/dessert /data/local/tmp/rep --desc test 2>&1 | tail -4; '
                      'cd /data/local/tmp/rep && tar xzf *.tar.gz; wc -l */system/bluetooth.txt; head -5 */system/bluetooth.txt; dumpsys bluetooth_manager 2>&1 | wc -l', 150)
-            m = re.search(r'^(\d+) \S*bluetooth.txt', c, re.M); ck('a report holds the Bluetooth part', m and int(m.group(1)) > 0, c)
+            m = re.search(r'^(\d+) \S*bluetooth.txt', c, re.M)
+            ck('a report %s' % ('holds the Bluetooth part' if a.bluetooth else 'is made'), (m and int(m.group(1)) > 0) if a.bluetooth else 'dessert86-report' in c or m, c)
             for app in ('com.android.settings', 'com.android.chrome', 'com.android.vending'):
                 g.sh('monkey --pct-syskeys 0 -p %s -c android.intent.category.LAUNCHER 1 2>&1 | tail -1' % app); time.sleep(8)
                 c = g.sh('pidof %s' % app); ck('%s opens' % app, c, g.sh('dumpsys window | grep mCurrentFocus'))
@@ -110,8 +112,10 @@ def main():
             c = g.sh('locksettings verify --user 10 --old not-the-password 2>&1'); ck('a wrong password is refused', 'success' not in c.lower().replace('unsuccess', ''), c)
             c = g.sh('locksettings verify --user 10 --old %s 2>&1; %s' % (t.PW, cat)); ck('the right password opens the files', t.SECRET in c, c)
         c = g.sh('sleep 10; logcat -d -b crash | grep -aE "^.*(>>> .* <<<|Process: )" | sed "s/.*>>> //;s/ <<<.*//;s/.*Process: //;s/,.*//" | sort | uniq -c', 60)
-        bad = [x for x in c.split('\n') if x.strip() and 'com.google.android.bluetooth' not in x]   # no Bluetooth chip here: it crashes in every mode
-        ck('nothing crashed (Bluetooth aside)', not bad, bad)
+        bad = [x for x in c.split('\n') if x.strip() and not (a.bluetooth and 'com.google.android.bluetooth' in x)]   # no chip here: with --bluetooth it crashes
+        ck('nothing crashed%s' % (' (Bluetooth aside)' if a.bluetooth else ''), not bad, bad)
+        c = g.sh('pm list features | grep -c "android.hardware.bluetooth"; service list | grep -c "bluetooth_manager:"; /system/bin/ps -A -o NAME | grep -c "^com.google.android.bluetooth"; dmesg | grep -ac "hook: no Bluetooth chip and"')
+        ck('Bluetooth is %s' % ('there' if a.bluetooth else 'left out: no feature, no service, no app'), (c.split()[0] == '2') if a.bluetooth else c.split() == ['0', '0', '0', '1'], c)
         c = g.sh('dmesg | grep -ac "starting service .zygote."; getprop | grep -E "init.svc\\..*restarting"'); ck('Android\'s core started once, nothing restarts', c == '1', c)
         den.write('== start %d\n%s\n' % (n, g.sh('logcat -d -b all | grep -a "avc:.*permissive=0" | sed -E "s/.*denied +(\\{[^}]*\\}).*scontext=u:r:([a-z0-9_]*):.*tcontext=u:[a-z_]*:([a-z0-9_]*):.*tclass=([a-z0-9_]*).*/\\2 \\3 \\4 \\1/" | sort | uniq -c | sort -rn'))); den.flush()
         den.write('refusals dropped by the log limit: %s\n' % g.sh('dmesg | grep -ao "audit_lost=[0-9]*" | tail -1')); den.flush()
