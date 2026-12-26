@@ -1,26 +1,16 @@
 #!/bin/sh
+# Build and test the two programs in usb/device: ipu3-webcam (kernel/ipu3cam) and dessert-autorotate (kernel/dessert-autorotate.c).
+# Uses the image dessert-kbuild (kernel/docker), or this computer's gcc with HOST=1. The results are committed.
 set -e
-REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=$REPO/usb/device/ipu3-webcam
-SRC=$REPO/kernel/ipu3-webcam.c
-CFLAGS="-O3 -march=x86-64-v3 -Wall -static -pthread"
-mkdir -p "$REPO/usb/device"
-if [ "${CAMERA_BUILD:-}" != host ] && command -v docker >/dev/null && docker info >/dev/null 2>&1; then
-  docker run --rm -i --platform linux/amd64 -v "$REPO:/repo" -e HOSTUID=$(id -u) -e HOSTGID=$(id -g) debian:trixie sh -s <<INNER
-set -e
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
-gcc $CFLAGS -o /repo/usb/device/ipu3-webcam /repo/kernel/ipu3-webcam.c -lm
-gcc $CFLAGS -o /repo/usb/device/dessert-autorotate /repo/kernel/dessert-autorotate.c -lm
-strip /repo/usb/device/ipu3-webcam /repo/usb/device/dessert-autorotate
-chown \$HOSTUID:\$HOSTGID /repo/usb/device/ipu3-webcam /repo/usb/device/dessert-autorotate
-INNER
-else
-  command -v gcc >/dev/null || { echo "no docker and no gcc: cannot build $OUT" >&2; exit 1; }
-  gcc $CFLAGS -o "$OUT" "$SRC" -lm
-  gcc $CFLAGS -o "$REPO/usb/device/dessert-autorotate" "$REPO/kernel/dessert-autorotate.c" -lm
-  strip "$OUT" "$REPO/usb/device/dessert-autorotate"
+cd "$(dirname "$0")/.."
+if [ -z "$HOST" ]; then
+  exec docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -e HOST=1 dessert-kbuild sh /src/tools/build_camera_tools.sh
 fi
-file "$OUT" 2>/dev/null | grep -q 'statically linked' || { echo "$OUT is not statically linked" >&2; exit 1; }
-"$OUT" --selftest
-ls -l "$OUT"
+build() { # NAME SOURCE...: static, because Android has another C library
+  _name=$1; shift
+  gcc -O3 -Wall -Wextra -Werror -D_GNU_SOURCE -static -pthread -s -Wl,--build-id=none -o "usb/device/$_name" "$@" -lm
+  echo "usb/device/$_name: $(wc -c < "usb/device/$_name") bytes"
+}
+build ipu3-webcam kernel/ipu3cam/*.c
+build dessert-autorotate kernel/dessert-autorotate.c
+usb/device/ipu3-webcam --selftest

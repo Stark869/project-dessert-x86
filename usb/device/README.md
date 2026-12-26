@@ -7,14 +7,14 @@ a mainline driver (Surface Pro 4-6, Surface Book, Surface Go: OV5693/OV8865/OV72
 | File | What |
 |---|---|
 | `ipu3-camera.sh` | started by the `dessert_ipu3cam` service in `hook.sh` when an IPU3 CIO2 (PCI 8086:9d32) is present: re-probes sensors that probed before their PMIC, loads v4l2loopback (one node per sensor, `/dev/video42`...), dresses each node as a UVC device in sysfs for Google's USB camera HAL (front/back via `physical_location/panel`), runs one `ipu3-webcam` per sensor and restarts the camera HAL |
-| `ipu3-webcam` | the bridge, a static binary, **not committed**: `tools/build_camera_tools.sh` builds it from `kernel/ipu3-webcam.c` (`build.sh` does it too) |
+| `ipu3-webcam` | the bridge, a static program: `tools/build_camera_tools.sh` builds it from `kernel/ipu3cam` |
 | `../surface/fake_uvc_desc.bin` | UVC descriptors shown to the HAL (YUYV 1920x1080, 1280x720, 960x540, 640x480, 640x360, 320x240); the script patches the product id per camera |
 | `diag.sh` | `dessert_tabletdiag`, 75 s after boot: cameras as Android sees them, IIO rotation sensors, tablet-mode switch -> `logs/boot-N/tablet.txt` |
 | `autorotate.sh`, `dessert-autorotate` | `dessert_autorotate`: screen rotation from the IIO accelerometer (Google's image has no sensors HAL, so Android lists no sensors), and tablet mode: from SW_TABLET_MODE the internal i8042 keyboard is unbound (Android then sees no hardware keyboard and switches to its tablet layout) and the on-screen keyboard is allowed; built from `kernel/dessert-autorotate.c` |
 | `power.sh` | `dessert_power`: CPU power profile at boot_completed. Laptops (a battery present): `balanced` = intel_pstate `powersave` governor (dynamic frequency) with EPP `balance_performance` (ChromeOS's default; `balance_power` made camera processing twice as slow on battery) and ACPI platform profile `balanced`. Desktops and software-rendering machines: `performance` (the previous behaviour for everyone). `powersave` uses EPP `balance_power`. Log: `power.txt` |
 
 What the bridge does per frame (no ISP: the IPU3 ImgU is not used): unpack the IPU3 10-bit packing, bilinear demosaic straight
-into the output size (crop/scale/rotate in one pass on a persistent 4-thread pool, AVX2 build; ~3-4 ms per 1080p frame on a desktop),
+into the output size (crop/scale/rotate in one pass on a persistent 4-thread pool, AVX2 where the processor has it; ~3-4 ms per 1080p frame on a desktop),
 white balance, gain, highlight roll-off, sRGB gamma and a mild contrast curve via tables, YUYV out. Auto exposure drives the sensor's
 own exposure/analogue/digital gain with anti-flicker steps, pulls clipped highlights down fast, and stretches the frame time down to
 20 fps only once analogue gain passes 4x; digital and software gain are capped at 2x each. Grey-world white balance; contrast autofocus
@@ -57,4 +57,4 @@ Kernel side (drivers, Dell board data, quirks): `kernel/dell5290_camera/`, confi
 - `tablet.txt`: `dumpsys media.camera`, sensors, tablet mode, `dessert-autorotate --read`. `autorotate.txt`: rotation decisions.
 - Camera logs print fps and processing ms per frame every 10 s.
 
-Self-test without hardware: `usb/device/ipu3-webcam --selftest` (pack/unpack, all four Bayer orders, rotation, mode choice, speed).
+Self-test without hardware: `usb/device/ipu3-webcam --selftest` (raw format, colours, rotation, sizes, exposure, taking turns, speed).

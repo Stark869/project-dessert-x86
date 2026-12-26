@@ -3379,3 +3379,7 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Wanted: sound on a Latitude 7320 and touch on a Surface with it.
 - 2026-12-26 **`kernel/memfd-ashmem-shim.c` written anew, with a first test of its own (source only: the published kernel #127 still has the old one).** `run_ashmem_qemu.py` asks all of ashmem's calls on a memfd, as a 64-bit and as a 32-bit program:
   61 checks, the same answers from #127 and from a test kernel with the new file. Not tried with a whole Android start: do that with the next kernel.
+- 2026-12-26 **Latitude 5290 2-in-1 cameras, rotation and their scripts written anew** (they came from an open gbOS86 pull request without a licence). `kernel/ipu3cam/` replaces `ipu3-webcam.c`; `dessert-autorotate.c`, `usb/device/*.sh` and
+  `tools/build_camera_tools.sh` are new too. Compared with the old ones: 128 pictures byte for byte the same, 20,000 size choices and 4,000 exposure steps the same, the same requests to a made-up IPU3 in the same order, the same files in /sys;
+  detection with the real drivers in QEMU (`run_hp1012_rear_qemu.py`, which had been broken since `run_isa_qemu.py` was rewritten) and rotation (`run_autorotate_qemu.py`) pass with both. **Not tried on a real laptop yet.**
+  Better than before: runs on processors without AVX2 (Pentium, Celeron), and a bridge that crashed while waiting can no longer keep the other camera off.

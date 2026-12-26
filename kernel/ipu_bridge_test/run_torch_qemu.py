@@ -13,9 +13,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / 'isa_emu_test')]
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'lapis/qemu')]
 from run_hp1012_rear_qemu import HP, OTHER, PMIC_MODS, load_order, ssdt  # noqa: E402
-from run_isa_qemu import cpio  # noqa: E402
+from cpio_tree import pack_entries as cpio  # noqa: E402
 
 # name, model, card byte, torch args, camtest ledf, loads, WLEDCTL writes (changes only) after "on"
 CASES = [
