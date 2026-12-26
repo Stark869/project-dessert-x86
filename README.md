@@ -56,23 +56,39 @@ build.cmd --standard
 </details>
 
 <details>
-<summary><b>🐧 Linux or macOS</b></summary>
+<summary><b>🐧 Linux</b></summary>
+
+```bash
+git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
+./build-linux.sh
+```
+
+No git? **Code → Download ZIP**, extract it, and run `sh build-linux.sh` in that folder. No docker needed. If the computer has no
+Python, it offers to install it with your system's own package manager.
+
+Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`. Without the menu: `./build-linux.sh --standard`.
+
+</details>
+
+<details>
+<summary><b>🍎 macOS</b></summary>
 
 Needs docker (running), python3 and curl.
 
 ```bash
 git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
-./build.sh            # menu: auto-tailored, standard, or persistent image
+./build.sh
 ```
 
-More options (`--auto`, `--looper`, `--dry-run`) are in the [technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
+More options for this script (`--auto`, `--looper`, `--dry-run`; it runs on Linux too) are in the
+[technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
 
 </details>
 
 ### Step 2: write it to the stick
 
-Open **[Rufus](https://rufus.ie)**, pick the stick and the `.img`. When Rufus asks, choose **DD image mode**. balenaEtcher or
-`dd` work too. Writing erases the stick.
+**Windows:** open **[Rufus](https://rufus.ie)**, pick the stick and the `.img`. When Rufus asks, choose **DD image mode**.
+**Linux and macOS:** use **[balenaEtcher](https://etcher.balena.io)** or `dd`. Writing erases the stick.
 
 Using Windows? Run [`Repair-Stick.bat`](tools/Repair-Stick.bat) as administrator once the image is written. Windows can otherwise
 "repair" the stick's partition table so that it no longer starts. It also fixes a stick this already happened to; your files stay.

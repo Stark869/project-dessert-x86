@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""build_windows.py: build the flashable Project Dessert x86 image with Python alone: no docker, sh or admin rights. Made for Windows
-(run build.cmd), and works the same on macOS/Linux. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
+"""build_windows.py: build the flashable Project Dessert x86 image with Python alone: no docker, sh or admin rights. build.cmd starts
+it on Windows and build-linux.sh on Linux; it works the same on macOS. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
 steps replaced: busybox comes straight from Debian's archive, and the GPT, FAT32 and ext4 file systems are written by
 tools/imgfs.py instead of sfdisk/mkfs.fat/mcopy/mke2fs.
 
@@ -16,12 +16,14 @@ tools/imgfs.py instead of sfdisk/mkfs.fat/mcopy/mke2fs.
 
 Not available here (they need docker or Linux disk tools; use ./build.sh on Linux/macOS for them): --auto host tailoring,
 --dualboot, the experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed usb/dessert_fp is used).
-Needs: Python 3.8+ (python.org), about 35 GB free disk. Flash the result with Rufus (DD mode) or balenaEtcher.
+Needs: Python 3.8+ (python.org), about 35 GB free disk. Flash the result with balenaEtcher or, on Windows, Rufus (DD mode).
 """
 import argparse, datetime, hashlib, lzma, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+WINDOWS = os.name == 'nt'
+START = 'build.cmd' if WINDOWS else './build-linux.sh'
 sys.path.insert(0, HERE)
 import imgfs  # noqa: E402
 
@@ -390,6 +392,29 @@ def cfg_set(cfg, key, value, note=None):
 
 # ---------------------------------------------------------------- image
 
+def startup_menu(usb, dir_tree):
+    """rEFInd with our theme and its icons for Windows and Dessert, as make_dessert86_image.sh and Install-rEFInd-Theme.bat do it."""
+    refind = dir_tree(os.path.join(usb, 'refind'))
+    name = os.environ.get('REFIND_THEME', 'dessert-m3')
+    theme = os.path.join(usb, 'refind-theme', name)
+    if not os.path.isfile(os.path.join(theme, 'theme.conf')) or 'refind.conf' not in refind:
+        print('   startup menu: without a theme (no usb/refind-theme/%s)' % name)
+        return refind
+    refind['themes'] = {name: dir_tree(theme)}
+    icons = 'icons128' if 'icons128' in refind['themes'][name] else 'icons'
+    conf = refind['refind.conf']
+    text = (conf.data if conf.data is not None else open(conf.path, 'rb').read()).decode('utf-8').replace('\r\n', '\n')
+    for old, new in ((r'os_win[^\\\s]*', ('os_win11', 'os_win', 'os_win8', 'os_windows')),
+                     (r'os_(?:chrome|android|dessert86)', ('os_dessert86', 'os_android', 'os_chrome'))):
+        icon = next((i for i in new if i + '.png' in refind['themes'][name].get(icons, {})), None)
+        if icon:
+            path = '\\EFI\\refind\\themes\\%s\\%s\\%s.png' % (name, icons, icon)
+            text = re.sub(r'(?m)^( *icon +).*\\%s\.png *$' % old, lambda m: m.group(1) + path, text)
+    refind['refind.conf'] = imgfs.FileSource(data=('include themes/%s/theme.conf\n\n%s' % (name, text)).encode('utf-8'))
+    print('   startup menu: theme %s' % name)
+    return refind
+
+
 def stage_tree(usb, args, super_img, super_layout):
     """The file trees of the image's two FAT partitions, as tools/make_dessert86_image.sh stages them."""
     git_set, git_ok = crlf_files(usb)
@@ -425,7 +450,7 @@ def stage_tree(usb, args, super_img, super_layout):
             G[f] = src(p)
     # Without the Dessert Toolbox the install never gets an update (main() downloads it; make_dessert86_image.sh refuses the same way)
     if 'dessert86-updater.apk' not in G or not os.path.getsize(os.path.join(usb, 'dessert86-updater.apk')):
-        die('missing %s: the Dessert Toolbox app (run build.cmd again to download it)' % os.path.join(usb, 'dessert86-updater.apk'))
+        die('missing %s: the Dessert Toolbox app (run %s again to download it)' % (os.path.join(usb, 'dessert86-updater.apk'), START))
     cfg_default = G['dessert.cfg']
     G['dessert.cfg.default'] = cfg_default  # the tagged dessert.cfg as shipped, for the Updater app's boot options
     for d in ['firmware', 'patched', 'audio', 'installer', 'kmod', 'modules', 'surface', 'ksu', 'thermal', 'display', 'modem',
@@ -488,10 +513,9 @@ def stage_tree(usb, args, super_img, super_layout):
                   'userdata partition).\nBoots directly into Android (MODE=boot).\nSettings: dessert/dessert.cfg. Logs: dessert/logs/boot-N/.\n'
                   % args.data_size)
     else:
-        readme = ('Project Dessert x86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, '
-                  'i5-8365U).\nBoot this USB (F12 at the Dell logo) for the Project Dessert x86 menu:\n  1) live from USB   2) install or update '
-                  'on the internal SSD   3) boot the installed system\nSettings: dessert/dessert.cfg (MODE, DENSITY, RESOLUTION, HWDETECT '
-                  '...). Logs: dessert/logs/boot-N/ (hwdetect.txt = what was detected).\n')
+        readme = ('Project Dessert x86: Googlebook OS on ordinary laptops\n\nStart the computer from this stick (often with F12 or F9 when the '
+                  "maker's logo is there) and choose what to do.\n\ndessert/dessert.cfg      the settings\n"
+                  'dessert/logs/boot-N/     what happened at each start. hwdetect.txt says which hardware was found\n')
     top = {'EFI': {'BOOT': {'BOOTX64.EFI': imgfs.FileSource(efi)}}, 'dessert': G,
            'busybox': imgfs.FileSource(os.path.join(ROOT, 'kernel', 'out', 'busybox')),
            'README.txt': imgfs.FileSource(data=readme.encode())}
@@ -499,7 +523,8 @@ def stage_tree(usb, args, super_img, super_layout):
         if os.path.isfile(os.path.join(usb, w)):
             top[w] = imgfs.FileSource(os.path.join(usb, w))
     if os.path.isdir(os.path.join(usb, 'refind')):
-        top['refind'] = dir_tree(os.path.join(usb, 'refind'))
+        # G: install.sh copies it from there to the internal disk's EFI partition on a dual boot
+        top['refind'] = G['refind'] = startup_menu(usb, dir_tree)
     if fixed:
         print('   line endings: %d text files converted back to LF (git checked them out with CRLF), e.g. %s'
               % (len(fixed), fixed[0]))
@@ -578,7 +603,7 @@ def make_image(usb, args, super_img, super_layout):
 
 def main():
     ap = argparse.ArgumentParser(description='Build the Project Dessert x86 USB image without docker.',
-                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split('\n\n', 1)[1])
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split('\n\n', 1)[1].replace('build.cmd', START))
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--standard', dest='type', action='store_const', const='standard')
     g.add_argument('--looper', '--loopback', dest='type', action='store_const', const='looper')
@@ -614,6 +639,10 @@ def main():
                     args.data_size = int(s)
 
     os.chdir(ROOT)
+    for d in ('.', 'dist', 'build', 'lapis', 'usb'):
+        if os.path.isdir(d) and not os.access(d, os.W_OK):
+            die('%s belongs to somebody else%s' % (os.path.abspath(d), '' if WINDOWS else
+                ' (./build.sh with docker does that). This gives it to you:\n  sudo chown -R "$(id -u)" "%s"' % os.path.abspath(d)))
     usb = os.path.join(ROOT, 'usb')
     pins = build_sh_pins()
     lb = lapis_build()
@@ -821,8 +850,12 @@ def main():
         if tmp_super:
             shutil.rmtree(tmp_super, ignore_errors=True)
     print('\nDone: %s (%.1f GB)' % (img, os.path.getsize(img) / 1e9))
-    print('Write it to a USB stick with Rufus (choose "DD Image mode" if it asks) or balenaEtcher; this erases the stick.')
-    print('Then boot the laptop from the stick (F12 at the logo, Secure Boot off).')
+    if WINDOWS:
+        print('Write it to a USB stick with Rufus (choose "DD Image mode" if it asks) or balenaEtcher; this erases the stick.')
+    else:
+        print('Write it to a USB stick with balenaEtcher, or with dd (lsblk shows the name of the stick); this erases the stick:')
+        print('  sudo dd if=%s of=/dev/NAME bs=4M conv=fsync status=progress' % os.path.relpath(img, ROOT))
+    print('Then boot the laptop from the stick (F12 at the logo). With Secure Boot on, see docs/secure-boot.md for the first start.')
 
 
 if __name__ == '__main__':
@@ -830,3 +863,5 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         sys.exit(130)
+    except EOFError:
+        die('there is nobody to answer the question: use --standard or --looper with -y')
