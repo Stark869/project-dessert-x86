@@ -206,7 +206,7 @@ first, `camera.txt` for cameras).
 - **Project Dessert reports:** Dell Latitude 7320 Detachable (the maintainer's daily machine: everything including both cameras,
   fingerprint and auto-rotation), Dell Latitude 5420 (Tiger Lake: Wi-Fi, Bluetooth, sound, touchpad, webcam, Dell keys) and
   HP Elite x2 1012 G2 (Kaby Lake: pen, touch, sound, auto-rotation, side volume buttons).
-- **From the gbOS86 base it builds on:** Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad T470 and T480, HP Envy 13,
+- **From the gbOS86 base it started from:** Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad T470 and T480, HP Envy 13,
   Acer Aspire Lite AL15-52, Intel NUC8 and Dell Inspiron 14 5440 work; Lenovo Yoga Slim 7 14ILL10 (Lunar Lake)
   has sound. On AMD, an MSI Modern 15 B7M (Ryzen 5 7530U: desktop and sound), HP OmniBook 5 (Ryzen 7 8840U) and Acer Aspire
   A515-46 (Ryzen 3 3350U) reached the desktop.
@@ -228,8 +228,8 @@ features or anything from Google, and the project stays free whether you give or
 
 ## 🍬 Credits
 
-Project Dessert x86 is built on **[gbOS86](https://github.com/linuxkid473/gbos-x86)**. The kernel with its CPU-instruction
-emulation, the boot scripts, the installer and most of the hardware support come from it. Thanks to its maintainer and to
+**[gbOS86](https://github.com/linuxkid473/gbos-x86)** served as the base of Project Dessert x86. Its code has been rewritten since;
+a few small parts and data files of theirs are still in use. Thanks to its maintainer and to
 [everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
 
 Also used, with thanks:
