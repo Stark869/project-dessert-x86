@@ -11,7 +11,7 @@ TREE is a complete dessert/ folder (as for qemu_boot_test.py, which this uses). 
 A test-only root shell on the second serial port is added to the copy of the tree; usb/ is unchanged.
 Needs docker, /dev/kvm and about 6 GB of free memory. Prints QEMU_ENCRYPTION_TEST_PASS.
 """
-import argparse, os, shutil, socket, subprocess, sys, time
+import argparse, os, re, shutil, socket, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu_boot_test as q
 
@@ -195,6 +195,12 @@ def build(usb, plain, cfg=''):
         q.run(['sh', os.path.join(q.ROOT, 'kernel', 'qemu-gpu', 'build.sh'), gpu])
     for k in ('virtio-gpu.ko', 'virtio_dma_buf.ko'):
         shutil.copy(os.path.join(gpu, k), extra)
+    # a display driver from another kernel tree is refused by the kernel, and Android then restarts its screen service until the time is up
+    ours = next(os.path.join(d, f) for d, _, fs in os.walk(os.path.join(mods, rel, 'kernel')) for f in fs if f.endswith('.ko'))
+    layout = [re.findall(r'(0x[0-9a-f]+)\s+module_layout$', subprocess.run(['modprobe', '--dump-modversions', f], check=True, capture_output=True, text=True).stdout, re.M)
+              for f in (ours, os.path.join(extra, 'virtio-gpu.ko'))]
+    if layout[0] != layout[1]:
+        sys.exit('%s/virtio-gpu.ko belongs to another kernel: remove it and set DESSERT_KERNEL_VOLUME to the volume this kernel was built in' % gpu)
     q.run(['depmod', '-b', os.path.join(tree, 'modules'), rel])
     bid = subprocess.run(['sh', os.path.join(q.ROOT, 'kernel', 'module_build_id.sh'), kernel, os.path.join(mods, rel)], check=True, capture_output=True).stdout
     open(os.path.join(mods, rel, 'dessert-build-id'), 'wb').write(bid)
