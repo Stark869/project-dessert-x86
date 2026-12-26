@@ -5,7 +5,7 @@ the repository map, installer details, debugging and porting. The short version 
 
 ## Try it: build and flash in 3 steps
 
-The simple ways are `build.cmd` on Windows and `./build-linux.sh` on Linux: Python alone, no docker ([below](#on-windows-and-on-linux-without-docker)).
+The simple ways are `build.cmd` on Windows, `./build-linux.sh` on Linux and `sh build-mac.command` on a Mac: Python alone, no docker ([below](#without-docker)).
 `./build.sh`, described first, can do more. It needs macOS or Linux with **docker** (running), **python3**, curl and about **35 GB** of free disk. Nothing from Google is
 stored in this repository: the script downloads Google's public recovery image itself.
 
@@ -33,7 +33,7 @@ sudo dd if=dist/Dessert86-*.img of=/dev/rdiskN bs=4m status=progress
 ```
 Boot the laptop from the stick (**F12** at the logo, Secure Boot off).
 
-### On Windows, and on Linux without docker
+### Without docker
 
 Clone or download the repository and run `build.cmd` (double-click it, or run it in a Command Prompt or PowerShell; no admin rights
 needed). It needs **Python 3.8+**: when the PC has none, it offers to download Python from python.org (about 30 MB), checks
@@ -54,7 +54,11 @@ On Linux, `./build-linux.sh` starts the same builder with the same options. When
 apt, dnf, zypper, pacman, apk or xbps, and shows the command first; nothing else needs administrator rights. Its image has the same
 files as the one from `./build.sh`. `tools/test_build_linux.sh --docker` tries it on Debian, Ubuntu, Fedora and Alpine without Python.
 
-Flash the `.img` with **Rufus** (DD image mode) or **balenaEtcher**. Not available with these two: `--auto`, `--dualboot`, the
+On a Mac, `sh build-mac.command` does it. A Python from Homebrew, python.org or Apple's developer tools is used when it is there; otherwise it
+offers to download [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (checksum in the script) into
+`build/python`, without installing anything. Started in the Terminal, because macOS refuses a double-click on a downloaded script.
+
+Flash the `.img` with **Rufus** (DD image mode) or **balenaEtcher**. Not available with these: `--auto`, `--dualboot`, the
 experimental sensor sub-HAL, and rebuilding the fingerprint HAL (the committed `usb/dessert_fp` is used); about 35 GB free disk
 is needed as on Linux. `tools/test_build_windows.sh` checks its output with the Linux tools.
 
