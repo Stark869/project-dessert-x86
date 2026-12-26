@@ -20,6 +20,7 @@ when the translator wants the table and Google's file lacks it. The log then say
 
 `python3 tools/berberis-vdso/test/run.py` starts Google's translator in a virtual computer, loads an ARM library and calls all 229 JNI functions
 from it. With `--google` it uses Google's file and must end in the crash above.
+`tools/qemu_arm_apps_test.py` does the same with an ARM-only app in the whole system, with and without our file.
 
 ## Your own Berberis (optional)
 
