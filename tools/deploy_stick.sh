@@ -1,90 +1,75 @@
 #!/bin/sh
-# Fast deploy to a mounted Project Dessert x86 stick: copies only the files that differ from usb/ (small scripts and patches), removes files the project no longer ships, verifies every copied file after a remount, ejects.
-# Takes seconds. It never touches the big/rarely changing items (super.img, firmware/, bootdisk.img; modules/ only when it is another kernel build's), the kernel
-# (EFI partition) or the stick's own dessert.cfg; use build.sh / the image for those.
-# Usage: tools/deploy_stick.sh [--no-eject] [--over-set] [VOLUME]      (VOLUME defaults to /Volumes/DESSERT)
-# A stick with dessert/system.manifest holds a published update set (docs/system-update.md): copying files over it makes it no longer that
-# set, so the updater can no longer apply deltas to it (2026-11-22: a hand-deployed APK broke the lab update test). The script then
-# lists what it would change and stops; ship the change as an update (tools/publish_system_update.sh), or pass --over-set.
-set -e
-EJECT=1; OVERSET=0
-while [ $# -gt 0 ]; do case "$1" in --no-eject) EJECT=0; shift;; --over-set) OVERSET=1; shift;; *) break;; esac; done
-VOL=${1:-/Volumes/DESSERT}
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-U=$ROOT/usb
-G=$VOL/dessert
-[ -d "$G" ] || { echo "no dessert folder on $VOL: plug the stick in (it mounts as /Volumes/DESSERT)"; exit 1; }
-CHANGED=$(mktemp); trap 'rm -f "$CHANGED"' EXIT
-
-put() {  # put SRC DST(relative to dessert/): copy when different (DRY=1: only list it)
-  [ -f "$1" ] || return 0
-  if ! cmp -s "$1" "$G/$2" 2>/dev/null; then
-    [ "${DRY:-0}" = 1 ] && { echo "$2" >> "$CHANGED"; return 0; }
-    mkdir -p "$(dirname "$G/$2")"
-    printf '  %s\n' "$2"
-    dd if="$1" of="$G/$2.part" bs=1048576 2>/dev/null && mv -f "$G/$2.part" "$G/$2"
-    echo "$2" >> "$CHANGED"
-  fi
-}
-
-put_all() {
-for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil; do put "$U/$f" "$f"; done
-# the tagged dessert.cfg for the Updater app's boot options (the stick's own dessert.cfg is the user's and is never replaced)
-put "$U/dessert.cfg" dessert.cfg.default
-for d in patched audio installer kmod ksu a11y surface thermal camera display apps ipu6pub modem device; do
-  [ -d "$U/$d" ] || continue
-  (cd "$U" && find "$d" -type f ! -name '.DS_Store') | while read -r f; do put "$U/$f" "$f"; done
+# deploy_stick.sh [--no-eject] [--over-set] [STICK]: bring a Dessert stick up to date with usb/, in seconds.   (on a Mac: STICK is /Volumes/DESSERT)
+#
+# Copies what is different, reads it back from the stick and ejects it. Then: start the laptop from it and choose 1 (Update).
+# Not copied: super.img, bootdisk.img, firmware/ (build.sh makes a new stick), the kernel, and the stick's own dessert.cfg, which is the user's.
+#
+# A stick with dessert/system.manifest is exactly one published update, and only then can the updater add the next one to it. Such a stick is
+# left alone, with a list of what differs (status 2): publish an update (docs/system-update.md), or say --over-set.
+set -eu
+eject=yes over_set=no
+while :; do
+  case ${1:-} in --no-eject) eject=no;; --over-set) over_set=yes;; *) break;; esac
+  shift
 done
+STICK=${1:-/Volumes/DESSERT}
+FROM=$(cd "$(dirname "$0")/../usb" && pwd)
+TO=$STICK/dessert
+[ -d "$TO" ] || { echo "$STICK is not a Dessert stick, or it is not plugged in"; exit 1; }
+WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+: > "$WORK/different"          # lines: file in usb/, tab, file in dessert/ on the stick
+
+# compare FILE [NAME ON THE STICK]
+compare() {
+  if [ -f "$FROM/$1" ] && ! cmp -s "$FROM/$1" "$TO/${2:-$1}"; then printf '%s\t%s\n' "$1" "${2:-$1}" >> "$WORK/different"; fi
 }
-if [ -f "$G/system.manifest" ] && [ $OVERSET = 0 ]; then
-  DRY=1 put_all; DRY=0
-  R=$(ls "$U/modules/lib/modules" 2>/dev/null | head -1)
-  [ -n "$R" ] && ! cmp -s "$U/modules/lib/modules/$R/dessert-build-id" "$G/modules/lib/modules/$R/dessert-build-id" 2>/dev/null &&
-    echo "modules/ (kernel $R)" >> "$CHANGED"
-  if [ -s "$CHANGED" ]; then
-    echo "refusing: $VOL holds the published update set seq $(sed -n 's/^seq //p' "$G/system.manifest" | head -n 1) (dessert/system.manifest), and these differ from usb/:"
-    sed 's/^/  /' "$CHANGED"
-    echo "Copying them would make the stick no longer that set (the updater could not apply deltas to it). Ship them as an update"
-    echo "(tools/publish_system_update.sh, then copy the bundle into dessert/update.inbox), or run again with --over-set."
-    exit 2
-  fi
+for f in hook.sh stick_fat.sh optimize.sh install.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh tablet_mode.sh sensordiag.sh sleepdiag.sh hwdetect.sh mask_vendor_modules.sh apex_patch.sh crossystem libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil; do compare "$f"; done
+# what the Updater shows as the boot options' normal values
+compare dessert.cfg dessert.cfg.default
+for d in patched audio installer kmod ksu a11y surface thermal camera display apps ipu6pub modem device; do
+  [ ! -d "$FROM/$d" ] || (cd "$FROM" && find "$d" -type f ! -name .DS_Store) > "$WORK/folder"
+  while read -r f; do compare "$f"; done < "$WORK/folder"; : > "$WORK/folder"
+done
+# Modules only work with the kernel they were made with, so all of them change together, when the kernel does (about 100 MB)
+new_modules=
+for id in "$FROM"/modules/lib/modules/*/dessert-build-id; do
+  if [ -f "$id" ] && ! cmp -s "$id" "$TO/${id#"$FROM"/}"; then new_modules=$(basename "$(dirname "$id")"); fi
+done
+
+if [ -f "$TO/system.manifest" ] && [ $over_set = no ] && [ -s "$WORK/different" -o -n "$new_modules" ]; then
+  echo "refusing: $STICK holds the published update seq $(sed -n 's/^seq //p' "$TO/system.manifest" | head -n 1), and these files in usb/ are different:"
+  cut -f 2 "$WORK/different" | sed 's/^/  /'
+  [ -z "$new_modules" ] || echo "  modules/ (kernel $new_modules)"
+  echo "With them the stick could not take the next update. Publish them as an update, or run this again with --over-set."
+  exit 2
 fi
-echo "deploying to $VOL"
-put_all
-# The module tree belongs to one kernel build (directory = the kernel's release, signed with that build's key): an old tree on the stick
-# gives "no driver for anything" (i915, Wi-Fi, audio) on a newer kernel, so replace it when the build id differs. ~100 MB, only then.
-MODS=$U/modules/lib/modules
-if [ -d "$MODS" ]; then
-  R=$(ls "$MODS" | head -1)
-  if [ -n "$R" ] && ! cmp -s "$MODS/$R/dessert-build-id" "$G/modules/lib/modules/$R/dessert-build-id" 2>/dev/null; then
-    printf '  modules/ (kernel %s: the stick has %s)\n' "$R" "$(ls "$G/modules/lib/modules" 2>/dev/null | tr '\n' ' ')"
-    rm -rf "$G/modules" && cp -R "$U/modules" "$G/modules" && echo "modules/lib/modules/$R/dessert-build-id" >> "$CHANGED"
-  fi
+
+# ---- copy ----
+if [ -s "$WORK/different" ] || [ -n "$new_modules" ]; then rm -f "$TO/system.manifest"; else echo "nothing to copy: $STICK is up to date"; fi
+while IFS="$(printf '\t')" read -r file name; do
+  echo "  $name"
+  mkdir -p "$(dirname "$TO/$name")"
+  cp "$FROM/$file" "$TO/$name.part"              # pulled out in the middle, the stick keeps the old file
+  mv -f "$TO/$name.part" "$TO/$name"
+done < "$WORK/different"
+if [ -n "$new_modules" ]; then
+  echo "  modules/ (kernel $new_modules)"
+  rm -rf "$TO/modules"
+  cp -R "$FROM/modules" "$TO/modules"
 fi
-# the stick's files that this project no longer ships (the removed AI stand-in; the unsigned rotation overlay, now display/)
-[ -d "$G/localai" ] && { printf '  removing localai/\n'; rm -rf "$G/localai"; }
-# dessert/system.manifest names the stick's exact set (docs/system-update.md); after a change it no longer does, and menu 1 would copy a
-# wrong one to the laptop. Remake it with tools/make_system_update.sh manifest if you want the laptop to know its set.
-if [ -s "$CHANGED" ] && [ -f "$G/system.manifest" ]; then printf '  removing system.manifest (it described the stick before this deploy)\n'; rm -f "$G/system.manifest"; fi
-[ -f "$G/sensors/dessert-latitude7320-rotation-policy.apk" ] &&
-  { printf '  removing sensors/dessert-latitude7320-rotation-policy.apk (unsigned; display/ has the signed one)\n'
-    rm -f "$G/sensors/dessert-latitude7320-rotation-policy.apk"; }
-[ -s "$CHANGED" ] || echo "  nothing to copy: the stick already matches usb/"
+# from earlier versions of Dessert
+rm -rf "$TO/localai" "$TO/sensors/dessert-latitude7320-rotation-policy.apk"
 sync
 
-# verify from the disk, not the cache: remount (if it is a real volume), then compare every file we copied
-DEV=$(diskutil info "$VOL" 2>/dev/null | awk -F: '/Device Identifier/{gsub(/ /,"",$2); print $2}')
-WHOLE=$(diskutil info "$VOL" 2>/dev/null | awk -F: '/Part of Whole/{gsub(/ /,"",$2); print $2}')
-if [ -n "$DEV" ] && [ -s "$CHANGED" ]; then
-  diskutil unmount "$VOL" >/dev/null && diskutil mount "$DEV" >/dev/null
-fi
-BAD=0
-while read -r f; do
-  cmp -s "$U/$f" "$G/$f" || { echo "VERIFY FAILED: $f"; BAD=1; }
-done < "$CHANGED"
-[ $BAD = 0 ] || { echo "some files did not verify; the stick is NOT ejected"; exit 1; }
-echo "verified $(wc -l < "$CHANGED" | tr -d ' ') file(s)"
-if [ $EJECT = 1 ] && [ -n "$WHOLE" ]; then
-  sync; diskutil unmount "$VOL" >/dev/null 2>&1 || true
-  diskutil eject "/dev/$WHOLE" | tail -1
-fi
+# ---- check ---- mounted anew, a Mac reads from the stick and not from its memory
+about() { diskutil info "$STICK" 2> /dev/null | sed -n "s/^ *$1: *//p"; }
+part=$(about 'Device Identifier') disk=$(about 'Part of Whole')
+if [ -n "$part" ]; then diskutil unmount "$STICK" > /dev/null; diskutil mount "$part" > /dev/null; fi
+wrong=0
+while IFS="$(printf '\t')" read -r file name; do
+  cmp -s "$FROM/$file" "$TO/$name" || { echo "WRONG on the stick: $name"; wrong=1; }
+done < "$WORK/different"
+[ -z "$new_modules" ] || diff -rq "$FROM/modules" "$TO/modules" || wrong=1
+[ $wrong = 0 ] || { echo "The stick is not good. It is still plugged in: try again, or take another one."; exit 1; }
+echo "$(($(wc -l < "$WORK/different"))) files copied and checked${new_modules:+, and the modules}"
+[ $eject = no ] || [ -z "$disk" ] || diskutil eject "/dev/$disk" | tail -n 1

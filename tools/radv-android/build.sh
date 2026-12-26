@@ -1,145 +1,101 @@
 #!/bin/sh
-# Build Mesa's AMD Vulkan driver (RADV) as an Android vendor Vulkan HAL ("vulkan.<name>.so", x86_64) with the NDK, for AMD GPUs
-# (Ryzen / Radeon). Google's image only has an Intel Vulkan driver; hook.sh can bind the result over /vendor/lib64/hw/vulkan.intel.so.
-# EXPERIMENTAL (see README "AMD graphics").
+# Build one of Mesa's Vulkan drivers as an Android driver.
+#   tools/radv-android/build.sh [OUT_FOLDER]                     RADV, for AMD:   build/radv/vulkan.radv.so
+#   VK=intel_hasvk tools/radv-android/build.sh [OUT_FOLDER]      hasvk, for Intel of the 4th and 5th generation (Haswell, Broadwell), which
+#                                                                Google's own driver does not know:  build/hasvk/vulkan.hasvk.so
 #
-#   tools/radv-android/build.sh [OUT_DIR]                    RADV -> OUT_DIR/vulkan.radv.so (default build/radv)
-#   VK=intel_hasvk tools/radv-android/build.sh [OUT_DIR]     Mesa's Vulkan driver for Intel Gen 7/7.5/8 (Haswell, Broadwell; Google's
-#                                                            vulkan.intel.so is ANV, Gen 9+ only) -> OUT_DIR/vulkan.hasvk.so (default build/hasvk)
-#
-# Needs no device libraries: Mesa's `android-stub` option links against stub liblog/libcutils/libhardware/libnativewindow/libsync (their
-# real versions on the device are used at run time); only the AOSP headers are needed, which tools/swiftshader-android/build.sh
-# already fetched into the docker volume dessert-swsr (run that once first, or let this script fetch them: same pinned commits).
-# Downloads (once, into the docker volume dessert-swsr): Android NDK r30 (~739 MB, dl.google.com), Mesa main b888682c (~400 MB, gitlab.freedesktop.org),
-# libdrm 2.4.133 (~10 MB), meson wraps for expat/zlib (a few MB, wrapdb.mesonbuild.com).
-# No LLVM: RADV compiles shaders with its own ACO compiler.
-set -e
-HERE=$(cd "$(dirname "$0")" && pwd)
-VK=${VK:-amd}
-case $VK in amd) NAME=radv; LIB=libvulkan_radeon.so;; intel_hasvk) NAME=hasvk; LIB=libvulkan_intel_hasvk.so;; *) echo "VK=amd or intel_hasvk"; exit 2;; esac
-OUT=${1:-$HERE/../../build/$NAME}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-docker build --platform linux/amd64 -q -t dessert-radvbuild - <<'DOCKERFILE' >/dev/null
-FROM --platform=linux/amd64 debian:trixie-slim
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates unzip git ninja-build meson pkgconf bison flex \
-    python3 python3-mako python3-yaml python3-packaging python3-ply glslang-tools xz-utils make file binutils build-essential cmake >/dev/null && rm -rf /var/lib/apt/lists/*
-# hasvk only: Mesa's build-time OpenCL shader compilers (mesa_clc, vtn_bindgen2, the Intel precompiler) are built natively with LLVM
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends llvm-19-dev libclang-19-dev libclang-cpp19-dev libclc-19-dev \
-    libllvmspirvlib-19-dev spirv-tools libdrm-dev zlib1g-dev libexpat1-dev libzstd-dev >/dev/null && rm -rf /var/lib/apt/lists/*
-WORKDIR /w
-DOCKERFILE
-docker volume create dessert-swsr >/dev/null
-docker run --rm --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -e VK=$VK -e NAME=$NAME -e LIB=$LIB -v dessert-swsr:/w -v "$HERE":/h:ro -v "$OUT":/out dessert-radvbuild sh -ec '
-  cd /w
-  NDK=/w/android-ndk-r30
-  if [ ! -d $NDK ]; then
-    curl -fL --retry 5 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
-    echo "5107f898313790e449e87eee2183d9a20602dee9  ndk.zip" | sha1sum -c -
-    unzip -q ndk.zip
+# hook.sh puts it in the place of Google's vulkan.intel.so. patch_mesa.py and patch_mesa_hasvk.py change Mesa for Android 17. Nothing from
+# Google's image is needed: Mesa brings stand-ins for Android's libraries to link against. KEEP_BUILD=1 goes on with the last build.
+# Sources (Mesa 400 MB) and the NDK (740 MB) stay in the docker volume dessert-swsr. Test: tools/vulkan-test/run.py --load-only.
+set -eu
+TOOLS=$(cd "$(dirname "$0")/.." && pwd)
+case ${VK:=amd} in
+  amd) NAME=radv LIBRARY=libvulkan_radeon.so;;
+  intel_hasvk) NAME=hasvk LIBRARY=libvulkan_intel_hasvk.so;;
+  *) echo "VK is amd or intel_hasvk" >&2; exit 2;;
+esac
+OUT=${1:-$TOOLS/../build/$NAME}
+mkdir -p "$OUT"
+# LLVM and what follows is for hasvk: a part of Intel's drivers is written in OpenCL and compiled while Mesa is built
+docker build -q --platform linux/amd64 -t dessert-radvbuild - > /dev/null <<'IMAGE'
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends binutils bison build-essential ca-certificates cmake curl flex git glslang-tools \
+      meson ninja-build pkgconf python3 python3-mako python3-packaging python3-ply python3-yaml unzip \
+      libclang-19-dev libclang-cpp19-dev libclc-19-dev libdrm-dev libexpat1-dev libllvmspirvlib-19-dev libzstd-dev llvm-19-dev spirv-tools zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+IMAGE
+docker run --rm -i --platform linux/amd64 -e KEEP_BUILD="${KEEP_BUILD:-0}" -e VK="$VK" -e NAME=$NAME -e LIBRARY=$LIBRARY -v dessert-swsr:/w \
+  -v "$TOOLS:/tools:ro" -v "$(cd "$OUT" && pwd):/out" dessert-radvbuild bash -eu <<'IN_CONTAINER'
+. /tools/android_sources.sh
+MESA=b888682cba909c477f405e377cee881ca68e289d       # main; 26.2.5 crashes in radv_BindImageMemory2, it lacks f7a95102
+NDK=/w/android-ndk-r30 SDK=34 DRM=/w/drm-android
+get_ndk r30
+get_git /w/mesa https://gitlab.freedesktop.org/mesa/mesa.git $MESA
+get_git /w/drm https://gitlab.freedesktop.org/mesa/drm.git refs/tags/libdrm-2.4.133
+cd /w/mesa
+
+# off SWITCH...: -D options that turn something off
+off() { for switch; do printf -- '-D%s=disabled ' "$switch"; done; }
+no() { for switch; do printf -- '-D%s=false ' "$switch"; done; }
+none() { for switch; do printf -- '-D%s= ' "$switch"; done; }
+COMMON="--buildtype=release -Dvulkan-drivers=$VK $(off egl gbm gles1 gles2 glx intel-rt libunwind lmsensors valgrind zstd)
+  $(no build-tests gallium-rusticl opengl perfetto teflon) $(none gallium-drivers tools video-codecs vulkan-layers)"
+
+CLC=
+if [ "$VK" = intel_hasvk ]; then
+  # the OpenCL compilers, for this computer; the patches do not matter for them
+  if [ "$(cat /w/mesa-host/version 2> /dev/null)" != $MESA ]; then
+    rm -rf /w/mesa-host /w/mesa-host-build
+    quietly mesa-host-setup meson setup /w/mesa-host-build . --prefix=/w/mesa-host $COMMON -Dplatforms= -Dllvm=enabled -Dshared-llvm=enabled \
+      -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true
+    quietly mesa-host-build ninja -C /w/mesa-host-build install
+    echo $MESA > /w/mesa-host/version
   fi
-  # AOSP headers (same pinned commits as tools/swiftshader-android/build.sh)
-  mkdir -p aosp && cd aosp
-  get() { n=$1; u=$2; s=$3; shift 3
-    [ -d $n ] || { git init -q $n; git -C $n remote add origin $u; git -C $n config core.sparseCheckout true
-      for p in "$@"; do echo "/$p/" >> $n/.git/info/sparse-checkout; done
-      git -C $n fetch -q --depth 1 --filter=blob:none origin $s; git -C $n checkout -q FETCH_HEAD; }; }
-  B=https://android.googlesource.com
-  get libhardware $B/platform/hardware/libhardware 7e08958a6cbe2b02c9d80a66fba68fd8a864d73d include include_all
-  get core $B/platform/system/core a3b721a32242006b59cb12bd62c9133632af3a2d libcutils/include libsync/include libsystem/include libutils/include liblog/include libvndksupport/include
-  get native $B/platform/frameworks/native 4f463a6b1de9198963dc6aff74154a504ba3f8f6 libs/nativewindow/include libs/arect/include vulkan/include
-  cd /w
-  A=/w/aosp
-  INC="$A/libhardware/include:$A/libhardware/include_all:$A/core/libcutils/include:$A/core/libsync/include:$A/core/libsystem/include:$A/core/libutils/include:$A/core/liblog/include:$A/core/libvndksupport/include:$A/native/libs/nativewindow/include:$A/native/libs/arect/include:$A/native/vulkan/include"
-  export CPLUS_INCLUDE_PATH=$INC C_INCLUDE_PATH=$INC
-  # Mesa and libdrm, pinned; refresh old checkouts in this persistent volume.
-  # 26.2.5 lacks radv/android deferred swapchain binding (f7a95102, main only): it crashes in radv_BindImageMemory2
-  MESA_TAG=b888682cba909c477f405e377cee881ca68e289d
-  DRM_TAG=libdrm-2.4.133
-  if [ -d mesa/.git ]; then
-    git -C mesa remote get-url origin >/dev/null 2>&1 || git -C mesa remote add origin https://gitlab.freedesktop.org/mesa/mesa.git
-    git -C mesa fetch -q --depth 1 origin $MESA_TAG
-    git -C mesa checkout -q -f $MESA_TAG
-    git -C mesa clean -fdx
-  else
-    rm -rf mesa
-    git init -q mesa
-    git -C mesa remote add origin https://gitlab.freedesktop.org/mesa/mesa.git
-    git -C mesa fetch -q --depth 1 origin $MESA_TAG
-    git -C mesa checkout -q -f FETCH_HEAD
-  fi
-  if [ -d drm/.git ]; then
-    git -C drm fetch -q --depth 1 origin tag $DRM_TAG
-    git -C drm checkout -q -f $DRM_TAG
-    git -C drm clean -fdx
-  else
-    rm -rf drm
-    git clone -q --depth 1 --branch $DRM_TAG https://gitlab.freedesktop.org/mesa/drm.git drm
-  fi
-  TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
-  SDK=34
-  cat > cross.txt <<EOF
+  export PATH=/w/mesa-host/bin:$PATH
+  CLC="-Dmesa-clc=system -Dprecomp-compiler=system"
+  python3 /tools/radv-android/patch_mesa_hasvk.py
+else
+  python3 /tools/radv-android/patch_mesa.py $VK
+fi
+
+get_android_headers
+BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+cat > /w/android.ini <<INI
+[constants]
+bin = '$BIN/'
+flags = ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
 [binaries]
-ar = "$TC/llvm-ar"
-c = ["$TC/x86_64-linux-android$SDK-clang", "-fno-exceptions", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
-cpp = ["$TC/x86_64-linux-android$SDK-clang++", "-fno-exceptions", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-static-libstdc++"]
-c_ld = "lld"
-cpp_ld = "lld"
-strip = "$TC/llvm-strip"
-pkg-config = "pkgconf"
+c = [bin + 'x86_64-linux-android$SDK-clang'] + flags
+cpp = [bin + 'x86_64-linux-android$SDK-clang++'] + flags + ['-static-libstdc++']
+ar = bin + 'llvm-ar'
+strip = bin + 'llvm-strip'
+c_ld = 'lld'
+cpp_ld = 'lld'
+pkg-config = 'pkgconf'
 [host_machine]
-system = "android"
-cpu_family = "x86_64"
-cpu = "x86_64"
-endian = "little"
+system = 'android'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
 [properties]
 needs_exe_wrapper = true
-EOF
-  # meson wants single quotes in machine files
-  tr "\042" "\047" < cross.txt > cross.tmp && mv cross.tmp cross.txt
-  # libdrm with amdgpu (static, so the HAL has no extra .so to ship)
-  rm -rf /w/drm-b /w/sys; mkdir -p /w/sys
-  meson setup drm-b drm --cross-file cross.txt --prefix=/w/sys --libdir=lib --default-library=static -Dintel=disabled -Dradeon=disabled -Damdgpu=enabled \
-    -Dnouveau=disabled -Dvmwgfx=disabled -Dfreedreno=disabled -Dvc4=disabled -Detnaviv=disabled -Dexynos=disabled -Domap=disabled -Dtegra=disabled \
-    -Dudev=false -Dcairo-tests=disabled -Dvalgrind=disabled -Dtests=false -Dman-pages=disabled -Dinstall-test-programs=false >/w/drm-setup.log 2>&1 || { tail -30 /w/drm-setup.log; exit 1; }
-  ninja -C drm-b install >/w/drm-build.log 2>&1 || { tail -30 /w/drm-build.log; exit 1; }
-  export PKG_CONFIG_PATH=/w/sys/lib/pkgconfig PKG_CONFIG_LIBDIR=/w/sys/lib/pkgconfig
-  cd mesa
-  if [ $VK = intel_hasvk ]; then python3 /h/patch_mesa_hasvk.py; else python3 /h/patch_mesa.py $VK; fi
-  CLC_ARGS=
-  if [ $VK = intel_hasvk ]; then
-    # Intel drivers compile internal OpenCL shaders at build time: build those compilers for this machine first (no Android
-    # headers or pkg-config sysroot in their environment), then the Android build uses them (-Dmesa-clc=system)
-    HK=$MESA_TAG-host
-    if [ ! -x /w/mesa-host/bin/mesa_clc ] || [ "$(cat /w/mesa-host.key 2>/dev/null)" != "$HK" ]; then
-      rm -rf /w/mesa-host-b /w/mesa-host
-      ( unset PKG_CONFIG_PATH PKG_CONFIG_LIBDIR CPLUS_INCLUDE_PATH C_INCLUDE_PATH
-        meson setup /w/mesa-host-b . --prefix=/w/mesa-host --buildtype=release -Dmesa-clc=enabled -Dinstall-mesa-clc=true \
-          -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true -Dvulkan-drivers=intel_hasvk -Dgallium-drivers= -Dplatforms= \
-          -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled -Dllvm=enabled -Dshared-llvm=enabled \
-          -Dvideo-codecs= -Dbuild-tests=false -Dtools= -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dzstd=disabled \
-          -Dvulkan-layers= -Dintel-rt=disabled -Dgallium-rusticl=false -Dteflon=false -Dperfetto=false >/w/mesa-host-setup.log 2>&1 \
-          || { tail -40 /w/mesa-host-setup.log; exit 1; }
-        ninja -C /w/mesa-host-b install >/w/mesa-host-build.log 2>&1 || { tail -40 /w/mesa-host-build.log; exit 1; } )
-      echo "$HK" > /w/mesa-host.key
-    fi
-    export PATH=/w/mesa-host/bin:$PATH
-    CLC_ARGS="-Dmesa-clc=system -Dprecomp-compiler=system"
-  fi
-  MB=/w/mesa-b-$VK
-  BUILD_KEY=$MESA_TAG-$DRM_TAG-$VK
-  if [ ! -f $MB.key ] || [ "$(cat $MB.key)" != "$BUILD_KEY" ]; then
-    rm -rf $MB
-  fi
-  [ "${KEEP_BUILD:-0}" = 1 ] || rm -rf $MB
-  [ -d $MB ] || meson setup $MB . --cross-file /w/cross.txt --prefix=/w/mesa-out --buildtype=release -Db_ndebug=true -Dstrip=true \
-    -Dc_args="-I/w/sys/include -I/w/sys/include/libdrm" -Dcpp_args="-I/w/sys/include -I/w/sys/include/libdrm" -Dplatforms=android -Dandroid-stub=true -Dplatform-sdk-version=$SDK -Dandroid-libbacktrace=disabled -Dcpp_rtti=false \
-    -Dvulkan-drivers=$VK -Dgallium-drivers= -Dllvm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dgbm=disabled -Dglx=disabled \
-    -Dglvnd=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dshader-cache=enabled -Dbuild-tests=false -Dvulkan-layers= \
-    -Dvideo-codecs= -Dgallium-va=disabled -Dxlib-lease=disabled -Dzstd=disabled -Dperfetto=false -Dmicrosoft-clc=disabled \
-    -Dintel-rt=disabled -Dteflon=false -Dgallium-rusticl=false -Dtools= $CLC_ARGS >/w/mesa-setup.log 2>&1 || { tail -60 /w/mesa-setup.log; exit 1; }
-  echo "$BUILD_KEY" > $MB.key
-  ninja -C $MB -j"$(nproc)" >/w/mesa-build.log 2>&1 || { tail -60 /w/mesa-build.log; exit 1; }
-  F=$(find $MB -name "$LIB" | head -n 1)
-  $TC/llvm-strip --strip-unneeded -o /out/vulkan.$NAME.so "$F"
-  ls -l /out/vulkan.$NAME.so; sha256sum /out/vulkan.$NAME.so
-  $TC/llvm-readelf -d /out/vulkan.$NAME.so | grep NEEDED
-'
+INI
+
+# libdrm inside of the driver, so there is only one file to ship
+rm -rf $DRM $DRM-build
+quietly drm-setup meson setup $DRM-build /w/drm --cross-file /w/android.ini --prefix=$DRM --libdir=lib --default-library=static -Damdgpu=enabled \
+  $(off cairo-tests etnaviv exynos freedreno intel man-pages nouveau omap radeon tegra valgrind vc4 vmwgfx) $(no install-test-programs tests udev)
+quietly drm-build ninja -C $DRM-build install
+export PKG_CONFIG_LIBDIR=$DRM/lib/pkgconfig PKG_CONFIG_PATH=$DRM/lib/pkgconfig
+
+BUILD=/w/mesa-build-$NAME
+[ "$KEEP_BUILD" = 1 ] || rm -rf $BUILD
+[ -d $BUILD ] || quietly mesa-setup meson setup $BUILD . --cross-file /w/android.ini --prefix=/w/mesa-out $COMMON $CLC \
+  -Dplatforms=android -Dplatform-sdk-version=$SDK -Dandroid-stub=true -Db_ndebug=true -Dstrip=true -Dcpp_rtti=false -Dshader-cache=enabled \
+  "-Dc_args=-I$DRM/include -I$DRM/include/libdrm" "-Dcpp_args=-I$DRM/include -I$DRM/include/libdrm" \
+  $(off android-libbacktrace gallium-va glvnd llvm microsoft-clc xlib-lease)
+quietly mesa-build ninja -C $BUILD
+$BIN/llvm-strip --strip-unneeded -o /out/vulkan.$NAME.so "$(find $BUILD -name $LIBRARY)"
+sha256sum /out/vulkan.$NAME.so
+$BIN/llvm-readelf -d /out/vulkan.$NAME.so | grep NEEDED
+IN_CONTAINER
