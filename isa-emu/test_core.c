@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
-/* Known-answer tests for isa_emu_core.c. Build: gcc -O2 -o test_core test_core.c isa_emu_core.c
+/* Known-answer tests for isa_emu_core.c. Build: gcc -O2 -I ../kernel/isa_emu_patch -o test_core test_core.c ../kernel/isa_emu_patch/isa_emu_core.c
  * (add -madx on a CPU with ADX to also check ADCX/ADOX against the real instructions) */
 #include <stdio.h>
 #include <stdlib.h>
