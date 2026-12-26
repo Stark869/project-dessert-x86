@@ -49,7 +49,7 @@ What works for users is in the README's [table](../README.md#-what-works). This 
 | Wi-Fi, Bluetooth | Linux drivers and firmware: Intel, Realtek, MediaTek, Qualcomm, Broadcom, Marvell |
 | Cameras | USB webcams as they are. Latitude 7320: Intel's camera program with the tuning from its Windows drivers (`tools/ipu6hal/`, not shared). Others with an IPU6: `camera.txt` in the logs names the sensors |
 | Motion sensors | `sensors/`; rotation follows them on convertibles and tablets |
-| Fingerprint | `fingerprint/`: Goodix, Synaptics/Validity, FocalTech, ChromeOS readers. `FINGERPRINT=0` switches it off |
+| Fingerprint | `fingerprint/`: Goodix, Synaptics/Validity, FocalTech, ChromeOS readers, and Broadcom ControlVault 3 (`0a5c:5843`, works on one Latitude 5420). `FINGERPRINT=0` switches it off |
 | Screen lock | `gatekeeper/` checks PIN and password in software |
 | Keys | Google's software KeyMint. Keys that only open with the screen lock do not work: it does not believe our Gatekeeper |
 | Phones' apps for ARM | Berberis on AMD, Houdini on Intel, the latter through [libnb](https://github.com/SGNight/libnb): [`arm-translation.md`](arm-translation.md) |

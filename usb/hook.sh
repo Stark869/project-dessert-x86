@@ -1778,13 +1778,14 @@ dessert_touchpads() { # vendor:product, as in the names of Android's IDC files, 
 # USB match-on-chip fingerprint sensors dessert_fp drives: Goodix 27c6:6384 and 27c6:6f94 (MagicBook 14 2026, same protocol),
 # FocalTech 2808:a99a and 2808:6553 (Galaxy Book4) (focaltech.h); Validity/Synaptics 9x 138a:0090/0092/0097/009d, 06cb:009a (validity.h, ThinkPad T470-era; 0092 = HP);
 # Synaptics Prometheus 06cb:00c4 runs dessert_fp_syna (synaptics.h); Goodix 27c6:533c (XPS 13 9310, host-side matching)
-# runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher).
+# runs dessert_fp_533c (fingerprint/gm168sec, Milan matcher); Broadcom ControlVault 3 0a5c:5843 (Latitude 5420) runs dessert_fp_cv3
+# (controlvault.h; works on a 5420, report dessert86-3cda8f87).
 # USBDEVS is for regression tests.
 dessert_goodix_fp() {
   for d in ${USBDEVS:-/sys/bus/usb/devices}/*; do
     _gfp="$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)"
     case "$_gfp" in
-      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|2808:6553|06cb:00c4|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
+      27c6:6384|27c6:6f94|27c6:533c|2808:a99a|2808:6553|06cb:00c4|0a5c:5843|138a:0090|138a:0092|138a:0097|138a:009d|06cb:009a) echo "$_gfp"; return ;;
     esac
   done
 }
@@ -2109,7 +2110,7 @@ $(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
     FPDEV=$(dessert_goodix_fp)
     # Synaptics Prometheus speaks its own protocol: the same HAL built with synaptics.h (fingerprint/build.sh).
     FPBIN=dessert_fp
-    case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; esac
+    case "$FPDEV" in 06cb:00c4) FPBIN=dessert_fp_syna ;; 27c6:533c) FPBIN=dessert_fp_533c ;; 0a5c:5843) FPBIN=dessert_fp_cv3 ;; esac
     # ChromeOS fingerprint MCU (Chromebooks: cros_ec_spi + cros_ec_dev give /dev/cros_fp, kernel #98): Google's crosfp HAL needs
     # a Googlebook's Trusty FingerGuard TA and finds no sensor, so dessert_fp_cros (fingerprint/crosfp.h, from the HP Dragonfly
     # Chromebook fork) takes IFingerprint/default. Run-time MCU commands only, no firmware update. A USB sensor wins;
@@ -2185,7 +2186,7 @@ on property:sys.boot_completed=1
         fi
         log "hook: fingerprint: starting $FPBIN for $FPDEV${FPARGS:+ ($FPARGS)}"
       else
-        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a/6553, Synaptics 06cb:00c4, Goodix 533c, Validity 9x); CrosFP left as-is"
+        log "hook: fingerprint: no supported sensor (Goodix 27c6:6384/6f94, FocalTech 2808:a99a/6553, Synaptics 06cb:00c4, Goodix 533c, ControlVault 0a5c:5843, Validity 9x); CrosFP left as-is"
       fi
     else
       log "hook: fingerprint: $FPBIN binary missing; CrosFP left as-is"
@@ -3121,6 +3122,17 @@ dessert_berberis_stage() {
   log "hook: native bridge: Berberis from dessert/berberis17.tar.gz $(sha256sum "$_bb_tar" | cut -c1-12) in place ($(grep -c '^processor' "$_bb_tmp/cpuinfo") CPUs)"
   return 0
 }
+# Google's build 17068098 has two parts of Berberis that do not fit together: libndk_translation.so wants a table that its ARM64 helper
+# library lacks, and stops every app whose ARM library has a JNI_OnLoad ("jni_trampolines.cc:319: CHECK failed", issue 117). berberis_vdso.so
+# is a helper library of our own with that table (tools/berberis-vdso). Only for a pair with exactly this fault: a user's own Berberis or a
+# later Google build that fits together keeps its own. $1 = /new.
+dessert_berberis_vdso() {
+  _bv=$1/system/lib64/berberis/arm64/libnative_bridge_vdso.so; _bv_sym=native_bridge_jni_trampolines
+  [ -f "$_bv" ] && grep -q "$_bv_sym" "$1/system/lib64/libndk_translation.so" 2>/dev/null && ! grep -q "$_bv_sym" "$_bv" || return 0
+  if [ ! -s "${G:-/dessert}/berberis_vdso.so" ]; then log "hook: native bridge: berberis_vdso.so missing in dessert/, most ARM apps will crash"; return 1; fi
+  if mount --bind "${G:-/dessert}/berberis_vdso.so" "$_bv"; then log "hook: native bridge: Berberis got its missing JNI table (berberis_vdso.so)"
+  else log "hook: native bridge: cannot mount berberis_vdso.so, most ARM apps will crash"; return 1; fi
+}
 # $1 = root of the mounted Android partitions (/new). Rewrites ro.dalvik.vm.native.bridge in the prop files that name another
 # bridge (bind-mounted copies; the erofs images are untouched).
 dessert_native_bridge_apply() {
@@ -3131,7 +3143,7 @@ dessert_native_bridge_apply() {
     return 1
   fi
   [ "$_nb_lib" = libhoudini.so ] && dessert_libnb_stage "$1" && _nb_lib=libnb.so
-  [ "$_nb_lib" = libndk_translation.so ] && dessert_berberis_stage "$1"
+  [ "$_nb_lib" = libndk_translation.so ] && { dessert_berberis_stage "$1"; dessert_berberis_vdso "$1"; }
   _nb_i=0
   for _nb_f in "$1/system/build.prop" "$1/system/etc/prop.default" "$1/system_ext/etc/build.prop" "$1/product/etc/build.prop" "$1/vendor/default.prop" "$1/vendor/build.prop" "$1/odm/etc/build.prop"; do
     [ -f "$_nb_f" ] && grep -Eq '^ro\.dalvik\.vm\.native\.bridge=(libhoudini|libndk_translation|libnb)\.so$' "$_nb_f" 2>/dev/null || continue
