@@ -167,7 +167,7 @@ MODS=dessert86-modules-6.18.70-dessert-whl-r27.tar.xz;            MODS_SHA=5180c
 # the earlier upstream file (sha256 unchanged).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
 FW=dessert86-firmware-12dfe670-sof2026.09.2-r5.tar.xz;      FW_SHA=afc871fdcab971ef04f40d29bfb386987a773373e96d90e1a309b3a079be7329
-# Intel IPU6 camera firmware (not in the firmware tarball above): same pin as tools/fetch_firmware.sh and check_camera_payload.sh.
+# Intel IPU6 camera firmware (not in the firmware tarball above): same pin as tools/fetch_firmware.py and check_camera_payload.sh.
 CAM_FW_URL=https://raw.githubusercontent.com/intel/ipu6-camera-bins/30e87664829782811a765b0ca9eea3a878a7ff29/lib/firmware/intel/ipu/ipu6_fw.bin
 CAM_FW_SHA=70cbe88d075dc03938a94a897912409c5fdd56dc987b3db2a9a2a867bb2f5f99
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.

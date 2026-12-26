@@ -1,0 +1,5 @@
+#version 450
+// glslangValidator -V shader.comp -o shader.spv        (Debian package glslang-tools)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) buffer Words { uint word[]; };
+void main() { word[gl_GlobalInvocationID.x] = 7 * gl_GlobalInvocationID.x + 1; }

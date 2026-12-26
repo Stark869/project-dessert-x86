@@ -1,132 +1,87 @@
 #!/bin/sh
-# test_port_scripts.sh: run the patch-binding code of usb/hook.sh, usb/early_patch.sh and usb/apex_patch.sh under the
-# stick's own busybox (kernel/out/busybox, same applets and ash as stage0) in a throwaway container, with fake files and
-# a recording `mount`. Checks every branch: hash matches, hash differs (log shows both hashes), patch file missing,
-# target missing from the build, no MANIFEST, target already bound, and the PATCH-STATUS counts.
-# Prints PORT_SCRIPTS_PASS. Needs docker and the dessert-erofs image (any amd64 Linux image works for this).
-set -e
-if [ "$1" != inner ]; then
-  ROOT=$(cd "$(dirname "$0")/.." && pwd)
-  [ -x "$ROOT/kernel/out/busybox" ] || { echo "kernel/out/busybox missing (sh tools/fetch_busybox.sh)"; exit 1; }
-  Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=,z
-  OUT=$(docker run --rm -v "$ROOT":/host:ro$Z dessert-erofs /host/kernel/out/busybox sh /host/tools/test_port_scripts.sh inner 2>&1) || true
-  echo "$OUT" | grep -v "requested image's platform"
-  echo "$OUT" | grep -q '^PORT_SCRIPTS_PASS$'
-  exit $?
+# The three places that put a changed library over Google's (usb/early_patch.sh, dessert_bind_patches in usb/hook.sh, usb/apex_patch.sh):
+# only over the exact file it was made for. Run by the stick's own busybox shell in a container, with made-up files; mount only writes
+# down what it is asked.   sh tools/test_port_scripts.sh
+if [ "${1:-}" != inside ]; then
+  cd "$(dirname "$0")/.." || exit 1
+  [ -x kernel/out/busybox ] || { echo "kernel/out/busybox is missing: tools/fetch_busybox.sh"; exit 1; }
+  BOX=$(readlink -f kernel/out/busybox)
+  exec docker run --rm --platform linux/amd64 -v "$PWD:/repo:ro" -v "$BOX:/busybox:ro" alpine /busybox sh /repo/tools/test_port_scripts.sh inside
 fi
+failed=0
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "  found:    $2"; echo "  expected: $3"; failed=1; fi; }
+has() { case $2 in *"$3"*) echo "ok   $1";; *) echo "FAIL $1: no '$3' in:"; echo "$2"; failed=1;; esac; }
+sum() { sha256sum "$1" | cut -d' ' -f1; }
 
-H=/host/usb
-T=/tmp/t; rm -rf $T; mkdir -p $T
-FAIL=0
-LOGF=$T/log; MNT=$T/mounts
-log() { echo "$*" >> $LOGF; }
-mount() { echo "$*" >> $MNT; return ${MOUNT_RC:-0}; }
-reset() { : > $LOGF; : > $MNT; }
-expect() { # description pattern(in log) [file]
-  if grep -qF -- "$2" ${3:-$LOGF}; then echo "ok   $1"; else echo "FAIL $1 (wanted: $2)"; sed 's/^/     | /' ${3:-$LOGF}; FAIL=1; fi
-}
-reject() { if grep -qF -- "$2" ${3:-$LOGF}; then echo "FAIL $1 (unexpected: $2)"; FAIL=1; else echo "ok   $1"; fi; }
+T=/tmp/t LIB=/tmp/t/new/system/lib64
+G=$T/dessert
+mkdir -p $G/patched $LIB
+for name in one two; do echo "Google's $name" > $LIB/$name.so; echo "our $name" > $G/patched/$name.so; done
+ONE=$(sum $LIB/one.so) TWO=$(sum $LIB/two.so) OTHER=$(echo something else | sha256sum | cut -d' ' -f1)
+log() { shift $(( $# > 2 ? 2 : 0 )); echo "$*" >> $T/log; }                          # apex_patch.sh calls Android's: log -t dessert TEXT
+mount() { [ ! -e $T/mount-fails ] && echo "$*" >> $T/mounts; }
+# try LINES COMMAND: with this MANIFEST; sets log and mounts
+try() { printf '# a comment\n%s\n' "$1" > $G/patched/MANIFEST; again "$2"; }
+again() { : > $T/log; : > $T/mounts; $1; log=$(cat $T/log) mounts=$(cat $T/mounts); }
 
-# --- extract the real function from hook.sh (so the test follows the shipped code)
-sed -n '/^dessert_bind_patches() {/,/^}/p' $H/hook.sh > $T/fn.sh
-[ -s $T/fn.sh ] || { echo "FAIL dessert_bind_patches not found in hook.sh"; exit 1; }
-. $T/fn.sh
-
-# --- fake Android root and dessert folder
-G=$T/dessert; mkdir -p $G/patched $T/new/system/lib64 $T/new/vendor/lib64
-echo orig-sys-libz > $T/new/system/lib64/libz.so
-echo orig-ven-libz > $T/new/vendor/lib64/libz.so
-echo orig-km > $T/new/system/lib64/libkm_compat.so
-echo patched > $G/patched/system.libz.so; echo patched > $G/patched/vendor.libz.so; echo patched > $G/libkm_compat.so
-S1=$(sha256sum $T/new/system/lib64/libz.so | cut -d' ' -f1)
-S2=$(sha256sum $T/new/vendor/lib64/libz.so | cut -d' ' -f1)
-S3=$(sha256sum $T/new/system/lib64/libkm_compat.so | cut -d' ' -f1)
-WRONG=0000000000000000000000000000000000000000000000000000000000000000
-mkman() { printf '# comment\nwatch vendor:x %s\napex lib64/libcrypto.so %s patched/c.so\n%s\n' "$WRONG" "$WRONG" "$*" > $G/patched/MANIFEST; }
-
-echo "== dessert_bind_patches"
-mkman "early $T/new/system/lib64/libz.so $S1 patched/system.libz.so
-early $T/new/vendor/lib64/libz.so $S2 patched/vendor.libz.so
-bind $T/new/system/lib64/libkm_compat.so $S3 libkm_compat.so"
-reset; dessert_bind_patches
-expect "all three bound" "PATCH-STATUS 3 applied, 0 not applied"
-expect "mount --bind called for libz" "--bind $G/patched/system.libz.so $T/new/system/lib64/libz.so" $MNT
-expect "mount --bind called for km_compat" "--bind $G/libkm_compat.so $T/new/system/lib64/libkm_compat.so" $MNT
-reject "apex/watch lines ignored" "libcrypto" $MNT
-
-mkman "early $T/new/system/lib64/libz.so $WRONG patched/system.libz.so"
-reset; dessert_bind_patches
-expect "changed original is NOT patched" "NOT patched (original is $S1, patch was made for $WRONG: run tools/port_build.sh)"
-expect "status counts the failure" "PATCH-STATUS 0 applied, 1 not applied"
-[ ! -s $MNT ] && echo "ok   nothing mounted over a changed original" || { echo "FAIL mounted over a changed original"; FAIL=1; }
-
-mkman "early $T/new/system/lib64/libz.so $S1 patched/missing.so"
-reset; dessert_bind_patches
-expect "missing patch file" "NOT patched (missing patched/missing.so)"
-
-mkman "early $T/new/system/lib64/gone.so $S1 patched/system.libz.so"
-reset; dessert_bind_patches
-expect "target not in this build" "NOT patched (not in this Google build)"
-
-mkman "early /etc/hosts $S1 patched/system.libz.so"
-reset; dessert_bind_patches
-expect "already bound by early_patch.sh" "/etc/hosts already patched (early_patch.sh)"
-expect "already bound counts as applied" "PATCH-STATUS 1 applied, 0 not applied"
-[ ! -s $MNT ] && echo "ok   no second mount over an already bound target" || { echo "FAIL double mount"; FAIL=1; }
-
-mkman "early $T/new/system/lib64/libz.so $S1 patched/system.libz.so"
-reset; MOUNT_RC=1 dessert_bind_patches
-expect "failed mount is reported" "NOT patched (bind mount failed)"
-
-rm $G/patched/MANIFEST
-reset; dessert_bind_patches
-expect "no MANIFEST" "PATCH-STATUS patched/MANIFEST missing"
+echo "== hook.sh"
+sed -n '/^dessert_bind_patches() {/,/^}/p' /repo/usb/hook.sh > $T/bind.sh
+. $T/bind.sh
+hook=dessert_bind_patches
+try "early $LIB/one.so $ONE patched/one.so
+watch vendor:x $OTHER
+apex lib64/one.so $ONE patched/one.so
+bind $LIB/two.so $TWO patched/two.so" $hook
+is "early and bind lines are done, others not" "$mounts" "--bind $G/patched/one.so $LIB/one.so
+--bind $G/patched/two.so $LIB/two.so"
+has "  the count" "$log" "PATCH-STATUS 2 applied, 0 not applied"
+try "early $LIB/one.so $OTHER patched/one.so
+bind $LIB/two.so $TWO patched/two.so" $hook
+is "a file of another build is left alone, the next one is still done" "$mounts" "--bind $G/patched/two.so $LIB/two.so"
+has "  both sums are in the log" "$log" "$LIB/one.so NOT patched (original is $ONE, patch was made for $OTHER"
+has "  the count" "$log" "PATCH-STATUS 1 applied, 1 not applied"
+try "early $LIB/one.so $ONE patched/none.so" $hook; is "our file is missing" "$mounts" ""; has "  it says so" "$log" "missing patched/none.so"
+try "early $LIB/none.so $ONE patched/one.so" $hook; is "Google's file is missing" "$mounts" ""; has "  it says so" "$log" "not in this Google build"
+try "early /etc/hosts $ONE patched/one.so" $hook                            # docker has mounted something there
+is "already done: not twice" "$mounts" ""; has "  but it counts" "$log" "PATCH-STATUS 1 applied, 0 not applied"
+: > $T/mount-fails; try "early $LIB/one.so $ONE patched/one.so" $hook; rm $T/mount-fails
+has "mount does not work" "$log" "PATCH-STATUS 0 applied, 1 not applied"
+rm $G/patched/MANIFEST; again $hook; has "no MANIFEST" "$log" "MANIFEST missing"
 
 echo "== early_patch.sh"
-mkman "early $T/new/system/lib64/libz.so $S1 patched/system.libz.so
-early $T/new/vendor/lib64/libz.so $WRONG patched/vendor.libz.so
-bind $T/new/system/lib64/libkm_compat.so $S3 libkm_compat.so"
-# busybox ash runs the chroot applet for `command chroot`, so point that call at a recording stand-in
-sed 's/command chroot/chroot_real/' $H/early_patch.sh > $T/early_patch.sh
-chroot_real() { echo "chroot $*" >> $LOGF; }
+# it waits for the first chroot into Android; busybox would run its own for "command chroot"
+sed 's/command chroot/ran_chroot/' /repo/usb/early_patch.sh > $T/early_patch.sh
+ran_chroot() { echo "$*" >> $T/chroots; }
 . $T/early_patch.sh
-reset; chroot /new /system/bin/dmctl a; chroot /new /system/bin/dmctl b
-expect "early: patched the matching early line" "early: patched $T/new/system/lib64/libz.so"
-reject "early: leaves a changed original alone" "early: patched $T/new/vendor/lib64/libz.so"
-reject "early: ignores bind lines" "libkm_compat"
-expect "chroot still runs" "chroot /new /system/bin/dmctl a"
-[ "$(grep -c '^early: patched\|early: patched' $LOGF)" = 1 ] && echo "ok   bound once for two chroot calls" || { echo "FAIL early pass ran twice"; FAIL=1; }
-[ "$(grep -c -- '--bind' $MNT)" = 1 ] && echo "ok   one mount" || { echo "FAIL expected one mount"; cat $MNT; FAIL=1; }
-rm $G/patched/MANIFEST; DESSERT_EARLY_DONE=; reset; chroot /new /system/bin/dmctl a
-expect "no MANIFEST: boot continues" "chroot /new /system/bin/dmctl a"
+twice() { : > $T/chroots; DESSERT_EARLY_DONE=; chroot /elsewhere x; chroot /new dmctl a; chroot /new dmctl b; }
+try "early $LIB/one.so $ONE patched/one.so
+early $LIB/two.so $OTHER patched/two.so
+bind $LIB/two.so $TWO patched/two.so" twice
+is "early lines only, once, and only the exact file" "$mounts" "--bind $G/patched/one.so $LIB/one.so"
+is "every chroot still happens" "$(cat $T/chroots)" "/elsewhere x
+/new dmctl a
+/new dmctl b"
+rm $G/patched/MANIFEST; again twice; is "no MANIFEST: the same" "$mounts$(wc -l < $T/chroots)" 3
 
 echo "== apex_patch.sh"
-A=$T/apex; mkdir -p $A/com.a/lib64 $A/com.b/lib64 $A/com.c/lib64 "$A/com.a@1/lib64"
-echo apex-orig > $A/com.a/lib64/libcrypto.so; echo apex-orig > $A/com.b/lib64/libcrypto.so; echo other > $A/com.c/lib64/libcrypto.so
-echo apex-orig > "$A/com.a@1/lib64/libcrypto.so"
-AS=$(sha256sum $A/com.a/lib64/libcrypto.so | cut -d' ' -f1)
-mkdir -p $T/pi/dessert/patched; echo patched > $T/pi/dessert/patched/conscrypt.libcrypto.so
-printf 'apex lib64/libcrypto.so %s patched/conscrypt.libcrypto.so\nearly /x %s patched/x\n' $AS $WRONG > $T/pi/dessert/patched/MANIFEST
-sed "s#/postinstall/dessert#$T/pi/dessert#g; s#/apex/\*#$A/*#g" $H/apex_patch.sh > $T/apex_patch.sh
-reset
-. $T/apex_patch.sh
-expect "APEX copy with the pinned hash is bound" "apex_patch: patched $A/com.a/lib64/libcrypto.so"
-expect "second identical copy is bound" "apex_patch: patched $A/com.b/lib64/libcrypto.so"
-expect "different copy is left alone and logged" "apex_patch: $A/com.c/lib64/libcrypto.so left alone"
-reject "versioned @ dirs skipped" "com.a@1"
-[ "$(grep -c -- '-o bind' $MNT)" = 2 ] && echo "ok   exactly two APEX mounts" || { echo "FAIL expected two APEX mounts"; cat $MNT; FAIL=1; }
+A=$T/apex P=$T/dessert/patched
+for apex in a b other a@1; do mkdir -p $A/$apex/lib64; cp $LIB/one.so $A/$apex/lib64/x.so; done
+cp $LIB/two.so $A/other/lib64/x.so; mkdir $A/without
+sed "s#/postinstall/dessert#$T/dessert#g; s#/apex/\*#$A/*#g" /repo/usb/apex_patch.sh > $T/apex_patch.sh
+apex() { ( . $T/apex_patch.sh ); }
+try "early $LIB/two.so $TWO patched/two.so
+apex lib64/x.so $ONE patched/one.so" apex
+is "every copy of that file, but not the folders with a version" "$mounts" "-o bind $P/one.so $A/a/lib64/x.so
+-o bind $P/one.so $A/b/lib64/x.so"
+has "another file is left alone" "$log" "$A/other/lib64/x.so left alone (sha256 $TWO, patch is for $ONE)"
+cp $P/one.so $A/b/lib64/x.so
+try "apex lib64/x.so $ONE patched/one.so
+apex lib64/x.so $TWO patched/one.so" apex
+is "one library of ours for two of Google's; where it already is, nothing happens" "$(echo "$mounts" | sort)" "-o bind $P/one.so $A/a/lib64/x.so
+-o bind $P/one.so $A/other/lib64/x.so"
+case $log in *"$A/b/"*) is "  and nothing is said about it" "$log" "";; *) echo "ok     and nothing is said about it";; esac
+try "apex lib64/x.so $ONE patched/none.so" apex; is "our file is missing" "$mounts" ""
+rm $G/patched/MANIFEST; again apex; has "no MANIFEST" "$log" "missing"
 
-# our source-built BoringSSL replaces two different originals: two apex lines name the same file; a copy that already
-# is that file (bound by the earlier line) is skipped without a "left alone" line
-OS=$(sha256sum $A/com.c/lib64/libcrypto.so | cut -d' ' -f1)
-echo ours > $T/pi/dessert/patched/libcrypto.so
-mkdir -p $A/com.d/lib64; echo ours > $A/com.d/lib64/libcrypto.so
-printf 'apex lib64/libcrypto.so %s patched/libcrypto.so\napex lib64/libcrypto.so %s patched/libcrypto.so\n' $AS $OS > $T/pi/dessert/patched/MANIFEST
-reset
-. $T/apex_patch.sh
-expect "two originals, one file: the first original is bound" "apex_patch: patched $A/com.a/lib64/libcrypto.so"
-expect "two originals, one file: the second original is bound" "apex_patch: patched $A/com.c/lib64/libcrypto.so"
-reject "a copy that already is our file is not logged as left alone" "com.d/lib64/libcrypto.so left alone"
-[ "$(grep -c -- '-o bind' $MNT)" = 3 ] && echo "ok   three APEX mounts (a, b, c)" || { echo "FAIL expected three APEX mounts"; cat $MNT; FAIL=1; }
-
-[ $FAIL = 0 ] && echo PORT_SCRIPTS_PASS || { echo PORT_SCRIPTS_FAIL; exit 1; }
+[ $failed = 0 ] && echo PORT_SCRIPTS_PASS || echo PORT_SCRIPTS_FAIL
+exit $failed

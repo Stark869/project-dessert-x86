@@ -38,7 +38,7 @@ grep -q 'dessert_fat_release "\$DEV" /dessert "\$L"; "\$1" -f; }$' "$U/install.s
 grep -q '^FILES="super.img super.layout hook.sh stick_fat.sh ' "$U/install.sh" || fail "install.sh FILES lacks stick_fat.sh"
 grep -q '^\[ -f \$G/stick_fat.sh \] && \. \$G/stick_fat.sh && dessert_fat_boot_check "\$DEV" /dessert "\$L"$' "$U/install.sh" || fail "install.sh: no boot check"
 for t in deploy_stick.sh make_dessert86_image.sh install_dualboot.sh; do grep -q 'for f in hook.sh stick_fat.sh ' "$ROOT/tools/$t" || fail "tools/$t does not ship stick_fat.sh"; done
-grep -q 'mkfs.fat fsck.fat blkid' "$ROOT/tools/fetch_installer_tools.sh" || fail "fetch_installer_tools.sh does not fetch fsck.fat"
+grep -qw 'fsck.fat' "$ROOT/tools/fetch_installer_tools.sh" || fail "fetch_installer_tools.sh does not fetch fsck.fat"
 [ -x "$U/installer/bin/fsck.fat" ] || fail "usb/installer/bin/fsck.fat missing"
 $LOADER "$U/installer/bin/fsck.fat" --help 2>&1 | grep -q -- '-n  *no-op' || fail "fsck.fat does not run under the stick's musl loader"
 ok "wiring (hook.sh, install.sh, ship lists, fsck.fat runs under the stick's loader)"

@@ -12,6 +12,8 @@ bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
 # the block: from 'case "$DENSITY" in' to the '} > /tmp/vendor.build.prop' redirect (the bind mount after it is cut off)
 awk '/^case "\$DENSITY" in/{p=1} p{print} /^\} > \/tmp\/vendor.build.prop/{exit}' "$ROOT/usb/hook.sh" \
   | sed -e 's# && mount --bind.*$##' -e "s#/new/vendor/build.prop#$W/in.prop#g" -e "s#/tmp/vendor.build.prop#$W/out.prop#g" > "$W/block.sh"
+# a function from further up that it calls: no lines without CPU limits
+sed -i '1i dessert_cpu_limits_props() { :; }' "$W/block.sh"
 [ -s "$W/block.sh" ] && ok "block extracted from hook.sh ($(wc -l < "$W/block.sh") lines)" || { bad "block not found in hook.sh"; exit 1; }
 
 cat > "$W/in.prop" <<'EOF'
@@ -41,7 +43,7 @@ grep -q '^ro.sf.lcd_density=180$' "$W/out.prop" && ok "DENSITY still applied" ||
 
 # the service that sets the Settings "Device name"
 H=$ROOT/usb/hook.sh
-grep -qF "settings put global device_name '\$DEVICE_MODEL'" "$H" && ok "hook: dessert_devname sets Settings.Global.device_name" || bad "hook: no device_name service"
+grep -qF 'service dessert_devname /system/bin/sh /postinstall/dessert/device_name.sh "$DEVICE_MODEL"' "$H" && ok "hook: dessert_devname sets the device name (test_device_name.sh)" || bad "hook: no device_name service"
 grep -qF 'start dessert_devname' "$H" && ok "hook: dessert_devname is started" || bad "hook: dessert_devname never started"
 sh -n "$H" && ok "sh -n hook.sh" || bad "syntax"
 

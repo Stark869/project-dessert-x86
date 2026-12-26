@@ -33,9 +33,12 @@ def _walk(folder, prefix=''):
                 yield name, stat.S_IFREG | (0o755 if mode & 0o111 else 0o644), f.read()
 
 
-def pack(folder, extra=()):
-    entries = [*_walk(folder), *extra]
+def pack_entries(entries):
     return b''.join(_entry(i, *e) for i, e in enumerate(entries, 1)) + _entry(0, 'TRAILER!!!', 0)
+
+
+def pack(folder, extra=()):
+    return pack_entries([*_walk(folder), *extra])
 
 
 if __name__ == '__main__':

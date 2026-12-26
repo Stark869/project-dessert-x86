@@ -5,7 +5,7 @@ files our patches were made from. This page is the whole procedure; the tools do
 has to look at.
 
 ```sh
-tools/check_new_build.sh            # is there a newer lapis build? (also: tools/check_new_build.sh <build id you heard about>)
+tools/check_new_build.py            # is there a newer lapis build? (or: tools/check_new_build.py <build number you heard of>)
 # edit lapis/BUILD (BUILD_ID, VERSION, URL); lapis/recovery.zip.sha256 is optional (see below), then:
 rm -rf lapis/parts && python3 tools/fetch_google_parts.py recovery.zip lapis/parts   # or the delta, below
 tools/pin_parts.sh                  # lapis/parts.sha256: the partitions build.sh accepts (port_build.sh --write also does it)
@@ -46,7 +46,7 @@ and the scripts on the stick read [`usb/patched/MANIFEST`](usb/patched/MANIFEST)
 | Substitution | Tool | How it finds the site | If it finds nothing |
 |---|---|---|---|
 | `libz.so` (system, vendor): `adler32_z` stays on its plain loop | `tools/patch_libz_adler.py` | the exported `adler32_z`, then the jump between the "SIMD is on" test and the call of the helper | exit 3; read `adler32_z` in `objdump -d` |
-| `libcrypto.so` (system, vendor, every APEX copy): our source-built BoringSSL `usb/patched/libcrypto.so`, one file for all | `tools/boringssl_replace.py` | `tools/boringssl-android/compare_exports.py`: every Google export present with the same type/size, same NEEDED and SONAME | falls back to `tools/sha_redirect.py` (WARN). For a new Google build, rebuild with `BORINGSSL_COMMIT=` set to the upstream commit whose exports match (`git log -S<new symbol>` in boringssl.googlesource.com), run `qemu_test.py`, copy `build/boringssl/libcrypto.so` to `usb/patched/` |
+| `libcrypto.so` (system, vendor, every APEX copy): our source-built BoringSSL `usb/patched/libcrypto.so`, one file for all | `tools/boringssl_replace.py` | `tools/boringssl-android/compare_exports.py`: every Google export present with the same type/size, same NEEDED and SONAME | falls back to `tools/sha_redirect.py` (WARN). For a new Google build, rebuild with `BORINGSSL_COMMIT=` set to the upstream commit whose exports match (`git log -S<new symbol>` in boringssl.googlesource.com), run `test.py`, copy `build/boringssl/libcrypto.so` to `usb/patched/` |
 | `libcrypto_httpengine.so` (tethering APEX; Cronet's own BoringSSL, 323 exports under the version `INTERSECTED_SYMBOLS`): `usb/patched/libcrypto_httpengine.so`, our source-built BoringSSL of the `httpengine` flavour (`BORINGSSL_FLAVOR=httpengine tools/boringssl-android/build.sh`) | `tools/httpengine_replace.py` | `compare_exports.py`: every export with the same type, object size and symbol version, same SONAME, nothing extra NEEDED | exit 3, FAIL: Cronet TLS (every download in Play, Chrome-based apps) runs on the kernel emulator again |
 | (fallback) `libcrypto.so`: the SHA-NI functions jump to the plain ones | `tools/sha_redirect.py` | function limits from the unwind tables; the plain version uses the same constants and no vector register | exit 3 with `UNMATCHED` and the addresses |
 | `libkm_compat.so`: software KeyMint for every security level | `tools/patch_km_compat.py` | the exported `KeystoreCompatService::getKeyMintDevice`, where it copies its level (`edx`) to another register | exit 3; read the function in `objdump -d` |

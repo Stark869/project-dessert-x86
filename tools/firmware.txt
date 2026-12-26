@@ -1,0 +1,56 @@
+# Firmware from linux-firmware for usb/firmware, besides what the kernel's modules name themselves (tools/fetch_firmware.py reads that
+# from usb/modules). Needed here: chips whose driver puts the file name together while it runs, and families that are taken whole.
+# A line is the start of a path; with a * it is a whole path, and the * stands for anything but a "/".
+
+# graphics
+i915/
+xe/
+
+# Wi-Fi and Bluetooth. Intel's Wi-Fi files (intel/iwlwifi/*.ucode) have a rule of their own: the two newest of every chip.
+intel/iwlwifi/*.pnvm
+intel/ibt-
+rtw88/
+rtw89/
+rtl_bt/
+mediatek/WIFI_
+mediatek/BT_RAM_CODE_MT79
+mediatek/mt7925/
+mediatek/mt7927/
+ath10k/QCA6174/
+ath10k/QCA9377/
+ath10k/QCA988X/
+ath10k/QCA9887/
+ath10k/QCA9984/
+ath11k/QCA6390/
+ath11k/WCN6855/
+ath12k/WCN7850/
+qca/
+brcm/
+cypress/
+# Marvell: Surface Pro 4, 2017 Pixelbook. The folders below mrvl/ are for network switches.
+mrvl/*.bin
+
+# network cable
+rtl_nic/
+
+# sound: Intel's DSPs, then amplifiers. The TAS ones are asked for without their folder, so they are also copied to the top.
+intel/sof
+intel/avs/
+cirrus/
+realtek/rt1320/
+ti/tas2563/
+ti/tas25xx/
+ti/tas2781/
+TAS2XXX*.bin
+TIAS2781RCA*.bin
+INT8866RCA*.bin
+
+# cameras: the privacy chip of Meteor Lake, and Intel's camera processors (ipu6_fw.bin itself comes from Intel's own repository)
+intel/vsc/
+intel/ipu/ipu6se_fw.bin
+intel/ipu/ipu7_fw.bin
+intel/ipu/ipu7ptl_fw.bin
+intel/ipu/ipu8_fw.bin
+
+# sensor hub, on boards whose BIOS does not load it
+intel/ish/

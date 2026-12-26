@@ -126,7 +126,7 @@ without changing the source config with `DESSERT_DEBUG_LOGS=1 sh tools/make_dess
    - `libcrypto.so` (system, vendor, every APEX copy): replaced by our own BoringSSL built from Google's source
      (`tools/boringssl-android/build.sh`, the exact upstream commit Google's build used) for Haswell and newer. It picks its
      code paths at run time, so no SHA-NI/VAES/GFNI emulation at all (SHA-256 alone was ~50%). FIPS build: Android's
-     `boringssl_self_test64` passes. `tools/boringssl-android/qemu_test.py` runs that self-test and BoringSSL's 1943 tests
+     `boringssl_self_test64` passes. `tools/boringssl-android/test.py` runs that self-test and BoringSSL's 1943 tests
      on a Haswell CPU model. Only used when its exports match Google's copy (`compare_exports.py`); otherwise
      `port_build.py` falls back to the old SHA-NI redirect patch (`tools/sha_redirect.py`).
    - `libcrypto_httpengine.so` (tethering APEX, Cronet's own BoringSSL, used by every HTTPS download of Play and apps built on
@@ -247,7 +247,7 @@ The kernel (#31) builds drivers for most Intel-era laptops as **modules**, and b
 **Honest limits.** Twenty-one machines have been booted (below); anything not on that list is built and wired but untested on
 hardware. Sound on SOF machines needs the codec's mixer controls to match the generated config (best effort);
 suspend/resume, fingerprint readers, IPU6 cameras beyond the 7320 and NVIDIA/AMD discrete GPUs are not covered. Build the payload with
-`tools/fetch_firmware.sh` (firmware, not committed) and `kernel/isa_emu_patch/build_generic*.sh` (modules, not committed).
+`tools/fetch_firmware.py` (firmware, not committed) and `kernel/isa_emu_patch/build_generic*.sh` (modules, not committed).
 
 ## Microsoft Surface Laptop 7 (Intel, Core Ultra 7 266V / Lunar Lake)
 
@@ -258,7 +258,7 @@ Tested on a Surface Laptop for Business 7th Edition with Intel: boots from the s
 |---|---|
 | Wi-Fi (BE201) | `CONFIG_IWLMLD` |
 | Internal keyboard, battery/charger, fan, platform profile | Surface Aggregator: `kernel/isa_emu_patch/surface_sl7_sam.sh`, `SERIAL_8250_RUNTIME_UARTS=4`, `PINCTRL_INTEL_PLATFORM` (the last two in `configure_whl.py --generic`) |
-| Speakers, headset jack, internal mic | RT1320 amp + RT721 codec on SoundWire: `python3 kernel/isa_emu_patch/sdw_sl7.py`, firmware `realtek/rt1320/` (`tools/fetch_firmware.sh`), `usb/audio/mixer_paths_surface_laptop_7.xml`, `audio_config_surface_laptop_7.xml` |
+| Speakers, headset jack, internal mic | RT1320 amp + RT721 codec on SoundWire: `python3 kernel/isa_emu_patch/sdw_sl7.py`, firmware `realtek/rt1320/` (`tools/fetch_firmware.py`), `usb/audio/mixer_paths_surface_laptop_7.xml`, `audio_config_surface_laptop_7.xml` |
 | Touchpad with gestures, physical click and precision IDC | `tools/build_surface_tools.sh` (iptsd), `usb/surface/` |
 | Camera (OV02C10 on IPU7) | `surface-webcam` bridge (`kernel/surface-webcam.c`, `tools/build_surface_tools.sh`), `usb/surface/`, `v4l2loopback` |
 | Sleep, lid close/open guard & power profiles | `usb/surface/sleep-guard.sh` |
@@ -307,7 +307,7 @@ These laptops need three things the newer ones do not. **None of it has run on s
   swapchain images, video buffers, buffer fencing (belgianwaves, gbos-x86 PR 76, run on a Haswell laptop), Vulkan 1.2/1.3 instead of 1.1, and two
   buffer queries Chrome needs (found by project-churro on a Broadwell tablet). The CPU stays on Google's power default since the GPU draws. The rest of
   software-GPU mode (no blur, GL composition, no camera effects, `ro.hwui.use_vulkan=false`) stays.
-  **Black screen: `GPU_VULKAN=swiftshader` in `dessert.cfg` goes back.** `tools/swiftshader-android/qemu/run.py build/hasvk/vulkan.hasvk.so --load-only`
+  **Black screen: `GPU_VULKAN=swiftshader` in `dessert.cfg` goes back.** `tools/vulkan-test/run.py build/hasvk/vulkan.hasvk.so --load-only`
   checks that it loads in Google's userspace (QEMU has no Intel GPU, so it finds no device there).
 - **CPU: two more emulated instructions**, RDSEED (missing on Haswell) and CLFLUSHOPT (missing on both), besides ADCX/ADOX (Haswell). Google's files hardly use
   them: CLFLUSHOPT sits in minigbm behind a "GPU does not share the CPU's cache" check these GPUs do not reach, RDSEED only in the Trusty VM we do not start. They are there for apps.
@@ -318,7 +318,7 @@ generations, Atheros `ath9k` Wi-Fi and `ath3k` Bluetooth, common in laptops of t
 
 `GPU_SOFTWARE` in `dessert.cfg`: `auto` (default; never changes anything while an Intel GPU is present), `1` (force, for testing on Intel), `0` (never).
 Expect a working desktop; use a lower `RESOLUTION` if it crawls. The AMD CPU side (Ryzen) has been tested on one MSI Modern 15 B7M (Ryzen 5 7530U).
-`tools/test_gpu_select.sh` tests the decision logic and `tools/swiftshader-android/qemu/run.py` smoke-tests the
+`tools/test_gpu_select.sh` tests the decision logic and `tools/vulkan-test/run.py` smoke-tests the
 driver inside Google's userspace under QEMU.
 
 ## Repository map
@@ -358,7 +358,7 @@ driver inside Google's userspace under QEMU.
 | `kernel/ashmem_shim/` | C memfd ashmem shim |
 | `kernel/isa_emu_test/` | QEMU tests: the emulator (16 instructions), `run_isa_qemu.py` and `run_ksu_qemu.py` (KernelSU in the kernel), hwdetect, `run_installer_sata.py` (installer on emulated SATA disks, disk menu, USB refused), `run_installer_dualboot.py` (next to Windows) and `run_installer_emmc.py` (eMMC; skipped where QEMU cannot create one), sharing `installer_qemu.py` |
 | `isa-emu/` | known-answer tests for the emulator core (`kernel/isa_emu_patch/isa_emu_core.c`) |
-| `tools/` | image extraction (`android_image.py`), ISA scanner (`isa_scan.py`), binary patchers, and the new-build porting tools (`port_build.sh`, `check_new_build.sh`, `ota_check.py`/`ota_apply.py` for Google delta updates, see [`porting.md`](../porting.md); `google_delta_feed.py` lists Google's deltas for the Updater app, see [`docs/system-update.md`](system-update.md); `qemu_boot_test.py` boots the whole system in QEMU/KVM to Google's desktop) |
+| `tools/` | image extraction (`android_image.py`), ISA scanner (`isa_scan.py`), binary patchers, and the new-build porting tools (`port_build.sh`, `check_new_build.py`, `ota_check.py`/`ota_apply.py` for Google delta updates, see [`porting.md`](../porting.md); `google_delta_feed.py` lists Google's deltas for the Updater app, see [`docs/system-update.md`](system-update.md); `qemu_boot_test.py` boots the whole system in QEMU/KVM to Google's desktop) |
 | `lapis/BUILD` | the Google build this repo is ported to (id, version, download URL) |
 | `lapis/` | download script, ISA scan results, QEMU userspace harness |
 
@@ -498,7 +498,7 @@ Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The
 ## Updating Googlebook OS
 Android's built-in updater can't work here (it expects Google's A/B partitions and kernel). Moving to a newer lapis build is
 mostly automated; [`porting.md`](../porting.md) is the full procedure:
-1. `tools/check_new_build.sh` says whether a newer build exists; put it in `lapis/BUILD` and run `./build.sh` to fetch it;
+1. `tools/check_new_build.py` says whether a newer build exists; put it in `lapis/BUILD` and run `./build.sh` to fetch it;
 2. `tools/port_build.sh --isa` re-applies every binary substitution (libz, libcrypto, libkm_compat, the VINTF manifest) to the new
    files, writes `usb/patched/MANIFEST` with the sha256 of each original, checks every path/line/property the boot scripts rely on,
    and scans for instructions the emulator doesn't cover (add `--write` once it reports 0 FAIL);
