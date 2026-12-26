@@ -3337,6 +3337,17 @@ dessert_berberis_stage() {
   log "hook: native bridge: Berberis from dessert/berberis17.tar.gz $(sha256sum "$_bb_tar" | cut -c1-12) in place ($(grep -c '^processor' "$_bb_tmp/cpuinfo") CPUs)"
   return 0
 }
+# Google's build 17068098 has two parts of Berberis that do not fit together: libndk_translation.so wants a table that its ARM64 helper
+# library lacks, and stops every app whose ARM library has a JNI_OnLoad ("jni_trampolines.cc:319: CHECK failed", issue 117). berberis_vdso.so
+# is a helper library of our own with that table (tools/berberis-vdso). Only for a pair with exactly this fault: a user's own Berberis or a
+# later Google build that fits together keeps its own. $1 = /new.
+dessert_berberis_vdso() {
+  _bv=$1/system/lib64/berberis/arm64/libnative_bridge_vdso.so; _bv_sym=native_bridge_jni_trampolines
+  [ -f "$_bv" ] && grep -q "$_bv_sym" "$1/system/lib64/libndk_translation.so" 2>/dev/null && ! grep -q "$_bv_sym" "$_bv" || return 0
+  if [ ! -s "${G:-/dessert}/berberis_vdso.so" ]; then log "hook: native bridge: berberis_vdso.so missing in dessert/, most ARM apps will crash"; return 1; fi
+  if mount --bind "${G:-/dessert}/berberis_vdso.so" "$_bv"; then log "hook: native bridge: Berberis got its missing JNI table (berberis_vdso.so)"
+  else log "hook: native bridge: cannot mount berberis_vdso.so, most ARM apps will crash"; return 1; fi
+}
 # $1 = root of the mounted Android partitions (/new). Rewrites ro.dalvik.vm.native.bridge in the prop files that name another
 # bridge (bind-mounted copies; the erofs images are untouched).
 dessert_native_bridge_apply() {
@@ -3347,7 +3358,7 @@ dessert_native_bridge_apply() {
     return 1
   fi
   [ "$_nb_lib" = libhoudini.so ] && dessert_libnb_stage "$1" && _nb_lib=libnb.so
-  [ "$_nb_lib" = libndk_translation.so ] && dessert_berberis_stage "$1"
+  [ "$_nb_lib" = libndk_translation.so ] && { dessert_berberis_stage "$1"; dessert_berberis_vdso "$1"; }
   _nb_i=0
   for _nb_f in "$1/system/build.prop" "$1/system/etc/prop.default" "$1/system_ext/etc/build.prop" "$1/product/etc/build.prop" "$1/vendor/default.prop" "$1/vendor/build.prop" "$1/odm/etc/build.prop"; do
     [ -f "$_nb_f" ] && grep -Eq '^ro\.dalvik\.vm\.native\.bridge=(libhoudini|libndk_translation|libnb)\.so$' "$_nb_f" 2>/dev/null || continue
