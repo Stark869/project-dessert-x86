@@ -4,10 +4,9 @@ The stick has the real usb/install.sh and everything it asks for: the lists are 
 there needs no change here. Real files where usb/ has them, small dummies for the big items. One line of the stick's install.sh is changed:
 it shows its text and reads its answers on /dev/tty1, here on /dev/ttyS0, which QEMU connects to this program.
 Needs usb/modules (kernel modules), qemu-system-x86_64, mkfs.fat, mtools, e2fsprogs. /dev/kvm is used when QEMU can open it."""
-import os, pathlib, re, shutil, struct, subprocess, sys, tempfile, time, uuid, zlib
+import contextlib, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, time, uuid, zlib
 
-repo = pathlib.Path(__file__).resolve().parents[2]
-usb = repo / 'usb'
+usb = pathlib.Path(__file__).resolve().parent.parent.parent / 'usb'
 MIB = 1 << 20
 GIB = 1 << 30
 MAX_DISK_GB = 6     # qemu() stops a run whose disk image really uses more (an early version of these tests filled a Mac's disk)
@@ -19,24 +18,27 @@ ENCRYPT = False     # --encrypt: answer ENCRYPT to the installer's file encrypti
 def setup(name, kernel_path, keep=None):
     """Work folder and kernel for this run; returns the work folder."""
     global work, kernel
-    free_gb = shutil.disk_usage(tempfile.gettempdir()).free / 1e9
-    if free_gb < 15:
-        sys.exit(f'refusing to run: only {free_gb:.1f} GB free, need 15 GB (the emulated disks can grow by several GB)')
+    free = shutil.disk_usage(tempfile.gettempdir()).free // GIB
+    if free < 14:
+        sys.exit(f'{free} GB are free here; the disks of these tests can grow to several GB, so they want 14')
     kernel = pathlib.Path(kernel_path).resolve()
     work = pathlib.Path(keep).resolve() if keep else pathlib.Path(tempfile.mkdtemp(prefix=f'dessert-{name}-'))
-    work.mkdir(parents=True, exist_ok=True)
+    os.makedirs(work, exist_ok=True)
     return work
 
 def finish(marker, keep):
-    print('RESULT:', marker if not FAIL else 'FAILED: ' + '; '.join(FAIL))
-    if not keep: shutil.rmtree(work, ignore_errors=True)
-    sys.exit(1 if FAIL else 0)
+    if keep is None:
+        shutil.rmtree(work, ignore_errors=True)
+    print('RESULT:', 'FAILED: ' + '; '.join(FAIL) if FAIL else marker)
+    sys.exit(bool(FAIL))
 
 def check(ok, msg):
-    print(('PASS ' if ok else 'FAIL ') + msg, flush=True)
-    if not ok: FAIL.append(msg)
+    if not ok:
+        FAIL.append(msg)
+    print('PASS' if ok else 'FAIL', msg, flush=True)
 
-def run(cmd, **kw): return subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)
+def run(cmd):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace')
 
 def check_encryption(img, offset, txt):
     """The installer asked about file encryption, and DESSERT_DATA at OFFSET has ext4's encrypt feature only when the answer was ENCRYPT."""
@@ -48,39 +50,56 @@ def check_encryption(img, offset, txt):
           f'DESSERT_DATA ext4 features: encrypt {"on" if inc & 0x10000 else "off"}, stable_inodes {"on" if com & 0x800 else "off"}')
 
 def e2fsck(img, offset):
-    """e2fsck -fn on the ext4 filesystem at OFFSET bytes in IMG: the host's e2fsprogs if present, else alpine in docker."""
-    if shutil.which('e2fsck'): return run(['e2fsck', '-fn', f'{img}?offset={offset}'])
-    return run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '-v', f'{img.parent}:/w', 'alpine:latest', 'sh', '-c',
-                f'apk add -q e2fsprogs >/dev/null && e2fsck -fn "/w/{img.name}?offset={offset}"'])
+    """Is the ext4 at OFFSET bytes in IMG in order? With e2fsprogs from here, or from a container."""
+    command = ['e2fsck', '-f', '-n', f'{img}?offset={offset}']
+    if not shutil.which('e2fsck'):
+        command = ['docker', 'run', '--rm', '-v', f'{img.parent}:{img.parent}', 'alpine', 'sh', '-c', 'apk add -q e2fsprogs && exec "$@"', '-', *command]
+    return run(command)
 
-# ---------------------------------------------------------------- GPT, written by hand
-ESP_GUID = 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'
-MSDATA_GUID = 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7'
-def gpt_entries(parts):
-    out = b''
-    for guid, name, first, last in parts:
-        out += uuid.UUID(guid).bytes_le + uuid.uuid4().bytes_le + struct.pack('<QQQ', first, last, 0) + name.encode('utf-16le').ljust(72, b'\0')
-    return out.ljust(128 * 128, b'\0')
+# ---------------------------------------------------------------- GPT (UEFI specification, chapter 5)
+SECTOR = 512
+ESP_GUID, MSDATA_GUID = 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B', 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7'
+GPT_HEADER = struct.Struct('<8s4sIII4Q16sQIII')      # signature, version, size, checksum, 0, this one, the other one, first and last for use, disk, table, its size, its checksum
+GPT_ENTRY = struct.Struct('<16s16sQQQ72s')           # type, the partition's own number, first, last, attributes, name
+TABLE = 128                                          # entries; 32 sectors
 
-def write_gpt(f, disk_bytes, parts):
-    """GPT with PARTS [(type guid, name, first sector, last sector)] on the open disk image F of DISK_BYTES."""
-    nsec = disk_bytes // 512
-    ents = gpt_entries(parts)
-    def header(cur, other, first_usable, last_usable, ent_lba):
-        h = bytearray(92)
-        h[0:8] = b'EFI PART'; struct.pack_into('<IIII', h, 8, 0x10000, 92, 0, 0)
-        struct.pack_into('<QQQQ', h, 24, cur, other, first_usable, last_usable)
-        h[56:72] = uuid.uuid4().bytes_le
-        struct.pack_into('<QIII', h, 72, ent_lba, 128, 128, zlib.crc32(ents))
-        struct.pack_into('<I', h, 16, zlib.crc32(bytes(h)))
-        return bytes(h).ljust(512, b'\0')
-    mbr = bytearray(512); mbr[446 + 4] = 0xee; struct.pack_into('<II', mbr, 446 + 8, 1, min(nsec - 1, 0xffffffff)); mbr[510:512] = b'\x55\xaa'
-    f.seek(0); f.write(mbr)
-    f.seek(512); f.write(header(1, nsec - 1, 34, nsec - 34, 2))
-    f.seek(1024); f.write(ents)
-    f.seek((nsec - 33) * 512); f.write(ents)
-    f.seek((nsec - 1) * 512); f.write(header(nsec - 1, 1, 34, nsec - 34, nsec - 33))
+def write_gpt(disk, size, parts):
+    """Partitions PARTS [(type, name, first sector, last sector)] for the open image DISK of SIZE bytes."""
+    end = size // SECTOR - 1
+    table = b''.join(GPT_ENTRY.pack(uuid.UUID(kind).bytes_le, os.urandom(16), first, last, 0, name.encode('utf-16-le')) for kind, name, first, last in parts)
+    table += bytes(TABLE * GPT_ENTRY.size - len(table))
+    number = os.urandom(16)
+    # The first copy is in front, the second at the end of the disk and in reverse: table, header.
+    for here, there, where in (1, end, 2), (end, 1, end - 32):
+        header = [b'EFI PART', bytes((0, 0, 1, 0)), GPT_HEADER.size, 0, 0, here, there, 34, end - 33, number, where, TABLE, GPT_ENTRY.size, zlib.crc32(table)]
+        header[3] = zlib.crc32(GPT_HEADER.pack(*header))
+        for sector, data in (here, GPT_HEADER.pack(*header)), (where, table):
+            disk.seek(sector * SECTOR)
+            disk.write(data)
+    write_mbr(disk, [(0xee, 1, min(end, 0xffffffff))])      # for programs that know no GPT: the disk is in use
 
+def write_mbr(disk, parts):
+    """The old kind of partition table, with PARTS [(type, first sector, sectors)]."""
+    entries = b''.join(struct.pack('<B3sB3sII', 0, b'\xfe\xff\xff', kind, b'\xfe\xff\xff', first, count) for kind, first, count in parts)
+    disk.seek(446)
+    disk.write(entries.ljust(64, b'\0') + b'\x55\xaa')
+
+def gpt(path):
+    """[(name, first byte, bytes)] of the GPT in PATH, or None. An image of an eMMC has its two boot partitions in front: the offsets count them."""
+    with open(path, 'rb') as disk:
+        for start in range(0, 4 * MIB, SECTOR):      # where the disk itself starts
+            disk.seek(start + SECTOR)
+            header = disk.read(GPT_HEADER.size)
+            if header.startswith(b'EFI PART'): break
+        else:
+            return None
+        table, count, size = GPT_HEADER.unpack(header)[10:13]
+        disk.seek(start + table * SECTOR)
+        entries = [GPT_ENTRY.unpack_from(disk.read(size)) for _ in range(count)]
+    return [(name.decode('utf-16-le').split('\0')[0], start + first * SECTOR, (last + 1 - first) * SECTOR)
+            for kind, _, first, last, _, name in entries if any(kind)]
+
+# ---------------------------------------------------------------- the stick
 # ---------------------------------------------------------------- the stick
 def installer_list(name):
     """The words of install.sh's NAME="..." line (what every stick must have)."""
@@ -88,9 +107,18 @@ def installer_list(name):
     if not m: sys.exit(f'usb/install.sh has no plain {name}="..." line any more: update installer_qemu.py')
     return m.group(1).split()
 
-def build_tree(cfg):
-    g = work / 'dessert'
-    shutil.rmtree(g, ignore_errors=True); G = g / 'dessert'; G.mkdir(parents=True)
+def make_fat(label, mb, folder, image):
+    """A FAT32 image with what is in FOLDER."""
+    with open(image, 'wb') as f: f.truncate(mb * MIB)
+    for command in ['mkfs.fat', '-F', '32', '-n', label, str(image)], ['mcopy', '-s', '-i', str(image), *map(str, sorted(folder.iterdir())), '::/']:
+        r = run(command)
+        assert r.returncode == 0, r.stderr
+
+def build_tree(settings):
+    """The stick's second partition: work/dessert, with everything in its folder dessert/."""
+    shutil.rmtree(work / 'dessert', ignore_errors=True)
+    G = work / 'dessert/dessert'
+    os.makedirs(G)
     sh = (usb / 'install.sh').read_text()
     if sh.count('\nTTY=/dev/tty1\n') != 1: sys.exit('usb/install.sh has no single TTY=/dev/tty1 line any more: update installer_qemu.py')
     (G / 'install.sh').write_text(sh.replace('\nTTY=/dev/tty1\n', '\nTTY=/dev/ttyS0\n'))
@@ -106,39 +134,38 @@ def build_tree(cfg):
         if d == 'installer': shutil.copytree(usb / d, G / d, symlinks=False)
         elif d != 'modules': (G / d).mkdir(); (G / d / 'dummy').write_bytes(os.urandom(70000))
     # modules: the tree's metadata and the four mmc host modules, so the installer's fallback (bind the stick's tree, modprobe) is exercised
-    kver = next((usb / 'modules/lib/modules').iterdir()).name
-    src, md = usb / 'modules/lib/modules' / kver, G / 'modules/lib/modules' / kver
-    mmc = md / 'kernel/drivers/mmc/host'; mmc.mkdir(parents=True)
-    for f in src.iterdir():
-        if f.is_file(): shutil.copy(f, md / f.name)
-    for m in ('sdhci', 'sdhci-uhs2', 'cqhci', 'sdhci-pci'):
-        shutil.copy(src / 'kernel/drivers/mmc/host' / (m + '.ko'), mmc / (m + '.ko'))
-    (G / 'dessert.cfg').write_text(cfg)
+    [release] = (usb / 'modules/lib/modules').iterdir()
+    here = G / 'modules/lib/modules' / release.name
+    drivers = 'kernel/drivers/mmc/host'
+    os.makedirs(here / drivers)
+    for name in [f.name for f in release.iterdir() if f.is_file()] + [f'{drivers}/{m}.ko' for m in 'cqhci sdhci sdhci-pci sdhci-uhs2'.split()]:
+        shutil.copyfile(release / name, here / name)
+    (G / 'dessert.cfg').write_text(settings)
 
 def make_stick(path, cfg, edit=None, stick_kernel=None, mbr=False):
     """GPT stick image like tools/make_dessert86_image.sh makes: p1 EFI system partition (FAT "EFI") with the kernel, p2 FAT "DESSERT".
     edit(DIR) changes the dessert/ folder first; stick_kernel = the kernel file's bytes on the stick (QEMU boots the real one with -kernel).
     mbr=True: an MBR stick made by hand instead, both partitions FAT32 LBA (type c), no EFI partition type."""
     build_tree(cfg)
-    if edit: edit(work / 'dessert/dessert')
-    efi = work / 'efi'; shutil.rmtree(efi, ignore_errors=True); (efi / 'EFI/BOOT').mkdir(parents=True)
+    if edit:
+        edit(work / 'dessert/dessert')
+    efi = work / 'efi'
+    os.makedirs(efi / 'EFI/BOOT', exist_ok=True)
     (efi / 'EFI/BOOT/BOOTX64.EFI').write_bytes(stick_kernel or kernel.read_bytes())
-    parts, first = [], 2048
+    gpt_parts, mbr_parts, at = [], [], 2048
     with open(path, 'wb') as out:
-        for label, mb, src, guid, name in (('EFI', 64, efi, ESP_GUID, 'Project Dessert x86 EFI'), ('DESSERT', 192, work / 'dessert', MSDATA_GUID, 'DESSERT')):
-            p = work / 'part.fat'; p.write_bytes(b''); os.truncate(p, mb * MIB)
-            r = run(['mkfs.fat', '-F', '32', '-n', label, str(p)]); assert r.returncode == 0, r.stderr
-            r = run(['mcopy', '-s', '-i', str(p)] + [str(x) for x in sorted(src.iterdir())] + ['::/']); assert r.returncode == 0, r.stderr
-            out.seek(first * 512); out.write(p.read_bytes()); p.unlink()
-            parts.append((guid, name, first, first + mb * MIB // 512 - 1)); first += mb * MIB // 512
-        size = (first + 2048) * 512
+        for label, mb, folder, kind in ('EFI', 64, efi, ESP_GUID), ('DESSERT', 192, work / 'dessert', MSDATA_GUID):
+            make_fat(label, mb, folder, work / 'part.fat')
+            out.seek(at * SECTOR)
+            out.write((work / 'part.fat').read_bytes())
+            sectors = mb * MIB // SECTOR
+            gpt_parts.append((kind, label, at, at + sectors - 1)); mbr_parts.append((0x0c, at, sectors))
+            at += sectors
+        os.unlink(work / 'part.fat')
+        size = (at + 2048) * SECTOR
         out.truncate(size)
-        if not mbr: write_gpt(out, size, parts); return
-        table = bytearray(512)
-        for i, (_, _, a, b) in enumerate(parts):
-            table[446 + 16 * i:446 + 16 * (i + 1)] = struct.pack('<B3sB3sII', 0, b'\xfe\xff\xff', 0x0c, b'\xfe\xff\xff', a, b - a + 1)
-        table[510:512] = b'\x55\xaa'
-        out.seek(0); out.write(table)
+        if mbr: write_mbr(out, mbr_parts)
+        else: write_gpt(out, size, gpt_parts)
 
 def installed_files_differ(tree):
     """Files of the stick's dessert/ folder that are missing or different in TREE (the installed dessert/ folder)."""
@@ -153,81 +180,83 @@ def installed_files_differ(tree):
 def qemu_has_device(name):
     r = run(['qemu-system-x86_64', '-machine', 'q35', '-device', 'help'])
     return f'name "{name}"' in r.stdout + r.stderr
-CMD_TAIL = 'console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=7 rdinit=/init'
+CMD_TAIL = 'rdinit=/init console=ttyS0 8250.nr_uarts=1 loglevel=7 panic=-1'
 DISK_MENU = r'Choose target disk \[1-\d+, default: 1\]: '
+def drive(ident, path):
+    return ['-drive', f'format=raw,if=none,id={ident},file={path}', '-device']
 def sata(path, ident='sd0', serial='SATA-TEST-123', port=0):
-    return ['-drive', f'if=none,id={ident},file={path},format=raw', '-device', f'ide-hd,drive={ident},bus=ide.{port},serial={serial}']
+    return [*drive(ident, path), f'ide-hd,bus=ide.{port},drive={ident},serial={serial}']
 def nvme(path, serial='NVME-TEST-123'):
-    return ['-drive', f'if=none,id=nv,file={path},format=raw', '-device', f'nvme,drive=nv,serial={serial}']
+    return [*drive('nv', path), f'nvme,drive=nv,serial={serial}']
+
+def cpio_file(name, data):
+    """An initramfs with this one program in it (cpio, "newc")."""
+    out = b''
+    for n, mode, d in ((name, 0o100755, data), ('TRAILER!!!', 0, b'')):
+        n = n.encode() + b'\0'
+        out += b'070701' + b''.join(b'%08x' % v for v in (1 if d else 0, mode, 0, 0, 1, 0, len(d), 0, 0, 0, 0, len(n), 0)) + n
+        out += b'\0' * (-len(out) % 4) + d; out += b'\0' * (-len(out) % 4)
+    return out
 
 def qemu(stick, disks, confirm, done_re, timeout, label, images=(), target=''):
     """Boot and follow the serial port until done_re matches (or "INSTALL FAILED", QEMU exits, the timeout). Returns (text, matched).
     confirm: what is "typed" as the serial number (None: no installer, the kernel's and stage0's log goes to the serial port instead).
     target: the answer to the installer's disk menu ('' = Enter, the default). images: disk files to watch for size."""
     cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm:tcg', '-cpu', 'Skylake-Client', '-m', '2048', '-smp', '2', '-nographic', '-no-reboot', '-nic', 'none']
-    if stick: cmd += ['-drive', f'if=none,id=stick,file={stick},format=raw', '-device', 'qemu-xhci', '-device', 'usb-storage,drive=stick']
+    if stick: cmd += ['-device', 'qemu-xhci', *drive('stick', stick), 'usb-storage,drive=stick']
     # stage0 sets the console log level to 1; ignore_loglevel shows its log anyway (not with the installer: it would cut into its lines)
     tail = 'ignore_loglevel' if confirm is None else f'dessert_install_confirm={confirm}'
     if confirm is not None and ENCRYPT: tail += ' dessert_install_encrypt=ENCRYPT'
     cmd += disks + ['-kernel', str(kernel), '-append', f'{CMD_TAIL} {tail}']
+    if os.environ.get('DESSERT_TEST_INIT'):      # a stage0 to put over the one inside the kernel, to try a change without building a kernel
+        (work / 'init.cpio').write_bytes(cpio_file('init', pathlib.Path(os.environ['DESSERT_TEST_INIT']).read_bytes()))
+        cmd += ['-initrd', str(work / 'init.cpio')]
+    started, answered, why, txt = time.time(), False, 'timeout', ''
+    seen = lambda: log.read_bytes().decode(errors='replace').replace('\r\n', '\n')
     log = work / f'qemu-{label}.log'
-    t0 = time.time(); txt = ''; buf = b''; matched = answered = False; why = 'timeout'
-    with open(log, 'wb') as lf:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
-        os.set_blocking(p.stdout.fileno(), False)
-        while time.time() - t0 < timeout:
-            d = p.stdout.read(65536)
-            if d:
-                buf += d; lf.write(d); lf.flush()
-                txt = buf.decode(errors='replace').replace('\r\n', '\n')
-                if re.search(done_re, txt): matched = True; why = 'matched'; break
-                if 'INSTALL FAILED' in txt: why = 'INSTALL FAILED'; break
-                if not answered and re.search(DISK_MENU, txt):
-                    answered = True; p.stdin.write(target.encode() + b'\n'); p.stdin.flush()
-            elif p.poll() is not None: why = 'QEMU ended'; break
-            else: time.sleep(0.1)
-            if any(i.exists() and i.stat().st_blocks * 512 > MAX_DISK_GB * 1e9 for i in images):
-                FAIL.append(f'{label}: a disk image uses more than {MAX_DISK_GB} GB'); why = FAIL[-1]; break
-        # quit QEMU from its console (Ctrl-A x): the disk images are written out and unlocked before the next boot opens them
-        if p.poll() is None:
-            try: p.stdin.write(b'\x01x'); p.stdin.flush()
-            except OSError: pass
-            try: p.wait(30)
-            except subprocess.TimeoutExpired: p.kill(); p.wait()
-    print(f'   [{label}] {time.time() - t0:.0f}s, {why}', flush=True)
-    if not matched: print('\n'.join('   | ' + l for l in txt.splitlines()[-12:]), flush=True)
-    return txt, matched
+    with open(log, 'wb') as out:
+        computer = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
+    def press(keys):
+        with contextlib.suppress(OSError):      # it has ended by itself
+            computer.stdin.write(keys.encode()); computer.stdin.flush()
+    while time.time() < started + timeout:
+        ended = computer.poll() is not None
+        txt = seen()
+        if re.search(done_re, txt): why = 'matched'
+        elif 'INSTALL FAILED' in txt:
+            time.sleep(1); txt = seen()             # the rest of that line, which may be what is waited for
+            why = 'matched' if re.search(done_re, txt) else 'INSTALL FAILED'
+        elif ended: why = 'QEMU ended'
+        elif any(i.exists() and i.stat().st_blocks * 512 > MAX_DISK_GB * 1e9 for i in images):
+            why = f'{label}: a disk image uses more than {MAX_DISK_GB} GB'; FAIL.append(why)
+        if why != 'timeout': break
+        if not answered and re.search(DISK_MENU, txt):
+            answered = True; press(target + '\n')
+        time.sleep(0.2)
+    # Ctrl-A x is QEMU's own key for "switch off": it writes the disks out first, and the next start may open them.
+    press('\x01x')
+    with contextlib.suppress(subprocess.TimeoutExpired): computer.wait(30)
+    computer.kill(); computer.wait(); computer.stdin.close()
+    print(f'   [{label}] {time.time() - started:.0f}s, {why}', flush=True)
+    if why != 'matched':
+        print('   | ' + '\n   | '.join(txt.splitlines()[-12:]), flush=True)
+    return txt, why == 'matched'
 
 def shown(txt, what):
     """The installer's "Model:" or "Serial:" line."""
-    m = re.search(rf'^ +{what}: +(.*?) *$', txt, re.M)
-    return m.group(1) if m else None
+    found = re.findall(rf'^ +{what}: +(.*?) *$', txt, re.M)
+    return found[0] if found else None
 
 # ---------------------------------------------------------------- disks
-def fresh_disk(p):
-    p.unlink(missing_ok=True)
-    with open(p, 'wb') as f: f.truncate(32 * GIB); f.write(b'D' * 480)   # recognisable, to prove "nothing was written"
+MARK = b'nothing has been written here.  ' * 15
+def fresh_disk(path):
+    """An empty disk of 32 GB that takes no room yet, with MARK in its first sector."""
+    path.write_bytes(MARK)
+    os.truncate(path, 32 * GIB)
 
-def gpt(path):
-    """[(name, first byte, bytes)] of the GPT in PATH, or None. An eMMC image starts with its two boot partitions: offsets are the file's."""
-    with open(path, 'rb') as f:
-        head = f.read(4 * MIB)
-        k = next((i for i in range(1, len(head) // 512) if head[i * 512:i * 512 + 8] == b'EFI PART'), None)
-        if k is None: return None
-        base = (k - 1) * 512
-        ent_lba, n, sz = struct.unpack_from('<QII', head, k * 512 + 72)
-        f.seek(base + ent_lba * 512); data = f.read(n * sz)
-    out = []
-    for i in range(n):
-        e = data[i * sz:(i + 1) * sz]
-        if e[:16] == b'\0' * 16: continue
-        first, last = struct.unpack_from('<QQ', e, 32)
-        out.append((e[56:128].decode('utf-16le').rstrip('\0'), base + first * 512, (last - first + 1) * 512))
-    return out
-
-def untouched(p):
-    with open(p, 'rb') as f: head = f.read(480)
-    return head == b'D' * 480 and os.stat(p).st_blocks * 512 < MIB and gpt(p) is None
+def untouched(path):
+    with open(path, 'rb') as disk:
+        return disk.read(len(MARK)) == MARK and gpt(path) is None and path.stat().st_blocks * 512 < MIB
 
 # ---------------------------------------------------------------- clean install and update, the same on every kind of disk
 def clean_install_and_update(stick, img, disks, dev, kind, serial_ok, cfg):
@@ -239,13 +268,13 @@ def clean_install_and_update(stick, img, disks, dev, kind, serial_ok, cfg):
     serial = shown(txt, 'Serial')
     check(bool(serial) and serial_ok(serial), f"serial shown is the drive's: {serial}")
     check(bool(shown(txt, 'Model')), f'model shown: {shown(txt, "Model")}')
-    check(ok, 'cancelled with a wrong serial')
+    check(ok, 'a wrong serial number: cancelled')
     check(untouched(img), 'disk untouched after the cancelled install (marker intact, nothing allocated, no partition table)')
     if not serial: return None
 
     print('== 2. correct serial: install', flush=True)
     txt, ok = qemu(stick, disks, serial, rf'successfully installed on {dev}!', 1500, 'install', [img])
-    check(ok, 'installer reports success')
+    check(ok, 'the right one: installed')
     parts = {p[0]: p[1:] for p in gpt(img) or []}
     check(list(parts) == ['DESSERT_EFI', 'DESSERTSYS', 'DESSERT_META', 'DESSERT_DATA'], f'GPT: {list(parts)}')
     if not ok or len(parts) != 4: return None
@@ -256,16 +285,17 @@ def clean_install_and_update(stick, img, disks, dev, kind, serial_ok, cfg):
         run(['mcopy', '-n', '-i', at('DESSERT_EFI'), '::EFI/BOOT/BOOTX64.EFI', str(k)])
         return k.read_bytes() if k.exists() else None
     check(installed_kernel() == kernel.read_bytes(), 'the kernel is EFI/BOOT/BOOTX64.EFI on DESSERT_EFI')
-    out = work / 'x'; shutil.rmtree(out, ignore_errors=True); out.mkdir()
+    out = work / 'x'
+    shutil.rmtree(out, ignore_errors=True); os.mkdir(out)
     r = run(['mcopy', '-n', '-s', '-i', at('DESSERTSYS'), '::dessert', str(out)])
     check(r.returncode == 0, 'DESSERTSYS read back with mtools ' + r.stderr.strip()[:200])
     bad = installed_files_differ(out / 'dessert')
-    check(not bad, f'every stick file is on DESSERTSYS and identical ({len(bad)} differ{": " + ", ".join(bad[:5]) if bad else ""})')
+    check(bad == [], f'DESSERTSYS has every file of the stick, the same ({" ".join(bad[:5]) or "all"})')
     check_installed_cfg(out / 'dessert')
     check_encryption(img, parts['DESSERT_DATA'][0], txt)
     for n in ('DESSERT_META', 'DESSERT_DATA'): check(e2fsck(img, parts[n][0]).returncode == 0, f'e2fsck {n} clean')
     r = run(['mlabel', '-s', '-i', at('DESSERTSYS'), '::'])
-    check('DESSERTSYS' in (r.stdout + r.stderr), 'DESSERTSYS FAT label')
+    check('DESSERTSYS' in r.stdout + r.stderr, 'the FAT partition is called DESSERTSYS')
 
     print('== 3. update of the installed copy', flush=True)
     newer = kernel.read_bytes() + b'newer kernel on the stick'
@@ -297,5 +327,5 @@ def hook_updated(mtools_image):
 
 def check_boot_alone(disks, dev):
     """stage0 must find the install without the stick."""
-    txt, ok = qemu(None, disks, None, r'found dessert volume on \S+ at \S+|FATAL: no DESSERT', 240, 'boot')
+    txt, ok = qemu(None, disks, None, r'found dessert volume on \S+ at \S+ \(|FATAL: no DESSERT', 240, 'boot')
     check(f'found dessert volume on nvme at {dev}' in txt, f'stage0 found DESSERTSYS on {dev} without the stick')

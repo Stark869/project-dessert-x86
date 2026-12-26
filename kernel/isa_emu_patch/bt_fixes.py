@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bluetooth fixes for Android's stack. Run in dessert-kbuild:
     python3 kernel/isa_emu_patch/bt_fixes.py [KERNEL_SRC]        (default /build/src)
-Only bluetooth.ko and btusb.ko change. Idempotent; an anchor that is not found exactly once aborts without touching that file.
+Only bluetooth.ko and btusb.ko change (and a quirk number in hci.h). Idempotent; an anchor that is not found exactly once aborts without touching that file.
 
 1. bluetooth: some controllers without LE ISO support list "LE Read Buffer Size v2" (supported commands octet 41 bit 5) and then refuse it
    with Unknown HCI Command: Intel Wireless-AC 9560 (8087:0aaa) and Qualcomm WCN6855 (0489:e0d0). Linux only sends v2 to a controller with
@@ -19,7 +19,14 @@ Only bluetooth.ko and btusb.ko change. Idempotent; an anchor that is not found e
    these clones only.
 4. btusb: Intel AX201 (8087:0026) loses its firmware in S3 (DEEP_SLEEP); the reset-resume of the old device then costs about 22 s at every
    wake. Without USB persist it is found anew after a lost power session, and set up as at boot (gbOS issue 168). s2idle keeps the power
-   session, so nothing changes there."""
+   session, so nothing changes there.
+5. bluetooth, btusb: the Intel 9560 family (8087:0aaa) says it can resolve private addresses itself (LL Privacy), but its firmware crashes
+   with "Hardware error 0x0c" at random once the host fills its resolving list. Android fills it for paired LE devices that sent an
+   identity key (mice, keyboards), and its stack aborts on the error: every Bluetooth device drops (issue 125, IdeaPad 82QD). Clear the
+   feature bit in the LE Read Local Supported Features reply for this chip, so the stack resolves addresses itself and never touches the
+   list. Cause and the same cure for Linux's own stack: Diego Francio's series on linux-bluetooth (2026-10-27, not merged; same chip,
+   Logitech LE devices, 9 hours without the error) and saviocmc/bluetooth-disable-ll-privacy-dkms. Written anew for the user channel.
+   Price: an LE device that reconnects from a changing private address may need to be connected by hand on this chip."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -129,4 +136,55 @@ edit('drivers/bluetooth/btusb.c', ('AX201 without USB persist', [
 	if (id->driver_info & BTUSB_INTEL_COMBINED) {
 		err = btintel_configure_setup(hdev, btusb_driver.name);
 '''),
+]))
+
+edit('include/net/bluetooth/hci.h', ('quirk for a broken LL Privacy', [
+    ('\n\t__HCI_NUM_QUIRKS,\n', '''
+	/* dessert: quirk for a broken LL Privacy: the controller claims it, but crashes once its resolving list is used.
+	 * Must be set before hci_register_dev.
+	 */
+	HCI_QUIRK_BROKEN_LL_PRIVACY,
+
+	__HCI_NUM_QUIRKS,
+'''),
+]))
+
+edit('drivers/bluetooth/btusb.c', ('Intel 9560 without LL Privacy', [
+    ('''		data->udev->persist_enabled = 0;
+
+	if (id->driver_info & BTUSB_INTEL_COMBINED) {
+''', '''		data->udev->persist_enabled = 0;
+
+	/* dessert: Intel 9560 without LL Privacy: its firmware stops with hardware error 0x0c once the resolving list is used */
+	if (le16_to_cpu(data->udev->descriptor.idVendor) == 0x8087 &&
+	    le16_to_cpu(data->udev->descriptor.idProduct) == 0x0aaa)
+		hci_set_quirk(hdev, HCI_QUIRK_BROKEN_LL_PRIVACY);
+
+	if (id->driver_info & BTUSB_INTEL_COMBINED) {
+'''),
+]))
+
+edit('net/bluetooth/hci_core.c', ('hide LL Privacy where it crashes', [
+    ('static void hci_rx_work(struct work_struct *work)\n{',
+     '''/* dessert: hide LL Privacy where it crashes the controller, from the user channel: Android then resolves private addresses itself
+ * and leaves the resolving list alone.
+ */
+static void hci_user_channel_ll_privacy(struct hci_dev *hdev, struct sk_buff *skb)
+{
+	const size_t status = HCI_EVENT_HDR_SIZE + sizeof(struct hci_ev_cmd_complete);
+
+	if (!hci_test_quirk(hdev, HCI_QUIRK_BROKEN_LL_PRIVACY) ||
+	    hci_skb_pkt_type(skb) != HCI_EVENT_PKT || skb->len <= status + 1 ||
+	    skb->data[0] != HCI_EV_CMD_COMPLETE ||
+	    get_unaligned_le16(skb->data + HCI_EVENT_HDR_SIZE + 1) != HCI_OP_LE_READ_LOCAL_FEATURES ||
+	    skb->data[status] || !(skb->data[status + 1] & HCI_LE_LL_PRIVACY))
+		return;
+	skb->data[status + 1] &= ~HCI_LE_LL_PRIVACY;
+	bt_dev_info(hdev, "hiding LL Privacy from the user channel (it crashes this controller)");
+}
+
+static void hci_rx_work(struct work_struct *work)
+{'''),
+    ('\t\t\thci_user_channel_csr_clone(hdev, skb);\n',
+     '\t\t\thci_user_channel_csr_clone(hdev, skb);\n\t\t\thci_user_channel_ll_privacy(hdev, skb);\n'),
 ]))

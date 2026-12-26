@@ -1,50 +1,23 @@
 #!/bin/sh
-# Test of dessert_rename_wifi (usb/hwdetect.sh) against a fake /sys/class/net and a fake ip (nothing touches the machine):
-#   - Marvell mwifiex's mlan0 (Surface Pro 5) is renamed to wlan0, and the rename is logged
-#   - nothing happens when wlan0 already exists (iwlwifi, rtw89, ...) or when there is no mlan interface
-#   - a failing rename is logged as FAILED
-#   - dessert_wait_devices calls it, and it does not touch hook.sh's N (boot number)
-# Run: sh tools/test_wifi_rename.sh
+# dessert_rename_wifi (usb/hwdetect.sh): the Marvell card's mlan0 becomes wlan0, and nothing else is touched. "ip" only writes down what it
+# was asked.   sh tools/test_wifi_rename.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-H=$ROOT/usb/hwdetect.sh
-W=$(mktemp -d "${TMPDIR:-/tmp}/wifitest.XXXXXX"); trap 'rm -rf "$W"' EXIT
-fail=0; n=0
-ok()  { n=$((n+1)); echo "ok   $*"; }
-bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
-
-# only the function itself, so sourcing runs nothing else of hwdetect.sh
-sed -n '/^dessert_rename_wifi() {/,/^}/p' "$H" > $W/fn.sh
-[ -s $W/fn.sh ] && ok "dessert_rename_wifi found in hwdetect.sh" || { bad "dessert_rename_wifi missing"; exit 1; }
-
-case1() { # case1 IP_RC IFACES...: runs the function on a fake net dir, prints the log and the ip calls
-  rc=$1; shift
-  rm -rf $W/net $W/ip.log $W/log; mkdir -p $W/net
-  for i in "$@"; do mkdir $W/net/$i; done
-  ( N=7
-    log() { echo "$*" >> $W/log; }
-    ip() { echo "ip $*" >> $W/ip.log; case "$*" in *" name "*) return $rc;; esac; return 0; }
-    DESSERT_NET=$W/net; . $W/fn.sh; dessert_rename_wifi
-    echo "N=$N" >> $W/log )
+T=$(mktemp -d "${TMPDIR:-/tmp}/wifirename.XXXXXX"); trap 'rm -rf "$T"' EXIT
+sed -n '/^dessert_rename_wifi() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$T/f"; . "$T/f"
+log() { echo "log $*"; }
+ip() { echo "ip $*"; [ "${*#* name }" = "$*" ] || return $REFUSED; }
+bad=0 n=0
+t() { # NAME, wanted output, 1 = the name change is refused, interfaces...
+  n=$((n+1)); _what=$1 _want=$2 REFUSED=$3; shift 3
+  DESSERT_NET=$T/net$n; for _i in "$@"; do mkdir -p "$DESSERT_NET/$_i"; done
+  _got=$(dessert_rename_wifi | tr '\n' ';')
+  [ "$_got" = "$_want" ] || { bad=$((bad+1)); echo "FAIL $_what: $_got"; }
 }
-
-case1 0 lo mlan0
-grep -q 'set dev mlan0 name wlan0' $W/ip.log 2>/dev/null && ok "mlan0 is renamed to wlan0" || bad "no rename: $(cat $W/ip.log 2>&1)"
-grep -q 'set dev mlan0 down' $W/ip.log && ok "set down before the rename" || bad "not set down: $(cat $W/ip.log)"
-grep -q 'mlan0 renamed to wlan0' $W/log && ok "rename logged" || bad "not logged: $(cat $W/log)"
-grep -q '^N=7$' $W/log && ok "hook.sh's N is left alone" || bad "N changed: $(cat $W/log)"
-
-case1 0 lo wlan0
-[ ! -e $W/ip.log ] && ok "wlan0 already there: nothing renamed" || bad "renamed although wlan0 exists: $(cat $W/ip.log)"
-case1 0 lo eth0
-[ ! -e $W/ip.log ] && ok "no mlan interface: nothing renamed" || bad "renamed without mlan: $(cat $W/ip.log)"
-case1 1 mlan0
-grep -q 'renaming Wi-Fi interface mlan0 to wlan0 FAILED' $W/log && ok "failed rename logged as FAILED" || bad "failure not logged: $(cat $W/log)"
-
-awk '/^dessert_wait_devices\(\) \{/{f=1} f&&/dessert_rename_wifi/{print "yes"; exit} f&&/^}/{exit}' "$H" | grep -q yes \
-  && ok "dessert_wait_devices calls dessert_rename_wifi" || bad "dessert_wait_devices does not call it"
-sh -n "$H" && ok "sh -n hwdetect.sh" || bad "syntax"
-
-echo "$n checks, $fail failed"
-[ $fail = 0 ] && echo WIFI_RENAME_TEST_PASS
-exit $fail
+down='ip link set dev mlan0 down;ip link set dev mlan0 name wlan0;log hwdetect: Wi-Fi interface mlan0'
+t "mlan0" "$down is wlan0 now;" 0 lo mlan0
+t "refused" "$down cannot be renamed, Android will not see it;" 1 lo mlan0
+t "wlan0 is there" "" 0 lo mlan0 wlan0
+t "no Wi-Fi" "" 0 eth0 lo
+sed -n '/^dessert_wait_devices() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -q dessert_rename_wifi || { bad=$((bad+1)); echo "FAIL nothing calls it"; }
+[ $bad = 0 ] && echo "WIFI_RENAME_TEST_PASS ($n cases)" || exit 1

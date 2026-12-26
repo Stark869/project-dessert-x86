@@ -17,15 +17,15 @@ on both machines, at raised verbosity, with clocks we can line up:
   `tools/pixel_appcast_capture.sh`.
 
 Everything lands under `build/` (gitignored). A phone log is personal data — it
-is never committed (AGENTS.md).
+is never committed.
 
 ---
 
 ## One-time: adb
 
 `tools/pixel_appcast_capture.sh` needs `adb` (Google platform-tools, ~5 MB) on
-PATH; it is not installed on this machine yet. Ask David before downloading
-(AGENTS.md), then grab platform-tools from
+PATH; it is not installed on this machine yet. Ask David before downloading,
+then grab platform-tools from
 <https://developer.android.com/tools/releases/platform-tools> and put `adb` on
 PATH. WSL reaches the phone over the LAN, so no USB/usbipd is needed.
 

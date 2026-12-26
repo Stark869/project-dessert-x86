@@ -1,60 +1,58 @@
-// Test helper for qemu_test.sh. Android's init normally owns the system-property area (/dev/__properties__);
-// libbinder waits for "servicemanager.ready" in it before talking to servicemanager and, with no property
-// area at all (a bare chroot in QEMU), the wait returns at once and loops. This writes the smallest valid
-// /dev/__properties__/property_info (one default SELinux context, no per-property rules), creates the area
-// and sets the properties, like init would. Written from the layout bionic's libpropertyinfoparser reads
-// (AOSP system/core/property_service/libpropertyinfoparser): a header, a context table, a type table, a
-// trie root with one default entry. Not shipped.
-#include <fcntl.h>
+/*
+ * test_props -- the system properties Android's programs need before they talk to each other, in a guest where Android's init does not run
+ * (thermal/qemu_test.py, modem/qemu_test.sh).
+ *
+ * init makes /dev/__properties__: a file "property_info" that says which SELinux label each property has, and the memory for the values.
+ * Here every property has the same label, so property_info is the smallest file libpropertyinfoparser accepts (AOSP: system/core/
+ * property_service/libpropertyinfoparser/include/property_info_parser/property_info_parser.h). All numbers in it are offsets from its start.
+ */
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
-// Bionic's property-service side (what init uses). The NDK headers hide these; libc.so on the device exports them.
-int __system_property_area_init(void) __attribute__((weak));
-int __system_property_add(const char* name, unsigned int namelen, const char* value, unsigned int valuelen)
-        __attribute__((weak));
+/* in bionic, not in the NDK's headers */
+extern int __system_property_area_init(void) __attribute__((weak));
+extern int __system_property_add(const char *name, unsigned int name_size, const char *value, unsigned int value_size) __attribute__((weak));
 
-#define CONTEXT "u:object_r:default_prop:s0"
+static const struct {
+	uint32_t version, oldest_version, size, labels, types, root;
+	uint32_t label_count, label[1];
+	uint32_t type_count;
+	struct {
+		uint32_t entry, child_count, children, prefix_count, prefixes, exact_count, exacts;
+	} node;
+	struct {
+		uint32_t name, name_length, label, type;
+	} entry;
+	char label_text[28], empty[4];
+} info = {
+#define AT(field) offsetof(typeof(info), field)
+	.version = 1, .oldest_version = 1, .size = sizeof(info),
+	.labels = AT(label_count), .types = AT(type_count), .root = AT(node),
+	.label_count = 1, .label = { AT(label_text) },
+	.node.entry = AT(entry),				/* no children: this is for every property */
+	.entry = { .name = AT(empty), .label = 0, .type = ~0u },
+	.label_text = "u:object_r:default_prop:s0",
+};
 
-static int write_property_info(const char* path) {
-    uint32_t w[27] = {0};  // 108 bytes: 107 used, padded to a multiple of 4
-    char* bytes = (char*)w;
-    const uint32_t ctx_str = 80, name_str = 80 + sizeof(CONTEXT), size = name_str + 1;
-    w[0] = 1;            // current_version
-    w[1] = 1;            // minimum_supported_version
-    w[2] = size;         // size of this file
-    w[3] = 24;           // contexts_offset
-    w[4] = 32;           // types_offset
-    w[5] = 36;           // root_offset
-    w[6] = 1;            // contexts: count
-    w[7] = ctx_str;      //           offset of context 0
-    w[8] = 0;            // types: count
-    w[9] = 64;           // root: property_entry (the default entry)
-    /* w[10..15]: no child nodes, prefixes or exact matches */
-    w[16] = name_str;    // entry: name_offset ("")
-    w[17] = 0;           //        namelen
-    w[18] = 0;           //        context_index
-    w[19] = 0xffffffffu; //        type_index (none)
-    memcpy(bytes + ctx_str, CONTEXT, sizeof(CONTEXT));  // with its NUL; bytes[name_str] stays 0
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0444);
-    if (fd < 0) return -1;
-    int ok = write(fd, bytes, size) == (ssize_t)size;
-    close(fd);
-    return ok ? 0 : -1;
-}
+int main(void)
+{
+	static const char *const properties[][2] = { { "servicemanager.ready", "true" }, { "ro.property_service.version", "2" } };
+	FILE *file;
 
-static int add(const char* k, const char* v) {
-    if (__system_property_add(k, strlen(k), v, strlen(v)) != 0) { fprintf(stderr, "cannot set %s\n", k); return 1; }
-    return 0;
-}
-
-int main(void) {
-    if (!__system_property_area_init || !__system_property_add) { fprintf(stderr, "no property service API in this libc\n"); return 1; }
-    mkdir("/dev/__properties__", 0711);
-    if (write_property_info("/dev/__properties__/property_info") != 0) { perror("property_info"); return 1; }
-    if (__system_property_area_init() != 0) { fprintf(stderr, "cannot create the property area\n"); return 1; }
-    return add("servicemanager.ready", "true") | add("ro.property_service.version", "2");
+	if (!__system_property_area_init || !__system_property_add)
+		return puts("test_props: not Android's libc"), 1;
+	mkdir("/dev/__properties__", 0711);
+	file = fopen("/dev/__properties__/property_info", "w");
+	if (!file || fwrite(&info, sizeof(info), 1, file) != 1 || fclose(file))
+		return perror("test_props: property_info"), 1;
+	chmod("/dev/__properties__/property_info", 0444);
+	if (__system_property_area_init())
+		return puts("test_props: no property area"), 1;
+	for (size_t i = 0; i < sizeof(properties) / sizeof(*properties); i++)
+		if (__system_property_add(properties[i][0], strlen(properties[i][0]), properties[i][1], strlen(properties[i][1])))
+			return printf("test_props: %s not set\n", properties[i][0]), 1;
+	return 0;
 }

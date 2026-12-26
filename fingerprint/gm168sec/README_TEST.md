@@ -27,8 +27,7 @@ detect/probe. Expected: sensor found, firmware
 The HAL runs from the GBOS volume at `/postinstall/dessert/dessert_fp`
 (inside Android; the volume is the FAT partition hook.sh reads at
 boot). The volume is mounted read-only in Android; root can remount
-it read-write in a private mount namespace (the same trick
-`audio/audio-profile.sh` uses).
+it read-write in a private mount namespace.
 
 From a root shell on the device (adb root, or the `run.sh`
 backchannel):

@@ -1,127 +1,115 @@
 #!/bin/sh
-# Generate the dras audio config for an ALSA card that is not "PCH" (called by hook.sh; tested by tools/test_audio_config.sh).
-#   gen_config.sh TEMPLATE_DIR DEFAULT_XML OUT_ROOT NAME CID CNAME
-#     TEMPLATE_DIR  dessert/audio/dessert-hda-pch (audio_config.xml, mixer_paths.xml, volume_curves.xml)
-#     DEFAULT_XML   dessert/audio/audio_default.xml
-#     OUT_ROOT      writes OUT_ROOT/NAME/*.xml and OUT_ROOT/audio_default.xml
-#     CID, CNAME    ALSA card id (/proc/asound/cards "[id]") and short name (the text after " - "; also the prefix of the
-#                   card's input devices: "<name> Headphone")
-#   env ASOUND (default /proc/asound), INPUTS (default /proc/bus/input/devices): where to read the card from; the test points
-#   them at fake trees.
+# gen_config.sh TEMPLATE DEFAULT_XML OUT NAME ID CARD_NAME: the audio HAL's configuration for the sound card of this computer.
 #
-# The template is written for LEGACY HDA (snd_hda_intel): PCM 0 analog playback+capture (headset mic and, on the Latitude 5300,
-# the internal mic too), HDMI on PCM 3/7/8, one combo jack input device "<name> Headphone Mic". A SOF-HDA card (skl_hda_dsp_generic,
-# sof-hda-generic*.tplg) numbers its PCMs by the topology and has separate jack input devices:
-#   pcm0 HDA Analog (playback+capture), pcm31 HDA Analog Deep Buffer, pcm3/4/5 HDMI1..3, pcm6 DMIC (48 kHz 2ch), pcm7 DMIC16kHz;
-#   inputs "<name> Headphone", "<name> Mic", "<name> HDMI/DP,pcm=3|4|5".
-# Mapping: Speaker uses a PCM explicitly named "Speaker" when available, else the first non-HDMI playback PCM; Headphone uses the
-# first non-HDMI playback PCM. Mic (headset jack) uses the first analog capture PCM; InternalMic uses the DMIC capture PCM when the
-# card has one (SOF), else analog capture (legacy HDA: the codec's own mic pin). HDMI1..3 use HDMI/DP playback PCMs in device order
-# (an HDMI section with no PCM is dropped; sections are optional). JackDev uses the real input device names found in INPUTS.
-# Anything that cannot be determined keeps the template value (= the old behaviour).
-set -e
-T=$1; DEFX=$2; OUT=$3; AC=$4; CID=$5; CNAME=$6
-ASOUND=${ASOUND:-/proc/asound}; INPUTS=${INPUTS:-/proc/bus/input/devices}
-O=$OUT/$AC
+# Called by hook.sh for every card but "PCH", for which the template itself was written; tested by tools/test_audio_config.sh.
+#   TEMPLATE     audio/dessert-hda-pch: audio_config.xml (which device does what), mixer_paths.xml (the card's controls), volume_curves.xml
+#   DEFAULT_XML  audio/audio_default.xml, which names the card and the folder
+#   OUT, NAME    writes OUT/NAME/ and OUT/audio_default.xml
+#   ID, NAME     as in /proc/asound/cards: 0 [ID ]: driver - CARD_NAME
+# ASOUND and INPUTS are other places to look in than /proc/asound and /proc/bus/input/devices, for the test.
+#
+# What the card's PCM devices are for can only be seen from their names in /proc/asound/pcm:
+#   00-00: HDA Analog (*) :  : playback 1 : capture 1     headphones; speakers too, if none is called "Speaker"; the headset's microphone
+#   00-02: Speaker (*) :  : playback 1                    chips on SoundWire
+#   00-03: HDMI1 (*) :  : playback 1
+#   00-06: DMIC (*) :  : capture 1                        the microphones in the lid; without this, they are on the analog device
+#   00-31: HDA Analog Deep Buffer (*) :  : playback 1     another way into the first one: not for us
+# Where that says nothing, the numbers of the template stay.
+set -eu
+TEMPLATE=$1 DEFAULT_XML=$2 OUT=$3 NAME=$4 ID=$5 CARD_NAME=$6
+HERE=$(dirname "$0")
+ASOUND=${ASOUND:-/proc/asound}
+FOLDER=$OUT/$NAME
 
-sedi() { f=$1; shift; sed "$@" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }   # no sed -i: portable to the Mac the test runs on
-esc() { printf '%s' "$1" | sed 's/[\\/&]/\\&/g'; }
-CN_E=$(esc "$CNAME"); CID_E=$(esc "$CID")
-
-rm -rf "$O"; mkdir -p "$OUT"; cp -r "$T" "$O"
-for f in "$O"/*.xml; do sedi "$f" -e "s/HDA Intel PCH/$CN_E/g" -e "s/PCH/$CID_E/g"; done
-sed "s/<soundcard>PCH/<soundcard>$CID_E/; s#dessert-hda-pch#$AC#" "$DEFX" > "$OUT/audio_default.xml"
-
-# --- PCM layout of this card -------------------------------------------------------------------------------------------
-CARDNO=$(sed -n "s/^ *\([0-9][0-9]*\) \[$CID_E *\].*/\1/p" "$ASOUND/cards" 2>/dev/null | head -n 1)
-APB=; SPK=; ACP=; DMIC=; DMIC16=; HDMI=
-if [ -n "$CARDNO" ] && [ -f "$ASOUND/pcm" ]; then
-  eval "$(awk -v card="$CARDNO" '
-    function lc(s) { return tolower(s) }
-    /^[0-9]+-[0-9]+:/ {
-      split($1, a, "-"); if (a[1] + 0 != card + 0) next
-      dev = a[2] + 0
-      line = $0; sub(/^[0-9]+-[0-9]+: */, "", line)
-      n = split(line, f, " : "); low = lc(f[1] " " f[2])
-      pb = (line ~ / : playback [1-9]/); cp = (line ~ / : capture [1-9]/)
-      if (low ~ /deep ?buffer|echo|loopback|bluetooth|offload|reference|(^| )(sco|hfp|a2dp)( |$)/) next
-      if (pb && low ~ /hdmi|displayport|idisp/) { hdmi = hdmi " " dev; next }
-      if (cp && !pb && low ~ /dmic/) { if (low ~ /16 *khz|16k/) { if (d16 == "") d16 = dev } else if (dm == "") dm = dev; next }
-      if (pb && sp == "" && low ~ /(^| )speaker/) { sp = dev; next }   # SoundWire: the speaker amp has its own PCM
-      if (pb && apb == "") apb = dev
-      if (cp && acp == "") acp = dev
+# ---- the card's names instead of the template's ----
+export ID CARD_NAME NAME
+rename='
+  function xml(text) { gsub(/&/, "\\&amp;", text); gsub(/</, "\\&lt;", text); return text }
+  # not gsub: the names may have an & in them
+  { rest = $0; done = ""
+    while (match(rest, /HDA Intel PCH|dessert-hda-pch|PCH/)) {
+      word = substr(rest, RSTART, RLENGTH)
+      done = done substr(rest, 1, RSTART - 1) (word == "PCH" ? xml(ENVIRON["ID"]) : word == "HDA Intel PCH" ? xml(ENVIRON["CARD_NAME"]) : ENVIRON["NAME"])
+      rest = substr(rest, RSTART + RLENGTH)
     }
-    END { printf "APB=%s; SPK=%s; ACP=%s; DMIC=%s; DMIC16=%s; HDMI=\"%s\"\n", apb, sp, acp, dm, d16, hdmi }
-  ' "$ASOUND/pcm")"
-fi
-[ -n "$DMIC" ] || DMIC=$DMIC16
-# AMD laptops: the built-in microphones are DMICs on the audio coprocessor (ACP), which registers its own ASoC card
-# (acp-pdm-mach -> id "acppdmmach", ACP 6.3/7.x ps-mach "acp63", Rembrandt "acp6x", Renoir "acp") next to the HDA card that has
-# the speaker and the jack. When this card has no DMIC, InternalMic uses the first DMIC capture PCM of a card without HDA codecs.
-IMIC_CID=$CID
-if [ -z "$DMIC" ] && [ -n "$CARDNO" ] && [ -f "$ASOUND/pcm" ]; then
-  for _dm in $(awk -v card="$CARDNO" '
-      /^[0-9]+-[0-9]+:/ { split($1, a, "-"); if (a[1] + 0 == card + 0) next
-        line = tolower($0); if (line ~ /dmic/ && line ~ / : capture [1-9]/ && line !~ / : playback [1-9]/) print (a[1] + 0) "-" (a[2] + 0) }
-    ' "$ASOUND/pcm"); do
-    _dc=${_dm%-*}
-    ls "$ASOUND/card$_dc"/codec#* >/dev/null 2>&1 && continue   # an HDA card: not the ACP
-    _did=$(sed -n "s/^ *$_dc \[\([^] ]*\) *\].*/\1/p" "$ASOUND/cards")
-    [ -n "$_did" ] || continue
-    DMIC=${_dm#*-}; IMIC_CID=$_did; break
+    print done rest }'
+rm -rf "$FOLDER"
+mkdir -p "$OUT"
+cp -r "$TEMPLATE" "$FOLDER"
+for file in "$TEMPLATE"/*.xml; do awk "$rename" "$file" > "$FOLDER/${file##*/}"; done
+awk "$rename" "$DEFAULT_XML" > "$OUT/audio_default.xml"
+
+# ---- its devices ----
+number=$(ID=$ID awk '{ line = $0; if (sub(/^ *[0-9]+ \[/, "", line) && sub(/ *\]:.*/, "", line) && line == ENVIRON["ID"]) { print $1; exit } }' "$ASOUND/cards" 2>/dev/null) || number=
+# lines "USE CARD DEVICE"
+devices=$(awk -v ours="${number:-none}" '
+  /^[0-9]+-[0-9]+:/ {
+    split($1, id, /[-:]/); card = id[1] + 0; device = id[2] + 0
+    text = tolower($0); sub(/^[^ ]* */, "", text)
+    plays = text ~ / : playback [1-9]/; records = text ~ / : capture [1-9]/
+    sub(/ : (playback|capture) [0-9].*/, "", text)
+    dmic = records && !plays && text ~ /dmic/
+    if (card "" != ours) { if (dmic) print "other_dmic", card, device; next }
+    if (text ~ /deep ?buffer|echo|loopback|bluetooth|offload|reference|(^| )(sco|hfp|a2dp)( |$)/) next
+    if (dmic) use = text ~ /16 *k/ ? "dmic_16k" : "dmic"             # 16 kHz is for speech recognition: second choice
+    else if (plays && text ~ /hdmi|displayport|idisp/) use = "hdmi"
+    else if (plays && text ~ /(^| )speaker/ && !speaker++) use = "speaker"
+    else { if (plays) print "play", card, device; if (!records) next; use = "record" }
+    print use, card, device
+  }' "$ASOUND/pcm" 2>/dev/null) || devices=
+all() { echo "$devices" | sed -n "s/^$1 [0-9]* //p"; }
+first() { all "$1" | head -n 1; }
+play=$(first play) speaker=$(first speaker) record=$(first record) dmic=$(first dmic) hdmi=$(all hdmi | xargs)
+[ -n "$dmic" ] || dmic=$(first dmic_16k)
+speaker=${speaker:-$play}
+play=${play:-$speaker}
+mic_card=$ID mic=${dmic:-$record}
+# AMD: the microphones in the lid are a sound card of their own, one without an HD audio codec
+if [ -z "$dmic" ] && [ -n "$number" ]; then
+  for other in $(echo "$devices" | sed -n 's/^other_dmic \([0-9]*\) /\1-/p'); do
+    set -- "$ASOUND/card${other%-*}"/codec#*
+    [ ! -e "$1" ] || continue
+    other_id=$(sed -n "s/^ *${other%-*} \[\([^] ]*\) *\]:.*/\1/p" "$ASOUND/cards")
+    if [ -n "$other_id" ]; then mic_card=$other_id dmic=${other#*-} mic=${other#*-}; break; fi
   done
 fi
-IMIC=${DMIC:-$ACP}
-H1=; H2=; H3=; i=0
-for d in $HDMI; do i=$((i+1)); [ $i = 1 ] && H1=$d; [ $i = 2 ] && H2=$d; [ $i = 3 ] && H3=$d; done
 
-# --- rewrite audio_config.xml ------------------------------------------------------------------------------------------
-if [ -n "$APB" ]; then
-  awk -v cid="$CID" -v cn="$CNAME" -v apb="$APB" -v spk="$SPK" -v acp="$ACP" -v imic="$IMIC" -v imiccid="$IMIC_CID" \
-      -v h1="$H1" -v h2="$H2" -v h3="$H3" '
-    function setpcm(dev) { setpcmc(cid, dev) }
-    function setpcmc(c, dev) { sub(/hw:[^<,]*,[0-9]*/, "hw:" c "," dev) }
-    function setjack(name) { sub(/>[^<]*</, ">" name "<") }
-    /^[ \t]*<(Speaker|Headphone|InternalMic|Mic|HDMI1|HDMI2|HDMI3)>/ {
-      sec = $0; sub(/^[ \t]*</, "", sec); sub(/>.*/, "", sec); buf = ""; drop = 0
-      if (sec == "HDMI1" && h1 == "") drop = 1
-      if (sec == "HDMI2" && h2 == "") drop = 1
-      if (sec == "HDMI3" && h3 == "") drop = 1
-    }
-    sec != "" && /<PlaybackPCM>/ {
-      if (sec == "Headphone") setpcm(apb)
-      if (sec == "Speaker") setpcm(spk != "" ? spk : apb)
-      if (sec == "HDMI1") setpcm(h1); if (sec == "HDMI2") setpcm(h2); if (sec == "HDMI3") setpcm(h3)
-    }
-    sec != "" && /<CapturePCM>/ {
-      if (sec == "InternalMic" && imic != "") setpcmc(imiccid, imic)
-      if (sec == "Mic" && acp != "") setpcm(acp)
-    }
-    sec != "" && /<JackDev>/ {
-      if (sec == "HDMI1") setjack(cn " HDMI/DP,pcm=" h1)
-      if (sec == "HDMI2") setjack(cn " HDMI/DP,pcm=" h2)
-      if (sec == "HDMI3") setjack(cn " HDMI/DP,pcm=" h3)
-    }
-    { if (!drop) print }
-    /^[ \t]*<\/(Speaker|Headphone|InternalMic|Mic|HDMI1|HDMI2|HDMI3)>/ { sec = ""; drop = 0 }
-  ' "$O/audio_config.xml" > "$O/audio_config.xml.new" && mv "$O/audio_config.xml.new" "$O/audio_config.xml"
+if [ -n "$play" ]; then
+  FIELDS="Speaker.PlaybackPCM=hw:$ID,$speaker
+Headphone.PlaybackPCM=hw:$ID,$play"
+  [ -z "$mic" ] || FIELDS="$FIELDS
+InternalMic.CapturePCM=hw:$mic_card,$mic"
+  [ -z "$record" ] || FIELDS="$FIELDS
+Mic.CapturePCM=hw:$ID,$record"
+  set -- $hdmi
+  for section in HDMI1 HDMI2 HDMI3; do
+    if [ $# = 0 ]; then FIELDS="$FIELDS
+$section="; continue; fi
+    FIELDS="$FIELDS
+$section.PlaybackPCM=hw:$ID,$1
+$section.JackDev=$CARD_NAME HDMI/DP,pcm=$1"
+    shift
+  done
+  export FIELDS
+  awk -f "$HERE/fields.awk" "$FOLDER/audio_config.xml" > "$FOLDER/new" && mv "$FOLDER/new" "$FOLDER/audio_config.xml"
+  unset FIELDS
 fi
-# Headphone/Mic <JackDev>: the jack input devices this card has (jacks.sh, also used by hook.sh for card id PCH).
-JMSG=$(INPUTS=$INPUTS sh "${0%/*}/jacks.sh" "$O/audio_config.xml" "$CNAME")
+jacks=$(sh "$HERE/jacks.sh" "$FOLDER/audio_config.xml" "$CARD_NAME")
 
-# --- mixer_paths.xml: output volumes, the second speaker pair and the jack mic -----------------------------------------------------------
-# With a codec fixup that declares a second speaker pin (ENVY 13-aq0xxx) the HDA parser names the pair "Speaker" and "Bass Speaker";
-# unmute both. Some codecs (ALC245, HP Spectre x360 14, issue 10) have no "Master Playback Volume", only per-output ones that start at
-# 0, so those are set too (87 is the usual Realtek maximum; a control that is absent or has a lower maximum is skipped by audio_route). Mic: "Mic" / "Headset Mic" depending on the pin label. Absent controls are skipped by audio_route.
-sedi "$O/mixer_paths.xml" \
-  -e '/name="Master Playback Volume"/{' -e p -e 's/name="Master Playback Volume" value="[^"]*"/name="Speaker Playback Volume" value="87 87"/' -e p \
-  -e 's/name="Speaker Playback Volume"/name="Headphone Playback Volume"/' -e '}' \
-  -e '/name="Speaker Playback Switch"/{' -e p -e 's/name="Speaker Playback Switch"/name="Bass Speaker Playback Switch"/' -e '}' \
-  -e '/name="Capture Switch"/{' -e p -e 's/name="Capture Switch"/name="Mic Capture Switch"/' -e p \
-  -e 's/name="Mic Capture Switch"/name="Headset Mic Capture Switch"/' -e '}'
-# The 87s above are the usual Realtek maximum; volmax.sh replaces them with this codec's own maxima (ALC298: 127, issues 31/32).
-VMSG=
-if [ -n "$CARDNO" ] && [ -f "${0%/*}/volmax.sh" ]; then VMSG=$(sh "${0%/*}/volmax.sh" "$ASOUND/card$CARDNO" "$O/mixer_paths.xml") || true; fi
+# ---- its controls ----
+# The driver names them after the pins that the BIOS lists. Some cards have two pairs of speakers, no "Master" volume (ALC245, issue 10), or
+# a switch for each microphone. The HAL passes over names that are not there, so all are listed.
+awk '
+  function also(name, value,   line) {
+    line = $0; sub(/name="[^"]*"/, "name=\"" name "\"", line)
+    if (value) sub(/value="[^"]*"/, "value=\"" value "\"", line)
+    print line
+  }
+  { print }
+  /name="Master Playback Volume"/ { also("Speaker Playback Volume", "87 87"); also("Headphone Playback Volume", "87 87") }
+  /name="Speaker Playback Switch"/ { also("Bass Speaker Playback Switch") }
+  /name="Capture Switch"/ { also("Mic Capture Switch"); also("Headset Mic Capture Switch") }
+' "$FOLDER/mixer_paths.xml" > "$FOLDER/new" && mv "$FOLDER/new" "$FOLDER/mixer_paths.xml"
 
-echo "pcm map: card=${CARDNO:-?} playback-default=${APB:--} speaker-playback=${SPK:-${APB:--}} headphone-playback=${APB:--} analog-capture=${ACP:--} dmic=${DMIC:--} internal-mic=${IMIC:+$IMIC_CID,}${IMIC:--} hdmi=${HDMI:--}; $JMSG"
-[ -z "$VMSG" ] || echo "$VMSG"
+echo "pcm map: card=${number:-?} playback-default=${play:--} speaker-playback=${speaker:--} headphone-playback=${play:--} analog-capture=${record:--} dmic=${dmic:--} internal-mic=${mic:+$mic_card,}${mic:--} hdmi=${hdmi:--}; $jacks"
+[ -z "$number" ] || sh "$HERE/volmax.sh" "$ASOUND/card$number" "$FOLDER/mixer_paths.xml" || true

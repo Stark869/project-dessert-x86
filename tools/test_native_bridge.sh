@@ -130,4 +130,25 @@ bmk AuthenticAMD libhoudini.so "$both"; MOUNT_FAIL=overlay; dessert_native_bridg
 check "the overlay fails: everything is undone" '[ "$(grep -c ^umount "$T/mounts")" = 6 ] && grep -q "overlay on /system/bin failed" "$T/log"'; unset MOUNT_FAIL
 check "install.sh takes the bundle along" 'grep -q "berberis17.tar.gz\" \] && FILES" "$HERE/../usb/install.sh"'
 
+# dessert/berberis_vdso.so: the JNI table that the image's Berberis lacks (issue 117)
+rm -f "$G/berberis17.tar.gz"; unset NATIVE_BRIDGE; echo "OURS native_bridge_jni_trampolines" > "$G/berberis_vdso.so"
+vmk() { # $1 = cpu vendor, $2 = what the translator wants, $3 = what Google's helper library has
+  bmk "$1" libhoudini.so "$both"; V=$NS/lib64/berberis/arm64/libnative_bridge_vdso.so
+  echo "GOOGLE $2" > "$NS/lib64/libndk_translation.so"; echo "GOOGLE $3" > "$V"
+}
+J=native_bridge_jni_trampolines
+vmk AuthenticAMD $J none; dessert_native_bridge_apply "$T/new"
+check "Berberis without its JNI table gets ours" 'cmp -s "$V" "$G/berberis_vdso.so" && [ "$(prop)" = libndk_translation.so ] && grep -q "got its missing JNI table" "$T/log"'
+vmk GenuineIntel $J none; dessert_native_bridge_apply "$T/new"
+check "Houdini as the bridge: Berberis is not touched" 'grep -q GOOGLE "$V"'
+vmk AuthenticAMD $J $J; dessert_native_bridge_apply "$T/new"
+check "a Berberis that has the table keeps its own" 'grep -q GOOGLE "$V"'
+vmk AuthenticAMD none none; dessert_native_bridge_apply "$T/new"
+check "a Berberis that does not want the table keeps its own" 'grep -q GOOGLE "$V"'
+rm "$G/berberis_vdso.so"; vmk AuthenticAMD $J none; dessert_native_bridge_apply "$T/new"
+check "our file missing: logged, still switched" 'grep -q "berberis_vdso.so missing" "$T/log" && [ "$(prop)" = libndk_translation.so ]'
+for f in usb/install.sh tools/deploy_stick.sh tools/install_dualboot.sh tools/make_dessert86_image.sh tools/build_windows.py; do
+  check "$f takes berberis_vdso.so along" 'grep -q "berberis_vdso.so" "$HERE/../$f"'
+done
+
 [ "$fails" = 0 ] && echo NATIVE_BRIDGE_TEST_PASS || { echo "$fails check(s) failed"; exit 1; }

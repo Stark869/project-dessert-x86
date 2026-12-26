@@ -1,87 +1,88 @@
 #!/bin/sh
-# THERMAL_HAL wiring in usb/hook.sh: on by default (also when dessert.cfg lacks the key), needs the binary, replaces Google's thermal-service rc only when selected.
-set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# usb/hook.sh: which temperature service Android gets, ours (usb/dessert_thermal_hal) or Google's. Two of them would both answer to the
+# same name, and none would let a laptop overheat, so every way through is tried here.   Prints "test_thermal_hal_hook: PASS".
+set -u
+cd "$(dirname "$0")/.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-fail=0
-bad() { echo "FAIL: $*"; fail=1; }
+bad=0
+want() { # TEXT COMMAND...
+  _text=$1; shift
+  "$@" || { echo "FAIL: $_text"; sed 's/^/      log: /' "$T/log"; bad=1; }
+}
+logged() { grep -q "$1" "$T/log"; }
+not() { ! "$@"; }
 
-# the two functions, as hook.sh defines them
-for f in dessert_thermal_hal_select dessert_thermal_hal_hide_google; do
-  awk -v f="$f" '$0 ~ "^" f "\\(\\) \\{" { copy=1 } copy { print } copy && /^}/ { exit }' "$ROOT/usb/hook.sh"
-done > "$T/fn.sh"
-[ "$(grep -c '^dessert_thermal_hal_' "$T/fn.sh")" = 2 ] || { echo "FAIL: thermal HAL functions missing from hook.sh"; exit 1; }
-. "$T/fn.sh"
-log() { printf '%s\n' "$*" >> "$T/log"; }
-mount() { printf 'mount %s\n' "$*" >> "$T/mounts"; [ "${FAIL_MOUNT:-0}" != 1 ]; }
-hide() { ( cd "$T" && dessert_thermal_hal_hide_google "$1" ); }
+sed -n '/^dessert_thermal_hal_select() {/,/^}/p; /^dessert_thermal_hal_hide_google() {/,/^}/p' usb/hook.sh > "$T/functions"
+. "$T/functions"
+log() { echo "$*" >> "$T/log"; }
+mount() { echo "$*" >> "$T/mounts"; return $MOUNT_RESULT; }
+# try SETTING ROOT [RESULT-OF-MOUNT]: as the start does it, with THERMAL_HAL=SETTING ("none": not in the settings file)
+try() {
+  : > "$T/log"; : > "$T/mounts"
+  DESSERT_THERMAL_HAL_RC="from before" MOUNT_RESULT=${3:-0}
+  if [ "$1" = none ]; then unset THERMAL_HAL; else THERMAL_HAL=$1; fi
+  dessert_thermal_hal_select
+  ( cd "$T"; dessert_thermal_hal_hide_google "$2" )
+}
+ours() { [ -n "$DESSERT_THERMAL_HAL_RC" ]; }
+googles() { [ -z "$DESSERT_THERMAL_HAL_RC" ] && [ ! -s "$T/mounts" ]; }
 
-reset() { rm -f "$T/log" "$T/mounts"; : > "$T/log"; : > "$T/mounts"; DESSERT_THERMAL_HAL_RC=stale; }
-G=$T/dessert; mkdir -p "$G"
+# Google's file has the name of the program: "pixel" at first, "desktop" since build 17068098
+G=$T/dessert; mkdir "$G"
+for build in pixel desktop nothing; do
+  mkdir -p "$T/$build/vendor/etc/init"
+  : > "$T/$build/vendor/etc/init/thermal-symlinks-desktop.rc"
+  [ $build = nothing ] || : > "$T/$build/vendor/etc/init/android.hardware.thermal-service.$build.rc"
+done
 
-# 1. THERMAL_HAL=0: nothing selected, nothing mounted, said so
-reset; THERMAL_HAL=0; dessert_thermal_hal_select; hide /new
-[ -z "$DESSERT_THERMAL_HAL_RC" ] || bad "selected with THERMAL_HAL=0"
-[ ! -s "$T/mounts" ] || bad "mounted with THERMAL_HAL=0"
-grep -q 'Google.s (THERMAL_HAL=0)' "$T/log" || bad "no log line for THERMAL_HAL=0"
-# unset (a laptop's dessert.cfg from before the key) with no binary: wants the open HAL, keeps Google's, loudly
-reset; unset THERMAL_HAL; dessert_thermal_hal_select; hide /new
-[ -z "$DESSERT_THERMAL_HAL_RC" ] && [ ! -s "$T/mounts" ] || bad "selected (unset) with no binary"
-grep -q 'dessert/dessert_thermal_hal is missing' "$T/log" || bad "unset THERMAL_HAL did not default to the open HAL"
-
-# 2. THERMAL_HAL=1 but no binary (or not executable): Google's HAL stays, loudly
-reset; THERMAL_HAL=1; dessert_thermal_hal_select; hide /new
-[ -z "$DESSERT_THERMAL_HAL_RC" ] && [ ! -s "$T/mounts" ] || bad "selected with no binary"
-grep -q 'THERMAL_HAL=1 but dessert/dessert_thermal_hal is missing' "$T/log" || bad "no log line for the missing binary"
-: > "$G/dessert_thermal_hal"; chmod 644 "$G/dessert_thermal_hal"
-reset; dessert_thermal_hal_select
-[ -z "$DESSERT_THERMAL_HAL_RC" ] || bad "selected a non-executable binary"
-
-# 3. THERMAL_HAL=1 with the binary: service block with an explicit seclabel, Google's rc emptied
+for file in missing not-executable; do
+  [ $file = missing ] || { : > "$G/dessert_thermal_hal"; chmod 644 "$G/dessert_thermal_hal"; }
+  for setting in none 1; do
+    try $setting "$T/desktop"
+    want "$file, THERMAL_HAL $setting: Google's stays" googles
+    want "$file, THERMAL_HAL $setting: the log says why" logged 'dessert_thermal_hal missing or not executable'
+  done
+done
 chmod 755 "$G/dessert_thermal_hal"
-reset; dessert_thermal_hal_select
-printf '%s\n' "$DESSERT_THERMAL_HAL_RC" > "$T/rc"
-grep -q '^service dessert_thermal_hal /postinstall/dessert/dessert_thermal_hal$' "$T/rc" || bad "service line"
-grep -q '^    seclabel u:r:hal_thermal_default:s0$' "$T/rc" || bad "no seclabel (init refuses an exec without a domain transition)"
-grep -q '^    interface aidl android.hardware.thermal.IThermal/default$' "$T/rc" || bad "no interface line"
-grep -q '^    user system$' "$T/rc" || bad "user"
-! grep -q '\$' "$T/rc" || bad "a \$ in the rc text would be a property reference in init"
-grep -q 'open dessert_thermal_hal selected (THERMAL_HAL=1)' "$T/log" || bad "no selection log line"
-# unset with the binary: the open HAL too (the default)
-reset; unset THERMAL_HAL; dessert_thermal_hal_select
-[ -n "$DESSERT_THERMAL_HAL_RC" ] || bad "unset THERMAL_HAL did not select the open HAL"
-grep -q 'open dessert_thermal_hal selected (THERMAL_HAL=unset, default 1)' "$T/log" || bad "no log line for the unset default"
-THERMAL_HAL=1
-# Google's rc is named after its HAL binary: .pixel up to build 16833189, .desktop since 17068098 (whose .desktop
-# rc the old fixed name missed: both HALs registered, Google's won, boot 72). Whichever is there is emptied.
-for name in pixel desktop; do
-  R=$T/root-$name; mkdir -p "$R/vendor/etc/init"; : > "$R/vendor/etc/init/android.hardware.thermal-service.$name.rc"
-  : > "$R/vendor/etc/init/thermal-symlinks-desktop.rc"
-  reset; dessert_thermal_hal_select; hide "$R"
-  grep -q "mount --bind /tmp/empty.rc $R/vendor/etc/init/android.hardware.thermal-service.$name.rc" "$T/mounts" || bad "Google's $name rc not emptied"
-  [ "$(wc -l < "$T/mounts")" = 1 ] || bad "$name: something else was emptied too: $(cat "$T/mounts")"
-  grep -q "Google's android.hardware.thermal-service.$name not started" "$T/log" || bad "no hide log line ($name)"
-  ! grep -q 'cannot hide\|no Google thermal-service rc' "$T/log" || bad "$name: a failure was logged after a hide"
+
+try 0 "$T/desktop"
+want "THERMAL_HAL=0: Google's" googles
+want "THERMAL_HAL=0 is in the log" logged "Google's (THERMAL_HAL=0)"
+
+for build in pixel desktop; do
+  for setting in none 1; do
+    try $setting "$T/$build"
+    want "$build, THERMAL_HAL $setting: ours" ours
+    want "$build: Google's file is emptied, and no other" \
+      [ "$(cat "$T/mounts")" = "--bind /tmp/empty.rc $T/$build/vendor/etc/init/android.hardware.thermal-service.$build.rc" ]
+    want "$build: that is in the log" logged "Google's android.hardware.thermal-service.$build not started"
+    want "$build: no problem is in the log" not logged 'cannot hide\|no Google thermal-service'
+  done
+  want "THERMAL_HAL=1 is in the log" logged 'selected (THERMAL_HAL=1)'
 done
-# no such rc at all (a renamed HAL again): said so, nothing mounted
-R=$T/root-none; mkdir -p "$R/vendor/etc/init"
-reset; dessert_thermal_hal_select; hide "$R"
-[ ! -s "$T/mounts" ] || bad "mounted with no thermal-service rc"
-grep -q 'no Google thermal-service rc found' "$T/log" || bad "missing rc not logged"
+try none "$T/desktop"; want "the default is in the log" logged 'selected (THERMAL_HAL=unset, default 1)'
 
-# 4. the hide mount fails: said so in the log
-reset; dessert_thermal_hal_select; FAIL_MOUNT=1 hide "$T/root-desktop"; FAIL_MOUNT=0
-grep -q 'cannot hide Google.s android.hardware.thermal-service.desktop.rc' "$T/log" || bad "failed hide not logged"
-
-# 5. static wiring
-grep -Eq '^THERMAL_HAL=1$' "$ROOT/usb/dessert.cfg" || bad "usb/dessert.cfg must carry an uncommented THERMAL_HAL=1 (the open HAL is the default)"
-grep -Fq '$DESSERT_THERMAL_HAL_RC' "$ROOT/usb/hook.sh" || bad "dessert.rc heredoc does not include DESSERT_THERMAL_HAL_RC"
-grep -Eq '^ *dessert_thermal_hal_select$' "$ROOT/usb/hook.sh" || bad "hook.sh never calls dessert_thermal_hal_select"
-grep -Eq '^dessert_thermal_hal_hide_google /new$' "$ROOT/usb/hook.sh" || bad "hook.sh never calls dessert_thermal_hal_hide_google"
-git -C "$ROOT" check-ignore -q usb/dessert_thermal_hal || bad "usb/dessert_thermal_hal (a build product) is not git-ignored"
-for f in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh tools/install_dualboot.sh; do
-  grep -q dessert_thermal_hal "$ROOT/$f" || bad "$f does not ship dessert_thermal_hal"
+echo "$DESSERT_THERMAL_HAL_RC" > "$T/service"
+want "the service starts our program" [ "$(head -n 1 "$T/service")" = "service dessert_thermal_hal /postinstall/dessert/dessert_thermal_hal" ]
+for line in 'interface aidl android.hardware.thermal.IThermal/default' 'seclabel u:r:hal_thermal_default:s0' 'user system'; do
+  want "the service has the line: $line" grep -qx "    $line" "$T/service"       # without a seclabel init does not start it
 done
+want "no \$ in the service: init would take it for a property" not grep -qF '$' "$T/service"
 
-[ $fail = 0 ] && echo "test_thermal_hal_hook: PASS"
-exit $fail
+try 1 "$T/nothing"
+want "Google's file has another name again: nothing is covered" [ ! -s "$T/mounts" ]
+want "Google's file has another name again: that is in the log" logged 'no Google thermal-service rc found'
+try 1 "$T/desktop" 1
+want "Google's file cannot be covered: that is in the log" logged "cannot hide Google's android.hardware.thermal-service.desktop.rc"
+
+: > "$T/log"
+want "usb/dessert.cfg has THERMAL_HAL=1" grep -qx 'THERMAL_HAL=1' usb/dessert.cfg
+want "hook.sh chooses" grep -qx ' *dessert_thermal_hal_select' usb/hook.sh
+want "hook.sh covers Google's" grep -qx 'dessert_thermal_hal_hide_google /new' usb/hook.sh
+want "the service gets into dessert.rc" grep -qF '$DESSERT_THERMAL_HAL_RC' usb/hook.sh
+want "the program is built, not in git" git check-ignore -q usb/dessert_thermal_hal
+for list in usb/install.sh tools/deploy_stick.sh tools/make_dessert86_image.sh tools/install_dualboot.sh; do
+  want "$list copies the program" grep -q dessert_thermal_hal $list
+done
+[ $bad = 0 ] && echo "test_thermal_hal_hook: PASS"
+exit $bad

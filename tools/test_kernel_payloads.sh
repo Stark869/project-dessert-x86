@@ -85,7 +85,7 @@ fi
 grep -q 'check_kernel_payloads.sh' "$ROOT/tools/make_system_update.sh" && ok "make_system_update runs the check" || bad "make_system_update does not run it"
 grep -q 'check_kernel_payloads.sh' "$ROOT/tools/make_dessert86_image.sh" && ok "the image build runs the check" || bad "image build does not run it"
 grep -q -- '--no-kernel-check is only for test sets (--src)' "$ROOT/tools/make_system_update.sh" && ok "the check can be skipped only for test sets (--src)" || bad "--no-kernel-check not limited to --src"
-grep -q 'grep -q "invalid for" /tmp/olddefconfig.err' "$ROOT/kernel/build_kernel.sh" && ok "the kernel build stops on a config value the kernel refuses" || bad "refused config values not caught"
+grep -q 'grep -q "invalid for" /tmp/config.err; then .*exit 1' "$ROOT/kernel/build_in_container.sh" && ok "the kernel build stops on a config value the kernel refuses" || bad "refused config values not caught"
 grep -q 'tools/build_kmods.sh' "$ROOT/kernel/build_kernel.sh" && ok "the kernel build rebuilds and checks every kmod module" || bad "build_kernel.sh does not run build_kmods.sh"
 grep -q 'build_ipu6_psys.sh' "$ROOT/tools/build_kmods.sh" && grep -q 'build_volkeys.sh' "$ROOT/tools/build_kmods.sh" && grep -q 'build_v4l2loopback.sh' "$ROOT/tools/build_kmods.sh" \
   && grep -q 'dessert_wwan/build.sh' "$ROOT/tools/build_kmods.sh" && ok "build_kmods rebuilds PSYS, volume keys, v4l2loopback and wwan" || bad "build_kmods misses a module"
