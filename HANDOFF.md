@@ -3329,4 +3329,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   (handles 00acac65, 002f90ed), one unlock about 2 s after it began to wait. No 0x24 at the store. Not in the report: delete, sleep, a restart, a wrong finger; SELinux blocking was off.
   - One enrollment of the three that ran on failed after 4 s (-71): a message with 7 as its second word came while waiting for a finger, and the driver took it for the length of an answer.
     Now only 44 bytes (the header) or more announce an answer; shorter ones are judged by their first word (3 finger, 5 clock) and logged with it. The simulator failed with the laptop's two log
-    lines before the change. What the first word was is unknown: look for `notice 0x` in the next `fingerprint.txt`. On main, not published.
+    lines before the change. What the first word was is unknown: look for `notice 0x` in the next `fingerprint.txt`.
+- 2026-12-26 **Update 202612261617 published** (commit 3ce571f, kernel #122): the ControlVault notice fix. Differs from 202612261512 only in `dessert_fp_cv3`, `hook.sh` (a comment) and
+  `dessert.cfg.default`; QEMU SELinux test PASS (41); feed and files downloaded back identical. Discord #changelogs compared with all releases since 2026-12-17: eleven had no post, now covered by one catch-up post.
