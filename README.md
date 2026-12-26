@@ -31,7 +31,7 @@ the system updated.
 |---|---|
 | **Laptop** | 64-bit **Intel 6th gen (2015) or newer**; **4th and 5th gen Core** (experimental, slower, [details](docs/technical.md#4th-and-5th-gen-intel-haswell-broadwell-experimental)), or **AMD Ryzen** (experimental, [details](docs/technical.md#amd-graphics-experimental-radv-or-software-rendering)). The CPU needs AVX2. Chromebooks need [MrChromebox](https://mrchromebox.tech) UEFI firmware |
 | **USB stick** | 16 GB or larger (32 GB for the persistent image) |
-| **PC to build on** | Windows, WSL, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
+| **PC to build on** | Windows, Linux or macOS, about **35 GB** free, and a fast connection (Google's image is 7.7 GB) |
 | **Firmware settings** | Secure Boot **on or off**. With it on, enrol the Project Dessert key once at the first start ([docs/secure-boot.md](docs/secure-boot.md)); this also works on a locked BIOS. Disk mode **AHCI**, not RAID/RST (see the warning under step 4) |
 
 The build takes 30 to 60 minutes, mostly the download. You build the image yourself because it contains Google's OS, which
@@ -40,7 +40,7 @@ can't be shared.
 ### Step 1: build the USB image
 
 <details open>
-<summary><b>🪟 Windows (no WSL, no Docker)</b></summary>
+<summary><b>🪟 Windows</b></summary>
 
 1. Download the repository (**Code → Download ZIP**, then extract it) or `git clone` it.
 2. Double-click **`build.cmd`**. No admin rights needed. If the PC has no Python, it offers to install it from python.org for
@@ -56,58 +56,42 @@ build.cmd --standard
 </details>
 
 <details>
-<summary><b>🐧 WSL (Ubuntu on Windows)</b></summary>
+<summary><b>🐧 Linux (beta)</b></summary>
 
-Once, in an **administrator PowerShell**:
-
-```powershell
-wsl --install -d Ubuntu
-```
-
-Then in the Ubuntu terminal:
+New, and tried on Debian, Ubuntu, Fedora and Alpine. If something goes wrong, please open an issue with what it printed.
 
 ```bash
-sudo apt update && sudo apt install -y docker.io python3 curl git xz-utils
-sudo usermod -aG docker "$USER"
+git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
+./build-linux.sh
 ```
 
-Close Ubuntu, run `wsl --shutdown` in PowerShell, open Ubuntu again, then build:
+No git? **Code → Download ZIP**, extract it, and run `sh build-linux.sh` in that folder. No docker needed. If the computer has no
+Python, it offers to install it with your system's own package manager.
 
-```bash
-git clone https://github.com/Stark869/project-dessert-x86 ~/project-dessert-x86
-cd ~/project-dessert-x86
-./build.sh --standard
-```
-
-Copy the image to Windows to flash it (replace `YOU` with your Windows user name):
-
-```bash
-cp dist/Dessert86-*.img /mnt/c/Users/YOU/Downloads/
-```
-
-Keep the clone in your Linux home (`~`), not under `/mnt/c`: it is much faster, and Windows line endings break the scripts.
-Docker Desktop with WSL integration works too, instead of `docker.io`. WSL's disk lives on `C:`, so that drive needs the 35 GB.
+Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`. Without the menu: `./build-linux.sh --standard`.
 
 </details>
 
 <details>
-<summary><b>🍎 Linux or macOS</b></summary>
+<summary><b>🍎 macOS (beta)</b></summary>
 
-Needs docker (running), python3 and curl.
+New, and **not yet tried on a real Mac**. Please open an issue to say how it went, with what it printed.
 
-```bash
-git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
-./build.sh            # menu: auto-tailored, standard, or persistent image
-```
+1. Download the repository (**Code → Download ZIP**, then open the ZIP) or `git clone` it.
+2. Open the **Terminal**, type `sh` and a space, drag **`build-mac.command`** from the folder into the window and press Enter.
+   No docker and no administrator password needed. If the Mac has no Python, it offers to download one into the folder (23 MB);
+   nothing is installed.
+3. Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`.
 
-More options (`--auto`, `--looper`, `--dry-run`) are in the [technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
+If it does not work for you, the older docker build does the same and has more options (`./build.sh`, Linux and macOS): see the
+[technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
 
 </details>
 
 ### Step 2: write it to the stick
 
-Open **[Rufus](https://rufus.ie)**, pick the stick and the `.img`. When Rufus asks, choose **DD image mode**. balenaEtcher or
-`dd` work too. Writing erases the stick.
+**Windows:** open **[Rufus](https://rufus.ie)**, pick the stick and the `.img`. When Rufus asks, choose **DD image mode**.
+**Linux and macOS:** use **[balenaEtcher](https://etcher.balena.io)** or `dd`. Writing erases the stick.
 
 Using Windows? Run [`Repair-Stick.bat`](tools/Repair-Stick.bat) as administrator once the image is written. Windows can otherwise
 "repair" the stick's partition table so that it no longer starts. It also fixes a stick this already happened to; your files stay.
@@ -119,9 +103,9 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 
 | Key | Choice | |
 |---|---|---|
-| **1** | Live from USB | Runs from RAM. Nothing is saved |
-| **2** | Install or update on the internal disk | Dual-boot, full install, or update an existing install |
-| **3** | Boot the installed system | Default once an install exists |
+| **1** | Try it from this USB stick | Nothing is saved |
+| **2** | Install or update it on this computer | Dual-boot, full install, or update an existing install |
+| **3** | Start the installed system | Default once an install exists |
 
 ### Step 4: install next to Windows (dual boot)
 
@@ -172,7 +156,7 @@ on others). Choose the USB stick (UEFI). The Project Dessert menu offers:
 | 🟡 | Secure Boot | Shim signed by Microsoft plus a Project Dessert key you enrol once (kernel #88+). Works on the maintainer's laptop. Key file on the stick: `EFI/BOOT/DESSERT_MOK.cer` ([steps](docs/secure-boot.md)) |
 | ✅ | Updates from the laptop | Dessert Toolbox (System update), signed, rolled back automatically if a new version does not start |
 | ✅ | Screen-lock password and fingerprint | Fingerprint: the Goodix reader of the Latitude 7320 Detachable |
-| 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a and 2808:6553 (Galaxy Book4), Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (saves a finger on an Elite x2 1012 G2; unlocking not confirmed yet) |
+| 🟡 | More fingerprint readers | Goodix 27c6:6f94 and 27c6:533c, FocalTech 2808:a99a and 2808:6553 (Galaxy Book4), Synaptics Prometheus 06cb:00c4, Validity 138a:0097 family (ThinkPad T470/T480 era) and HP's 138a:0092 (saves a finger on an Elite x2 1012 G2; unlocking not confirmed yet), Broadcom ControlVault 3 0a5c:5843 (Latitude 5420: stores fingers and unlocks, one report so far) |
 | ✅ | Front and rear cameras | Latitude 7320 Detachable, through Intel's camera HAL. USB webcams everywhere, the laptop's own one as front camera |
 | 🟡 | Microsoft Surface | Touchscreen and pen on Pro 8/9, battery health on Pro 7+ and Laptop 3+, Pro 4 Wi-Fi. Surface Laptop 7 partly works |
 | 🟡 | Chromebooks (MrChromebox) | Keyboard backlight, tablet-mode switch, auto-rotation on convertibles (kernel #90) |
@@ -222,7 +206,7 @@ first, `camera.txt` for cameras).
 - **Project Dessert reports:** Dell Latitude 7320 Detachable (the maintainer's daily machine: everything including both cameras,
   fingerprint and auto-rotation), Dell Latitude 5420 (Tiger Lake: Wi-Fi, Bluetooth, sound, touchpad, webcam, Dell keys) and
   HP Elite x2 1012 G2 (Kaby Lake: pen, touch, sound, auto-rotation, side volume buttons).
-- **From the gbOS86 base it builds on:** Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad T470 and T480, HP Envy 13,
+- **From the gbOS86 base it started from:** Dell Latitude 5300, 5300 2-in-1 and 5290 2-in-1, Lenovo ThinkPad T470 and T480, HP Envy 13,
   Acer Aspire Lite AL15-52, Intel NUC8 and Dell Inspiron 14 5440 work; Lenovo Yoga Slim 7 14ILL10 (Lunar Lake)
   has sound. On AMD, an MSI Modern 15 B7M (Ryzen 5 7530U: desktop and sound), HP OmniBook 5 (Ryzen 7 8840U) and Acer Aspire
   A515-46 (Ryzen 3 3350U) reached the desktop.
@@ -244,12 +228,13 @@ features or anything from Google, and the project stays free whether you give or
 
 ## 🍬 Credits
 
-Project Dessert x86 is built on **[gbOS86](https://github.com/linuxkid473/gbos-x86)**. The kernel with its CPU-instruction
-emulation, the boot scripts, the installer and most of the hardware support come from it. Thanks to its maintainer and to
+**[gbOS86](https://github.com/linuxkid473/gbos-x86)** served as the base of Project Dessert x86. Its code has been rewritten since;
+a few small parts and data files of theirs are still in use. Thanks to its maintainer and to
 [everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
 
 Also used, with thanks:
 
+- [controlvault3-linux-fingerprint](https://github.com/japananimetime/controlvault3-linux-fingerprint) and [cv3-tod](https://github.com/cceglia/cv3-tod) (MIT): how the Broadcom ControlVault 3 fingerprint reader talks. Our driver is our own code
 - [CapivaOS](https://github.com/mateusseiboth/android_device_pc_x86_64) (Apache-2.0): the base of the former Dessert Linux app (source kept in `linux/`, no longer shipped)
 - [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid) (MIT): the Phone Hub fix
 - [VigneshVijayK/gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix) (MIT): the Night Light fix

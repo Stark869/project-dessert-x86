@@ -1,44 +1,25 @@
 #!/bin/sh
-# Build the open thermal HAL for the Project Dessert x86 stick: usb/dessert_thermal_hal (x86_64 Android, NDK, no AOSP tree).
-# Runs in the dessert-android-build Docker image (this Mac's own JVM crashes, and the NDK is a Linux build).
-# Needs: the NDK (thermal/fetch_ndk.sh puts it in ~/Android/ndk) and the Linux Android SDK in ~/Android/Sdk-linux
-# (only its build-tools/35.0.0/aidl compiler is used).
+# Build the temperature service, usb/dessert_thermal_hal, and the programs of its test (thermal/qemu_test.py).
+# Needs the Android SDK's build-tools 35.0.0 (the aidl compiler) and NDK 27.3, in $ANDROID_HOME or ~/Android/Sdk:
+#   sdkmanager "ndk;27.3.13750724" "build-tools;35.0.0"
 set -eu
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-ROOT=$(dirname "$HERE")
-ANDROID=${DESSERT_ANDROID_DIR:-$HOME/Android}
-if [ "${DESSERT_THERMAL_IN_DOCKER:-0}" != 1 ]; then
-  [ -x "$ANDROID/ndk/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || { echo "NDK r27d missing: run thermal/fetch_ndk.sh" >&2; exit 1; }
-  exec docker run --rm -e DESSERT_THERMAL_IN_DOCKER=1 -v "$ANDROID:/android" -v "$ROOT:/work" dessert-android-build:latest sh /work/thermal/build.sh
-fi
+cd "$(dirname "$0")"
+SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
+BIN=$SDK/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin
+AIDL=$SDK/build-tools/35.0.0/aidl
+for tool in "$BIN/clang" "$AIDL"; do [ -x "$tool" ] || { echo "missing: $tool" >&2; exit 1; }; done
+rm -rf out; mkdir -p out/obj
 
-NDK=/android/ndk/android-ndk-r27d
-BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
-AIDL=/android/Sdk-linux/build-tools/35.0.0/aidl
-API=34
-OUT=/work/thermal/out
-rm -rf "$OUT"; mkdir -p "$OUT/gen/src" "$OUT/gen/include" "$OUT/obj"
-cd /work/thermal
+# the interface in C++; version and hash are those of the frozen AIDL files, and Android asks for them
+"$AIDL" --lang=ndk --structured --stability=vintf --version 3 --hash "$(cat aidl/frozen-v3.hash)" -I aidl -o out/gen -h out/gen \
+  aidl/android/hardware/thermal/*.aidl
 
-# AIDL (frozen version 3, the one the image's VINTF manifest declares) -> NDK-backend C++.
-$AIDL --lang=ndk --structured --stability=vintf --version 3 --hash "$(cat aidl/frozen-v3.hash)" \
-  -I aidl -o "$OUT/gen/src" -h "$OUT/gen/include" aidl/android/hardware/thermal/*.aidl
-
-CXX="$BIN/x86_64-linux-android$API-clang++ -std=c++20 -O2 -fPIE -fvisibility=hidden -fno-rtti"
-for f in "$OUT"/gen/src/android/hardware/thermal/*.cpp; do
-  $CXX -I"$OUT/gen/include" -c "$f" -o "$OUT/obj/gen_$(basename "$f" .cpp).o"
-done
-# Our own code gets the strict flags.
-for f in zones thermal_hal; do
-  $CXX -Wall -Wextra -Werror -I"$OUT/gen/include" -I. -c "$f.cpp" -o "$OUT/obj/$f.o"
-done
-$CXX -pie -static-libstdc++ -Wl,-z,now -Wl,--no-undefined -o "$OUT/dessert_thermal_hal" "$OUT"/obj/*.o -lbinder_ndk -llog
-# Test client for qemu_test.sh (not shipped): calls the service over Binder and prints what it answers.
-$CXX -Wall -Wextra -Werror -I"$OUT/gen/include" -I. -c test_client.cpp -o "$OUT/test_client.o"
-$CXX -pie -static-libstdc++ -Wl,-z,now -o "$OUT/thermal_test_client" "$OUT/test_client.o" \
-  $(ls "$OUT"/obj/gen_*.o) -lbinder_ndk -llog
-$BIN/x86_64-linux-android$API-clang -O2 -fPIE -pie -Wall -Wextra -Werror test_props.c -o "$OUT/thermal_test_props"
-$BIN/llvm-strip --strip-unneeded "$OUT/dessert_thermal_hal"
-cp "$OUT/dessert_thermal_hal" /work/usb/dessert_thermal_hal
-$BIN/llvm-readelf -d /work/usb/dessert_thermal_hal | grep -E 'NEEDED|FLAGS'
-ls -l /work/usb/dessert_thermal_hal
+cxx() { "$BIN/x86_64-linux-android34-clang++" -std=c++20 -O2 -fPIE -fvisibility=hidden -fno-rtti -Iout/gen "$@"; }
+for f in out/gen/android/hardware/thermal/*.cpp; do cxx -c "$f" -o "out/obj/$(basename "$f" .cpp).o" & done; wait
+"$BIN/llvm-ar" rcs out/libaidl.a out/obj/*.o
+cxx -pie -static-libstdc++ -Wall -Wextra -Werror -Wl,-z,now -Wl,--no-undefined -s thermal_hal.cpp sensors.cpp out/libaidl.a -lbinder_ndk -llog \
+  -o ../usb/dessert_thermal_hal
+cxx -pie -static-libstdc++ -Wall -Wextra -Werror test_client.cpp out/libaidl.a -lbinder_ndk -o out/thermal_test_client
+"$BIN/x86_64-linux-android34-clang" -O2 -fPIE -pie -Wall -Wextra -Werror test_props.c -o out/thermal_test_props
+"$BIN/llvm-readelf" -d ../usb/dessert_thermal_hal | grep -E 'NEEDED|FLAGS'
+ls -l ../usb/dessert_thermal_hal

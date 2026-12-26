@@ -38,6 +38,14 @@ $LD -pie --dynamic-linker=/system/bin/linker64 -z noexecstack -z now -z relro --
   --no-undefined -e _start -o "$CROS_OUTPUT" "$TMP/dessert_fp_cros.o" -L"$LIB_DIR" \
   -lc -lbinder_ndk -llog -lcrypto -ldl
 $READELF -h "$CROS_OUTPUT" | grep -q 'Type:.*DYN' || { echo "CrosFP HAL is not a PIE executable" >&2; exit 1; }
+# The same HAL for Broadcom ControlVault 3 readers 0a5c:5843 (controlvault.h in place of goodix.h).
+CV3_OUTPUT=${CV3_OUTPUT:-${OUTPUT}_cv3}
+$CC --target=x86_64-linux-android36 -O2 -fPIE -fstack-protector-strong -ffreestanding \
+  -fvisibility=hidden -Wall -Wextra -Werror -DDESSERT_FP_CONTROLVAULT -c dessert_fp.c -o "$TMP/dessert_fp_cv3.o"
+$LD -pie --dynamic-linker=/system/bin/linker64 -z noexecstack -z now -z relro --hash-style=gnu \
+  --no-undefined -e _start -o "$CV3_OUTPUT" "$TMP/dessert_fp_cv3.o" -L"$LIB_DIR" \
+  -lc -lbinder_ndk -llog -lcrypto -ldl
+$READELF -h "$CV3_OUTPUT" | grep -q 'Type:.*DYN' || { echo "ControlVault HAL is not a PIE executable" >&2; exit 1; }
 $READELF -d "$OUTPUT" | grep -E 'NEEDED|FLAGS'
 $HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -o "$TMP/goodix_test" goodix_test.c
 "$TMP/goodix_test"
@@ -53,3 +61,6 @@ $HOSTCC -std=c11 -O2 -Wall -Wextra -Werror -o "$TMP/validity_test" validity_test
 "$TMP/validity_test"
 $HOSTCC -std=gnu11 -O2 -Wall -Wextra -Werror -o "$TMP/crosfp_sim_test" crosfp_sim_test.c
 "$TMP/crosfp_sim_test" >/dev/null
+# shellcheck disable=SC2086
+$HOSTCC -std=gnu11 -O2 -Wall -Wextra -Werror -o "$TMP/controlvault_sim_test" controlvault_sim_test.c $CRYPTO_FLAGS
+"$TMP/controlvault_sim_test" | tail -1

@@ -53,6 +53,7 @@ def main():
     os.makedirs(q.W, exist_ok=True)
     os.environ['DESSERT_TEST_CFG'] = 'LEGACY_BOOT_SCREEN=0' + ('' if a.off else ' SELINUX_ENFORCE=1') + (' BLUETOOTH_CHECK=0' if a.bluetooth else '')
     img, disk = a.image or t.build(a.usb, not a.encrypt), os.path.join(q.W, 'run.img')
+    subprocess.run(['docker', 'rm', '-f', q.NAME], capture_output=True)   # a failed run's machine would go on writing to this disk
     q.run(['cp', '--sparse=always', img, disk]); shutil.copy(os.path.join(a.usb, 'out', 'BOOTX64.EFI'), os.path.join(q.W, 'BOOTX64.EFI'))
     subprocess.run(['docker', 'run', '--rm', '-v', HERE + '/selinux_test:/s:ro', '-v', q.W + ':/o', 'dessert-kbuild', 'sh', '-c',
                     'gcc -static -nostdlib -Os -fno-stack-protector -fno-builtin -fno-tree-loop-distribute-patterns -o /o/as /s/as.c && gcc -static -s -Os -o /o/camchan /s/camchan.c && chown %d /o/as /o/camchan' % os.getuid()], check=True)
@@ -67,7 +68,10 @@ def main():
             break
         c = g.sh('/system/bin/getenforce; cat /sys/module/kernel/parameters/dessert_selinux_enforce; dmesg | grep -a "hook: selinux" | tail -2')
         ck('SELinux is %s' % want, c.startswith(want) and (a.off or 'blocking ON' in c), c)
+        c = g.sh('getprop bluetooth.core.le.min_connection_interval_relaxed; getprop bluetooth.core.le.max_connection_interval_relaxed')
+        ck('Bluetooth links keep a mouse\'s speed (9 to 12)', c.split() == ['9', '12'], c)
         c = g.sh('getprop ro.crypto.state'); ck('files are %sencrypted' % ('' if a.encrypt else 'not '), (c == 'encrypted') == a.encrypt, c)
+        c = g.sh('grep " /data " /proc/mounts'); ck('files are kept on the disk, not in memory', ' ext4 ' in c, c)
         if n == 1:
             ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"; ls -d ' + d, 'RUNNING_UNLOCKED', 180) and g.wait('ls -d %s/. 2>/dev/null' % d, d, 120))
             ck('a file can be written and read', t.SECRET in g.sh('echo %s > %s/%s.txt; %s' % (t.SECRET, d, t.NAME_, cat)))

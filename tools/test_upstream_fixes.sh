@@ -1,6 +1,6 @@
 #!/bin/sh
 # kernel/isa_emu_patch/upstream_fixes.py on the 6.18.70 anchors (intel-hid notify mutex, no AVS on Raptor Lake-M, x509 padding): applies,
-# is idempotent, aborts unchanged on a missing anchor, and build_kernel.sh runs it.
+# is idempotent, aborts unchanged on a missing anchor, and patch_tree.sh runs it.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/upfix.XXXXXX"); trap 'rm -rf "$T"' EXIT
@@ -31,5 +31,5 @@ python3 "$ROOT/kernel/isa_emu_patch/upstream_fixes.py" "$T/src" > "$T/p2"
 printf 'nothing here\n' > "$H"; cp "$H" "$T/h2"
 if python3 "$ROOT/kernel/isa_emu_patch/upstream_fixes.py" "$T/src" > "$T/p3" 2>&1; then fail "missing anchor did not abort"; fi
 cmp -s "$H" "$T/h2" || fail "an aborted run must leave the file unchanged"
-grep -q 'upstream_fixes.py /build/src' "$ROOT/kernel/build_kernel.sh" || fail "build_kernel.sh does not apply upstream_fixes.py"
+grep -q 'upstream_fixes.py" \.$' "$ROOT/kernel/patch_tree.sh" || fail "patch_tree.sh does not apply upstream_fixes.py"
 echo UPSTREAM_FIXES_TEST_PASS

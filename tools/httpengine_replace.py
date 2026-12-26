@@ -1,35 +1,38 @@
 #!/usr/bin/env python3
-"""httpengine_replace.py ORIGINAL OUT [--ours=usb/patched/libcrypto_httpengine.so]
+"""httpengine_replace.py ORIGINAL OUT [--ours=LIBRARY]
 
-port_build.py's patcher for Cronet's BoringSSL (the tethering APEX's lib64/libcrypto_httpengine.so, which libhttpengine.so loads for
-every download over TLS). Google builds it for Panther Lake: AES-GCM runs VAES/VPCLMULQDQ, hashing GFNI and SHA-NI unconditionally, and
-the kernel emulates every one of those instructions (about 59 million in the first two minutes of a first boot, with the laptop
-frozen and the fan at full speed). Our source-built BoringSSL for Haswell and newer picks its code paths by CPUID instead
-(tools/boringssl-android/build.sh with BORINGSSL_FLAVOR=httpengine).
+For tools/port_build.py: writes OUT, the library to use in place of ORIGINAL, the BoringSSL in Android's own network library (Cronet, which
+does every download over TLS). Google compiled it for its new processor. On the older ones Dessert runs on, the kernel has to emulate those
+instructions one by one: 59 million in the first two minutes of a first start, with a frozen screen and a loud fan. Ours, usb/patched/
+libcrypto_httpengine.so (made by tools/boringssl-android/build.sh with BORINGSSL_FLAVOR=httpengine), asks the processor what it can do.
 
-OUT is a copy of ours when ours can stand in for ORIGINAL (tools/boringssl-android/compare_exports.py: every export with the same type,
-object size and symbol version, same SONAME, nothing extra NEEDED). Otherwise nothing is written and the exit status is 3: there is no
-fallback. The first output line is "replaced".
+It is used only where it fits (tools/boringssl-android/compare_exports.py). If not, or if it is not there: no OUT and status 3, as nothing
+else would do. The first word printed is "replaced".
 """
-import os, shutil, subprocess, sys
-HERE = os.path.dirname(os.path.abspath(__file__))
+import pathlib
+import shutil
+import sys
 
-def main(argv):
-    args = [a for a in argv[1:] if not a.startswith('--ours=')]
-    ours = next((a.split('=', 1)[1] for a in argv[1:] if a.startswith('--ours=')),
-                os.path.join(HERE, '..', 'usb', 'patched', 'libcrypto_httpengine.so'))
-    if len(args) != 2:
-        print(__doc__); return 2
-    src, dst = args
-    if not os.path.isfile(ours):
-        print('no %s (tools/boringssl-android/build.sh with BORINGSSL_FLAVOR=httpengine builds it)' % ours); return 3
-    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'boringssl-android', 'compare_exports.py'), src, ours],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        print('our libcrypto_httpengine.so cannot replace this copy: ' + '; '.join(l.strip() for l in r.stdout.splitlines()[1:6])); return 3
-    shutil.copyfile(ours, dst)
-    print('replaced: source-built BoringSSL (httpengine), %s' % r.stdout.strip().splitlines()[0])
-    return 0
+TOOLS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS / 'boringssl-android'))
+import compare_exports  # noqa: E402
+
+
+def replace(original, out, ours):
+    if not pathlib.Path(ours).is_file():
+        return 3, f'{ours} is missing: tools/boringssl-android/build.sh with BORINGSSL_FLAVOR=httpengine makes it'
+    why_not, summary = compare_exports.differences(original, ours)
+    if why_not:
+        return 3, f'our libcrypto_httpengine.so does not fit here: {"; ".join(why_not[:5])}'
+    shutil.copyfile(ours, out)
+    return 0, f'replaced: our own BoringSSL for Cronet. {summary}'
+
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    files = [a for a in sys.argv[1:] if not a.startswith('--ours=')]
+    library = [a.removeprefix('--ours=') for a in sys.argv[1:] if a.startswith('--ours=')]
+    if len(files) != 2:
+        sys.exit(__doc__)
+    status, message = replace(*files, library[-1] if library else TOOLS.parent / 'usb/patched/libcrypto_httpengine.so')
+    print(message)
+    sys.exit(status)

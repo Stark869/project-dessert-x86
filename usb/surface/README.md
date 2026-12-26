@@ -13,6 +13,6 @@ Copied to the stick as `dessert/surface/` (and by the installer to the internal 
 | `fake_uvc_desc.bin` | UVC binary descriptors presented to Android USB camera HAL |
 | `sleep-guard.sh` | started by the `dessert_sleep_guard` service in `hook.sh`; monitors lid state, prevents s2idle freezes, and manages power profiles |
 | `iptsd`, `iptsd-check-device` | static binaries, committed so that every image and update carries them (no update did until 2026-12-24): built by `tools/build_surface_tools.sh` (alex-lentz/iptsd at the commit pinned there, a fork of linux-surface/iptsd with Surface Laptop 7 support, plus `tools/iptsd/0004-...patch`). License: GPL-2.0-or-later; that script and patch give the complete source |
-| `surface-webcam` | static binary, **not committed**: built from `kernel/surface-webcam.c` by `tools/build_surface_tools.sh`. Bridges raw IPU7 CSI-2 sensor to v4l2loopback with dynamic scaling, center crop (4:3 / 16:9), and on-demand sensor power gating |
+| `surface-webcam` | static binary, **not committed**: built from `kernel/surface_webcam/` by `tools/build_surface_tools.sh`. Bridges raw IPU7 CSI-2 sensor to v4l2loopback with dynamic scaling, center crop (4:3 / 16:9), and on-demand sensor power gating |
 
 Credit: the iptsd fork is alex-lentz's; the calibration, the `LiftGraceMs` patch and touchpad research come from nierdal's write-up in linux-surface/linux-surface issue #1710.

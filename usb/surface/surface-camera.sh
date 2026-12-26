@@ -1,136 +1,60 @@
 #!/system/bin/sh
-# Surface Laptop 7 (Intel Lunar Lake) Camera Bridge Service
-# Sourced/started by the dessert_camera service in hook.sh.
-# Bridges the IPU7 raw CSI-2 MIPI sensor (/dev/media0, /dev/video0)
-# to Android's USB Camera HAL via v4l2loopback (/dev/video42).
-# Hardware sensor streaming is gated on-demand (LED only lights when an app uses the camera).
+# surface-camera.sh -- the front camera of the Surface Laptop 7 (Intel) as a USB webcam (service dessert_camera in hook.sh).
+#
+# surface-webcam develops the sensor's raw pictures and writes them to a v4l2loopback device, /dev/video42. Android's service for USB webcams
+# only takes a camera that looks like one in /sys: a "device" of a USB interface with the driver uvcvideo, and the USB descriptors of the
+# device, which say what picture sizes there are. A loopback device has neither, so a copy of its folder that has them is put over it.
+#
+# Tests: tools/test_surface_camera.sh, with ROOT as a made-up /.
+model=$(cat ${ROOT:-}/sys/class/dmi/id/product_name 2>/dev/null)
+case $model in
+  'Latitude 7320 Detachable'|'Surface Pro 8')     # these have a program of their own, off unless CAMERA_BRIDGE=1
+    . ${ROOT:-}/postinstall/dessert/dessert.cfg
+    [ "${CAMERA_BRIDGE:-0}" = 1 ] && exec /system/bin/sh ${ROOT:-}/postinstall/dessert/installer/bin/ipu6-camera-bridge.sh "$1"
+    exit 0;;
+  *[Ss][Uu][Rr][Ff][Aa][Cc][Ee]*) ;;
+  *) exit 0;;
+esac
+[ -e ${ROOT:-}/dev/media0 ] || exit 0             # no camera interface, or its driver found no sensor
 
-# The Latitude 7320 uses a separate, opt-in IPU6 bridge.
-if grep -qxE 'Latitude 7320 Detachable|Surface Pro 8' /sys/class/dmi/id/product_name 2>/dev/null; then
-    . /postinstall/dessert/dessert.cfg
-    if [ "${CAMERA_BRIDGE:-0}" = 1 ]; then
-        exec /system/bin/sh /postinstall/dessert/installer/bin/ipu6-camera-bridge.sh "$1"
-    fi
-    exit 0
-fi
+DESSERT=${ROOT:-}/postinstall/dessert
+CAMERA=${ROOT:-}/dev/video42
+echo "surface-camera: $model, $(date)"
 
-# A media node alone does not identify this Surface-specific sensor or pipeline.
-if ! grep -qi 'Surface' /sys/class/dmi/id/product_name 2>/dev/null || [ ! -e /dev/media0 ]; then
-    exit 0
-fi
-
-MODDIR="${0%/*}"
-[ -d "$MODDIR" ] || MODDIR="/postinstall/dessert/surface"
-
-echo "=== Starting Surface Laptop 7 Camera Service ($(date)) ==="
-
-# 1. Clean up any stale virtual sysfs mounts
-if grep -q " /sys/class/video4linux " /proc/mounts; then
-    umount -l /sys/class/video4linux 2>/dev/null
-fi
-
-# 2. Ensure v4l2loopback is loaded (video_nr=42, exclusive_caps=1 for Android HAL compatibility)
-if [ ! -e /dev/video42 ]; then
-    for M in \
-        "$MODDIR/v4l2loopback.ko" \
-        "$MODDIR/modules/v4l2loopback.ko" \
-        "/postinstall/dessert/kmod/v4l2loopback.ko" \
-        "/postinstall/dessert/modules/lib/modules/$(uname -r)/kernel/drivers/media/test-drivers/v4l2loopback/v4l2loopback.ko" \
-        "/postinstall/dessert/modules/v4l2loopback.ko" \
-        "/data/adb/modules/dessert_surface_touchpad_fix/modules/v4l2loopback.ko"; do
-        if [ -f "$M" ]; then
-            echo "Loading v4l2loopback from $M"
-            insmod "$M" video_nr=42 card_label="Surface Webcam" exclusive_caps=1 2>/dev/null
-            [ -e /dev/video42 ] && break
-        fi
-    done
-fi
-
-if [ ! -e /dev/video42 ]; then
-    echo "ERROR: /dev/video42 not found after insmod search"
-fi
-
-# Set proper permissions and SELinux contexts for camera devices
-chmod 666 /dev/video* /dev/media* /dev/v4l-subdev* 2>/dev/null
-chown cameraserver:camera /dev/video* /dev/media* /dev/v4l-subdev* 2>/dev/null
-chcon u:object_r:video_device:s0 /dev/video* /dev/media* /dev/v4l-subdev* 2>/dev/null
-
-# 3. Present fake UVC sysfs hierarchy for Android USB camera HAL discovery
-FAKE_DIR=/data/local/tmp/fake_sys
-mkdir -p "$FAKE_DIR/usb_dev/intf/video4linux/video42" 2>/dev/null
-chmod 755 /data/local/tmp "$FAKE_DIR" "$FAKE_DIR/usb_dev" "$FAKE_DIR/usb_dev/intf" "$FAKE_DIR/usb_dev/intf/video4linux" "$FAKE_DIR/usb_dev/intf/video4linux/video42" 2>/dev/null
-
-# Copy binary UVC descriptors
-for D in \
-    "$MODDIR/fake_uvc_desc.bin" \
-    "$MODDIR/etc/fake_uvc_desc.bin" \
-    "/postinstall/dessert/surface/fake_uvc_desc.bin" \
-    "/postinstall/dessert/fake_uvc_desc.bin" \
-    "/data/adb/modules/dessert_surface_touchpad_fix/etc/fake_uvc_desc.bin"; do
-    if [ -f "$D" ]; then
-        cp -f "$D" "$FAKE_DIR/descriptors" 2>/dev/null
-        chmod 644 "$FAKE_DIR/descriptors" 2>/dev/null
-        ln -sf ../descriptors "$FAKE_DIR/usb_dev/descriptors" 2>/dev/null
-        ln -sf ../../descriptors "$FAKE_DIR/usb_dev/intf/descriptors" 2>/dev/null
-        echo "Installed descriptors from $D"
-        break
-    fi
+[ -e $CAMERA ] || insmod $DESSERT/kmod/v4l2loopback.ko video_nr=42 card_label="Surface Webcam" exclusive_caps=1
+[ -e $CAMERA ] || { echo "surface-camera: no $CAMERA, v4l2loopback did not load"; exit 1; }
+for device in ${ROOT:-}/dev/video* ${ROOT:-}/dev/media* ${ROOT:-}/dev/v4l-subdev*; do
+  [ -e $device ] || continue
+  chown cameraserver:camera $device; chmod 666 $device; chcon u:object_r:video_device:s0 $device
 done
 
-# Create fake UVC uevent
-cat << 'EOF_UEVENT' > "$FAKE_DIR/usb_dev/intf/uevent"
+# usb/                    the USB device: descriptors
+# usb/interface/          uevent, descriptors
+# usb/interface/video42/  a copy of the real folder; device -> the interface
+REAL=${ROOT:-}/sys/devices/virtual/video4linux/video42
+USB=${ROOT:-}/data/local/tmp/fake_sys/usb
+if [ -d $REAL ] && ! grep -q " /sys/devices/virtual/video4linux/video42 " ${ROOT:-}/proc/mounts; then
+  mkdir -p $USB/interface/video42
+  for file in $REAL/*; do [ -f $file ] && cat $file > $USB/interface/video42/${file##*/}; done 2>/dev/null
+  ln -sfn $USB/interface $USB/interface/video42/device
+  cp $DESSERT/surface/fake_uvc_desc.bin $USB/descriptors
+  cp $DESSERT/surface/fake_uvc_desc.bin $USB/interface/descriptors
+  cat > $USB/interface/uevent <<EOF
 DRIVER=uvcvideo
 PRODUCT=408/4052/100
 TYPE=239/2/1
 INTERFACE=14/1/0
 MODALIAS=usb:v0408p4052d0100dcEFdsc02dp01ic0Eisc01ip00in00
-EOF_UEVENT
-chmod 644 "$FAKE_DIR/usb_dev/intf/uevent" 2>/dev/null
-
-# Populate fake video42 node and bind-mount
-V42_REAL="/sys/devices/virtual/video4linux/video42"
-if [ -d "$V42_REAL" ]; then
-    for attr in "$V42_REAL"/*; do
-        [ -f "$attr" ] && cp -f "$attr" "$FAKE_DIR/usb_dev/intf/video4linux/video42/" 2>/dev/null
-    done
-    rm -f "$FAKE_DIR/usb_dev/intf/video4linux/video42/device" 2>/dev/null
-    ln -sf "$FAKE_DIR/usb_dev/intf" "$FAKE_DIR/usb_dev/intf/video4linux/video42/device" 2>/dev/null
-    chmod -R 755 "$FAKE_DIR" 2>/dev/null
-    chmod 644 "$FAKE_DIR/descriptors" "$FAKE_DIR/usb_dev/intf/uevent" 2>/dev/null
-
-    if ! grep -q "$V42_REAL" /proc/mounts; then
-        mount -o bind "$FAKE_DIR/usb_dev/intf/video4linux/video42" "$V42_REAL" 2>/dev/null
-        echo "Bind mounted fake sysfs over $V42_REAL"
-    fi
+EOF
+  chmod -R a+rX ${USB%/*} ${USB%/fake_sys/*}
+  mount -o bind $USB/interface/video42 $REAL || echo "surface-camera: cannot put the USB look over $REAL"
 fi
 
-# 4. Locate and run surface-webcam daemon
-CAM_BIN=
-for B in \
-    "$MODDIR/surface-webcam" \
-    "$MODDIR/bin/surface-webcam" \
-    "/postinstall/dessert/surface/surface-webcam" \
-    "/postinstall/dessert/surface-webcam" \
-    "/data/adb/modules/dessert_surface_touchpad_fix/bin/surface-webcam"; do
-    if [ -x "$B" ]; then
-        CAM_BIN="$B"
-        break
-    fi
-done
-
-if [ -n "$CAM_BIN" ] && [ -e /dev/media0 ] && [ -e /dev/video0 ] && [ -e /dev/video42 ]; then
-    if ! pgrep -f surface-webcam >/dev/null 2>&1; then
-        echo "Starting surface-webcam daemon ($CAM_BIN)..."
-        nohup "$CAM_BIN" /dev/media0 /dev/video0 /dev/video42 > /data/local/tmp/surface-webcam.log 2>&1 &
-        sleep 1
-    else
-        echo "surface-webcam already running (PID $(pgrep -f surface-webcam))"
-    fi
+if ! pidof surface-webcam > /dev/null; then
+  nohup $DESSERT/surface/surface-webcam ${ROOT:-}/dev/media0 ${ROOT:-}/dev/video0 $CAMERA > ${ROOT:-}/data/local/tmp/surface-webcam.log 2>&1 &
+  sleep 1                                         # it has to write a first picture before anybody can read
 fi
 
-# 5. Restart camera HAL and cameraserver to detect the newly registered UVC webcam
-echo "Restarting camera HAL provider..."
-killall -9 android.hardware.camera.provider-usb-service.android-desktop 2>/dev/null
-killall -9 cameraserver 2>/dev/null
-
-echo "=== Camera service initialized successfully ==="
+# Android looked for cameras before this one was there
+killall -9 android.hardware.camera.provider-usb-service.android-desktop cameraserver 2>/dev/null
+echo "surface-camera: started"

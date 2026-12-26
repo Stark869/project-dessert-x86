@@ -1,64 +1,42 @@
 #!/system/bin/sh
-# KernelSU userspace setup. Started by dessert.rc (post-fs-data and again after boot_completed).
-#
-# Two things live on the Android side of KernelSU:
-#   /data/adb/ksud      the daemon the kernel starts (it runs "su" for allowed apps)
-#   the manager app     the official KernelSU app; the kernel only accepts an APK whose signing
-#                       certificate is the official one, so the APK from the KernelSU release is
-#                       used (a Play Store copy is signed by Google and would be rejected)
-#
-# Both come from the stick (dessert/ksu/, installed by build.sh) and are copied into /data, which
-# is persistent on an NVMe install and a tmpfs on a live boot.
+# install.sh N [MANAGER] -- KernelSU's two parts outside the kernel, from dessert/ksu/ to /data (service dessert_ksu in hook.sh, which runs this
+# before /data is used and once more when Android is up; N is the number of this start, the log is logs/boot-N/ksu.txt).
+#   ksud         the program the kernel starts for apps that may be root; it has to be there early
+#   manager.apk  the app that says which ones may. The kernel accepts only the one signed by KernelSU's makers, as in their releases.
+#                Installing needs Android's package manager, so only the second run gets it done.
+# MANAGER=0 (KSU_MANAGER in dessert.cfg): neither.
+# Test: tools/test_ksu.sh
 G=/postinstall/dessert
 N=$1
-MANAGER=${2:-1}
-LOG=$G/logs/boot-$N/ksu.txt
-PKG=me.weishu.kernelsu
+APP=me.weishu.kernelsu
+MARK=/data/adb/dessert-ksu-manager.sha256      # checksum of the APK that was installed last
+mkdir -p $G/logs/boot-$N /data/local/tmp
+exec > $G/logs/boot-$N/ksu.txt 2>&1
 
-mkdir -p /data/local/tmp
-mkdir -p "$(dirname "$LOG")"
-: > "$LOG"
-say() { echo "$*" >> "$LOG"; echo "ksu: $*"; }
-
-# KSU_MANAGER=0 in dessert.cfg: the kernel has KernelSU, but no app is installed (the daemon still is).
-if [ "$MANAGER" = 0 ]; then
-  say "manager app not installed (KSU_MANAGER=0)"
-  exit 0
-fi
-
-# 1. ksud: the kernel's injected init.rc runs it at post-fs-data, so it must be in place early.
-if [ -f $G/ksu/ksud ]; then
+put_daemon() {
+  if [ ! -f $G/ksu/ksud ]; then echo "ksud: not on the stick"; return; fi
+  if cmp -s $G/ksu/ksud /data/adb/ksud; then echo "ksud: already in place"; return; fi
   mkdir -p /data/adb
-  if [ ! -f /data/adb/ksud ] || ! cmp -s $G/ksu/ksud /data/adb/ksud; then
-    cp $G/ksu/ksud /data/adb/ksud && chmod 755 /data/adb/ksud && say "ksud installed in /data/adb ($(stat -c %s /data/adb/ksud 2>/dev/null) bytes)"
-  else
-    say "ksud already in /data/adb"
-  fi
-else
-  say "no ksud on the stick (dessert/ksu/ksud)"
-fi
+  cp $G/ksu/ksud /data/adb/ksud && chmod 755 /data/adb/ksud && echo "ksud: copied"
+}
 
-# 2. the manager app. pm needs the package manager, which only exists after the framework is up,
-#    so this part is done on the boot_completed run.
-#    The sha256 of the stick's APK that was last installed is kept in /data/adb/dessert-ksu-manager.sha256: a new APK on the stick
-#    (a KernelSU update, which comes with a new kernel) is installed over the old app (pm install -r keeps its data). A manager
-#    the user updated to a newer version themselves is left alone (pm refuses the downgrade; the stamp stops a retry every boot).
-STAMP=/data/adb/dessert-ksu-manager.sha256
-if [ -f $G/ksu/manager.apk ]; then
-  SUM=$(sha256sum $G/ksu/manager.apk 2>/dev/null | cut -d' ' -f1)
-  if pm path $PKG >/dev/null 2>&1 && { [ -z "$SUM" ] || [ "$(cat $STAMP 2>/dev/null)" = "$SUM" ]; }; then
-    say "manager $PKG already installed"
-  else
-    pm path $PKG >/dev/null 2>&1 && say "manager $PKG installed, but not this stick's APK: updating it"
-    cp $G/ksu/manager.apk /data/local/tmp/ksu-manager.apk
-    out=$(pm install -r -g /data/local/tmp/ksu-manager.apk 2>&1)
-    say "pm install: $out"
-    rm -f /data/local/tmp/ksu-manager.apk
-    case "$out" in *Success*|*DOWNGRADE*) mkdir -p /data/adb && echo "$SUM" > $STAMP;; esac
-  fi
-else
-  say "no manager APK on the stick (dessert/ksu/manager.apk)"
-fi
+# A new APK comes with a new kernel and goes over the old app, whose settings stay. If its owner has a newer one already, Android refuses the
+# older one; the mark is then set as well, or this would be tried at every start.
+put_manager() {
+  if [ ! -f $G/ksu/manager.apk ]; then echo "manager: not on the stick"; return; fi
+  sum=$(sha256sum < $G/ksu/manager.apk); sum=${sum%% *}
+  if pm path $APP > /dev/null 2>&1 && [ "$(cat $MARK 2>/dev/null)" = "$sum" ]; then echo "manager: already installed"; return; fi
+  cp $G/ksu/manager.apk /data/local/tmp/ksu-manager.apk      # the package manager cannot read the stick
+  answer=$(pm install -r -g /data/local/tmp/ksu-manager.apk 2>&1)
+  rm -f /data/local/tmp/ksu-manager.apk
+  echo "manager: pm install: $answer"
+  case $answer in *Success*|*DOWNGRADE*) mkdir -p /data/adb; echo $sum > $MARK ;; esac
+}
 
-# 3. what the kernel thinks of it
-say "kernel: $(dmesg 2>/dev/null | grep -i -m3 -E 'KernelSU|ksu' | tr '\n' ' ')"
+if [ "${2:-1}" = 0 ]; then
+  echo "manager: not wanted (KSU_MANAGER=0)"
+else
+  put_daemon
+  put_manager
+fi
+echo "kernel: $(dmesg 2>/dev/null | grep -iE 'kernelsu|ksu' | head -n 3)"

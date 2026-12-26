@@ -22,5 +22,6 @@ t "set before the line that runs early_patch.sh" quiet "LEGACY_BOOT_SCREEN=0\n$S
 t "the last value counts: on again" text "LEGACY_BOOT_SCREEN=0\n$S\nLEGACY_BOOT_SCREEN=1\n"
 t "not set: the default, text" text "#LEGACY_BOOT_SCREEN=1\n$S\n"
 t "an empty file" text ""
-grep -q '^mknod -m 600 /dev/mapper/control .* 2>/dev/null; mknod .* 2>/dev/null$' "$ROOT/usb/stage0_init.sh" || { echo "FAIL: stage0's mknod may print on the screen"; exit 1; }
+ST="$ROOT/usb/stage0_init.sh"
+[ "$(sed '1,/^node() {/d' "$ST" | grep -v '^\s*\[ -e' | grep -c 'mknod')" = 0 ] && grep -q '^  \[ -e "$2" \] || mknod .* 2>/dev/null$' "$ST" || { echo "FAIL: stage0's mknod may print on the screen"; exit 1; }
 echo "QUIET_BOOT_TEST_PASS ($n cases)"

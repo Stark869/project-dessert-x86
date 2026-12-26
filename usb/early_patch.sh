@@ -1,17 +1,9 @@
-# Sourced from dessert.cfg, before any partition is mounted. stage0's `dmctl create` calls (one per partition, each
-# a fresh process that loads libcrypto) run BoringSSL's load-time module hash through SHA-NI, which traps here:
-# ~3.7M emulated instructions, ~2 s of boot, all before hook.sh gets to bind the patched libraries. So bind them
-# first: this wraps chroot (dmctl's only external command) and does it once, just before the first call.
-# Which files, and the sha256 of the exact original each patch needs, come from patched/MANIFEST ("early" lines; written
-# by tools/port_build.py). Fail-safe: if this never fires, hook.sh does the same binds later (dessert_bind_patches).
+# Read by dessert.cfg, so it runs in stage0 before the system image is opened. Three things that have to happen that early: MODE=live is taken back,
+# a pending update is put in place, and two of Google's libraries are replaced: dmctl, which opens the image, checks its own code first with
+# instructions that some of our computers have to emulate, 2 seconds for all its calls. If this does not happen, hook.sh replaces them later.
 
-# Reset one-shot MODE=live back to MODE=ask so subsequent boots prompt the user
-_cfg="${G:-/dessert/dessert}/dessert.cfg"
-if [ -f "$_cfg" ] && grep -q '^MODE=live' "$_cfg" 2>/dev/null; then
-  sed -i 's/^MODE=live/MODE=ask/' "$_cfg" 2>/dev/null || true
-  sync 2>/dev/null || true
-fi
-unset _cfg
+# MODE=live is for one start (the installer's "try it from the stick"). Kernels whose stage0 does this itself find nothing left to do here.
+if grep -qs '^MODE=live' "$G/dessert.cfg"; then sed -i 's/^MODE=live/MODE=ask/' "$G/dessert.cfg"; sync; fi
 
 # System updates without the stick (usb/sysupdate.sh, docs/system-update.md). dessert.cfg sources this file in stage0 right after the log
 # folder exists and before hwdetect loads modules or super.img is mounted, so an update is checked, switched in, finished or rolled back
@@ -69,19 +61,15 @@ dessert_early_patch() {
     . "$G/sensor_vendor_overlay.sh"
     dessert_prepare_sensor_vendor_overlay || true
   fi
+  # Lines of patched/MANIFEST: early FILE SHA256-OF-GOOGLE'S OUR-FILE
   [ -f "$G/patched/MANIFEST" ] || return 0
-  while read -r ep_kind ep_target ep_want ep_file ep_rest; do
-    [ "$ep_kind" = early ] || continue
-    [ -f "$G/$ep_file" ] && [ -f "$ep_target" ] || continue
-    if [ "$(sha256sum "$ep_target" | cut -d' ' -f1)" = "$ep_want" ]; then
-      mount --bind "$G/$ep_file" "$ep_target" && log "early: patched $ep_target"
-    fi
+  while read -r _epk _ept _epg _epo _epr; do
+    [ "$_epk" = early ] && [ -f "$_ept" ] && [ -f "$G/$_epo" ] || continue
+    case $(sha256sum "$_ept") in "$_epg "*) mount --bind "$G/$_epo" "$_ept" && log "early: patched $_ept" ;; esac
   done < "$G/patched/MANIFEST"
 }
+# The first thing stage0 runs inside the new system is dmctl: the last moment for it.
 chroot() {
-  if [ -z "$DESSERT_EARLY_DONE" ] && [ "$1" = /new ]; then
-    DESSERT_EARLY_DONE=1
-    dessert_early_patch
-  fi
+  if [ "$1$DESSERT_EARLY_DONE" = /new ]; then DESSERT_EARLY_DONE=1; dessert_early_patch; fi
   command chroot "$@"
 }

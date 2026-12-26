@@ -27,66 +27,65 @@ SERIAL = 'NVME-DUALBOOT-1'
 # ---------------------------------------------------------------- a Windows-like disk
 def parts_of(path): return {p[0]: p[1:] for p in t.gpt(path) or []}
 
-ESP_FILES = {'EFI/Microsoft/Boot/bootmgfw.efi': b'WINDOWS BOOT MANAGER ' * 500, 'EFI/BOOT/BOOTX64.EFI': b'WINDOWS FALLBACK LOADER ' * 500,
-             'EFI/Microsoft/Boot/BCD': os.urandom(4096)}
-DATA_MARK = (os.urandom(MIB), os.urandom(MIB))
+WINDOWS = {'EFI/Microsoft/Boot/bootmgfw.efi': os.urandom(9000), 'EFI/Microsoft/Boot/BCD': os.urandom(5000), 'EFI/BOOT/BOOTX64.EFI': os.urandom(9000)}
+ENDS = os.urandom(MIB), os.urandom(MIB)      # the first and the last megabyte of Windows' own partition
+ESP, BASIC = 'EFI system partition', 'Basic data partition'
 
-def fresh_nvme(free_gib=28, data_gib=4):
-    nvme = work / 'nvme.raw'; nvme.unlink(missing_ok=True)
-    esp_mb = 100
-    total = ((esp_mb * MIB + data_gib * GIB + free_gib * GIB + 3 * MIB) // GIB + 1) * GIB   # whole GiB, as a real disk
-    with open(nvme, 'wb') as f: f.truncate(total)
-    esp_first = 2048; esp_last = esp_first + esp_mb * MIB // 512 - 1
-    d_first = esp_last + 1; d_last = d_first + data_gib * GIB // 512 - 1
-    esp = work / 'esp.fat'; esp.write_bytes(b''); os.truncate(esp, esp_mb * MIB)
-    assert run(['mkfs.fat', '-F', '32', '-n', 'SYSTEM', str(esp)]).returncode == 0
-    for name, data in ESP_FILES.items():
-        p = work / 'esp_src' / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data)
-    r = run(['mcopy', '-s', '-i', str(esp)] + [str(x) for x in sorted((work / 'esp_src').iterdir())] + ['::/']); assert r.returncode == 0, r.stderr
-    with open(nvme, 'r+b') as f:
-        write_gpt(f, total, [(ESP_GUID, 'EFI system partition', esp_first, esp_last), (MSDATA_GUID, 'Basic data partition', d_first, d_last)])
-        f.seek(esp_first * 512); f.write(esp.read_bytes())
-        f.seek(d_first * 512); f.write(DATA_MARK[0])
-        f.seek((d_last + 1) * 512 - MIB); f.write(DATA_MARK[1])
-    esp.unlink(); shutil.rmtree(work / 'esp_src')
-    return nvme
+def windows_disk(windows_gib=4, free_gib=28):
+    """100 MB EFI partition (what Windows makes), Windows, unused space."""
+    disk, folder, image = work / 'nvme.raw', work / 'windows', work / 'esp.fat'
+    for name, data in WINDOWS.items():
+        os.makedirs((folder / name).parent, exist_ok=True)
+        (folder / name).write_bytes(data)
+    t.make_fat('SYSTEM', 100, folder, image)
+    windows = 101 * MIB
+    rest = windows + windows_gib * GIB
+    disk.write_bytes(b'')
+    os.truncate(disk, rest + free_gib * GIB + GIB - rest % GIB)      # a whole number of GiB
+    with open(disk, 'r+b') as f:
+        for at, data in (MIB, image.read_bytes()), (windows, ENDS[0]), (rest - MIB, ENDS[1]):
+            f.seek(at); f.write(data)
+        write_gpt(f, disk.stat().st_size, [(ESP_GUID, ESP, MIB // 512, windows // 512 - 1), (MSDATA_GUID, BASIC, windows // 512, rest // 512 - 1)])
+    image.unlink()
+    return disk
 
-def windows_intact(nvme, tag):
-    parts = parts_of(nvme)
-    ok = 'EFI system partition' in parts and 'Basic data partition' in parts
-    check(ok, f'{tag}: the two existing partitions are still in the GPT at the same place')
-    if not ok: return
-    e, d = parts['EFI system partition'], parts['Basic data partition']
-    bad = []
-    for name, data in ESP_FILES.items():
-        out = work / 'esp_chk'; out.unlink(missing_ok=True)
-        r = run(['mcopy', '-n', '-i', f'{nvme}@@{e[0]}', '::' + name, str(out)])
-        if r.returncode != 0 or out.read_bytes() != data: bad.append(name)
-    check(not bad, f'{tag}: every file of the Windows ESP is unchanged ({", ".join(bad) or "all " + str(len(ESP_FILES))})')
-    with open(nvme, 'rb') as f:
-        f.seek(d[0]); a = f.read(MIB); f.seek(d[0] + d[1] - MIB); b = f.read(MIB)
-    check((a, b) == DATA_MARK, f'{tag}: the Windows data partition is byte-identical (markers at both ends)')
+def file_on_esp(disk, name):
+    """What is in the file NAME of the EFI partition, or None."""
+    copy = work / 'copy'
+    copy.unlink(missing_ok=True)
+    run(['mcopy', '-n', '-i', f'{disk}@@{parts_of(disk)[ESP][0]}', '::' + name, str(copy)])
+    return copy.read_bytes() if copy.exists() else None
 
-def esp_kernel(nvme):
-    out = work / 'k.efi'; out.unlink(missing_ok=True)
-    run(['mcopy', '-n', '-i', f'{nvme}@@{parts_of(nvme)["EFI system partition"][0]}', '::EFI/dessert86/BOOTX64.EFI', str(out)])
-    return out.read_bytes() if out.exists() else None
+def windows_intact(disk, when):
+    there = parts_of(disk)
+    if ESP not in there or BASIC not in there:
+        return check(False, f'{when}: Windows\' two partitions are gone')
+    changed = [name for name, data in WINDOWS.items() if file_on_esp(disk, name) != data]
+    check(not changed, f'{when}: the EFI partition has all of Windows\' files as they were {" ".join(changed)}')
+    start, size = there[BASIC]
+    with open(disk, 'rb') as f:
+        ends = [f.seek(at) and f.read(MIB) for at in (start, start + size - MIB)]
+    check(ends == list(ENDS), f'{when}: Windows\' own partition is as it was, at both ends')
+
+def start_of(disk):
+    with open(disk, 'rb') as f:
+        return f.read(2 * MIB)
 
 stick = work / 'stick.img'
 CFG = 'MODE=install\nLOAD_I915=0\nDESSERT_INSTALL_MODE=dualboot\n'
 disks = lambda nv: t.nvme(nv, SERIAL)
 
 print('== 1. wrong serial: must cancel and write nothing')
-nvme = fresh_nvme()
+nvme = windows_disk()
 before = t.gpt(nvme)
-with open(nvme, 'rb') as f: head0 = f.read(2 * MIB)
+head0 = start_of(nvme)
 make_stick(stick, CFG)
 txt, ok = qemu(stick, disks(nvme), 'wrong-serial', r'Cancelled\. Nothing was written', 600, 'cancel', [nvme])
 check('Target Disk: /dev/nvme0n1 (NVMe)' in txt and t.shown(txt, 'Serial') == SERIAL, 'installer picked the NVMe, with its serial')
 check('[Unallocated Free Space]' in txt and '[vfat]' in txt, 'partition layout with filesystem types and the free space is shown')
 check('mode taken from dessert.cfg: dualboot' in txt, 'dual-boot mode selected')
 check(ok, 'cancelled with a wrong serial')
-with open(nvme, 'rb') as f: head1 = f.read(2 * MIB)
+head1 = start_of(nvme)
 check(head0 == head1 and t.gpt(nvme) == before, 'GPT, ESP and start of the disk unchanged after the cancel')
 windows_intact(nvme, 'after cancel')
 
@@ -100,7 +99,7 @@ installed = ok and list(parts)[2:] == ['DESSERTSYS', 'DESSERT_DATA']
 if installed:
     check(parts['DESSERTSYS'][1] == 12 * GIB, f'DESSERTSYS is 12 GiB ({parts["DESSERTSYS"][1] // MIB} MiB)')
     check(parts['DESSERT_DATA'][1] > 15 * GIB, f'DESSERT_DATA took the rest of the free space ({parts["DESSERT_DATA"][1] // MIB} MiB)')
-    check(esp_kernel(nvme) == kernel.read_bytes(), 'kernel is at EFI/dessert86/BOOTX64.EFI on the Windows ESP')
+    check(file_on_esp(nvme, 'EFI/dessert86/BOOTX64.EFI') == kernel.read_bytes(), 'kernel is at EFI/dessert86/BOOTX64.EFI on the Windows ESP')
     o = work / 'x'; shutil.rmtree(o, ignore_errors=True); o.mkdir()
     r = run(['mcopy', '-n', '-s', '-i', f'{nvme}@@{parts["DESSERTSYS"][0]}', '::dessert', str(o)])
     check(r.returncode == 0, 'DESSERTSYS read back with mtools')
@@ -120,7 +119,7 @@ if installed:
     check(ok and 'verify failed' not in txt, 'update completed and verified')
     windows_intact(nvme, 'after update')
     check(t.hook_updated(f'{nvme}@@{parts["DESSERTSYS"][0]}'), 'changed file reached DESSERTSYS')
-    check(esp_kernel(nvme) == newer, "the stick's newer kernel is EFI/dessert86/BOOTX64.EFI")
+    check(file_on_esp(nvme, 'EFI/dessert86/BOOTX64.EFI') == newer, "the stick's newer kernel is EFI/dessert86/BOOTX64.EFI")
 
     print('== 4. a second dual-boot install is refused')
     gpt_before = t.gpt(nvme)
@@ -135,13 +134,13 @@ if installed:
 
 print('== 6. not enough free space: refused before anything is written')
 nvme.unlink(missing_ok=True)
-nvme = fresh_nvme(free_gib=12, data_gib=12)   # big enough for the installer (24 GB) but under the 21 GB dual-boot needs
+nvme = windows_disk(windows_gib=12, free_gib=12)   # big enough for the installer (24 GB) but under the 21 GB dual-boot needs
 before = t.gpt(nvme)
-with open(nvme, 'rb') as f: head0 = f.read(2 * MIB)
+head0 = start_of(nvme)
 make_stick(stick, CFG)
 txt, ok = qemu(stick, disks(nvme), SERIAL, r'dual-boot needs 21 GB|successfully installed', 600, 'nospace', [nvme])
 check(ok and 'dual-boot needs 21 GB' in txt, 'refused for lack of unallocated space')
-with open(nvme, 'rb') as f: head1 = f.read(2 * MIB)
+head1 = start_of(nvme)
 check(head0 == head1 and t.gpt(nvme) == before, 'nothing written')
 
 t.finish('ISA_EMU_INSTALLER_DUALBOOT_PASS', keep)
