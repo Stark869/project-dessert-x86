@@ -312,7 +312,7 @@ if sh fingerprint/build_image.sh --check >/dev/null 2>&1; then
   say "Building the fingerprint HAL"
   sh fingerprint/build_image.sh lapis/parts
 else
-  for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_533c; do
+  for f in dessert_fp dessert_fp_syna dessert_fp_cros dessert_fp_cv3 dessert_fp_533c; do
     [ -s "usb/$f" ] || die "usb/$f is missing: restore it with: git checkout -- usb/$f"
   done
   say "Fingerprint HAL: the committed usb/dessert_fp* (no rebuild toolchain here, none needed)"

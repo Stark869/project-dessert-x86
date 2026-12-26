@@ -182,6 +182,20 @@ rm -f "$W/dessert/dessert_fp_syna"
 grep -q 'DDESSERT_FP_SYNAPTICS' "$ROOT/fingerprint/build.sh" && grep -q '#include "synaptics.h"' "$ROOT/fingerprint/dessert_fp.c" \
   && ok "Synaptics HAL build wiring" || bad "Synaptics HAL build wiring"
 
+# Broadcom ControlVault 3 0a5c:5843 (Latitude 5420) runs the controlvault.h build, and only when it is on the stick
+printf '0a5c\n' > "$W/usb/1-1/idVendor"
+printf '5843\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "ControlVault 0a5c:5843 without dessert_fp_cv3 does not start a HAL" || bad "ControlVault started without its binary"
+cp "$W/dessert/dessert_fp" "$W/dessert/dessert_fp_cv3"
+printf '%s\n' "$(run_service 1)" | grep -q 'service dessert_fp /postinstall/dessert/dessert_fp_cv3 ' \
+  && ok "ControlVault 0a5c:5843 starts dessert_fp_cv3" || bad "ControlVault service selection"
+[ -z "$(run_service 0)" ] && ok "FINGERPRINT=0 keeps ControlVault off" || bad "ControlVault ignores FINGERPRINT=0"
+printf '5842\n' > "$W/usb/1-1/idProduct"
+[ -z "$(run_service 1)" ] && ok "unmatched Broadcom product does not start HAL" || bad "Broadcom USB product scoping"
+rm -f "$W/dessert/dessert_fp_cv3"
+grep -q 'DDESSERT_FP_CONTROLVAULT' "$ROOT/fingerprint/build.sh" && grep -q '#include "controlvault.h"' "$ROOT/fingerprint/dessert_fp.c" \
+  && ok "ControlVault HAL build wiring" || bad "ControlVault HAL build wiring"
+
 printf '27c6\n' > "$W/usb/1-1/idVendor"
 printf '6384\n' > "$W/usb/1-1/idProduct"
 mv "$W/dessert/dessert_fp" "$W/dessert/dessert_fp.missing"

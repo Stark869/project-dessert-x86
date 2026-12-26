@@ -5,6 +5,8 @@
  *  - Goodix 27c6:6384 (Dell Latitude 7320 Detachable; goodix.h, ported from libfprint)
  *  - Validity/Synaptics 9x: 138a:0090, 138a:0092 (HP), 138a:0097 (ThinkPad T470), 138a:009d, 06cb:009a
  *    (validity.h, ported from python-validity)
+ *  - in builds of their own: Synaptics 06cb:00c4 (synaptics.h), ChromeOS readers (crosfp.h), Broadcom ControlVault 3
+ *    0a5c:5843 (controlvault.h, not yet tried on a real reader)
  * Experimental research source only; neither its ABI nor authentication behavior has been validated.
  *
  * Google's crosfp HAL only drives Google's own fingerprint MCU, so a laptop with a Goodix or Validity
@@ -177,6 +179,10 @@ int ECDSA_verify(int type, const uint8_t *digest, size_t digest_len, const uint8
 #elif defined(DESSERT_FP_SYNAPTICS)
 #include "synaptics.h"	/* Synaptics Prometheus 06cb:00c4: same functions, its own protocol */
 #define DESSERT_FP_VID(d) SYNA_VID
+#define DESSERT_FP_PRIMARY_PRESENT(d) (goodix_find(d) == 0)
+#elif defined(DESSERT_FP_CONTROLVAULT)
+#include "controlvault.h"	/* Broadcom ControlVault 3 0a5c:5843: same functions, its own protocol */
+#define DESSERT_FP_VID(d) CV_VID
 #define DESSERT_FP_PRIMARY_PRESENT(d) (goodix_find(d) == 0)
 #else
 #include "goodix.h"
