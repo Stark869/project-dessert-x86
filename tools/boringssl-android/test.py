@@ -26,8 +26,16 @@ if [ GOOGLE = False ]; then for place in system vendor; do instead /$place/lib64
 mkdir -p $A/data/local/tmp $A/dev/boringssl/selftest
 echo "processor: $(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)"
 for try in 1 2 3 4 5; do android /system/bin/boringssl_self_test64; echo "self test: $?"; done
-BORINGSSL_TEST_DATA_ROOT=/mnt/data android /mnt/crypto_test --gtest_filter='TESTS' > /tests.txt 2>&1; echo "tests: $?"
-grep -E '^\[ +(FAILED|PASSED) ' /tests.txt || tail -30 /tests.txt
+# one group of the tests per processor, at the same time
+groups=$(nproc)
+for group in $(seq 0 $((groups - 1))); do
+  { GTEST_TOTAL_SHARDS=$groups GTEST_SHARD_INDEX=$group BORINGSSL_TEST_DATA_ROOT=/mnt/data \
+      android /mnt/crypto_test --gtest_filter='TESTS' > /tests$group.txt 2>&1; echo "tests: $?" >> /tests$group.txt; } &
+done
+wait
+for group in $(seq 0 $((groups - 1))); do
+  grep -E '^\[ +(FAILED|PASSED) |^tests: ' /tests$group.txt; grep -q '^tests: 0' /tests$group.txt || tail -30 /tests$group.txt
+done
 # what the kernel had to emulate, counted by library
 dmesg | grep isa_emu
 '''
@@ -55,8 +63,9 @@ def main():
     check('GUEST end' in text, 'the guest came to its end')
     if not args.httpengine:
         check(re.findall(r'^self test: (\d+)', text, re.M) == ['0'] * 5, "Google's self test is content, five times")
-    passed = re.search(r'^\[ +PASSED +\] (\d+) test', text, re.M)
-    check('tests: 0' in text and passed and int(passed[1]) > 0, f'BoringSSL\'s own tests: {passed[1] if passed else 0} passed')
+    results = re.findall(r'^tests: (\d+)', text, re.M)
+    passed = sum(map(int, re.findall(r'^\[ +PASSED +\] (\d+) test', text, re.M)))
+    check(results and set(results) == {'0'} and passed > 0, f'BoringSSL\'s own tests: {passed} passed')
     if not args.fast:
         check(args.google or not re.search(r'isa_emu_prof.*libcrypto', text), 'the library needs no emulation')
     check.finish('BORINGSSL_TEST')
