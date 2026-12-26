@@ -1,5 +1,5 @@
 #!/bin/sh
-# Project Dessert x86: build the USB image on Linux. Python 3.8 or newer is all it needs, no docker and no administrator rights;
+# Project Dessert x86: build the USB image on Linux (beta). Python 3.8 or newer is all it needs, no docker and no administrator rights;
 # when Python is missing, this offers to install it from your Linux system's own package sources.
 #   ./build-linux.sh      menu      ./build-linux.sh --standard      ./build-linux.sh --looper --data-size 8      ./build-linux.sh --help
 # Runs tools/build_windows.py, the same builder that build.cmd starts on Windows.
@@ -68,5 +68,6 @@ if ! find_python; then
   printf '\n Python is ready. Starting the Project Dessert x86 build...\n\n'
 fi
 
+echo 'Building on Linux is new (beta). Problems: https://github.com/Stark869/project-dessert-x86/issues'
 "$PY" tools/build_windows.py "$@"
 finish $?

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Project Dessert x86: build the USB image on a Mac. No docker, no administrator password, and nothing is installed: when the Mac has no
+# Project Dessert x86: build the USB image on a Mac (beta, not yet run on a real one). No docker, no administrator password, and nothing is installed: when the Mac has no
 # Python 3.8 or newer, this offers to download one that stays in this folder (build/python).
 #   sh build-mac.command      menu      sh build-mac.command --standard      sh build-mac.command --looper --data-size 8      ... --help
 # Runs tools/build_windows.py, the same builder that build.cmd starts on Windows and build-linux.sh on Linux.
@@ -57,6 +57,7 @@ if ! find_python; then
   printf '\n Python is ready. Starting the Project Dessert x86 build...\n\n'
 fi
 
+echo 'Building on a Mac is new (beta). Problems: https://github.com/Stark869/project-dessert-x86/issues'
 # caffeinate: a Mac that falls asleep would stop the long download
 if command -v caffeinate > /dev/null; then exec caffeinate -i "$PY" tools/build_windows.py "$@"; fi
 exec "$PY" tools/build_windows.py "$@"

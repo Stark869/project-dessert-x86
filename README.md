@@ -56,7 +56,9 @@ build.cmd --standard
 </details>
 
 <details>
-<summary><b>🐧 Linux</b></summary>
+<summary><b>🐧 Linux (beta)</b></summary>
+
+New, and tried on Debian, Ubuntu, Fedora and Alpine. If something goes wrong, please open an issue with what it printed.
 
 ```bash
 git clone https://github.com/Stark869/project-dessert-x86 && cd project-dessert-x86
@@ -71,7 +73,9 @@ Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`. Withou
 </details>
 
 <details>
-<summary><b>🍎 macOS</b></summary>
+<summary><b>🍎 macOS (beta)</b></summary>
+
+New, and **not yet tried on a real Mac**. Please open an issue to say how it went, with what it printed.
 
 1. Download the repository (**Code → Download ZIP**, then open the ZIP) or `git clone` it.
 2. Open the **Terminal**, type `sh` and a space, drag **`build-mac.command`** from the folder into the window and press Enter.
@@ -79,7 +83,7 @@ Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`. Withou
    nothing is installed.
 3. Pick the **standard image**. The result is `dist/Dessert86-YYYYMMDD.img`.
 
-There is also a docker build with more options (`./build.sh`, Linux and macOS): see the
+If it does not work for you, the older docker build does the same and has more options (`./build.sh`, Linux and macOS): see the
 [technical reference](docs/technical.md#try-it-build-and-flash-in-3-steps).
 
 </details>

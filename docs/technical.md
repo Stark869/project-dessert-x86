@@ -50,11 +50,11 @@ build.cmd --dry-run                    :: what it would download
 systems written by `tools/imgfs.py` instead of `sfdisk`/`mkfs.fat`/`mcopy`/`mke2fs`. Files git checked out with CRLF
 (`core.autocrlf`) are put on the stick with LF again.
 
-On Linux, `./build-linux.sh` starts the same builder with the same options. When there is no Python 3.8+, it offers to install it with
+On Linux, `./build-linux.sh` (beta) starts the same builder with the same options. When there is no Python 3.8+, it offers to install it with
 apt, dnf, zypper, pacman, apk or xbps, and shows the command first; nothing else needs administrator rights. Its image has the same
 files as the one from `./build.sh`. `tools/test_build_linux.sh --docker` tries it on Debian, Ubuntu, Fedora and Alpine without Python.
 
-On a Mac, `sh build-mac.command` does it. A Python from Homebrew, python.org or Apple's developer tools is used when it is there; otherwise it
+On a Mac, `sh build-mac.command` (beta, not yet run on a real Mac) does it. A Python from Homebrew, python.org or Apple's developer tools is used when it is there; otherwise it
 offers to download [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (checksum in the script) into
 `build/python`, without installing anything. Started in the Terminal, because macOS refuses a double-click on a downloaded script.
 

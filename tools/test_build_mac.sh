@@ -1,6 +1,6 @@
 #!/bin/sh
 # Test of build-mac.command, which finds or downloads Python and starts the builder (tools/test_build_windows.sh tests that one).
-#   sh tools/test_build_mac.sh      with made-up Mac programs; runs on Linux. The real thing: .github/workflows/mac.yml
+#   sh tools/test_build_mac.sh      with made-up Mac programs; runs on Linux. No real Mac has run the script yet (2026-12-26)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework; do
