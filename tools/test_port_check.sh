@@ -2,7 +2,7 @@
 # Tests of the laptop's port check (usb/sysupdate.sh port-check, phase 1 of docs/google-direct-update-study.md): is a new Google build one
 # where only hashes change, so it can be installed straight from Google?
 #   sh tools/test_port_check.sh      BUSYBOX=/path/busybox (default: the main checkout's kernel/out/busybox)  -> PORT_CHECK_TEST_PASS
-# Always: usb/port_anchors.txt names every path tools/port_build.py's anchors() checks (the two lists stay in step).
+# Always: tools/port_build.py checks the same list (usb/port_anchors.txt).
 # With Google's builds on this PC (never in git): the trees of build/ota/e2e/new/super.img (17068098, the build usb/patched/MANIFEST is
 # for) and build/ota/e2e/old/super.img (16833189), extracted once into build/port-check-trees/ (system, vendor, system_ext; ~2 GB each):
 #   17068098 over a pretend older install: hash-only; 16833189 as the "new" build: stopped by the libcrypto originals and the fstab
@@ -17,28 +17,8 @@ FAILS=0
 ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 
-# the anchor lists
-python3 -I - "$ROOT" <<'PY' && ok "port_anchors.txt names every path of port_build.py anchors()" || bad "port_anchors.txt and port_build.py anchors() differ"
-import re, sys
-root = sys.argv[1]
-src = open(root + '/tools/port_build.py').read()
-a = src[src.index('def anchors(root):'):src.index('def isa_scan')]
-want = set()
-# not anchors: tuples of tree names, the GPU pins (sysupdate.sh reads them from hook.sh), gscd.rc (optional: INFO only)
-for tree, rel in re.findall(r"'(system|vendor|system_ext)', '([^']+)'", a):
-    if '*' not in rel and not rel.startswith('lib64/') and rel not in ('system', 'vendor', 'system_ext', 'etc/init/gscd.rc'):
-        want.add('/%s/%s' % (tree, rel))
-for svc in re.findall(r"for svc in \('([^']+)',\)", a):
-    want.add('service:' + svc)
-have = set()
-for l in open(root + '/usb/port_anchors.txt'):
-    if l.startswith('#') or not l.strip(): continue
-    f = l.rstrip('\n').split('\t')
-    have.add('service:' + f[1] if f[0] == 'service' else f[1])
-missing = sorted(w for w in want if w not in have)
-if missing:
-    print('missing in usb/port_anchors.txt:', missing); sys.exit(1)
-PY
+# one list of anchors for the PC and the laptop
+grep -q "port_anchors.txt" "$ROOT/tools/port_build.py" && ok "port_build.py reads port_anchors.txt" || bad "port_build.py does not read port_anchors.txt"
 
 PC() { SU_BB=$BB "$BB" sh "$ROOT/usb/sysupdate.sh" port-check "$@"; }
 TR=$MAIN/build/port-check-trees

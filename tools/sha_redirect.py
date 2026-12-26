@@ -1,107 +1,92 @@
 #!/usr/bin/env python3
-"""Redirect SHA-NI SHA-256 block functions to their scalar siblings (same ABI: rdi=state, rsi=data, rdx=nblocks).
+"""Send BoringSSL's SHA-NI functions to its plain ones: for a libcrypto our own build cannot replace (tools/boringssl_replace.py).
 
-  sha_redirect.py IN OUT          patch one ELF; exit 0 if patched or nothing to do, 3 if SHA-NI found but unmatched
-  sha_redirect.py --scan IN       report only
+  sha_redirect.py IN OUT            exit status 0: written (also when there was nothing to do); 3: written, but some SHA-NI code is left
+  sha_redirect.py --scan IN         only say what it would do
 
-OpenSSL/BoringSSL layout: the shaext function starts `lea K256(%rip),%rcx; movdqu (%rdi),%xmm1; movdqu 16(%rdi),%xmm2`
-and the scalar one (`sha256_block_data_order_nohw`) starts `mov %rsp,%rax; push rbx,rbp,r12-r15; shl $4,%rdx;
-sub $0x60,%rsp; lea (%rsi,%rdx,4),%rdx; and $-64,%rsp`. Every SHA-NI instruction must lie inside a function we
-redirect, otherwise the file is reported unmatched and left alone.
+BoringSSL has several versions of each SHA block function, all with the same arguments. A version that uses sha* instructions gets a jump
+to the plain version as its first instruction. Functions come from the unwind tables. The plain version is the nearest one before it that
+uses no vector register and works with the same constants: the same table for SHA-256 (the SHA-NI version may point into its middle), the
+first round constant 0x5a827999 for SHA-1.
 """
-import re, shutil, struct, subprocess, sys
+import os
+import re
+import struct
+import sys
 
-OBJDUMP = '/usr/bin/objdump'
-SHA_RE = re.compile(r'\bsha(1rnds4|1nexte|1msg1|1msg2|256rnds2|256msg1|256msg2)\b')
-# entry of shaext: lea disp32(%rip),%rcx ; movdqu (%rdi),%xmm1 ; movdqu 0x10(%rdi),%xmm2
-FAMILIES = {
-    # name: (shaext prologue, scalar prologue)
-    '256': (re.compile(rb'\x48\x8d\x0d....\xf3\x0f\x6f\x0f\xf3\x0f\x6f\x57\x10', re.S),
-            bytes.fromhex('4889e0' '53' '55' '4154' '4155' '4156' '4157' '48c1e204' '4883ec60' '488d1496' '4883e4c0')),
-    # sha1: movdqu (%rdi),%xmm0 ; movd 0x10(%rdi),%xmm1
-    '1': (re.compile(rb'\xf3\x0f\x6f\x07\x66\x0f\x6e\x4f\x10', re.S),
-          bytes.fromhex('4889e0' '53' '55' '4154' '4155' '4156' '4989f8' '4883ec48' '4989f1' '4883e4c0' '4989d2')),
-}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from elfpatch import Library, PatchError  # noqa: E402
+
+VECTOR = re.compile(r'%[xyz]mm\d')
+TABLE = re.compile(r'\(%rip\).*# (?:0x)?([0-9a-f]+)')
 
 
-def load_segments(d):
-    phoff, = struct.unpack_from('<Q', d, 0x20)
-    es, n = struct.unpack_from('<HH', d, 0x36)
-    segs = []
-    for i in range(n):
-        t, fl, off, va, _, fs, ms, _ = struct.unpack_from('<IIQQQQQQ', d, phoff + i * es)
-        if t == 1:
-            segs.append((off, va, fs, fl))
-    return segs
+class Function:
+    def __init__(self, start, end):
+        self.start, self.end = start, end
+        self.first = None
+        self.tables, self.family = set(), None
+        self.vector = self.sha1_constant = False
+
+    def add(self, insn):
+        self.first = self.first or insn
+        self.vector |= bool(VECTOR.search(insn.args))
+        self.sha1_constant |= '0x5a827999' in insn.args
+        if insn.op == 'lea' and TABLE.search(insn.args):
+            self.tables.add(int(TABLE.search(insn.args).group(1), 16))
+        if re.match(r'sha(1|256)(rnds|nexte|msg)', insn.op):
+            self.family = 1 if insn.op.startswith('sha1') else 256
 
 
-def sha_addrs(path):
-    out = subprocess.run([OBJDUMP, '-d', '--no-show-raw-insn', path], capture_output=True, text=True, errors='replace').stdout
-    addrs = []
-    for line in out.splitlines():
-        if SHA_RE.search(line):
-            m = re.match(r'\s*([0-9a-f]+):', line)
-            if m:
-                addrs.append((int(m.group(1), 16), '1' if 'sha1' in line else '256'))
-    return addrs
+def same_table(plain, special):
+    return any(0 <= b - a < 0x100 for a in plain.tables for b in special.tables)
 
 
-def plan(path):
-    d = open(path, 'rb').read()
-    if d[:4] != b'\x7fELF' or d[4] != 2:
-        return d, [], [], 'not-elf64'
-    segs = load_segments(d)
-    addrs = sha_addrs(path)
-    if not addrs:
-        return d, [], [], 'none'
-
-    def v2o(va):
-        for off, sva, fs, fl in segs:
-            if sva <= va < sva + fs:
-                return off + va - sva
-        return None
-    entries = {}
-    unmatched = []
-    for a, fam in addrs:
-        o = v2o(a)
-        # nearest shaext prologue before the instruction, within 0x1000 bytes
-        best = None
-        for m in FAMILIES[fam][0].finditer(d, max(0, o - 0x1000), o):
-            best = m.start()
-        if best is None:
-            unmatched.append(a)
-        else:
-            entries[best] = fam
-    patches = []
-    for eo in sorted(entries):
-        # scalar sibling: last occurrence of the prologue before eo, within 0x8000
-        lo = max(0, eo - 0x8000)
-        so = d.rfind(FAMILIES[entries[eo]][1], lo, eo)
-        if so < 0:
-            unmatched.append(eo)
+def find(lib):
+    """([(SHA-NI function, plain function)], [addresses of SHA-NI code without a plain function])"""
+    todo = [Function(a, b) for a, b in lib.frames()]
+    functions, current, stray = [], None, []
+    for insn in lib.code():
+        while todo and insn.addr >= todo[0].start:
+            current = todo.pop(0)
+            functions.append(current)
+        if current and insn.addr < current.end:
+            current.add(insn)
+        elif re.match(r'sha(1|256)(rnds|nexte|msg)', insn.op):
+            stray.append(insn.addr)
+    pairs = []
+    for i, f in enumerate(functions):
+        if not f.family:
             continue
-        patches.append((eo, so))
-    return d, patches, unmatched, 'ok'
+        for g in reversed(functions[:i]):
+            if not g.vector and (g.sha1_constant if f.family == 1 else same_table(g, f)):
+                pairs.append((f, g))
+                break
+        else:
+            stray.append(f.start)
+    return pairs, stray
 
 
 def main():
-    if sys.argv[1] == '--scan':
-        _, patches, un, st = plan(sys.argv[2])
-        print(st, 'patches=%d unmatched=%d' % (len(patches), len(un)))
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    scan = sys.argv[1] == '--scan'
+    try:
+        lib = Library(sys.argv[2] if scan else sys.argv[1])
+    except PatchError as e:
+        sys.exit('%s: %s' % (sys.argv[1], e))
+    pairs, stray = find(lib)
+    if scan:
+        print('patches=%d unmatched=%d' % (len(pairs), len(stray)))
         return 0
-    src, dst = sys.argv[1:3]
-    d, patches, un, st = plan(src)
-    if st != 'ok':
-        if src != dst:
-            shutil.copyfile(src, dst)
-        return 0
-    d = bytearray(d)
-    for eo, so in patches:
-        d[eo:eo + 5] = b'\xe9' + struct.pack('<i', so - (eo + 5))
-    open(dst, 'wb').write(d)
-    shutil.copymode(src, dst)
-    print('%s: redirected %d shaext function(s)%s' % (src, len(patches), ', %d UNMATCHED' % len(un) if un else ''))
-    return 3 if un else 0
+    for f, g in pairs:
+        at = lib.offset(f.start)
+        lib.data[at:at + 5] = b'\xe9' + struct.pack('<i', g.start - f.start - 5)
+    lib.save(sys.argv[2])
+    print('%s: %d SHA-NI function(s) now jump to the plain ones%s' % (lib.path, len(pairs),
+          '; UNMATCHED: ' + ', '.join('%#x' % a for a in stray) if stray else ''))
+    return 3 if stray else 0
 
 
-sys.exit(main())
+if __name__ == '__main__':
+    sys.exit(main())

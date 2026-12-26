@@ -3253,3 +3253,9 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   `repack_erofs.sh`, `tree_manifest.py` and `patch_init_sha.py` (replaced by `port_build.py`), `build_syms.sh`, `build_thc.sh`, `lapis/qemu/run_a.sh`, and the second copy of the emulator core in `isa-emu/`
   (its test now builds `kernel/isa_emu_patch/isa_emu_core.c`: 213385 checks, 0 failures). Also four dead links in the top folder (`awk`, `printf`, `sed`, `sh`), left by a test in 3370ddc.
 - 2026-12-26 **The website is gone** (gbOS86's, as far as we know never online for Dessert: its address was still `TODO-DOMAIN`). The logo files moved to `docs/brand/`; the full list of tested laptops is in `docs/technical.md`.
+- 2026-12-26 **The tools for new Google builds are written anew** (moving away from the gbOS86 code; formats from AOSP and the UEFI and LZ4 documents). `tools/android_image.py` replaces `lp_extract.py`, `tools/patch_minigbm.py`
+  the three minigbm patchers; `elfpatch.py` is what the library patchers share (functions by name, instructions from objdump instead of byte patterns). `port_build.py` reads `usb/port_anchors.txt`, so the PC and the laptop check
+  one list; before, the PC had a second copy in the code and no SELinux types. `lapis/qemu/run_b.py` is gone (nothing started it).
+  Checked against the old tools on build 17068098: every patched library, `system_ext_manifest.xml`, `MANIFEST` and the kernel config are the same byte for byte, the SHA fallback on five different libcryptos too, the initramfs has
+  the same files, and on a build damaged in 9 places both report the same 3 FAIL and 7 WARN. The old `isa_scan.py` kept whole disassemblies in memory: 8 at once pushed the load on a 7.7 GB PC to 93 and the vendor scan
+  died; the new one reads line by line, all of vendor in 68 s.

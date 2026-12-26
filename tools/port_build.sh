@@ -1,42 +1,50 @@
 #!/bin/sh
-# port_build.sh [PARTS_DIR] [--write] [--isa] [--product]
+# port_build.sh [PARTS] [--write] [--isa] [--product]      see porting.md
 #
-# Port Project Dessert x86 to a Google build (default PARTS_DIR: lapis/parts, filled by build.sh / tools/fetch_google_parts.py).
-# Unpacks system, vendor, system_ext (+ product) and every APEX payload in the dessert-erofs container, then runs
-# tools/port_build.py on them: re-applies the binary patches (libz, libcrypto, libkm_compat), regenerates the VINTF
-# manifest and usb/patched/MANIFEST, checks every anchor the boot scripts rely on, and with --isa scans the build for
-# instructions the kernel emulator does not cover. Without --write the repo is not touched.
-#
-#   PORT_KEEP=1   keep the unpacked build in the docker volume dessert-port-work (a re-run skips the ~minutes of unpacking)
-#
-# See porting.md.  Needs docker and the dessert-erofs image (docker build -t dessert-erofs tools/erofs-docker).
-set -e
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PARTS=$ROOT/lapis/parts; WRITE=0; EXTRA=""; EXARGS=""; KC=""
-while [ $# -gt 0 ]; do
-  case $1 in
-    --write) WRITE=1; EXTRA="$EXTRA --write";;
-    --isa) EXTRA="$EXTRA --isa";;
-    --product) EXARGS="--product";;
-    -h|--help) sed -n '2,13p' "$0"; exit 0;;
-    -*) echo "unknown option $1"; exit 2;;
-    *) PARTS=$(cd "$1" && pwd);;
-  esac
-  shift
-done
-for n in system_a vendor_a system_ext_a; do [ -f "$PARTS/$n.img" ] || { echo "missing $PARTS/$n.img (run ./build.sh, or tools/fetch_google_parts.py)"; exit 1; }; done
-docker image inspect dessert-erofs >/dev/null 2>&1 || { echo "building the dessert-erofs image ..."; docker build -q -t dessert-erofs "$ROOT/tools/erofs-docker"; }
-# kernel.config sits next to the partitions when lp_extract.py put it there
-[ -f "$PARTS/kernel.config" ] && EXTRA="$EXTRA --kernel-config=/in/kernel.config"
+# Fit Project Dessert x86 to the Google build whose partitions are in PARTS (default lapis/parts). Unpacks them in the dessert-erofs
+# container (made here if it is missing) and runs tools/port_build.py on the result.
+#   --write     save the new patched files and lists in this checkout; without it nothing is changed
+#   --isa       also look for instructions the kernel emulator does not know (takes minutes)
+#   --product   unpack the product partition too, so that --isa covers it
+# PORT_KEEP=1 keeps the unpacked build (docker volume dessert-port-work) and uses it again next time.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd)
+usage() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"; }
 
-# Fedora/RHEL (SELinux enforcing): bind mounts of this repo need :z (never relabel other directories)
-Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=,z
-RO=ro; [ $WRITE = 1 ] && RO=rw
-V=dessert-port-work; [ "${PORT_KEEP:-0}" = 1 ] || V=dessert-port-work-$$
-docker volume create $V >/dev/null
-trap '[ "${PORT_KEEP:-0}" = 1 ] || docker volume rm $V >/dev/null 2>&1' EXIT
-docker run --rm -v $V:/work -v "$ROOT":/host:$RO$Z -v "$PARTS":/in:ro$Z dessert-erofs sh -ec "
-  [ -f /work/.done ] || { rm -rf /work/*; python3 -I /host/tools/extract_build.py /in /work $EXARGS; }
-  python3 -I /host/tools/port_build.py /work $EXTRA"
-# the partitions ./build.sh will accept for this build (it checks each one it extracts from Google's recovery image)
-if [ $WRITE = 1 ]; then sh "$ROOT/tools/pin_parts.sh" "$PARTS"; fi
+parts=$repo/lapis/parts mode=ro unpack= check=
+for arg; do
+  case $arg in
+    --write) mode=rw check="$check --write" ;;
+    --isa) check="$check --isa" ;;
+    --product) unpack=--product ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) parts=$(cd "$arg" && pwd) ;;
+  esac
+done
+for part in system vendor system_ext; do
+  [ -f "$parts/${part}_a.img" ] || { echo "no ${part}_a.img in $parts (./build.sh or tools/fetch_google_parts.py puts it there)" >&2; exit 1; }
+done
+if [ -f "$parts/kernel.config" ]; then check="$check --kernel-config=/in/kernel.config"; fi
+
+docker image inspect dessert-erofs >/dev/null 2>&1 || docker build -t dessert-erofs "$repo/tools/erofs-docker"
+# with SELinux enforcing (Fedora, RHEL) a container may only read folders that docker has labelled
+label=
+if [ "$(getenforce 2>/dev/null || true)" = Enforcing ]; then label=,z; fi
+
+if [ "${PORT_KEEP:-0}" = 1 ]; then
+  work=dessert-port-work
+else
+  work=dessert-port-work-$$
+  trap 'docker volume rm "$work" >/dev/null 2>&1 || true' EXIT
+fi
+docker volume create "$work" >/dev/null
+in_container() { docker run --rm -v "$work:/work" -v "$repo:/host:$mode$label" -v "$parts:/in:ro$label" dessert-erofs "$@"; }
+
+in_container test -f /work/.done || {
+  in_container find /work -mindepth 1 -delete
+  in_container python3 -I /host/tools/extract_build.py /in /work $unpack
+}
+# shellcheck disable=SC2086  # $check is a list of options
+in_container python3 -I /host/tools/port_build.py /work $check
+if [ "$mode" = rw ]; then sh "$repo/tools/pin_parts.sh" "$parts"; fi   # the partitions ./build.sh accepts from now on

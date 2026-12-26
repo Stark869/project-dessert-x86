@@ -1025,7 +1025,7 @@ dessert_configure_kvm_trace() {
 # buffers come from minigbm (gralloc, /vendor/lib64/libminigbm_gralloc.so), which has no amdgpu backend. On a laptop whose GPU
 # is not Intel's, "software GPU" mode swaps in (a) SwiftShader, a CPU Vulkan driver, over vulkan.intel.so (ro.hardware.vulkan=intel
 # keeps working, no prop change) and (b) a gralloc whose generic linear-buffer backend answers to DRM driver "amdgpu" and which
-# lets the CPU driver lock any buffer (tools/patch_gralloc_amdgpu.py; likewise libgbm.so, tools/patch_libgbm_amdgpu.py).
+# lets the CPU driver lock any buffer (tools/patch_minigbm.py amdgpu; likewise libgbm.so).
 # GPU_SOFTWARE in dessert.cfg: auto (default: only when no Intel GPU is present and another GPU driver is bound, or Intel Gen <= 8
 # which lacks Vulkan support in Google's image), 1 (force, even on Intel), 0 (never). SYSFS= and NEWROOT= are only for tools/test_gpu_select.sh.
 DESSERT_GRALLOC_SHA=d48536951fd0e9643e71a5c8843e90833ce3e212e182782185470e2fbbfad673
@@ -1173,7 +1173,7 @@ dessert_gpu_ui() {
   if [ "$1" = radv ] && grep -a -q 'DESSERT_RADV_GFX_QUEUES=2' "$2" 2>/dev/null; then echo vulkan; else echo gl; fi
 }
 # Arrow Lake-H graphics (8086:7d51) on xe (hwdetect.sh, dessert_arl_opts): Google's Vulkan driver supports them, its minigbm refuses the PCI
-# id. The libraries with the id added (tools/patch_minigbm_arl.py) go over Google's, and the composer stays off overlay planes and the
+# id. The libraries with the id added (tools/patch_minigbm.py arl) go over Google's, and the composer stays off overlay planes and the
 # colour pipeline (app windows turned black under the mouse pointer). gbOS86 issue 174, LG Gram Pro 16. Sets GPU_ARL=1 when it applies.
 dessert_arl_gralloc() {
   GPU_ARL=0

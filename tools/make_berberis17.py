@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import lp_extract  # noqa: E402
+import android_image  # noqa: E402
 
 DEFAULT_URL = 'https://dl.google.com/android/repository/sys-img/google_apis/x86_64-37.0_r08.zip'
 DEFAULT_OUTPUT = 'berberis17.tar.gz'
@@ -334,28 +334,11 @@ def is_gpt_image(path):
 
 def extract_logical_system(gpt_path, dst_path):
     with open(gpt_path, 'rb') as f:
-        parts = lp_extract.gpt(f)
-        sup = parts.get('super') or parts.get('super_a')
-        if not sup:
-            raise ValueError(f'No super partition found in GPT image: {gpt_path}')
-        _ver, lps = lp_extract.lp(f, sup[0])
-        ranges = lps.get('system') or lps.get('system_a')
-        if not ranges:
+        partitions = android_image.open_super(f).partitions
+        extents = partitions.get('system') or partitions.get('system_a')
+        if not extents:
             raise ValueError(f'No logical system partition found in super: {gpt_path}')
-        with open(dst_path, 'wb') as out:
-            for off, size in ranges:
-                if off is None:
-                    out.seek(size, os.SEEK_CUR)
-                    continue
-                f.seek(off)
-                left = size
-                while left:
-                    chunk = f.read(min(left, 64 << 20))
-                    if not chunk:
-                        raise IOError(f'Unexpected EOF reading {gpt_path}')
-                    out.write(chunk)
-                    left -= len(chunk)
-            out.truncate()
+        android_image.write_partition(f, extents, dst_path)
 
 
 def extract_system_img_from_zip(zip_path, dst_path):

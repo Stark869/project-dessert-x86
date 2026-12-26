@@ -1,8 +1,6 @@
-#!/bin/bash
+#!/bin/sh
+# dl.sh: download the recovery image named in lapis/BUILD to lapis/recovery.zip. Run it again to go on after an interruption.
+set -e
 cd "$(dirname "$0")"
-. ./BUILD; U=$URL
-for i in $(seq 1 500); do
-  curl -fsS -L -C - --retry 3 -o recovery.zip "$U" 2>/dev/null && { echo DONE; exit 0; }
-  sleep 2
-done
-echo GAVEUP
+. ./BUILD
+exec curl --fail --location --continue-at - --retry 100 --retry-delay 5 --retry-all-errors --output recovery.zip "$URL"

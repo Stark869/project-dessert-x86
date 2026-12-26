@@ -1,502 +1,391 @@
 #!/usr/bin/env python3
-"""port_build.py WORK [--write] [--isa] [--kernel-config FILE] [--baseline MANIFEST]
+"""port_build.py WORK [--write] [--isa] [--kernel-config=FILE] [--baseline=MANIFEST]
 
-Port Project Dessert x86 to a Google build: re-apply every binary substitution to the new build's files, regenerate what we derive
-from them, and say what in the boot scripts no longer matches. Run it through tools/port_build.sh (extracts Google's
-partitions and runs this inside the dessert-erofs container); porting.md explains the whole flow.
+Fit Project Dessert x86 to a Google build. WORK is what tools/extract_build.py made of it; tools/port_build.sh does both. See porting.md.
 
-WORK is a directory holding the extracted build:  system/  vendor/  system_ext/  [product/]  and  apex/<name>/  (APEX payloads).
+  1. Makes our version of every Google library we replace, and compares it with the one in usb/.
+  2. Takes the security-chip services out of Google's list of hardware services (usb/system_ext_manifest.xml).
+  3. Checks what the start scripts expect of the build: usb/port_anchors.txt, the list the laptop checks before it installs a build itself,
+     and the files hook.sh and our patches know by checksum.
+  4. Says which Google files that we made our own versions of have changed.
+  5. --isa: looks for instructions the kernel emulator does not know, compared with lapis/scan/.
 
-What it does
-  1. Patches (the "substitutions"), each located by pattern or exported symbol, never by address:
-       libz.so       tools/patch_libz_adler.py   adler32_z always takes its scalar path        (system, vendor)
-       libcrypto.so  tools/boringssl_replace.py  our source-built BoringSSL (usb/patched/libcrypto.so, tools/boringssl-android/) when
-                                                 its exports match Google's copy, else tools/sha_redirect.py (SHA-NI block functions
-                                                 jump to the scalar ones) (system, vendor, APEX copies)
-       libkm_compat  tools/patch_km_compat.py    software KeyMint for every security level
-  2. system_ext_manifest.xml: Google's VINTF manifest minus the Trusty KeyMint/RKP/SecureClock declarations.
-  3. usb/patched/MANIFEST: one line per patch with the sha256 of the original it was made from. hook.sh, early_patch.sh and
-     apex_patch.sh read it (nothing is hard-coded in the scripts any more) and bind a patch only over a file with that hash.
-  4. Anchor checks: every path/line/property the scripts depend on (files they hide, lines they sed, services they name).
-  5. Watched files: files our overlays were copied from (audio config, VINTF manifest). The MANIFEST records their hashes, so
-     the next port says exactly which of them Google changed.
-  6. --isa: instructions the new build uses that the kernel emulator does not cover (AVX-512, AMX, ...).
-
-Without --write nothing in the repo changes: the result is compared with what is shipped (identical / differs).
-Exit status: 0 = ready, 1 = something needs a person (a FAIL line), 2 = usage.
+--write saves the results and usb/patched/MANIFEST, which tells the start scripts what to replace; without it nothing changes.
+Every line starts with OK, INFO, WARN (a person should look) or FAIL (cannot be shipped like this). Exit status: 1 after a FAIL.
 """
-import filecmp, glob, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import argparse
+import contextlib
+import filecmp
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter, namedtuple
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-USB = os.path.join(ROOT, 'usb')
-PY = sys.executable
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(TOOLS)
+USB = os.path.join(REPO, 'usb')
+MANIFEST = os.path.join(USB, 'patched', 'MANIFEST')
 
-# kind: early = bound by early_patch.sh (and again by hook.sh as a fail-safe), bind = hook.sh, apex = apex_patch.sh
-# (tree, path in tree, path on the device as seen by hook.sh, patcher, patched file relative to the dessert folder)
-TARGETS = [
-    ('early', 'system', 'lib64/libz.so', '/new/system/lib64/libz.so', 'patch_libz_adler.py', 'patched/system.libz.so'),
-    ('early', 'vendor', 'lib64/libz.so', '/new/vendor/lib64/libz.so', 'patch_libz_adler.py', 'patched/vendor.libz.so'),
-    ('early', 'system', 'lib64/libcrypto.so', '/new/system/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/system.libcrypto.so'),
-    ('early', 'vendor', 'lib64/libcrypto.so', '/new/vendor/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/vendor.libcrypto.so'),
-    ('bind', 'system', 'lib64/libkm_compat.so', '/new/system/lib64/libkm_compat.so', 'patch_km_compat.py', 'libkm_compat.so'),
+# What the start scripts replace. kind: which script does it (see HEADER); tool: makes our version from Google's; name: where it goes in usb/
+Library = namedtuple('Library', 'kind path tool name')
+LIBRARIES = [
+    Library('early', '/system/lib64/libz.so', 'patch_libz_adler.py', 'patched/system.libz.so'),
+    Library('early', '/vendor/lib64/libz.so', 'patch_libz_adler.py', 'patched/vendor.libz.so'),
+    Library('early', '/system/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/system.libcrypto.so'),
+    Library('early', '/vendor/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/vendor.libcrypto.so'),
+    Library('bind', '/system/lib64/libkm_compat.so', 'patch_km_compat.py', 'libkm_compat.so'),
 ]
-# The Conscrypt APEX's libcrypto is the reference; every APEX copy with the same hash is bound to the same patched file.
-APEX_REF = ('com.google.android.conscrypt', 'lib64/libcrypto.so', 'boringssl_replace.py', 'patched/conscrypt.libcrypto.so')
-# boringssl_replace.py's "replaced" result: one shared file instead of a per-copy patch
-OURS = 'patched/libcrypto.so'
-# Cronet's own BoringSSL in the tethering APEX (not a copy of libcrypto.so: other exports, other name): replaced by our httpengine build.
-HTTPENGINE_REF = ('lib64/libcrypto_httpengine.so', 'httpengine_replace.py', 'patched/libcrypto_httpengine.so')
+# The same for libraries inside APEX packages; many packages carry the same file. `must`: the package whose copy has to be replaced.
+Packaged = namedtuple('Packaged', 'path tool name must')
+PACKAGED = [
+    Packaged('lib64/libcrypto.so', 'boringssl_replace.py', 'patched/conscrypt.libcrypto.so', 'com.google.android.conscrypt'),
+    Packaged('lib64/libcrypto_httpengine.so', 'httpengine_replace.py', None, None),
+]
+# Our own builds of BoringSSL: when a tool says "replaced", this file is used and not a changed copy of Google's
+OUR_BUILD = {'libcrypto.so': 'patched/libcrypto.so', 'libcrypto_httpengine.so': 'patched/libcrypto_httpengine.so'}
 
-# <hal> blocks removed from system_ext's VINTF manifest: Trusty KeyMint/RKP/SecureClock (km_compat serves them instead).
-HIDE_HALS = {('android.hardware.security.keymint', 'IKeyMintDevice/default'),
-             ('android.hardware.security.keymint', 'IRemotelyProvisionedComponent/default'),
-             ('android.hardware.security.secureclock', 'ISecureClock/default')}
+# Services that need Google's security chip. libkm_compat answers for them.
+CHIP_SERVICES = {'IKeyMintDevice/default', 'IRemotelyProvisionedComponent/default', 'ISecureClock/default'}
 
-# Files our overlays were derived from (relative to a tree root "tree:path"; a trailing / = every file in that folder).
-WATCH = ['system_ext:etc/vintf/manifest.xml', 'vendor:etc/data/hal_configs/audio_default.xml',
-         'vendor:etc/audio/sof-soundwire_cs42l43_cs35l56/', 'vendor:etc/fstab.android-desktop']
+# Google files that ours were made from (a folder: everything in it)
+WATCHED = ['/system_ext/etc/vintf/manifest.xml', '/vendor/etc/data/hal_configs/audio_default.xml',
+           '/vendor/etc/audio/sof-soundwire_cs42l43_cs35l56', '/vendor/etc/fstab.android-desktop']
 
-# Instruction families the kernel emulator (kernel/isa_emu_patch) handles; anything else the scan finds is a problem.
+# (variable in hook.sh with the checksums it accepts, Google's file, what to do about a new one)
+PINNED = [
+    ('DESSERT_GRALLOC_SHA', '/vendor/lib64/libminigbm_gralloc.so', 'find the places again for tools/patch_minigbm.py, then add it'),
+    ('DESSERT_LIBGBM_SHA', '/vendor/lib64/libgbm.so', 'find the places again for tools/patch_minigbm.py, then add it'),
+    ('DESSERT_VKINTEL_SHA', '/vendor/lib64/hw/vulkan.intel.so', 'it is replaced as a whole, so adding its checksum is enough'),
+]
+# (our patch, Google's file, what does not work until it is made again)
+PATCHES = [
+    ('vold-ntfs-ro.patch', '/system/bin/vold', 'NTFS_DRIVES does nothing until tools/patch_vold_ntfs.py knows the new addresses'),
+    ('sysui-login.patch', '/system_ext/priv-app/SystemUITitan/SystemUITitan.apk',
+     'the PIN page stays black on monitors without copy protection until tools/patch_sysui_login.py has run'),
+]
+
 EMULATED = {'GFNI', 'SHA-NI', 'AVX-VNNI', 'AVX-VNNI-INT8/16', 'AVX-IFMA', 'VAES (256/512-bit)', 'VPCLMULQDQ (256/512-bit)'}
-CPU_HAS = {'ADX', 'RDSEED', 'CLFLUSHOPT', 'XSAVEC/XSAVES'}   # i5-8365U
+HARMLESS = {'ADX', 'RDSEED', 'CLFLUSHOPT', 'XSAVEC/XSAVES'}     # programs ask the CPU before they use these
 
-results = []   # (status, text)
-
-
-def note(status, text):
-    results.append((status, text))
-    print('%-5s %s' % (status, text), flush=True)
-
-
-def base(root, tree):
-    """Directory of a tree's files. system_a.img is the whole Android root, so /system is one level down."""
-    d = os.path.join(root, tree)
-    nested = os.path.join(d, 'system')
-    return nested if tree == 'system' and os.path.isdir(nested) else d
+HEADER = """\
+# Project Dessert x86 patch manifest: generated by tools/port_build.py, do not edit.
+# kind: early = bound before the first dmctl (early_patch.sh) and again by hook.sh; bind = hook.sh; apex = apex_patch.sh
+# early/bind:  <kind> <path on the device in stage0> <sha256 of the ORIGINAL> <patched file relative to dessert/>
+# apex:        apex <path inside every /apex/*> <sha256 of the ORIGINAL> <patched file relative to dessert/>
+# A patch is bound only over a file with exactly that sha256.
+"""
 
 
-def sha(path):
-    h = hashlib.sha256()
+def sha256(path):
     with open(path, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
+        return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
-def run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    return r.returncode, (r.stdout + r.stderr).strip()
+class Report:
+    def __init__(self):
+        self.count = Counter()
+
+    def say(self, level, text):
+        self.count[level] += 1
+        print('%-4s  %s' % (level, text), flush=True)
+
+    def check(self, good, text, otherwise, level='WARN'):
+        self.say('OK' if good else level, text if good else '%s: %s' % (text, otherwise))
 
 
-def changed_regions(a, b):
-    """-> list of (offset, length) where two equal-length files differ."""
-    if len(a) != len(b):
-        return None
-    out, i, n = [], 0, len(a)
-    while i < n:
-        if a[i] != b[i]:
-            j = i
-            while j + 1 < n and a[j + 1] != b[j + 1]:
-                j += 1
-            out.append((i, j - i + 1))
-            i = j + 1
-        else:
-            i += 1
-    return out
+class Build:
+    """An unpacked Google build; files are named as Android sees them (/system/..., /vendor/...)."""
 
+    def __init__(self, work):
+        self.work = work
 
-def patch_one(tree_root, tree, rel, patcher, shipped, outdir, label, ours=None):
-    """Run one patcher on tree/rel. -> dict(entry) or None when it could not be patched."""
-    src = os.path.join(base(tree_root, tree) if not tree.startswith('apex/') else os.path.join(tree_root, tree), rel)
-    if not os.path.isfile(src):
-        note('FAIL', '%s: %s/%s does not exist in this build' % (label, tree, rel))
-        return None
-    orig_sha = sha(src)
-    dst = os.path.join(outdir, label.replace('/', '_'))
-    rc, out = run([PY, '-I', os.path.join(HERE, patcher), src, dst])
-    if rc != 0 or not os.path.isfile(dst):
-        note('FAIL', '%s: %s found no match (exit %s): %s' % (label, patcher, rc, out.splitlines()[-1] if out else ''))
-        return None
-    if out.startswith('replaced'):
-        ship = os.path.join(USB, ours or OURS)
-        note('OK', '%s: %s [orig %s]' % (label, out.splitlines()[0], orig_sha[:12]))
-        return {'orig_sha': orig_sha, 'patched': ship, 'shipped': ours or OURS}
-    if out.startswith('sha_redirect'):
-        note('WARN', '%s: %s' % (label, out.splitlines()[0]))
-    a, b = open(src, 'rb').read(), open(dst, 'rb').read()
-    regs = changed_regions(a, b)
-    if regs is not None and not regs:
-        # nothing changed: only fine for a library that has nothing to patch
-        note('WARN', '%s: patcher changed nothing (no SHA-NI / gate in this file?). Not shipped' % label)
-        return None
-    desc = '%d byte(s) in %d place(s)' % (sum(n for _, n in regs), len(regs)) if regs else 'size changed'
-    ship = os.path.join(USB, shipped)
-    if os.path.isfile(ship):
-        same = filecmp.cmp(dst, ship, shallow=False)
-        cmp_s = 'identical to the shipped file' if same else 'DIFFERS from the shipped file (new bytes)'
-    else:
-        cmp_s = 'no shipped file yet'
-    note('OK', '%s: patched, %s, %s [orig %s]' % (label, desc, cmp_s, orig_sha[:12]))
-    return {'orig_sha': orig_sha, 'patched': dst, 'shipped': shipped}
+    def path(self, name):
+        tree = name.split('/')[1]
+        # the system image is the root of the whole device and has /system as a folder in it
+        inside = tree if tree != 'system' or not os.path.isdir(os.path.join(self.work, 'system', 'system')) else 'system/system'
+        return os.path.join(self.work, inside, *name.split('/')[2:])
 
-
-def read_tree_file(root, tree, rel):
-    p = os.path.join(base(root, tree), rel)
-    return open(p, 'rb').read() if os.path.isfile(p) else None
-
-
-def find_apex_libs(root):
-    """-> {apex name: path of lib64/libcrypto.so} for every extracted APEX payload."""
-    out = {}
-    for d in sorted(glob.glob(os.path.join(root, 'apex', '*'))):
-        p = os.path.join(d, 'lib64', 'libcrypto.so')
-        if os.path.isfile(p):
-            out[os.path.basename(d)] = p
-    return out
-
-
-def gen_system_ext_manifest(root, outdir):
-    d = read_tree_file(root, 'system_ext', 'etc/vintf/manifest.xml')
-    if d is None:
-        note('FAIL', 'system_ext_manifest.xml: system_ext/etc/vintf/manifest.xml missing')
-        return None
-    text = d.decode()
-    removed = set()
-
-    def drop(m):
-        blk = m.group(0)
-        n = re.search(r'<name>([^<]+)</name>', blk)
-        f = re.search(r'<fqname>([^<]+)</fqname>', blk)
-        key = (n.group(1) if n else '', f.group(1) if f else '')
-        if key in HIDE_HALS:
-            removed.add(key)
+    def text(self, name):
+        try:
+            with open(self.path(name), encoding='utf-8', errors='replace') as f:
+                return f.read()
+        except (FileNotFoundError, NotADirectoryError):
             return ''
-        return blk
-    # a <hal> block plus the whitespace line it occupies
-    new = re.sub(r'[ \t]*<hal\b.*?</hal>[ \t]*\n', drop, text, flags=re.S)
-    missing = HIDE_HALS - removed
-    dst = os.path.join(outdir, 'system_ext_manifest.xml')
-    open(dst, 'w').write(new)
-    ship = os.path.join(USB, 'system_ext_manifest.xml')
-    cmp_s = 'no shipped file yet'
-    if os.path.isfile(ship):
-        cmp_s = 'identical to the shipped file' if filecmp.cmp(dst, ship, shallow=False) else 'DIFFERS from the shipped file'
-    if missing:
-        note('WARN', 'system_ext_manifest.xml: HALs no longer declared (renamed or gone?): %s; %s' %
-             (', '.join('%s %s' % k for k in sorted(missing)), cmp_s))
-    else:
-        note('OK', 'system_ext_manifest.xml: removed %d Trusty <hal> blocks; %s' % (len(removed), cmp_s))
-    return dst
+
+    def packages(self, name):
+        """{checksum: [APEX packages with this version of the file]}"""
+        found = {}
+        folder = os.path.join(self.work, 'apex')
+        for package in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            path = os.path.join(folder, package, name)
+            if os.path.isfile(path):
+                found.setdefault(sha256(path), []).append(package)
+        return found
+
+    def fingerprint(self):
+        m = re.search(r'^ro\.system\.build\.fingerprint=(.*)$', self.text('/system/build.prop'), re.M)
+        return m.group(1) if m else 'unknown'
 
 
-def watched_hashes(root):
-    out = {}
-    for w in WATCH:
-        tree, rel = w.split(':', 1)
-        bp = os.path.join(base(root, tree), rel)
-        if rel.endswith('/'):
-            for p in sorted(glob.glob(os.path.join(bp, '**', '*'), recursive=True)):
-                if os.path.isfile(p):
-                    out['%s:%s' % (tree, os.path.relpath(p, base(root, tree)))] = sha(p)
-        elif os.path.isfile(bp):
-            out[w] = sha(bp)
-        else:
-            out[w] = 'missing'
-    return out
+class Port:
+    def __init__(self, build, scratch):
+        self.build, self.scratch, self.report = build, scratch, Report()
+        self.entries = []                               # lines of the MANIFEST
+        self.results = {}                               # file in usb/: our new version of it
+
+    # --- 1. libraries
+
+    def make(self, label, original, tool, name):
+        """Our version of one library: its name in usb/, or None if there is nothing to ship."""
+        ours = os.path.join(self.scratch, label.strip('/').replace('/', '_'))
+        r = subprocess.run([sys.executable, '-I', os.path.join(TOOLS, tool), original, ours], capture_output=True, text=True)
+        lines = (r.stdout + r.stderr).strip().splitlines() or ['no message']
+        if r.returncode or not os.path.isfile(ours):
+            self.report.say('FAIL' if name else 'WARN', '%s: %s: %s' % (label, tool, lines[-1]))
+            return None
+        if lines[0].startswith('replaced'):
+            self.report.say('OK', '%s: %s' % (label, lines[0]))
+            return OUR_BUILD[os.path.basename(original)]
+        if lines[0].startswith('sha_redirect'):         # our BoringSSL does not fit this build
+            self.report.say('WARN', '%s: %s' % (label, lines[0]))
+        if filecmp.cmp(original, ours, shallow=False):
+            self.report.say('WARN', '%s: nothing in it to change, so nothing to ship' % label)
+            return None
+        self.results[name] = ours
+        self.report.say('OK', '%s: %s, %s' % (label, lines[-1].partition(': ')[2], self.compared(name)))
+        return name
+
+    def compared(self, name):
+        shipped = os.path.join(USB, name)
+        if not os.path.isfile(shipped):
+            return 'new'
+        return 'same as in usb/' if filecmp.cmp(self.results[name], shipped, shallow=False) else 'DIFFERENT from the one in usb/'
+
+    def libraries(self):
+        for lib in LIBRARIES:
+            original = self.build.path(lib.path)
+            if not os.path.isfile(original):
+                self.report.say('FAIL', '%s: not in this build' % lib.path)
+                continue
+            name = self.make(lib.path, original, lib.tool, lib.name)
+            if name:
+                self.entries.append((lib.kind, '/new' + lib.path, sha256(original), name))
+
+    def packaged(self):
+        for lib in PACKAGED:
+            versions = self.build.packages(lib.path)
+            if not any(lib.must in packages or not lib.must for packages in versions.values()):
+                self.report.say('FAIL' if lib.must else 'WARN', '%s: %s does not have it' % (lib.path, lib.must or 'no APEX package'))
+            # the version that has to work comes first, the others in a fixed order
+            for checksum, packages in sorted(versions.items(), key=lambda v: (lib.must not in v[1], v[0])):
+                label = 'apex/%s/%s' % (packages[0], lib.path)
+                main = lib.must in packages
+                name = self.make(label, os.path.join(self.build.work, label), lib.tool, lib.name if main else None if not lib.must else label)
+                if name == label:                       # a changed copy is only shipped for the main version
+                    del self.results[label]
+                    self.report.say('INFO', '%s: Google\'s own copy stays' % label)
+                elif name:
+                    self.entries.append(('apex', lib.path, checksum, name))
+                    self.report.say('INFO', '  used by %s' % ', '.join(packages))
+
+    # --- 2. hardware services
+
+    def services(self):
+        name = 'system_ext_manifest.xml'
+        text, found = self.build.text('/system_ext/etc/vintf/manifest.xml'), set()
+        if not text:
+            self.report.say('FAIL', '%s: Google\'s list is not in this build' % name)
+            return
+
+        def keep(block):
+            service = re.search(r'<fqname>\s*(.*?)\s*</fqname>', block.group())
+            if service and service.group(1) in CHIP_SERVICES:
+                found.add(service.group(1))
+                return ''
+            return block.group()
+
+        self.results[name] = os.path.join(self.scratch, name)
+        with open(self.results[name], 'w') as f:
+            f.write(re.sub(r'^[ \t]*<hal\b.*?</hal>[ \t]*\n', keep, text, flags=re.S | re.M))
+        self.report.check(found == CHIP_SERVICES, '%s: %d security-chip services left out, %s' % (name, len(found), self.compared(name)),
+                          'Google no longer lists ' + ', '.join(sorted(CHIP_SERVICES - found)))
+
+    # --- 3. what the start scripts expect
+
+    def expectations(self):
+        b = self.build
+        starts = {n for tree in ('system', 'system_ext', 'vendor') for folder in ('etc/init', 'etc/init/hw')
+                  for n in self.service_names('/%s/%s' % (tree, folder))}
+        policy = b''
+        with contextlib.suppress(FileNotFoundError), open(b.path('/vendor/etc/selinux/precompiled_sepolicy'), 'rb') as f:
+            policy = f.read()
+        tests = {
+            'file': lambda path: os.path.exists(b.path(path)),
+            'count1': lambda path, line: b.text(path).splitlines().count(line) == 1,
+            'line': lambda path, line: line in b.text(path).splitlines(),
+            'grep': lambda path, pattern: re.search(pattern, b.text(path), re.M) is not None,
+            'service': lambda name: name in starts,
+            'sepolicy': lambda name: name.encode() in policy,
+        }
+        with open(os.path.join(USB, 'port_anchors.txt')) as f:
+            for line in f:
+                if line.startswith('#') or not line.strip():
+                    continue
+                kind, *what, description = line.rstrip('\n').split('\t')
+                self.report.check(tests[kind](*what), 'expected: ' + description, 'GONE (%s)%s' % (' '.join(what), self.similar(what[0])))
+
+        with open(os.path.join(USB, 'hook.sh')) as f:
+            hook = f.read()
+        for variable, path, todo in PINNED:
+            m = re.search(r'^%s="?([0-9a-f ]+)"?$' % variable, hook, re.M)
+            known = m.group(1).split() if m else []
+            found = sha256(b.path(path)) if os.path.isfile(b.path(path)) else 'not in this build'
+            self.report.check(found in known, 'expected: %s, listed in hook.sh %s' % (path, variable), 'NEW (%s): %s' % (found, todo), 'FAIL')
+        for patch, path, effect in PATCHES:
+            with open(os.path.join(USB, 'patched', patch)) as f:
+                made_for = re.search(r'^orig ([0-9a-f]{64})$', f.read(), re.M).group(1)
+            same = os.path.isfile(b.path(path)) and sha256(b.path(path)) == made_for
+            self.report.check(same, 'expected: %s, which %s was made for' % (path, patch), 'NEW: ' + effect)
+
+    def service_names(self, folder):
+        names = []
+        if os.path.isdir(self.build.path(folder)):
+            for rc in os.listdir(self.build.path(folder)):
+                if rc.endswith('.rc'):
+                    names += re.findall(r'^service\s+(\S+)', self.build.text(folder + '/' + rc), re.M)
+        return names
+
+    def similar(self, path):
+        """What a file that is gone may be called now: files in the same folder that share a longer word with its name."""
+        folder, _, name = path.rpartition('/')
+        if not folder or os.path.exists(self.build.path(path)) or not os.path.isdir(self.build.path(folder)):
+            return ''
+        words = {w for w in re.split(r'\W+|_', name) if len(w) > 5} - {'android', 'hardware', 'service', 'desktop', 'security'}
+        close = [n for n in sorted(os.listdir(self.build.path(folder))) if any(w in n for w in words)]
+        return '; now there: ' + ', '.join(close[:4]) if close else ''
+
+    # --- 4. files ours were made from
+
+    def watched(self, before):
+        now = {}
+        for name in WATCHED:
+            top = self.build.path(name)
+            files = [os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs] if os.path.isdir(top) else [top]
+            tree = name.split('/')[1]
+            for path in files:
+                key = '%s:%s' % (tree, os.path.relpath(path, self.build.path('/' + tree)))
+                now[key] = sha256(path) if os.path.isfile(path) else 'missing'
+        changed = [k for k in sorted(now.keys() | before.keys()) if now.get(k) != before.get(k)]
+        for key in changed if before else []:
+            self.report.say('WARN', 'Google changed %s: look at what we made from it' % key)
+        if not changed:
+            self.report.say('OK', 'the %d Google files that ours were made from have not changed' % len(now))
+        return now
+
+    # --- 5. instructions
+
+    def instructions(self):
+        folder = os.path.join(self.build.work, 'scan')              # stays in WORK, so a kept build is scanned once
+        os.makedirs(folder, exist_ok=True)
+        for tree in ('system', 'vendor', 'system_ext', 'product'):
+            if not os.path.isdir(os.path.join(self.build.work, tree)):
+                continue
+            result = os.path.join(folder, 'isa-%s.json' % tree)
+            if not os.path.isfile(result):
+                print('      reading the programs in %s, this takes minutes' % tree, flush=True)
+                r = subprocess.run([sys.executable, '-I', os.path.join(TOOLS, 'isa_scan.py'), os.path.join(self.build.work, tree), tree, result],
+                                   capture_output=True, text=True)
+                if r.returncode:
+                    self.report.say('WARN', '%s: the scan failed: %s' % (tree, r.stderr.strip()[-200:]))
+                    continue
+            with open(result) as f:
+                now = json.load(f)['all_files']
+            try:
+                with open(os.path.join(REPO, 'lapis', 'scan', tree + '_a.json')) as f:
+                    before = json.load(f)['all_files']
+            except FileNotFoundError:
+                before = None
+            for feature in sorted(now.keys() - HARMLESS):
+                text = '%s: %s in %d files' % (tree, feature, len(now[feature]))
+                fresh = sorted(set(now[feature]) - set((before or {}).get(feature, ())))
+                if feature in EMULATED:
+                    self.report.say('OK', text + ', the kernel emulates it')
+                elif before is None or not fresh:
+                    self.report.say('INFO', text + ', not emulated' + (', as before' if before else ''))
+                else:
+                    self.report.say('WARN' if feature in before else 'FAIL',
+                                    '%s, not emulated, and %d of them are new: %s' % (text, len(fresh), ', '.join(fresh[:5])))
+
+    # --- the result
+
+    def manifest(self, watched):
+        return (HEADER + '# build %s\n' % self.build.fingerprint() + ''.join('%s %s %s %s\n' % e for e in self.entries)
+                + ''.join('watch %s %s\n' % w for w in sorted(watched.items())))
+
+    def save(self, manifest):
+        for name, path in self.results.items():
+            shipped = os.path.join(USB, name)
+            if not os.path.isfile(shipped) or not filecmp.cmp(path, shipped, shallow=False):
+                shutil.copyfile(path, shipped)
+                print('wrote usb/' + name)
+        with open(MANIFEST, 'w') as f:
+            f.write(manifest)
+        print('wrote usb/patched/MANIFEST')
 
 
 def read_manifest(path):
-    watch, build = {}, ''
-    if os.path.isfile(path):
-        for line in open(path):
-            p = line.split()
-            if line.startswith('# build '):
-                build = line[8:].strip()
-            elif p and p[0] == 'watch' and len(p) == 3:
-                watch[p[1]] = p[2]
-    return build, watch
+    """(the build it was made for, {watched file: checksum})"""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return 'nothing yet', {}
+    build = next((line[8:] for line in lines if line.startswith('# build ')), 'unknown')
+    return build, dict(line.split()[1:] for line in lines if line.startswith('watch '))
 
 
-def has(root, tree, rel):
-    return os.path.exists(os.path.join(base(root, tree), rel))
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('work')
+    ap.add_argument('--write', action='store_true')
+    ap.add_argument('--isa', action='store_true')
+    ap.add_argument('--kernel-config')
+    ap.add_argument('--baseline', default=MANIFEST)
+    a = ap.parse_args()
+    build = Build(a.work)
+    shipped_for, watched = read_manifest(a.baseline)
+    print('this build:        %s\nusb/ was made for: %s\n' % (build.fingerprint(), shipped_for))
 
+    with tempfile.TemporaryDirectory() as scratch:
+        port = Port(build, scratch)
+        port.libraries()
+        port.packaged()
+        port.services()
+        port.expectations()
+        manifest = port.manifest(port.watched(watched))
+        if a.isa:
+            port.instructions()
+        if a.kernel_config:
+            with open(a.kernel_config, errors='replace') as f:
+                version = re.search(r'Linux/x86\S* (\S+)', f.read(4000))
+            port.report.say('INFO', "Google's kernel is %s (we use our own)" % (version.group(1) if version else 'unknown'))
 
-def grep_count(root, tree, rel, text, regex=False):
-    d = read_tree_file(root, tree, rel)
-    if d is None:
-        return None
-    s = d.decode('utf-8', 'replace')
-    if regex:
-        return len(re.findall(text, s, flags=re.M))
-    return sum(1 for ln in s.splitlines() if ln == text)
-
-
-def anchors(root):
-    """Everything hook.sh, apex_patch.sh and friends assume about the build. Mirror of what the scripts do."""
-    def need(ok, what, hint=''):
-        note('OK' if ok else 'WARN', ('anchor: ' if ok else 'anchor GONE: ') + what + ('' if ok else (' -- ' + hint if hint else '')))
-
-    def similar(tree, pattern):
-        return ', '.join(sorted(os.path.relpath(p, base(root, tree)) for p in glob.glob(os.path.join(base(root, tree), pattern)))[:4]) or 'nothing similar'
-
-    n = grep_count(root, 'system', 'etc/init/hw/init.rc', '    wait_for_prop apexd.status activated')
-    need(n == 1, 'init.rc has exactly one "wait_for_prop apexd.status activated" (apex_patch.sh is hooked after it; found %s)' % n,
-         'hook.sh logs "apex_patch NOT installed" and the Conscrypt libcrypto stays unpatched (slow Play installs)')
-    # services/files the hook hides (VINTF declaration + rc), so a renamed one cannot hang the boot unseen
-    for desc, tree, rel, pat in [
-            ('Weaver VINTF', 'vendor', 'etc/vintf/manifest/android.hardware.weaver-service.android-desktop.xml', 'etc/vintf/manifest/*weaver*'),
-            ('Secretkeeper VINTF', 'vendor', 'etc/vintf/manifest/android.hardware.security.secretkeeper.trusty.xml', 'etc/vintf/manifest/*secretkeeper*'),
-            ('Secretkeeper rc', 'vendor', 'etc/init/android.hardware.security.secretkeeper.trusty.desktop.rc', 'etc/init/*secretkeeper*'),
-            ('Trusty Gatekeeper VINTF', 'vendor', 'etc/vintf/manifest/android.hardware.gatekeeper-service.trusty.xml', 'etc/vintf/manifest/*gatekeeper*'),
-            ('Trusty Gatekeeper rc', 'vendor', 'etc/init/android.hardware.gatekeeper-service.trusty.rc', 'etc/init/*gatekeeper*'),
-            ('plain Trusty VM launcher rc', 'system_ext', 'etc/init/desktop-trusty_security_vm_launcher.rc', 'etc/init/*trusty*'),
-            ('apgetty rc', 'system_ext', 'etc/init/apgetty.rc', 'etc/init/*getty*'),
-            ('vold fstab', 'vendor', 'etc/fstab.android-desktop', 'etc/fstab*'),
-            ('audio HAL config', 'vendor', 'etc/data/hal_configs/audio_default.xml', 'etc/data/hal_configs/audio*'),
-            ('crossystem (bind target)', 'vendor', 'bin/crossystem', 'bin/crossystem*'),
-            ('StrongBox KeyMint APEX', 'vendor', 'apex/com.android.hardware.keymint.strongbox.desktop.apex', 'apex/*strongbox*'),
-            ('Trusty VM boot image', 'system_ext', 'etc/vm/trusty_vm/desktop_trusty_ext_boot_signed.elf', 'etc/vm/trusty_vm/*')]:
-        need(has(root, tree, rel), '%s %s/%s' % (desc, tree, rel), 'hook.sh does not hide/replace it; now: ' + similar(tree, pat))
-    note('OK' if has(root, 'system', 'etc/init/gscd.rc') else 'INFO', 'anchor: gscd.rc %s (hook.sh deletes it from the init overlay if present)' %
-         ('present' if has(root, 'system', 'etc/init/gscd.rc') else 'absent'))
-    n = grep_count(root, 'system_ext', 'etc/init/desktop-trusty_security_vm_launcher.rc', '    start trusty_security_vm_launcher')
-    need(n is not None and n >= 1, 'VM launcher rc starts "trusty_security_vm_launcher" (hook.sh comments that line out)', 'the plain launcher may now race the on-demand one')
-    n = grep_count(root, 'vendor', 'etc/fstab.android-desktop', 'voldmanaged=usb', regex=True)
-    need(bool(n), 'fstab has a voldmanaged=usb rule (hook.sh removes it so vold leaves the stick alone; found %s)' % n,
-         'if vold now manages USB differently the stick may get fsck_msdos again (lost/truncated logs)')
-    for key in ('ro.boot.hypervisor.protected_vm.supported=1', 'ro.surface_flinger.has_wide_color_display=', 'ro.surface_flinger.has_HDR_display=', 'ro.sf.lcd_density=', 'vendor.hwc.drm.enable_color_pipeline=true', 'ro.hwui.use_vulkan=true'):
-        n = grep_count(root, 'vendor', 'build.prop', '^' + re.escape(key), regex=True)
-        need(bool(n), 'vendor build.prop sets %s' % key, 'hook.sh filters/overrides it')
-    for svc in ('trusty_security_protected_vm_launcher',):
-        hit = False
-        for tree in ('system_ext', 'system', 'vendor'):
-            for rc in glob.glob(os.path.join(base(root, tree), 'etc/init', '*.rc')) + glob.glob(os.path.join(base(root, tree), 'etc/init/hw', '*.rc')):
-                if re.search(r'^service %s\b' % svc, open(rc, errors='replace').read(), re.M):
-                    hit = True
-        need(hit, 'service %s is defined (dessert.rc starts it in early-fs)' % svc, 'start of an undefined service is ignored: KeyMint may never get its VM')
-    # hook.sh's software-rendering swaps (dessert_gpu_bind) check Google's originals against hand-listed sha256s; a new build's copy that
-    # is not listed leaves AMD, Haswell/Broadwell and virtual GPUs with no Vulkan driver at all (zygote crash loop; build 17068098)
-    hook = open(os.path.join(ROOT, 'usb', 'hook.sh')).read()
-    for var, rel in (('DESSERT_GRALLOC_SHA', 'lib64/libminigbm_gralloc.so'), ('DESSERT_LIBGBM_SHA', 'lib64/libgbm.so'),
-                     ('DESSERT_VKINTEL_SHA', 'lib64/hw/vulkan.intel.so')):
-        m = re.search(r'^%s="?([0-9a-f ]+)"?$' % var, hook, re.M)
-        f = os.path.join(base(root, 'vendor'), rel)
-        if not m or not os.path.isfile(f):
-            note('FAIL', 'anchor: hook.sh %s / vendor/%s not found' % (var, rel))
-            continue
-        h = sha(f)
-        if h in m.group(1).split():
-            note('OK', 'anchor: hook.sh %s lists vendor/%s (%s)' % (var, rel, h[:12]))
-        elif var == 'DESSERT_VKINTEL_SHA':
-            note('FAIL', 'anchor: vendor/%s is new (%s): add it to hook.sh %s (replaced whole, so listing it is enough)' % (rel, h, var))
-        else:
-            note('FAIL', 'anchor: vendor/%s is new (%s): its amdgpu and Arrow Lake patches (tools/patch_*_amdgpu.py, patch_minigbm_arl.py) must be redone and %s updated' % (rel, h, var))
-    # NTFS_DRIVES (hook.sh dessert_ntfs) patches vold only when it is the exact file the patches were made for; otherwise the option does nothing
-    f, pf = os.path.join(base(root, 'system'), 'bin/vold'), os.path.join(USB, 'patched', 'vold-ntfs-ro.patch')
-    want = re.search(r'^orig ([0-9a-f]{64})$', open(pf).read(), re.M).group(1)
-    if os.path.isfile(f) and sha(f) == want:
-        note('OK', 'anchor: system/bin/vold is the one patched/vold-ntfs-*.patch were made for (%s)' % want[:12])
-    else:
-        note('WARN', 'anchor: system/bin/vold is new: NTFS_DRIVES does nothing until tools/patch_vold_ntfs.py SITES has its addresses and the patches are made again')
-    # LOGIN_ON_MONITOR (hook.sh dessert_login_on_monitor): the same for SystemUI and the PIN page on monitors without copy protection
-    f, pf = os.path.join(base(root, 'system_ext'), 'priv-app/SystemUITitan/SystemUITitan.apk'), os.path.join(USB, 'patched', 'sysui-login.patch')
-    want = re.search(r'^orig ([0-9a-f]{64})$', open(pf).read(), re.M).group(1)
-    if os.path.isfile(f) and sha(f) == want:
-        note('OK', 'anchor: SystemUITitan.apk is the one patched/sysui-login.patch was made for (%s)' % want[:12])
-    else:
-        note('WARN', 'anchor: SystemUITitan.apk is new: the PIN page is black on monitors without HDCP until tools/patch_sysui_login.py has made the patch again')
-    # sepolicy domains dessert.rc names in seclabel lines are checked on the device (init refuses unknown labels): list them for a human
-    note('INFO', 'anchor: not checkable here: SELinux types used by dessert.rc (u:r:shell:s0, u:r:hal_gatekeeper_default:s0), the dm/loop setup in stage0 and '
-         'first-stage init expectations. Boot once and read stage0-dmesg.txt')
-
-
-def isa_scan(root, scandir):
-    """Compare the instruction families this build uses with the baseline scan of the shipped build (lapis/scan/*_a.json).
-    Emulated families: fine. A family the emulator lacks: FAIL when the shipped build did not use it at all, WARN when new
-    files use it, INFO when it is the same known gap as before (AVX-512/AMX code that is gated by CPU checks at run time)."""
-    base = {}
-    for t in ('system', 'vendor', 'system_ext', 'product'):
-        p = os.path.join(ROOT, 'lapis', 'scan', t + '_a.json')
-        if os.path.isfile(p):
-            base[t] = json.load(open(p))
-    os.makedirs(scandir, exist_ok=True)
-    for tree in ('system', 'vendor', 'system_ext', 'product'):
-        if not os.path.isdir(os.path.join(root, tree)):
-            continue
-        out = os.path.join(scandir, 'isa-%s.json' % tree)
-        if not os.path.isfile(out):
-            print('      scanning %s (minutes) ...' % tree, flush=True)
-            rc, txt = run([PY, '-I', os.path.join(HERE, 'isa_scan.py'), os.path.join(root, tree), tree + '_new', out])
-            if rc != 0 or not os.path.isfile(out):
-                note('WARN', 'isa scan of %s failed: %s' % (tree, txt[-200:]))
-                continue
-        cur = json.load(open(out))
-        old = base.get(tree)
-        if old is None:
-            note('INFO', 'isa %s: no baseline in lapis/scan/, listing only' % tree)
-        for feat, nfiles in sorted(cur['files_per_feature'].items()):
-            if feat in CPU_HAS:
-                continue
-            was = (old or {}).get('files_per_feature', {}).get(feat)
-            if feat in EMULATED:
-                note('OK', 'isa %s: %s in %d file(s)%s: emulated by the kernel' % (tree, feat, nfiles, '' if was is None else ' (shipped build: %d)' % was))
-                continue
-            gone = set((old or {}).get('all_files', {}).get(feat, []))
-            fresh = sorted(set(cur['all_files'].get(feat, [])) - gone)
-            if old is not None and was is None:
-                note('FAIL', 'isa %s: %s is NEW (%d file(s), e.g. %s) and the emulator does not cover it' % (tree, feat, nfiles, ', '.join(fresh[:3])))
-            elif old is not None and fresh:
-                note('WARN', 'isa %s: %s, not emulated, now also in %d new file(s): %s' % (tree, feat, len(fresh), ', '.join(fresh[:5])))
-            else:
-                note('INFO', 'isa %s: %s in %d file(s), not emulated; same known gap as the shipped build' % (tree, feat, nfiles))
-        for feat in sorted(set((old or {}).get('files_per_feature', {})) - set(cur['files_per_feature'])):
-            note('INFO', 'isa %s: %s no longer used (shipped build: %d files)' % (tree, feat, old['files_per_feature'][feat]))
-
-
-def main(argv):
-    args = [a for a in argv if not a.startswith('--')]
-    flags = {a.split('=')[0]: (a.split('=', 1)[1] if '=' in a else True) for a in argv if a.startswith('--')}
-    if len(args) != 1 or not os.path.isdir(args[0]):
-        print(__doc__)
-        return 2
-    root = os.path.abspath(args[0])
-    write = bool(flags.get('--write'))
-    outdir = tempfile.mkdtemp(prefix='port_build.')
-    bprop = read_tree_file(root, 'system', 'build.prop') or b''
-    m = re.search(rb'^ro\.system\.build\.fingerprint=(.*)$', bprop, re.M)
-    build = m.group(1).decode() if m else 'unknown'
-    old_build, old_watch = read_manifest(flags.get('--baseline') or os.path.join(USB, 'patched', 'MANIFEST'))
-    print('build in WORK : %s' % build)
-    print('shipped for   : %s\n' % (old_build or 'unknown (no MANIFEST yet)'))
-
-    # 1. patches
-    entries = []   # (kind, device target, sha, file relative to dessert)
-    copies = []    # (temp file, repo path)
-    for kind, tree, rel, target, patcher, shipped in TARGETS:
-        e = patch_one(root, tree, rel, patcher, shipped, outdir, '%s/%s' % (tree, rel))
-        if e:
-            entries.append((kind, target, e['orig_sha'], e['shipped']))
-            copies.append((e['patched'], os.path.join(USB, e['shipped'])))
-    # APEX copies of libcrypto
-    libs = find_apex_libs(root)
-    name, rel, patcher, shipped = APEX_REF
-    if name in libs:
-        e = patch_one(root, 'apex/' + name, rel, patcher, shipped, outdir, 'apex/%s/%s' % (name, rel))
-        if e:
-            entries.append(('apex', rel, e['orig_sha'], e['shipped']))
-            copies.append((e['patched'], os.path.join(USB, e['shipped'])))
-            same = sorted(n for n, p in libs.items() if sha(p) == e['orig_sha'])
-            other = {}
-            for n, p in libs.items():
-                if sha(p) != e['orig_sha']:
-                    other.setdefault(sha(p), []).append(n)
-            note('INFO', 'APEX libcrypto copies bound to the Conscrypt patch: %d (%s)' % (len(same), ', '.join(same)))
-            for h, names in sorted(other.items()):
-                if e['shipped'] == OURS:
-                    rc, txt = run([PY, '-I', os.path.join(HERE, 'boringssl-android', 'compare_exports.py'), libs[names[0]],
-                                   os.path.join(USB, OURS)])
-                    if rc == 0:
-                        entries.append(('apex', rel, h, OURS))
-                        note('OK', 'other APEX libcrypto %s (%s): replaced by our BoringSSL too' % (h[:12], ', '.join(names)))
-                        continue
-                rc, txt = run([PY, '-I', os.path.join(HERE, 'sha_redirect.py'), '--scan', libs[names[0]]])
-                note('INFO', 'other APEX libcrypto %s (%s): %s -- %s' % (h[:12], ', '.join(names), txt.splitlines()[0] if txt else '',
-                     'not patched today' if 'patches=0' not in txt else 'nothing to patch'))
-    else:
-        note('FAIL', 'APEX %s has no lib64/libcrypto.so in WORK/apex (extraction failed or the APEX changed)' % name)
-
-    # Cronet's BoringSSL (libcrypto_httpengine.so): every APEX copy with the same hash gets our httpengine build
-    hrel, hpatcher, hship = HTTPENGINE_REF
-    hcopies = {}
-    for d in sorted(glob.glob(os.path.join(root, 'apex', '*'))):
-        p = os.path.join(d, hrel)
-        if os.path.isfile(p):
-            hcopies.setdefault(sha(p), []).append(os.path.basename(d))
-    if not hcopies:
-        note('WARN', 'no APEX has %s: Cronet downloads would not be affected by the BoringSSL replacement (the APEX changed?)' % hrel)
-    for h, names in sorted(hcopies.items()):
-        e = patch_one(root, 'apex/' + names[0], hrel, hpatcher, hship, outdir, 'apex/%s/%s' % (names[0], hrel), ours=hship)
-        if e:
-            entries.append(('apex', hrel, e['orig_sha'], e['shipped']))
-            copies.append((e['patched'], os.path.join(USB, e['shipped'])))
-            note('INFO', '%s %s (%s): bound to our BoringSSL' % (hrel, h[:12], ', '.join(names)))
-        else:
-            note('WARN', '%s %s (%s): not replaced; Cronet TLS runs on the emulator (slow)' % (hrel, h[:12], ', '.join(names)))
-
-    # 2. derived VINTF manifest
-    mf = gen_system_ext_manifest(root, outdir)
-    if mf:
-        copies.append((mf, os.path.join(USB, 'system_ext_manifest.xml')))
-
-    # 3. anchors + watched files
-    print()
-    anchors(root)
-    print()
-    new_watch = watched_hashes(root)
-    if old_watch:
-        for k in sorted(set(old_watch) | set(new_watch)):
-            a, b = old_watch.get(k), new_watch.get(k)
-            if a == b:
-                continue
-            note('WARN', 'watched file %s %s: our overlay was copied from the old one, review it' %
-                 (k, 'is new' if a is None else 'disappeared' if b in (None, 'missing') else 'CHANGED'))
-        if all(old_watch.get(k) == new_watch.get(k) for k in set(old_watch) | set(new_watch)):
-            note('OK', 'watched files (audio config, VINTF manifest, fstab) unchanged since the shipped build')
-    else:
-        note('INFO', 'no baseline of watched files yet; this run records one')
-
-    # 4. instruction scan
-    if flags.get('--isa'):
-        print()
-        isa_scan(root, os.path.join(root, 'scan'))   # kept in WORK: PORT_KEEP=1 re-runs reuse it
-    if flags.get('--kernel-config'):
-        txt = open(flags['--kernel-config'], errors='replace').read(4000)
-        mm = re.search(r'Linux/x86\S* (\S+)', txt)
-        note('INFO', "Google's kernel in this build: %s (ours is built from android17-6.18 @ 3938c8d9; vendor modules are never used)" % (mm.group(1) if mm else '?'))
-
-    fails = [r for r in results if r[0] == 'FAIL']
-    warns = [r for r in results if r[0] == 'WARN']
-
-    # 5. manifest text (always built; written only with --write)
-    lines = ['# Project Dessert x86 patch manifest: generated by tools/port_build.py, do not edit.',
-             '# kind: early = bound before the first dmctl (early_patch.sh) and again by hook.sh; bind = hook.sh; apex = apex_patch.sh',
-             '# early/bind:  <kind> <path on the device in stage0> <sha256 of the ORIGINAL> <patched file relative to dessert/>',
-             '# apex:        apex <path inside every /apex/*> <sha256 of the ORIGINAL> <patched file relative to dessert/>',
-             '# A patch is bound only over a file with exactly that sha256.',
-             '# build ' + build]
-    lines += ['%s %s %s %s' % e for e in entries]
-    lines += ['watch %s %s' % (k, v) for k, v in sorted(new_watch.items())]
-    text = '\n'.join(lines) + '\n'
-    cur = os.path.join(USB, 'patched', 'MANIFEST')
-    same_m = os.path.isfile(cur) and open(cur).read() == text
-    print('\nMANIFEST %s' % ('identical to the shipped one' if same_m else 'differs from the shipped one'))
-    if write:
-        if fails:
-            print('NOT writing: %d FAIL line(s) above. Fix those first (patchers may need a new pattern).' % len(fails))
-        else:
-            for src, dst in copies:
-                if os.path.abspath(src) == os.path.abspath(dst):
-                    continue
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                if not (os.path.isfile(dst) and filecmp.cmp(src, dst, shallow=False)):
-                    shutil.copyfile(src, dst)
-                    shutil.copymode(src, dst)
-                    print('wrote %s' % os.path.relpath(dst, ROOT))
-            os.makedirs(os.path.dirname(cur), exist_ok=True)
-            open(cur, 'w').write(text)
-            print('wrote %s' % os.path.relpath(cur, ROOT))
-            for k in os.listdir(os.path.join(USB, 'patched')):
-                if k != 'MANIFEST' and ('patched/' + k) not in {e[3] for e in entries}:
-                    print('NOTE: usb/patched/%s is not in the manifest any more: delete it if the build dropped it' % k)
-    else:
-        print('(dry run: repo untouched. --write copies the patches, system_ext_manifest.xml and MANIFEST into usb/)')
-    shutil.rmtree(outdir, ignore_errors=True)
-    print('\n%d FAIL, %d WARN. %s' % (len(fails), len(warns), 'Ready to deploy and boot.' if not fails and not warns else
-          'Resolve the FAIL lines (patch not possible) and review each WARN (something a boot script relies on moved).' if fails else
-          'No patch failed; review each WARN above before booting.'))
-    return 1 if fails else 0
+        count = port.report.count
+        with contextlib.suppress(FileNotFoundError), open(MANIFEST) as f:
+            print('\nusb/patched/MANIFEST: %s' % ('no change' if f.read() == manifest else 'changes'))
+        if count['FAIL']:
+            print('%d FAIL, %d WARN: not ready%s' % (count['FAIL'], count['WARN'], ', nothing written' if a.write else ''))
+            return 1
+        if a.write:
+            port.save(manifest)
+        print('0 FAIL, %d WARN: %s' % (count['WARN'], 'read each WARN before starting a laptop with it' if count['WARN'] else 'ready to try on a laptop'))
+    return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

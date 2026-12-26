@@ -1,7 +1,6 @@
 # Project Dessert x86 port anchors: what hook.sh, apex_patch.sh and dessert.rc assume about a Google build. sysupdate.sh port-check reads this on the laptop
 # (a new Google build installed straight from Google, docs/google-direct-update-study.md phase 1): any anchor that fails stops the
-# install ("needs a Project Dessert x86 port"). tools/port_build.py anchors() checks the same on the PC; tools/test_port_check.sh keeps the two lists
-# in step. Fields are separated by one TAB. Paths are inside the Android root as stage0 mounts it (/new: system_a, /new/vendor, ...).
+# install ("needs a Project Dessert x86 port"). tools/port_build.py checks the same list on the PC. Fields are separated by one TAB. Paths are inside the Android root as stage0 mounts it (/new: system_a, /new/vendor, ...).
 #   file   PATH                    DESC        the file must exist
 #   count1 PATH  TEXT              DESC        exactly one line equal to TEXT
 #   line   PATH  TEXT              DESC        at least one line equal to TEXT
