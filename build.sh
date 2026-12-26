@@ -98,8 +98,8 @@ fi
   printf '\nWARNING: Google'"'"'s system cannot start on this computer: its processor (%s) has no AVX2.\n' "$DETECTED_CPU_NAME"
 
 # ---- where it comes from. tools/build_windows.py and tools/publish_system_update.sh read these lines too
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k122   # r27 = usb/modules of kernel #122 (6.18.70-dessert-whl)
-MODS=dessert86-modules-6.18.70-dessert-whl-r27.tar.xz;            MODS_SHA=5180cdc33fb51dc77bd7305a29dcae5c0b50462a28675b20a1810771df07a671
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k126   # r28 = usb/modules of kernel #126 (6.18.70-dessert-whl)
+MODS=dessert86-modules-6.18.70-dessert-whl-r28.tar.xz;            MODS_SHA=ff598480d2c5f027a3dae0b5d880840a1f9a6e528cd25eae3a9c5af7b1883703
 # Firmware r5 = r4 + Intel camera/audio firmware for kernel #80 (docs/kernel-driver-audit-2026-12-17.md).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r5
 FW=dessert86-firmware-12dfe670-sof2026.09.2-r5.tar.xz;      FW_SHA=afc871fdcab971ef04f40d29bfb386987a773373e96d90e1a309b3a079be7329
