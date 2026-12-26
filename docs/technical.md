@@ -32,7 +32,7 @@ sudo dd if=dist/Dessert86-*.img of=/dev/rdiskN bs=4m status=progress
 ```
 Boot the laptop from the stick (**F12** at the logo, Secure Boot off).
 
-### On Windows (no WSL, no Docker)
+### On Windows
 
 Clone or download the repository and run `build.cmd` (double-click it, or run it in a Command Prompt or PowerShell; no admin rights
 needed). It needs **Python 3.8+**: when the PC has none, it offers to download Python from python.org (about 30 MB), checks
@@ -334,7 +334,7 @@ driver inside Google's userspace under QEMU.
 | `usb/sysupdate.sh`, `usb/sysupdate.pub` | system updates without the stick: signed bundles, checked and switched in by stage0 (from `early_patch.sh`), rollback; the public key (placeholder until the project's is committed). [`docs/system-update.md`](system-update.md) |
 | `updater-app/` | the Dessert Toolbox app (plain Java, `updater-app/build.sh`): checks the signed feed on GitHub, downloads updates (experimental: a new Google build straight from Google), stages them through a root init service, and checks the system for modifications |
 | `tools/publish_system_update.sh`, `tools/super_parts.py` | publish a signed update on GitHub releases for the app; prove `super.img` can be rebuilt from Google's download |
-| `build.cmd`, `tools/build_windows.py`, `tools/imgfs.py` | build the image on Windows (or anywhere) with Python only: no WSL/docker; pure-Python GPT, FAT32 and ext4 writers |
+| `build.cmd`, `tools/build_windows.py`, `tools/imgfs.py` | build the image on Windows (or anywhere) with Python only, no docker; pure-Python GPT, FAT32 and ext4 writers |
 | `usb/apex_patch.sh` | binds the patched libcrypto over the APEX copies (run from init.rc) |
 | `usb/dessert.cfg` | user settings: `MODE` (ask/live/install/boot), `DENSITY`, `RESOLUTION`, `LOAD_I915`, ... |
 | `tools/make_dessert86_image.sh` | builds the flashable Project Dessert x86 USB image into `dist/` |
