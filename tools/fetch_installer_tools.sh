@@ -1,21 +1,30 @@
 #!/bin/sh
-# Populate usb/installer/{bin,lib} with the partitioning tools install.sh runs from the stick:
-# sfdisk, mke2fs, e2fsck, resize2fs, mkfs.fat, fsck.fat, fatlabel, blkid, partx and efibootmgr from Alpine (amd64), plus their musl
-# libraries (resize2fs + fatlabel: Update grows an 8 GiB DESSERTSYS to 12 GiB). Other files in bin/ and lib/ (camera tools) are kept.
-# They run under the bundled loader (lib/ld-musl-x86_64.so.1 --library-path lib), so stage0's
-# busybox environment needs nothing else. Needs docker; safe to re-run.
-set -e
-OUT=$(cd "$(dirname "$0")/.." && pwd)/usb/installer
-mkdir -p "$OUT"
-# Fedora/RHEL (SELinux enforcing): the bind mount needs :z (relabels only this repo directory).
-Z=; [ "$(getenforce 2>/dev/null)" = Enforcing ] && Z=:z
-docker run --rm --platform linux/amd64 -v "$OUT":/out$Z alpine:latest sh -c '
-apk add -q sfdisk e2fsprogs e2fsprogs-extra dosfstools util-linux-misc partx efibootmgr efivar-libs >/dev/null
-mkdir -p /out/bin /out/lib
-for b in sfdisk mke2fs e2fsck resize2fs mkfs.fat fsck.fat fatlabel blkid partx efibootmgr; do
-  r=$(command -v $b); cp -L $r /out/bin/
-  ldd $r | awk "/=>/{print \$3}" | while read l; do [ -e "$l" ] && cp -L $l /out/lib/; done
+# fetch_installer_tools.sh [FOLDER] -- the disk tools of the installer and the updater, from Alpine Linux, into usb/installer (or FOLDER)
+#
+# Every program comes with the libraries it names and Alpine's loader; install.sh starts them as
+#   lib/ld-musl-x86_64.so.1 --library-path lib bin/PROGRAM
+# so the first stage needs no libraries of its own. What else is in the folder (camera and Vulkan programs) stays. Needs docker.
+set -eu
+to=${1:-$(dirname "$0")/../usb/installer}
+mkdir -p "$to/bin" "$to/lib"
+to=$(cd "$to" && pwd)
+label=
+if command -v getenforce > /dev/null && [ "$(getenforce)" = Enforcing ]; then label=:z; fi   # Fedora: let the container write here
+
+docker run --rm -i --platform linux/amd64 -v "$to:/to$label" alpine:latest sh -eu -s <<'IN_ALPINE'
+programs='blkid e2fsck efibootmgr fatlabel fsck.fat mke2fs mkfs.fat partx resize2fs sfdisk'
+packages='sfdisk partx util-linux-misc e2fsprogs e2fsprogs-extra dosfstools efibootmgr'
+apk add --quiet $packages > /dev/null
+for program in $programs; do
+  file=$(which "$program")
+  cp -L "$file" /to/bin/
+  # ldd: "libuuid.so.1 => /usr/lib/libuuid.so.1 (0x...)"; the loader itself is the line with "ldd" or "libc" on the left
+  ldd "$file" | sed -n 's/.* => \([^ ]*\) .*/\1/p'
+done | sort -u | while read -r library; do
+  case $library in */ld-musl-*) ;; *) cp -L "$library" /to/lib/;; esac
 done
-cp -L /lib/ld-musl-x86_64.so.1 /out/lib/
-apk info -v sfdisk e2fsprogs e2fsprogs-extra dosfstools 2>/dev/null | sed "s/^/  /"'
-ls "$OUT/bin"
+cp -L /lib/ld-musl-x86_64.so.1 /to/lib/
+echo "from Alpine $(cat /etc/alpine-release):"
+apk info -v 2> /dev/null | grep -E '^(sfdisk|partx|e2fsprogs|e2fsprogs-extra|dosfstools|efibootmgr)-[0-9]' | sort | sed 's/^/  /'
+IN_ALPINE
+ls "$to/bin"

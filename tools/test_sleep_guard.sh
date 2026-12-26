@@ -1,4 +1,5 @@
 #!/bin/bash
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 # usb/surface/sleep-guard.sh on a made-up Surface: folders instead of /sys, /proc and /data, and scripts instead of Android's commands.
 #   tools/test_sleep_guard.sh [SCRIPT]
 set -u

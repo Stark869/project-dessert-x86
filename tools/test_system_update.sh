@@ -31,7 +31,7 @@ check "early_patch.sh calls the updater hook" "grep -qx 'dessert_sysupdate_stage
 check "early_patch.sh runs the engine with a clean environment" "grep -q 'env -i PATH=/bin:/sbin sh \"\$1\" boot' '$ROOT/usb/early_patch.sh'"
 check "the hook only acts in stage0 (PID 1) on the installed system" "grep -q '\[ \"\$\$\" = 1 \] && \[ -z \"\$DESSERT_SYSUPDATE_RAN\" \] && \[ \"\$FROM\" = nvme \]' '$ROOT/usb/early_patch.sh'"
 check "dessert.cfg sources early_patch.sh" "grep -q '^\[ -f /dessert/dessert/early_patch.sh \] && \. /dessert/dessert/early_patch.sh' '$ROOT/usb/dessert.cfg'"
-_l1=$(grep -n '^\[ \$FROM = nvme \] && MODE=boot$' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
+_l1=$(grep -n '^if \[ \$START = install \]; then MODE=install' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
 _l2=$(grep -n 'DESSERT_SYSUPDATE_RAN' "$ROOT/usb/stage0_init.sh" | tail -n 1 | cut -d: -f1)
 _l3=$(grep -n '^if \[ "\$HWDETECT" != 0 \]' "$ROOT/usb/stage0_init.sh" | cut -d: -f1)
 check "stage0_init.sh fallback hook sits after FROM/MODE and before hwdetect" "[ -n '$_l1' ] && [ -n '$_l2' ] && [ -n '$_l3' ] && [ $_l1 -lt ${_l2:-0} ] && [ ${_l2:-0} -lt ${_l3:-0} ]"
@@ -660,10 +660,12 @@ check "report: a text file named .ppm is still redacted" "grep -q 'not a picture
 check "report: zygote START lines are not native crashes" "grep -q '^- native crash: 1, first at logs/boot-9/logcat.txt.01:2' '$RX/REPORT.md'"
 # what Bluetooth was doing (SU_DUMPSYS: a fake dumpsys): only the lines about scans and links, no device names; never in an automatic report
 printf '#!/bin/sh\n[ "$1" = bluetooth_manager ] || exit 1\necho "  state: ON"\necho "    com.google.android.gms (Registered) LE scan duration 30000 ms"\necho "    name: Jane\x27s earbuds connected"\necho "    LeConnParams interval=36 latency=44 12:34:56:78:9a:bc"\necho "    unrelated line"\n' > "$T/rg/dumpsys"; chmod +x "$T/rg/dumpsys"
-rm -rf "$T/rg/b" "$RO"/*; SU_DUMPSYS=$T/rg/dumpsys RP > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz; RB=$(ls -d "$T/rg/b"/dessert86-report-*)/system/bluetooth.txt
+printf '#!/bin/sh\necho "12-26 10:35:36.1 100 101 I bluetooth: l2c_ble_conn_params.cc:434 l2cble_start_conn_update: Relaxing aggressive initial connection parameters. addr=12:34:56:78:9a:bc"\necho "12-26 10:35:36.2 100 101 I bluetooth: conn_interval=39"\necho "12-26 10:35:36.3 100 101 I other: private line"\n' > "$T/rg/logcat"; chmod +x "$T/rg/logcat"
+rm -rf "$T/rg/b" "$RO"/*; SU_LOGCAT=$T/rg/logcat SU_DUMPSYS=$T/rg/dumpsys RP > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz; RB=$(ls -d "$T/rg/b"/dessert86-report-*)/system/bluetooth.txt
 check "report: bluetooth.txt has scans and links" "grep -q 'LE scan duration' '$RB' && grep -q 'interval=36' '$RB' && ! grep -q unrelated '$RB'"
+check "report: bluetooth.txt has the link speed from the log, and nothing else of it" "grep -q 'conn_interval=39' '$RB' && grep -q 'Relaxing aggressive' '$RB' && ! grep -q 'private line' '$RB'"
 check "report: bluetooth.txt has no device name and no address" "! grep -qE 'earbuds|12:34:56' '$RB'"
-rm -rf "$T/rg/b" "$RO"/*; SU_DUMPSYS=$T/rg/dumpsys RP --last 9 > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz
+rm -rf "$T/rg/b" "$RO"/*; SU_LOGCAT=$T/rg/logcat SU_DUMPSYS=$T/rg/dumpsys RP --last 9 > /dev/null 2>&1; mkdir -p "$T/rg/b"; tar -C "$T/rg/b" -xzf "$RO"/*.tar.gz
 check "report: no bluetooth.txt in an automatic error report" "[ -z \"\$(find '$T/rg/b' -name bluetooth.txt)\" ]"
 check "report: SHA256SUMS matches" "(cd '$RX' && sha256sum -c --quiet SHA256SUMS)"
 check "report: the id stays the same next time" "RP > '$T/rg/r2' && [ \"\$(grep '^id=' '$T/rg/r1')\" = \"\$(grep '^id=' '$T/rg/r2')\" ]"

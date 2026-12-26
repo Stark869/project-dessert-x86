@@ -1,40 +1,33 @@
 #!/bin/sh
-# Point the Headphone and Mic sections of a dras audio_config.xml at the jack input devices the card really has
-# (called by gen_config.sh, and by hook.sh for card id PCH; tested by tools/test_audio_config.sh).
-#   jacks.sh AUDIO_CONFIG_XML CNAME
-#     CNAME  the card's short name, the prefix of its input devices ("HDA Intel PCH Front Headphone")
-#   env INPUTS (default /proc/bus/input/devices): where to read the input devices from; the test points it at a fake file.
-# The HAL opens the <JackDev> device of a section. A name that does not exist leaves the card without any sound: the template's
-# "HDA Intel PCH Headphone Mic" (the Latitude 5300's combo jack) on a desktop board with separate jacks (Dell OptiPlex 3020,
-# ALC3220: "Front Headphone", "Line Out", "Front Mic", "Rear Mic"; issue 88). A jack that cannot be found keeps the file's value.
-# Prints what it chose.
-set -e
-X=$1; CNAME=$2; INPUTS=${INPUTS:-/proc/bus/input/devices}
+# jacks.sh AUDIO_CONFIG.XML NAME: which input devices report that a headphone or a headset microphone was plugged in?
+#
+# Called by hook.sh and gen_config.sh; tested by tools/test_audio_config.sh. NAME is the sound card's name, with which its input devices
+# begin: "HDA Intel PCH Front Headphone". Google's audio HAL opens the device in <JackDev>, and with one that does not exist there is no
+# sound at all, not even from the speakers (Dell OptiPlex 3020, issue 88). So the file gets names that are there. INPUTS is another file
+# to look in, for the test. Prints what was found; "-" means the file keeps what it had.
+set -eu
+CONFIG=$1 CARD=$2
 
-has() { [ -f "$INPUTS" ] && grep -qxF "N: Name=\"$1\"" "$INPUTS"; }
-HPJ=; MICJ=; COMBO=
-# "<name> Jack": the SoundWire cs42l43 machine glue names its combo jack just "Jack" (sdw_utils/soc_sdw_cs42l43.c).
-for n in "$CNAME Headphone Mic" "$CNAME Headset Jack" "$CNAME Headset" "$CNAME Jack"; do has "$n" && { COMBO=$n; break; }; done
-if [ -n "$COMBO" ]; then HPJ=$COMBO; MICJ=$COMBO; else
-  # "Front Headphone"/"Front Mic": the HDA parser names a jack after its pin location (Acer Aspire A515-46, ALC255: "HD-Audio Generic
-  # Front Headphone"; OptiPlex 3020 desktop: "HDA Intel PCH Front Headphone").
-  for n in "$CNAME Headphone" "$CNAME Headphones" "$CNAME Front Headphone"; do has "$n" && { HPJ=$n; break; }; done
-  for n in "$CNAME Headset Mic" "$CNAME Mic" "$CNAME Front Mic"; do has "$n" && { MICJ=$n; break; }; done
-  # A jack with no mic input device (the headset mic pin is not wired) must still name a device that exists: the template's
-  # "<name> Headphone Mic" does not, and the HAL cannot open it. Use the headphone jack's device for the mic section too.
-  [ -z "$MICJ" ] && [ -n "$HPJ" ] && MICJ=$HPJ
+# first_of NAME...: the first of these that is there
+first_of() {
+  for try in "$@"; do
+    if grep -qxF "N: Name=\"$CARD $try\"" "${INPUTS:-/proc/bus/input/devices}" 2>/dev/null; then echo "$CARD $try"; return; fi
+  done
+}
+
+# one socket for both; "Jack" is what the driver of the CS42L43 calls it
+headphone=$(first_of 'Headphone Mic' 'Headset Jack' Headset Jack)
+mic=$headphone
+if [ -z "$headphone" ]; then
+  # two sockets. The HD audio driver adds where they are, when the BIOS tells
+  headphone=$(first_of Headphone Headphones 'Front Headphone')
+  mic=$(first_of 'Headset Mic' Mic 'Front Mic')
+  mic=${mic:-$headphone}                      # no wire for the microphone: any device that exists will do
 fi
 
-if [ -n "$HPJ$MICJ" ]; then
-  awk -v hpj="$HPJ" -v micj="$MICJ" '
-    function setjack(name) { sub(/>[^<]*</, ">" name "<") }
-    /^[ \t]*<(Headphone|Mic)>/ { sec = $0; sub(/^[ \t]*</, "", sec); sub(/>.*/, "", sec) }
-    sec != "" && /<JackDev>/ {
-      if (sec == "Headphone" && hpj != "") setjack(hpj)
-      if (sec == "Mic" && micj != "") setjack(micj)
-    }
-    { print }
-    /^[ \t]*<\/(Headphone|Mic)>/ { sec = "" }
-  ' "$X" > "$X.tmp" && mv "$X.tmp" "$X"
+if [ -n "$headphone$mic" ]; then
+  FIELDS="${headphone:+Headphone.JackDev=$headphone}
+${mic:+Mic.JackDev=$mic}" awk -f "$(dirname "$0")/fields.awk" "$CONFIG" > "$CONFIG.new"
+  mv "$CONFIG.new" "$CONFIG"
 fi
-echo "jacks: headphone='${HPJ:--}' mic='${MICJ:--}'"
+echo "jacks: headphone='${headphone:--}' mic='${mic:--}'"

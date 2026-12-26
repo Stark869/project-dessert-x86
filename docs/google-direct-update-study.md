@@ -104,7 +104,7 @@ laptop), a new Android release or branch. The laptop stops in step 3 and the ale
 ## 6. Alternative: automate our side instead
 
 Leave the laptop as it is, and let the PC run the port unattended when the alert fires:
-`check_new_build.sh` → `ota_apply.py` → `port_build.sh --isa` → `qemu_boot_test.py`. If that gives 0 FAIL, 0 WARN and a
+`check_new_build.py` → `ota_apply.py` → `port_build.sh --isa` → `qemu_boot_test.py`. If that gives 0 FAIL, 0 WARN and a
 hash-only diff, it commits and publishes a lab update with the lab key. This reuses every check we have (ISA scan, QEMU
 boot) and needs very little new code. But it still makes a lab update, and the PC (or CI holding 4 GB of Google
 partitions and the lab key) must be on.

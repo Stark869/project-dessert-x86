@@ -86,7 +86,7 @@ done
 
 FW=$USB/firmware/intel/ipu/ipu6_fw.bin
 if [ ! -f "$FW" ]; then
-    echo "camera payload: missing $FW (run tools/fetch_firmware.sh)" >&2
+    echo "camera payload: missing $FW (run tools/fetch_firmware.py)" >&2
     missing=1
 else
     if command -v sha256sum >/dev/null 2>&1; then

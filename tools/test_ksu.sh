@@ -1,139 +1,93 @@
 #!/bin/sh
-# Test of the KernelSU integration: the userspace script (usb/ksu/install.sh), the hook.sh service
-# that runs it, the manager APK's signing certificate (the kernel only accepts the official one) and
-# the kernel-side options (kernel/options.txt).
+# KernelSU: usb/ksu/install.sh with its paths in a temporary folder and a pretended package manager; the signature of the manager app, which
+# the kernel compares; the service in hook.sh; the kernel's options.
 # Run: sh tools/test_ksu.sh
 set -u
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-W=$(mktemp -d "${TMPDIR:-/tmp}/ksu.XXXXXX"); trap 'rm -rf "$W"' EXIT
-fail=0; n=0
-ok()  { n=$((n+1)); echo "ok   $*"; }
-bad() { n=$((n+1)); fail=$((fail+1)); echo "FAIL $*"; }
+cd "$(dirname "$0")/.." || exit 1
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+failed=0
+check() { # WHAT COMMAND...
+  what=$1; shift
+  if "$@" > /dev/null 2>&1; then echo "ok   $what"; else echo "FAIL $what"; failed=$((failed + 1)); fi
+}
+not() { ! "$@"; }
 
-BB=$(ls "$ROOT"/kernel/out/busybox 2>/dev/null | head -1)
+# --- the script ---
+mkdir -p "$T/stick/ksu" "$T/bin"
+echo daemon > "$T/stick/ksu/ksud"; echo app-1 > "$T/stick/ksu/manager.apk"
+sed -e "s,^G=.*,G=$T/stick," -e "s,/data/,$T/data/,g" usb/ksu/install.sh > "$T/install.sh"
+check "install.sh: shell syntax" sh -n usb/ksu/install.sh
+printf '#!/bin/sh\necho "KernelSU: version 1"\n' > "$T/bin/dmesg"
+cat > "$T/bin/pm" <<PM
+#!/bin/sh
+echo "\$*" >> $T/calls
+case \$1 in
+  path) [ -f $T/installed ] ;;
+  install) cat $T/answer; grep -q Success $T/answer && touch $T/installed ;;
+esac
+PM
+chmod +x "$T/bin/pm" "$T/bin/dmesg"
+start() { : > "$T/calls"; PATH="$T/bin:$PATH" sh "$T/install.sh" 1 "$@"; }
+log() { grep -q "$1" "$T/stick/logs/boot-1/ksu.txt"; }
+installs() { [ "$(grep -c '^install' "$T/calls")" = "$1" ]; }
+MARK=$T/data/adb/dessert-ksu-manager.sha256
 
-# --- 1. the kernel's expectations about the manager APK -------------------------------------------
-# kernel/manager/apk_sign.c (KernelSU v3.3.2): the certificate must be 827 bytes with this hash.
-EXP_SIZE=827
-EXP_SHA=c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6
-APK=$ROOT/usb/ksu/manager.apk
-if [ -f "$APK" ]; then
-  python3 - "$APK" > "$W/cert.txt" <<'EOF'
+echo "Error: no package service" > "$T/answer"
+start
+check "early run: ksud is in place and can be started" test -x "$T/data/adb/ksud"
+check "early run, no package manager yet: not marked as installed" test ! -e "$MARK"
+echo Success > "$T/answer"; start
+check "Android is up: the app is installed" installs 1
+check "... with its settings kept and its permissions given" grep -q '^install -r -g ' "$T/calls"
+check "... and nothing is left in /data/local/tmp" test ! -e "$T/data/local/tmp/ksu-manager.apk"
+check "... and marked" test "$(cat "$MARK")" = "$(sha256sum < "$T/stick/ksu/manager.apk" | cut -d' ' -f1)"
+start
+check "next start: nothing to install" installs 0
+check "next start: ksud stays" log "ksud: already in place"
+echo daemon-2 > "$T/stick/ksu/ksud"; echo app-2 > "$T/stick/ksu/manager.apk"; start
+check "an update brings another APK: installed once" installs 1
+check "... and another ksud" cmp "$T/stick/ksu/ksud" "$T/data/adb/ksud"
+start; check "... and not again" installs 0
+echo app-0 > "$T/stick/ksu/manager.apk"; echo "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]" > "$T/answer"; start
+check "the owner has a newer app: Android refuses ours" log DOWNGRADE
+start; check "... and it is not tried again" installs 0
+echo app-3 > "$T/stick/ksu/manager.apk"; echo "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]" > "$T/answer"; start
+start; check "another failure is tried again" installs 1
+rm "$T/installed" "$T/data/adb/ksud"; echo Success > "$T/answer"; start 0
+check "KSU_MANAGER=0: no app, no ksud" test ! -s "$T/calls" -a ! -e "$T/data/adb/ksud"
+check "KSU_MANAGER=0: the log says so" log "KSU_MANAGER=0"
+check "the log has the kernel's line" log "KernelSU: version 1"
+
+# --- the app's signature: kernel/manager/apk_sign.c wants a certificate of 827 bytes with this SHA-256 ---
+if [ -f usb/ksu/manager.apk ]; then
+  check "manager.apk has the certificate the kernel wants" python3 - usb/ksu/manager.apk <<'P'
 import hashlib, struct, sys
-apk = open(sys.argv[1], "rb").read()
-eocd = apk.rfind(b"PK\x05\x06")
-cd = struct.unpack_from("<I", apk, eocd + 16)[0]
-size = struct.unpack_from("<Q", apk, cd - 24)[0]
-region = apk[cd - 8 - size:cd - 24][8:]
-off, blocks = 0, {}
-while off < len(region):
-    ln = struct.unpack_from("<Q", region, off)[0]; off += 8
-    bid = struct.unpack_from("<I", region, off)[0]; off += 4
-    blocks.setdefault(bid, region[off:off + ln]); off += ln
-val = blocks.get(0x7109871A) or blocks.get(0xF05368C0)
-def lp(b, o):
-    n = struct.unpack_from("<I", b, o)[0]
-    return b[o + 4:o + 4 + n], o + 4 + n
-signers, _ = lp(val, 0)
-signer, _ = lp(signers, 0)
-sd, _ = lp(signer, 0)
-_d, o = lp(sd, 0)
-certs, _ = lp(sd, o)
-cert, _ = lp(certs, 0)
-print(len(cert)); print(hashlib.sha256(cert).hexdigest())
-EOF
-  size=$(sed -n 1p "$W/cert.txt"); sha=$(sed -n 2p "$W/cert.txt")
-  [ "$size" = "$EXP_SIZE" ] && ok "manager APK certificate is $EXP_SIZE bytes" || bad "manager APK certificate is $size bytes, the kernel wants $EXP_SIZE"
-  [ "$sha" = "$EXP_SHA" ] && ok "manager APK certificate hash matches the kernel's" || bad "manager APK certificate hash $sha != $EXP_SHA"
+data = open(sys.argv[1], 'rb').read()
+directory, = struct.unpack_from('<I', data, data.rindex(b'PK\5\6') + 16)          # where the ZIP's directory starts; the signatures end there
+assert data[directory - 16:directory] == b'APK Sig Block 42'
+size, = struct.unpack_from('<Q', data, directory - 24)
+pos, end, scheme = directory - size, directory - 24, {}
+while pos < end:                                                                 # length, id, value
+    length, ident = struct.unpack_from('<QI', data, pos)
+    scheme[ident] = data[pos + 12:pos + 8 + length]; pos += 8 + length
+def first(b):      # the first of the pieces in b, each with its length in front, and what comes after it
+    n, = struct.unpack_from('<I', b)
+    return b[4:4 + n], b[4 + n:]
+signer = first(first(scheme[0x7109871A])[0])[0]                                    # APK Signature Scheme v2: signers > signer
+digests, rest = first(first(signer)[0])                                          # > signed data: digests, certificates
+certificate = first(first(rest)[0])[0]
+sys.exit((len(certificate), hashlib.sha256(certificate).hexdigest()) != (827, 'c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6'))
+P
 else
-  ok "no manager APK on the stick yet (build.sh fetches it; skipped)"
+  echo "skip manager.apk is not here (build.sh fetches it)"
 fi
-[ -f "$ROOT/usb/ksu/ksud" ] && ok "ksud is on the stick" || ok "no ksud on the stick yet (build.sh fetches it; skipped)"
 
-# --- 2. the userspace script ----------------------------------------------------------------------
-# It is run with the paths it uses replaced by the test's, so what is tested is the shipped code.
-S=$ROOT/usb/ksu/install.sh
-[ -f "$S" ] && ok "usb/ksu/install.sh exists" || { bad "usb/ksu/install.sh missing"; exit 1; }
-mkdir -p "$W/stick/dessert/ksu" "$W/stick/dessert/logs/boot-1" "$W/data" "$W/tmp" "$W/bin"
-cp "$ROOT/usb/ksu/ksud" "$W/stick/dessert/ksu/ksud" 2>/dev/null || echo ksud > "$W/stick/dessert/ksu/ksud"
-cp "$ROOT/usb/ksu/manager.apk" "$W/stick/dessert/ksu/manager.apk" 2>/dev/null || echo apk > "$W/stick/dessert/ksu/manager.apk"
-# stubs: pm says the package is not installed, dmesg has nothing
-cat > "$W/bin_pm" <<'EOF'
-#!/bin/sh
-case "$1" in
-  path) exit 1;;                       # not installed
-  install) echo "Success"; exit 0;;    # pretend it worked
-esac
-exit 0
-EOF
-cat > "$W/bin_dmesg" <<'EOF'
-#!/bin/sh
-echo "KernelSU: welcome to KernelSU version 32680"
-EOF
-chmod 755 "$W/bin_pm" "$W/bin_dmesg"
-mkdir -p "$W/bin"
-mv "$W/bin_pm" "$W/bin/pm"; mv "$W/bin_dmesg" "$W/bin/dmesg"
-sed -e "s#^G=/postinstall/dessert#G=$W/stick/dessert#" \
-    -e "s#^N=\$1#N=1#" \
-    -e "s#/data/local/tmp#$W/tmp#g" \
-    -e "s#/data/adb#$W/data/adb#g" \
-    "$S" > "$W/install.sh"
-sh -n "$W/install.sh" && ok "sh -n install.sh" || bad "syntax error in install.sh"
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out.txt" 2>&1
-[ -f "$W/data/adb/ksud" ] && ok "ksud copied to /data/adb" || bad "ksud not installed"
-grep -q "pm install" "$W/out.txt" && ok "the manager app is installed with pm" || bad "pm install never ran"
-grep -q "already installed" /dev/null; :
-# second run: the manager is installed now (pm path succeeds), ksud is already there
-cat > "$W/bin/pm" <<'EOF'
-#!/bin/sh
-case "$1" in
-  path) echo "package:/data/app/$PKG/base.apk"; exit 0;;
-esac
-exit 0
-EOF
-chmod 755 "$W/bin/pm"
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out2.txt" 2>&1
-grep -q "already installed" "$W/out2.txt" && ok "a second run does not reinstall the manager" || bad "the manager is installed again on every boot"
-[ -s "$W/data/adb/dessert-ksu-manager.sha256" ] && ok "the installed APK's sha256 is recorded" || bad "no dessert-ksu-manager.sha256 after the install"
-# a new APK on the stick (KernelSU update): the installed manager is updated, once
-printf '#!/bin/sh\ncase "$1" in\n  path) echo package:/data/app/base.apk; exit 0;;\n  install) echo Success; exit 0;;\nesac\nexit 0\n' > "$W/bin/pm"
-echo "newer manager" >> "$W/stick/dessert/ksu/manager.apk"
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out4.txt" 2>&1
-grep -q "updating it" "$W/out4.txt" && grep -q "pm install: Success" "$W/out4.txt" && ok "a new APK on the stick updates the installed manager" \
-  || bad "a new APK on the stick is not installed over the old manager"
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out5.txt" 2>&1
-grep -q "already installed" "$W/out5.txt" && ok "after the update the manager is not installed again" || bad "the updated manager is installed again"
-# a manager the user updated to a newer version: pm refuses the downgrade once, then it is left alone
-printf '#!/bin/sh\ncase "$1" in\n  path) echo package:/data/app/base.apk; exit 0;;\n  install) echo "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"; exit 1;;\nesac\nexit 0\n' > "$W/bin/pm"
-echo "older manager" >> "$W/stick/dessert/ksu/manager.apk"
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > /dev/null 2>&1
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 > "$W/out6.txt" 2>&1
-grep -q "already installed" "$W/out6.txt" && ok "a refused downgrade is not retried every boot" || bad "a refused downgrade is retried every boot"
-grep -q "already in" "$W/out2.txt" && ok "a second run keeps the existing ksud" || bad "ksud is copied again on every boot"
-[ -f "$W/stick/dessert/logs/boot-1/ksu.txt" ] && ok "the log lands in logs/boot-N/ksu.txt" || bad "no log written"
+# --- the service and the kernel ---
+check "hook.sh has the service" grep -q '^service dessert_ksu ' usb/hook.sh
+check "hook.sh starts it twice" test "$(grep -c 'start dessert_ksu' usb/hook.sh)" = 2
+check "kernel: KernelSU is a needed option" grep -Eq '^y: .*!KSU( |$)' kernel/options.txt
+check "kernel: with its way into the system calls of x86-64" grep -Eq '^y: .*KSU_X86_PATCH_SYSCALL_DISPATCHER' kernel/options.txt
+check "kernel: its sources are put into the tree" grep -q inputs/KernelSU kernel/small_changes.py
 
-# KSU_MANAGER=0: the daemon is installed, the app is not
-PATH="$W/bin:$PATH" sh "$W/install.sh" 1 0 > "$W/out3.txt" 2>&1
-grep -q "not installed" "$W/out3.txt" && ok "KSU_MANAGER=0: the manager app is not installed" || bad "KSU_MANAGER=0: the app was installed anyway"
-grep -q "pm install" "$W/out3.txt" && bad "KSU_MANAGER=0: pm install ran" || ok "KSU_MANAGER=0: pm install does not run"
-
-# --- 3. the hook service ---------------------------------------------------------------------------
-H=$ROOT/usb/hook.sh
-grep -qF "service dessert_ksu" "$H" && ok "hook: the dessert_ksu service exists" || bad "hook: no dessert_ksu service"
-grep -qF "start dessert_ksu" "$H" && ok "hook: dessert_ksu is started" || bad "hook: dessert_ksu is never started"
-[ "$(grep -cF 'start dessert_ksu' "$H")" = 2 ] && ok "hook: started at post-fs-data and after boot_completed" \
-  || bad "hook: dessert_ksu should run twice (ksud early, the manager app when pm works)"
-sh -n "$H" && ok "sh -n hook.sh" || bad "syntax error in hook.sh"
-
-# --- 4. the kernel side ---------------------------------------------------------------------------
-grep -qE '^y: .*!KSU( |$)' "$ROOT/kernel/options.txt" && ok "options.txt: KernelSU is needed" || bad "options.txt: KernelSU is not a needed option"
-grep -qE '^y: .*KSU_X86_PATCH_SYSCALL_DISPATCHER' "$ROOT/kernel/options.txt" && ok "options.txt: the x86_64 dispatcher patch is on" \
-  || bad "options.txt: no KSU_X86_PATCH_SYSCALL_DISPATCHER"
-grep -q "inputs/KernelSU" "$ROOT/kernel/small_changes.py" && ok "small_changes.py links the sources in" || bad "small_changes.py: no KernelSU"
-bash -n "$ROOT/kernel/fetch_kernel_sources.sh" && ok "bash -n kernel/fetch_kernel_sources.sh" || bad "syntax error in kernel/fetch_kernel_sources.sh"
-# the manager package name the kernel looks for
-grep -q "me.weishu.kernelsu" "$S" && ok "the script knows the manager's package name" || bad "package name missing"
-
-echo "$n checks, $fail failed"
-[ $fail = 0 ] && echo KSU_TEST_PASS
-exit $fail
+echo "$failed failed"
+[ $failed = 0 ] && echo KSU_TEST_PASS

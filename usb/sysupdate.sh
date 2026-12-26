@@ -1566,6 +1566,11 @@ cmd_report() {
   if [ -z "$_rl" ] && { [ -z "$SU_TEST" ] || [ -n "$SU_DUMPSYS" ]; }; then
     timeout 10 "${SU_DUMPSYS:-dumpsys}" bluetooth_manager 2>/dev/null | grep -a -iE 'scan|interval|latency|param|connect|state|enabled|crash|sniff|priority' \
       | grep -a -viE 'name|alias' | head -n 1500 | su_report_redact "$W/redact.map" > "$R/system/bluetooth.txt"
+    # The links' real speed (conn_interval, unit 1.25 ms) and controller errors are only in the log.
+    { echo; echo "== log: link speed and controller errors"
+      timeout 10 "${SU_LOGCAT:-logcat}" -d -b main,system,crash 2>/dev/null \
+        | grep -a -E 'conn_interval|conn_params|[Rr]elax(ed|ing) |[Cc]onnection_parameter|on_hardware_error|Hardware Error Event' \
+        | grep -a -viE 'name|alias' | tail -n 400; } | su_report_redact "$W/redact.map" >> "$R/system/bluetooth.txt"
   fi
   # REPORT.md: front matter (facts), the user's words verbatim, the signals with their first file:line, the file list
   _k=$R/logs/$_cur/kmsg.log
@@ -1631,8 +1636,8 @@ cmd_report() {
     echo
     echo "## Reading it"
     echo
-    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository, AGENTS.md \"Traps\" and"
-    echo "HANDOFF.md use these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
+    echo "Start with the user's words, then the signals, then the boot folders. In the project-dessert-x86 repository,"
+    echo "HANDOFF.md uses these file names (kmsg.log, stage0-dmesg.txt, logcat.txt*, fat-check.txt ...). The newest boot was still running"
     echo "when the report was made, so its logs stop at that moment, not at a failure."
   } > "$R/REPORT.md"
   ( cd "$R" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum ) > "$R/SHA256SUMS" 2>/dev/null
@@ -1694,8 +1699,8 @@ cmd_stamp_set() { # NVMEG: written with the stamps (install.sh stamp_save)
 # Android-side writers of DESSERTSYS, write somewhere else:
 #   1. /dev/dessert-rw/stick: the volume read-write, made by stage0 inside /dev/dessert-rw (mode 0700 root: no app, no system_server can go
 #      in; the bind's own root is the FAT's umask=000 root, so it must never be the 0700 directory itself). su_dessert maps G to it.
-#   2. with an older hook.sh that has no /dev/dessert-rw: a mount namespace of its own where /postinstall is remounted read-write
-#      (audio/audio-profile.sh does the same); apps never see it.
+#   2. with an older hook.sh that has no /dev/dessert-rw: a mount namespace of its own where /postinstall is remounted read-write;
+#      apps never see it.
 # Each run logs the mount state and the way it chose to logs/boot-N/sysupdate.txt, and su_rw_check refuses with the reason when the
 # target still cannot be written (also when the kernel made the FAT itself read-only after a FAT error: then nothing can write it).
 # SU_MOUNTINFO, SU_RW_DIR, SU_UNSHARE, SU_PI: tests only.

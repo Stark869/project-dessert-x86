@@ -1,9 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <audio_config>
-	<!-- dessert: base template for legacy HDA card PCH. gen_config.sh remaps card ids,
-	     PCM endpoints, and jack names for non-PCH cards using detected device data.
-	     Section fields mirror Google's config because dras rejects missing fields.
-	     Mixer controls remain codec-specific; generated non-PCH routes are best effort. -->
+	<!-- Which device plays or records what, for Intel laptops with an HD audio chip (card id PCH). For other cards gen_config.sh
+	     puts in what they have. The HAL refuses the file if any of these fields is missing. -->
 	<SoundCardName>hw:PCH</SoundCardName>
 	<HiFi>
 		<Speaker>

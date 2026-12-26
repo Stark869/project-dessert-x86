@@ -12,12 +12,21 @@ import android.view.WindowInsetsController;
 
 /**
  * Material Design 3 color roles and window theming.
+ * By default the app uses Project Dessert's own scheme (the baseline colors below, taken from the banner: cream surfaces, deep
+ * teal-green text, mint and aqua accents). With "Use the system colors" on (Settings > Appearance, SYSTEM_COLORS):
  * Android 14+ (API 34): the system's own role colors (system_surface_container_high_light, ...), which follow the wallpaper and the
  * user's contrast setting. Android 12-13: the same MD3 tones mixed from the system tonal palettes (system_neutral1_50 is tone 95,
- * _100 tone 90, ...: surfaces need the tones in between). Older, or no dynamic color: the baseline scheme below.
+ * _100 tone 90, ...: surfaces need the tones in between). Older, or no dynamic color: the Dessert scheme.
  */
 public final class M3Theme {
     private M3Theme() {}
+
+    /** The settings key of "Use the system colors" (in the app's "settings" preferences; off = the Dessert scheme). */
+    public static final String SYSTEM_COLORS = "system_colors";
+
+    public static boolean systemColors(Context c) {
+        return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(SYSTEM_COLORS, false);
+    }
 
     public static boolean isDark(Context c) {
         int uiMode = c.getResources().getConfiguration().uiMode;
@@ -79,11 +88,12 @@ public final class M3Theme {
     }
 
     /**
-     * A color role: system_&lt;role&gt;_light/_dark on API 34+, else tone lightTone/darkTone of the palette on API 31+, else the
-     * baseline color.
+     * A color role: the Dessert scheme's color, or with the system colors on: system_&lt;role&gt;_light/_dark on API 34+, else tone
+     * lightTone/darkTone of the palette on API 31+, else the Dessert color.
      */
     private static int role(Context c, String role, String palette, int lightTone, int darkTone, String lightBase, String darkBase) {
         boolean dark = isDark(c);
+        if (!systemColors(c)) return Color.parseColor(dark ? darkBase : lightBase);
         if (Build.VERSION.SDK_INT >= 34) {
             int v = res(c, "system_" + role + (dark ? "_dark" : "_light"));
             if (v != 0) return v;
@@ -97,72 +107,72 @@ public final class M3Theme {
 
     // ---------------------------------------------------------------- surfaces
     public static int surface(Context c) {
-        return role(c, "surface", "neutral1", 98, 6, "#F9F9FC", "#111318");
+        return role(c, "surface", "neutral1", 98, 6, "#FBFAF5", "#0F1514");
     }
 
     public static int surfaceContainerLowest(Context c) {
-        return role(c, "surface_container_lowest", "neutral1", 100, 4, "#FFFFFF", "#0C0E13");
+        return role(c, "surface_container_lowest", "neutral1", 100, 4, "#FFFFFF", "#0A0F0E");
     }
 
     public static int surfaceContainerLow(Context c) {
-        return role(c, "surface_container_low", "neutral1", 96, 10, "#F3F3F6", "#191C20");
+        return role(c, "surface_container_low", "neutral1", 96, 10, "#F5F4EE", "#171D1C");
     }
 
     public static int surfaceContainer(Context c) {
-        return role(c, "surface_container", "neutral1", 94, 12, "#EDEDF0", "#1D2024");
+        return role(c, "surface_container", "neutral1", 94, 12, "#EFEEE7", "#1B2120");
     }
 
     public static int surfaceContainerHigh(Context c) {
-        return role(c, "surface_container_high", "neutral1", 92, 17, "#E7E8EB", "#282A2F");
+        return role(c, "surface_container_high", "neutral1", 92, 17, "#E9E8E1", "#252B2A");
     }
 
     public static int surfaceContainerHighest(Context c) {
-        return role(c, "surface_container_highest", "neutral1", 90, 22, "#E2E2E5", "#33353A");
+        return role(c, "surface_container_highest", "neutral1", 90, 22, "#E3E3DB", "#303635");
     }
 
     public static int onSurface(Context c) {
-        return role(c, "on_surface", "neutral1", 10, 90, "#191C20", "#E2E2E6");
+        return role(c, "on_surface", "neutral1", 10, 90, "#152928", "#DEE4E1");
     }
 
     public static int onSurfaceVariant(Context c) {
-        return role(c, "on_surface_variant", "neutral2", 30, 80, "#43474E", "#C4C7D0");
+        return role(c, "on_surface_variant", "neutral2", 30, 80, "#404A47", "#BFC9C5");
     }
 
     public static int outline(Context c) {
-        return role(c, "outline", "neutral2", 50, 60, "#73777F", "#8E9099");
+        return role(c, "outline", "neutral2", 50, 60, "#707A76", "#89938F");
     }
 
     public static int outlineVariant(Context c) {
-        return role(c, "outline_variant", "neutral2", 80, 30, "#C4C7D0", "#44474F");
+        return role(c, "outline_variant", "neutral2", 80, 30, "#C0C9C4", "#3F4946");
     }
 
     // ---------------------------------------------------------------- accents
     public static int primary(Context c) {
-        return role(c, "primary", "accent1", 40, 80, "#0B57D0", "#A8C7FA");
+        return role(c, "primary", "accent1", 40, 80, "#3D6A5B", "#A3D0BE");
     }
 
     public static int onPrimary(Context c) {
-        return role(c, "on_primary", "accent1", 100, 20, "#FFFFFF", "#062E6F");
+        return role(c, "on_primary", "accent1", 100, 20, "#FFFFFF", "#073729");
     }
 
     public static int primaryContainer(Context c) {
-        return role(c, "primary_container", "accent1", 90, 30, "#D3E3FD", "#0842A0");
+        return role(c, "primary_container", "accent1", 90, 30, "#D5E7D7", "#254F42");
     }
 
     public static int onPrimaryContainer(Context c) {
-        return role(c, "on_primary_container", "accent1", 10, 90, "#041E49", "#D3E3FD");
+        return role(c, "on_primary_container", "accent1", 10, 90, "#0F2A22", "#BFECD9");
     }
 
     public static int secondary(Context c) {
-        return role(c, "secondary", "accent2", 40, 80, "#545F71", "#BCC7DB");
+        return role(c, "secondary", "accent2", 40, 80, "#4A6463", "#B0CCCB");
     }
 
     public static int secondaryContainer(Context c) {
-        return role(c, "secondary_container", "accent2", 90, 30, "#DCE4F0", "#39485C");
+        return role(c, "secondary_container", "accent2", 90, 30, "#C9E3E2", "#334B4A");
     }
 
     public static int onSecondaryContainer(Context c) {
-        return role(c, "on_secondary_container", "accent2", 10, 90, "#131C2B", "#DCE4F0");
+        return role(c, "on_secondary_container", "accent2", 10, 90, "#062020", "#CCE8E7");
     }
 
     // ---------------------------------------------------------------- status colors (static: they keep their meaning on any wallpaper)

@@ -1,357 +1,229 @@
 #!/bin/sh
-# tools/install_dualboot.sh: Automated, Non-Destructive Persistent Dual-Boot Installer for Project Dessert x86
-# Installs Project Dessert x86 on a target disk alongside existing Windows and Linux (Ubuntu) installations.
-# Usage: sudo tools/install_dualboot.sh --target /dev/sdX [options]
-
+# Installs Project Dessert x86 onto a disk of this Linux computer, into its free space, next to what is there.
+# build.sh --dualboot calls it once everything is built; usb/install.sh does the same from the stick.
 set -e
-
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=$ROOT/usb
-TARGET_DISK=""
-EFI_PART=""
-SYS_SIZE="12G"   # as install.sh: room for the Updater app to stage a second super.img (HANDOFF 2026-12-04)
-META_SIZE="64M"
-DATA_SIZE="64G"
-REFORMAT=0
-DRY_RUN=0
-SKIP_DOWNLOAD=0
-AUTO_TAILOR=0
 
-ALLOW_INTERNAL=0
-ALLOW_ROOT=0
+usage() {
+  cat <<HELP
+sudo $0 --target DISK [options]
 
+  --target DISK        for example /dev/sda. It needs free space that belongs to no partition
+  --data-size SIZE     for apps and data (64G)
+  --sys-size SIZE      for the system (12G: updates need room for a second one)
+  --meta-size SIZE     for Android's /metadata (64M)
+  --efi-part PART      the EFI partition, if the wrong one is found
+  --allow-internal     needed for a disk inside the computer
+  --allow-root         needed for the disk this Linux runs from
+  --reformat           erase the partitions of an installation that is there
+  --auto               take the settings that suit this computer
+  --dry-run            only say what would be done
+HELP
+}
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-usage() {
-  cat <<EOF
-Usage: sudo $0 --target <disk> [options]
-
-Options:
-  --target <disk>        Target disk device (e.g. /dev/sda, /dev/sdb). REQUIRED.
-  --efi-part <part>      EFI partition to use (default: auto-detected, e.g. /dev/sda2).
-  --sys-size <size>      Size of DESSERTSYS partition (default: 12G).
-  --meta-size <size>     Size of DESSERT_META partition (default: 64M).
-  --data-size <size>     Size of DESSERT_DATA partition (default: 64G).
-  --reformat             Re-format existing Project Dessert x86 partitions.
-  --allow-internal       Allow targeting internal NVMe drives (/dev/nvme*).
-  --allow-root           Allow targeting the disk holding the active root filesystem.
-  --dry-run              Simulate operations without writing changes.
-  -h, --help             Show this help message.
-
-Example:
-  sudo $0 --target /dev/sda
-EOF
-  exit "${1:-1}"
-}
-
+DISK= EFI= SYS_SIZE=12G META_SIZE=64M DATA_SIZE=64G
+INSIDE= ROOT_DISK= REFORMAT= HOST= DRY=
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --target) TARGET_DISK="$2"; shift 2;;
-    --efi-part) EFI_PART="$2"; shift 2;;
-    --sys-size) SYS_SIZE="$2"; shift 2;;
-    --meta-size) META_SIZE="$2"; shift 2;;
-    --data-size) DATA_SIZE="$2"; shift 2;;
-    --reformat) REFORMAT=1; shift;;
-    --allow-internal) ALLOW_INTERNAL=1; shift;;
-    --allow-root) ALLOW_ROOT=1; shift;;
-    --dry-run) DRY_RUN=1; shift;;
-    -a|--auto|--host) AUTO_TAILOR=1; shift;;
-    -h|--help) usage 0;;
-    *) die "Unknown argument: $1";;
+  case $1 in
+    --target|--efi-part|--sys-size|--meta-size|--data-size) [ $# -gt 1 ] || die "$1 needs a value";;
+  esac
+  case $1 in
+    --target) DISK=$2; shift;;
+    --efi-part) EFI=$2; shift;;
+    --sys-size) SYS_SIZE=$2; shift;;
+    --meta-size) META_SIZE=$2; shift;;
+    --data-size) DATA_SIZE=$2; shift;;
+    --allow-internal) INSIDE=1;;
+    --allow-root) ROOT_DISK=1;;
+    --reformat) REFORMAT=1;;
+    -a|--auto|--host) HOST=1;;
+    --dry-run) DRY=1;;
+    -h|--help) usage; exit 0;;
+    *) die "$1 is not an option of this script (--help lists them)";;
+  esac
+  shift
+done
+# sgdisk takes a number without a letter as sectors; here it means GiB
+with_unit() { case $1 in *[!0-9]*) echo "$1";; *) echo "$1"G;; esac; }
+SYS_SIZE=$(with_unit "$SYS_SIZE") META_SIZE=$(with_unit "$META_SIZE") DATA_SIZE=$(with_unit "$DATA_SIZE")
+
+[ -n "$DISK" ] || { usage >&2; exit 1; }
+[ -b "$DISK" ] || die "$DISK is not a disk"
+[ "$(id -u)" = 0 ] || die "only root can do this: put sudo in front"
+_name=${DISK##*/}
+
+# ---- is it a disk the user can have meant?
+_root=$(findmnt -no SOURCE / 2>/dev/null || true)
+if [ -z "$ROOT_DISK" ]; then
+  _on=" $(lsblk -nrso NAME "$_root" 2>/dev/null | tr '\n' ' ' || true)"     # below an encrypted or LVM volume too
+  case $_root in "$DISK"*) _on=" $_name ";; esac
+  case $_on in *" $_name "*) die "this Linux runs from $DISK. Add --allow-root if its free space is what you want to use";; esac
+fi
+if [ -z "$INSIDE" ] && [ "$(cat "/sys/block/$_name/removable" 2>/dev/null)" != 1 ]; then
+  case $(readlink -f "/sys/block/$_name" 2>/dev/null) in
+    */usb[0-9]*) ;;
+    *) die "$DISK is inside the computer. Add --allow-internal if you mean it";;
+  esac
+fi
+say "Disk: $DISK"
+
+# ---- what is on it. The partition table is read from the disk itself: lsblk knows labels and types only where udev runs (not in WSL)
+case $_name in *[0-9]) PART=${DISK}p;; *) PART=$DISK;; esac
+table() { sgdisk -p "$DISK" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && NF > 6'; }     # number start end size unit code name...
+# named NAME [NUMBERS]: the first partition the table has under this name, but none of these numbers
+named() {
+  table | awk -v name="$1" -v not=" $2 " -v part="$PART" '
+    { number = $1; $1 = $2 = $3 = $4 = $5 = $6 = ""; sub(/^ +/, "") }
+    $0 == name && !index(not, " " number " ") { print part number; exit }'
+}
+seen() { lsblk -rn -o "NAME,$1" "$DISK" 2>/dev/null | awk -v want="$2" 'tolower($2) ~ "^(" want ")$" { print "/dev/" $1; exit }'; }
+label_on() { blkid -p -s LABEL -o value "$1" 2>/dev/null || true; }
+
+[ -n "$EFI" ] || EFI=$(seen PARTTYPE c12a7328-f81f-11d2-ba4b-00a0c93ec93b)
+[ -n "$EFI" ] || EFI=$(table | awk -v part="$PART" '$6 == "EF00" { print part $1; exit }')
+[ -n "$EFI" ] || EFI=$(seen LABEL 'efi|esp|system|system_drv|dessert_efi')
+[ -n "$EFI" ] && [ -b "$EFI" ] || die "$DISK has no EFI partition that can be recognised. --efi-part PART says which it is"
+say "EFI partition: $EFI"
+
+# An earlier installation, or what is left of one that was interrupted before its partitions got a file system
+ours() { _p=$(seen LABEL "$(echo "$1" | tr A-Z a-z)"); echo "${_p:-$(named "$1")}"; }
+SYS=$(ours DESSERTSYS) META=$(ours DESSERT_META) DATA=$(ours DESSERT_DATA)
+HAVE=; [ -z "$SYS" ] || [ -z "$META" ] || [ -z "$DATA" ] || HAVE=1
+if [ -n "$HAVE" ]; then say "Found existing Project Dessert x86 partitions: $SYS $META $DATA"; fi
+
+# The kernel starts from the first partition labelled DESSERTSYS that it sees, on any disk. A second one would be a trap
+OTHER=
+for _p in $(blkid -c /dev/null -t LABEL=DESSERTSYS -o device 2>/dev/null); do
+  if [ -z "$HAVE" ] || [ "$(readlink -f "$_p")" != "$(readlink -f "$SYS")" ]; then OTHER="$OTHER $_p"; fi
+done
+[ -z "$OTHER" ] || die "Another filesystem is already labelled DESSERTSYS:$OTHER. With two of them the computer may start the wrong one, or none.
+If it is left from an earlier attempt, delete it (GParted), or give it another name: fatlabel PARTITION OLDSYS. Nothing was written."
+
+# ---- what has to be done, and may it be done?
+FORMAT=
+if [ -n "$HAVE" ]; then
+  for _pair in "$SYS DESSERTSYS" "$META DESSERT_META" "$DATA DESSERT_DATA"; do
+    [ -z "$REFORMAT" ] && [ "$(label_on "${_pair% *}")" = "${_pair#* }" ] || FORMAT="$FORMAT ${_pair% *}"
+  done
+  PLAN="This formats the Project Dessert x86 partition(s)$FORMAT: everything on them is lost. No other partition is changed."
+else
+  command -v sgdisk >/dev/null || die "sgdisk is not installed (package gdisk or gptfdisk)"
+  PLAN="In the free space of $DISK this makes DESSERTSYS ($SYS_SIZE), DESSERT_META ($META_SIZE) and DESSERT_DATA ($DATA_SIZE).
+The partitions that are there stay as they are. $EFI gets a folder EFI/dessert86, and GRUB an entry if this computer has it."
+fi
+if [ -n "$DRY" ]; then
+  if [ -z "$HAVE" ] || [ -n "$FORMAT" ]; then echo "$PLAN"; else echo "This copies the system to $SYS again. Nothing is formatted."; fi
+  echo "(dry run: nothing was changed)"
+  exit 0
+fi
+if [ -z "$HAVE" ] || [ -n "$FORMAT" ]; then
+  say "On $DISK now:"
+  lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTTYPENAME "$DISK" 2>/dev/null || true
+  printf '\n%s\n' "$PLAN"
+  SERIAL=$(lsblk -dno SERIAL "$DISK" 2>/dev/null | tr -d ' ' || true)
+  SERIAL=${SERIAL:-$_name}
+  printf 'If that is right, type the serial number of the disk (%s): ' "$SERIAL"
+  read -r _typed || _typed=
+  [ "$_typed" = "$SERIAL" ] || die "Cancelled. Nothing was written to $DISK."
+fi
+
+# ---- partitions
+if [ -z "$HAVE" ]; then
+  say "Making the partitions"
+  _before=$(table | awk '{ printf "%s ", $1 }')
+  # 0: the next free number, and the next free place
+  sgdisk -n "0:0:+$SYS_SIZE" -t 0:0700 -c 0:DESSERTSYS -n "0:0:+$META_SIZE" -t 0:8300 -c 0:DESSERT_META \
+    -n "0:0:+$DATA_SIZE" -t 0:8300 -c 0:DESSERT_DATA "$DISK" || die "there is not enough free space in one piece on $DISK"
+  partprobe "$DISK" 2>/dev/null || sleep 2
+  udevadm settle 2>/dev/null || true
+  # They have no label yet, only their name in the table; a left-over partition may have the same
+  SYS=$(named DESSERTSYS "$_before") META=$(named DESSERT_META "$_before") DATA=$(named DESSERT_DATA "$_before")
+  [ -n "$SYS" ] && [ -n "$META" ] && [ -n "$DATA" ] || die "the new partitions are not in the table of $DISK"
+  _tries=0
+  until [ -b "$SYS" ] && [ -b "$META" ] && [ -b "$DATA" ]; do
+    _tries=$((_tries + 1))
+    [ $_tries -lt 6 ] || die "Linux does not see the new partitions $SYS $META $DATA yet. Restart the computer and run this again"
+    sleep 1
+  done
+  FORMAT="$SYS $META $DATA"
+  # Attribute 63: Windows gives it no drive letter
+  sgdisk -A "${SYS#"$PART"}:set:63" "$DISK" >/dev/null 2>&1 || echo "Windows may show DESSERTSYS as a drive. Leave it alone there."
+fi
+say "Partitions: DESSERTSYS $SYS, DESSERT_META $META, DESSERT_DATA $DATA"
+for _p in $FORMAT; do
+  echo "formatting $_p"
+  case $_p in
+    "$SYS") mkfs.vfat -F 32 -n DESSERTSYS "$_p";;
+    "$META") mkfs.ext4 -F -L DESSERT_META "$_p";;
+    "$DATA") mkfs.ext4 -F -O verity -L DESSERT_DATA "$_p";;
   esac
 done
 
-for _v in SYS_SIZE META_SIZE DATA_SIZE; do
-  eval "_x=\$$_v"
-  case "$_x" in *[!0-9]*) ;; *) eval "$_v=${_x}G";; esac   # a bare number is GiB: sgdisk reads "+64" as 64 sectors
-done
-[ -n "$TARGET_DISK" ] || usage 1
-[ -b "$TARGET_DISK" ] || die "$TARGET_DISK is not a valid block device."
-
-# Root privileges check
-if [ "$(id -u)" -ne 0 ]; then
-  die "This script requires root privileges. Please run with sudo."
-fi
-
-# Safety guard 1: Check if target disk holds the running root filesystem
-ROOT_DEV=$(findmnt -n -o SOURCE / 2>/dev/null || true)
-if [ -n "$ROOT_DEV" ] && echo "$ROOT_DEV" | grep -q "${TARGET_DISK##*/}"; then
-  if [ $ALLOW_ROOT -eq 0 ]; then
-    die "$TARGET_DISK holds your active host root filesystem ($ROOT_DEV). To prevent accidents, pass --allow-root if you intentionally wish to partition free space on this drive."
-  fi
-fi
-
-# Safety guard 2: an internal disk (NVMe or fixed SATA, often Windows) needs --allow-internal. Removable and USB disks do not.
-_d=${TARGET_DISK##*/}
-if [ "$(cat /sys/block/$_d/removable 2>/dev/null)" != 1 ] && ! readlink -f "/sys/block/$_d" 2>/dev/null | grep -q '/usb[0-9]'; then
-  if [ $ALLOW_INTERNAL -eq 0 ]; then
-    die "$TARGET_DISK is an internal disk. To protect internal Windows/Linux drives, pass --allow-internal to confirm."
-  fi
-fi
-
-say "Target disk: $TARGET_DISK"
-
-case "$TARGET_DISK" in
-  *[0-9]) P_PREFIX="${TARGET_DISK}p";;
-  *) P_PREFIX="${TARGET_DISK}";;
-esac
-
-# The partition table as sgdisk prints it: "Number Start End Size(2 fields) Code Name". Read from the disk itself, so it works without
-# udev (WSL, containers: lsblk then shows no LABEL/PARTLABEL/PARTTYPE) and on partitions that have no filesystem yet.
-gpt_table() { command -v sgdisk >/dev/null 2>&1 && sgdisk -p "$TARGET_DISK" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && NF >= 7'; }
-gpt_numbers() { gpt_table | awk '{printf "%s ", $1}'; }
-# gpt_part NAME [NUMBERS]: the partition with this GPT name (sgdisk -c), skipping the partition numbers in NUMBERS
-gpt_part() {
-  gpt_table | awk -v n="$1" -v skip=" ${2:-} " '{ name = $7; for (i = 8; i <= NF; i++) name = name " " $i
-    if (name == n && index(skip, " " $1 " ") == 0) { print $1; exit } }' | sed "s|^|$P_PREFIX|"
-}
-# fs_part LABEL: the partition with this filesystem label, as lsblk (udev) reports it
-fs_part() { lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk -v l="$1" '$2 == l {print "/dev/"$1; exit}'; }
-# fs_label PART: the filesystem label read from the partition itself (no udev needed), empty without a filesystem
-fs_label() { blkid -p -s LABEL -o value "$1" 2>/dev/null || true; }
-
-# Auto-detect EFI partition if not specified
-if [ -z "$EFI_PART" ]; then
-  for p in $(lsblk -rn -o NAME,PARTTYPE "$TARGET_DISK" 2>/dev/null | awk '$2 ~ /c12a7328-f81f-11d2-ba4b-00a0c93ec93b/i {print $1}'); do
-    EFI_PART="/dev/$p"
-    break
-  done
-  if [ -z "$EFI_PART" ]; then
-    # The ESP's GPT type code, from the partition table (works without udev)
-    _n=$(gpt_table | awk '$6 == "EF00" {print $1; exit}')
-    [ -n "$_n" ] && EFI_PART=$P_PREFIX$_n
-  fi
-  if [ -z "$EFI_PART" ]; then
-    # Fallback to partition 1 or 2 if labeled EFI / SYSTEM (SYSTEM_DRV: Lenovo)
-    for p in $(lsblk -rn -o NAME,LABEL "$TARGET_DISK" 2>/dev/null | awk '$2 ~ /^(EFI|SYSTEM|SYSTEM_DRV|ESP|DESSERT_EFI)$/i {print $1}'); do
-      EFI_PART="/dev/$p"
-      break
-    done
-  fi
-fi
-
-[ -n "$EFI_PART" ] && [ -b "$EFI_PART" ] || die "Could not identify EFI partition on $TARGET_DISK. Specify with --efi-part."
-say "EFI partition: $EFI_PART"
-
-# Check for existing DESSERT partitions: by filesystem label, else by GPT name. The GPT name also finds the partitions an aborted
-# first run created but never formatted (issue 145), so a second run formats those instead of adding three more.
-SYS_PART=$(fs_part DESSERTSYS); [ -n "$SYS_PART" ] || SYS_PART=$(gpt_part DESSERTSYS)
-META_PART=$(fs_part DESSERT_META); [ -n "$META_PART" ] || META_PART=$(gpt_part DESSERT_META)
-DATA_PART=$(fs_part DESSERT_DATA); [ -n "$DATA_PART" ] || DATA_PART=$(gpt_part DESSERT_DATA)
-
-if [ -n "$SYS_PART" ] && [ -n "$META_PART" ] && [ -n "$DATA_PART" ]; then
-  say "Found existing Project Dessert x86 partitions on $TARGET_DISK:"
-  echo "  DESSERTSYS:   $SYS_PART"
-  echo "  DESSERT_META: $META_PART"
-  echo "  DESSERT_DATA: $DATA_PART"
-  ALREADY_PARTITIONED=1
-else
-  ALREADY_PARTITIONED=0
-fi
-
-# Any other filesystem labelled DESSERTSYS, on any disk. stage0 boots the first DESSERTSYS it finds (findfs), so a second one can start
-# a wrong or empty copy and end in the BusyBox shell (issue 145). The only one allowed is the existing DESSERTSYS this install keeps
-# using. blkid -c /dev/null reads the devices themselves (no cache, no udev).
-_keep=; [ $ALREADY_PARTITIONED -eq 1 ] && _keep=$(readlink -f "$SYS_PART" 2>/dev/null)
-OTHER_SYS=
-for _d in $(blkid -c /dev/null -t LABEL=DESSERTSYS -o device 2>/dev/null); do
-  [ -n "$_keep" ] && [ "$(readlink -f "$_d" 2>/dev/null)" = "$_keep" ] && continue
-  OTHER_SYS="$OTHER_SYS $_d"
-done
-[ -z "$OTHER_SYS" ] || die "Another filesystem is already labelled DESSERTSYS:$OTHER_SYS. Project Dessert x86 boots the first DESSERTSYS it finds, so with two
-the install may not start (it ends in a BusyBox shell). If it is left from an earlier attempt, delete that partition (GParted, gdisk)
-or rename it (fatlabel DEVICE OLDSYS), then run this again. Nothing was written."
-
-if [ $DRY_RUN -eq 1 ]; then
-  say "[DRY RUN] Target: $TARGET_DISK (partitions present: $(lsblk -no NAME "$TARGET_DISK" 2>/dev/null | tr '\n' ' '))"
-  say "[DRY RUN] Would allocate $SYS_SIZE for DESSERTSYS, $META_SIZE for DESSERT_META, and $DATA_SIZE for DESSERT_DATA into free space."
-  exit 0
-fi
-
-# Which existing partitions need a filesystem: all with --reformat, otherwise those without the expected one (an aborted run's).
-# New partitions are always formatted (the free space may still hold an old filesystem from a deleted install).
-needs_mkfs() { [ "$ALREADY_PARTITIONED" -eq 0 ] || [ "$REFORMAT" -eq 1 ] || [ "$(fs_label "$1")" != "$2" ]; }
-WRITES=0
-if [ $ALREADY_PARTITIONED -eq 0 ] || needs_mkfs "$SYS_PART" DESSERTSYS || needs_mkfs "$META_PART" DESSERT_META || needs_mkfs "$DATA_PART" DESSERT_DATA; then
-  WRITES=1
-fi
-
-# Nothing has been written yet. Show the disk and make the user type its serial (the same rule as the live USB installer), before any
-# partitioning or formatting, --reformat included.
-if [ $WRITES -eq 1 ]; then
-  [ $ALREADY_PARTITIONED -eq 1 ] || command -v sgdisk >/dev/null 2>&1 || die "sgdisk is required to partition $TARGET_DISK non-destructively."
-  say "Disk $TARGET_DISK:"
-  lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTTYPENAME "$TARGET_DISK" 2>/dev/null
-  DSERIAL=$(lsblk -dno SERIAL "$TARGET_DISK" 2>/dev/null | tr -d ' ')
-  [ -n "$DSERIAL" ] || DSERIAL=$(basename "$TARGET_DISK")
-  if [ $ALREADY_PARTITIONED -eq 0 ]; then
-    echo "This adds DESSERTSYS ($SYS_SIZE), DESSERT_META ($META_SIZE) and DESSERT_DATA ($DATA_SIZE) in the unallocated space, puts the kernel in $EFI_PART"
-    echo "as EFI/dessert86/BOOTX64.EFI and, when GRUB is installed on this machine, adds a menu entry to /etc/grub.d/40_custom. No existing partition is changed."
-  else
-    _f=
-    needs_mkfs "$SYS_PART" DESSERTSYS && _f="$_f $SYS_PART"
-    needs_mkfs "$META_PART" DESSERT_META && _f="$_f $META_PART"
-    needs_mkfs "$DATA_PART" DESSERT_DATA && _f="$_f $DATA_PART"
-    echo "This formats the Project Dessert x86 partition(s)$_f (everything on them is erased) and installs Project Dessert x86 there. No other partition is changed."
-  fi
-  printf 'To continue type the serial number (%s) exactly: ' "$DSERIAL"
-  read -r _a
-  [ "$_a" = "$DSERIAL" ] || die "Cancelled. Nothing was written to $TARGET_DISK."
-fi
-
-# Partition if not already present
-if [ $ALREADY_PARTITIONED -eq 0 ]; then
-  command -v sgdisk >/dev/null 2>&1 || die "sgdisk is required to partition $TARGET_DISK non-destructively."
-  say "Creating Project Dessert x86 partitions non-destructively into unallocated free space..."
-  _before=$(gpt_numbers)
-  # '0' tells sgdisk to pick the next unused partition number automatically
-  sgdisk \
-    -n 0:0:+"$SYS_SIZE"  -t 0:0700 -c 0:"DESSERTSYS" \
-    -n 0:0:+"$META_SIZE" -t 0:8300 -c 0:"DESSERT_META" \
-    -n 0:0:+"$DATA_SIZE" -t 0:8300 -c 0:"DESSERT_DATA" \
-    "$TARGET_DISK" || die "sgdisk failed to create partitions. Check if sufficient unallocated free space exists on $TARGET_DISK."
-  partprobe "$TARGET_DISK" 2>/dev/null || sleep 2
-  command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null || true
-
-  # The new partitions have no filesystem yet, so they are found by their GPT name (lsblk's LABEL is a filesystem label; issue
-  # 145). Partitions that existed before (a leftover of an aborted run with the same name) are skipped.
-  SYS_PART=$(gpt_part DESSERTSYS "$_before")
-  META_PART=$(gpt_part DESSERT_META "$_before")
-  DATA_PART=$(gpt_part DESSERT_DATA "$_before")
-  [ -n "$SYS_PART" ] && [ -n "$META_PART" ] && [ -n "$DATA_PART" ] || die "Could not resolve newly created partition device names on $TARGET_DISK"
-  for _i in 1 2 3 4 5; do
-    [ -b "$SYS_PART" ] && [ -b "$META_PART" ] && [ -b "$DATA_PART" ] && break
-    sleep 1
-  done
-  [ -b "$SYS_PART" ] && [ -b "$META_PART" ] && [ -b "$DATA_PART" ] || die "The new partitions ($SYS_PART $META_PART $DATA_PART) have no device nodes; run partprobe $TARGET_DISK or reboot, then run this again."
-  # GPT attribute 63 on DESSERTSYS = "no drive letter" (basic data partition): Windows leaves it unmounted (as usb/install.sh does).
-  _sysn=$(printf '%s\n' "$SYS_PART" | sed 's/.*[^0-9]\([0-9][0-9]*\)$/\1/')
-  sgdisk -A "$_sysn:set:63" "$TARGET_DISK" >/dev/null 2>&1 || say "Note: could not hide DESSERTSYS from Windows (sgdisk -A $_sysn:set:63); Windows may give it a drive letter."
-fi
-
-# Format partitions (needs_mkfs: see above)
-say "Project Dessert x86 partitions: DESSERTSYS $SYS_PART, DESSERT_META $META_PART, DESSERT_DATA $DATA_PART"
-if needs_mkfs "$SYS_PART" DESSERTSYS; then say "Formatting $SYS_PART (DESSERTSYS)..."; mkfs.vfat -F 32 -n DESSERTSYS "$SYS_PART"; fi
-if needs_mkfs "$META_PART" DESSERT_META; then say "Formatting $META_PART (DESSERT_META)..."; mkfs.ext4 -F -L DESSERT_META "$META_PART"; fi
-if needs_mkfs "$DATA_PART" DESSERT_DATA; then say "Formatting $DATA_PART (DESSERT_DATA)..."; mkfs.ext4 -F -O verity -L DESSERT_DATA "$DATA_PART"; fi
-
-# Populate DESSERTSYS
-MNT_SYS=$(mktemp -d)
-trap 'umount "$MNT_SYS" 2>/dev/null; rmdir "$MNT_SYS" 2>/dev/null' EXIT INT TERM
-mount "$SYS_PART" "$MNT_SYS"
-
-# Create loopback metadata.img if physical DESSERT_META partition is absent
-if [ -z "$META_PART" ] && [ ! -f "$MNT_SYS/dessert/metadata.img" ]; then
-  say "Creating loopback metadata.img (64 MB ext4) inside DESSERTSYS..."
-  mkdir -p "$MNT_SYS/dessert"
-  dd if=/dev/zero of="$MNT_SYS/dessert/metadata.img" bs=1M count=64 status=none
-  mkfs.ext4 -F -q -L DESSERT_META "$MNT_SYS/dessert/metadata.img"
-fi
-
-say "Copying system files to $SYS_PART (DESSERTSYS)..."
-mkdir -p "$MNT_SYS/EFI/BOOT" "$MNT_SYS/dessert/logs"
-[ -f "$U/out/BOOTX64.EFI" ] && cp "$U/out/BOOTX64.EFI" "$MNT_SYS/EFI/BOOT/BOOTX64.EFI"
-[ -f "$ROOT/kernel/out/busybox" ] && cp "$ROOT/kernel/out/busybox" "$MNT_SYS/busybox"
-
+# ---- files
+MNT=$(mktemp -d)
+trap 'umount "$MNT" 2>/dev/null || true; rmdir "$MNT" || true' EXIT
+trap 'exit 1' INT TERM
+mount "$SYS" "$MNT"
+G=$MNT/dessert
+say "Copying to $SYS"
+mkdir -p "$MNT/EFI/BOOT" "$G/logs"
+cp "$U/out/BOOTX64.EFI" "$MNT/EFI/BOOT/"
+cp "$ROOT/kernel/out/busybox" "$MNT/busybox"
 # The same files and folders usb/install.sh copies to an internal disk (tools/test_build_lists.sh keeps them in step).
 for f in hook.sh stick_fat.sh optimize.sh aidiag.sh native_zygote.sh early_patch.sh sensor_vendor_overlay.sh sensor_trial_diag.sh lockscreen_diag.sh device_name.sh smartspace_rebind.sh \
          tablet_mode.sh hwdetect.sh sensordiag.sh sleepdiag.sh mask_vendor_modules.sh install.sh apex_patch.sh dessert.cfg \
-         crossystem bootdisk.img libkm_compat.so libnb.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil; do
-  [ -f "$U/$f" ] && cp "$U/$f" "$MNT_SYS/dessert/$f"
+         crossystem bootdisk.img libkm_compat.so libnb.so berberis_vdso.so system_ext_manifest.xml soft_gk dessert_fp dessert_fp_syna dessert_fp_533c dessert_fp_cros dessert_fp_cv3 dessert_thermal_hal sysupdate.sh sysupdate.pub report.pub dessert86-updater.apk apps_install.sh phonehub_fix.sh phonehub-tool.jar ror_clear.sh display_refresh.sh wifi_resume.sh rotation_tile.sh oem_apps.sh data_checkpoint.sh data_encryption.sh appslab_gfx.sh libdessert_noccs.so system_flags.sh camera_debug.sh gfxdiag.sh dock_login.sh gamebar_prep.sh selinux_enforce.sh selinux_enforce.cil; do
+  [ ! -f "$U/$f" ] || cp "$U/$f" "$G/$f"
 done
-
 for d in firmware patched audio installer kmod modules surface ksu sensors camera thermal display ipu6hal ipu6pub apps modem device; do
-  [ -d "$U/$d" ] && { mkdir -p "$MNT_SYS/dessert/$d"; cp -R "$U/$d/." "$MNT_SYS/dessert/$d/"; }
+  [ ! -d "$U/$d" ] || { mkdir -p "$G/$d"; cp -R "$U/$d/." "$G/$d/"; }
 done
-# Latitude 7320 sensor sub-HAL built by build.sh (DESSERT_SENSOR_PAYLOAD), as tools/make_dessert86_image.sh stages it.
-if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then sh "$ROOT/sensors/trogdor/image_payload.sh" stage "$DESSERT_SENSOR_PAYLOAD" "$MNT_SYS/dessert"; fi
-# Ensure both '+' and non-'+' versions exist on the FAT32 filesystem
-for _m in "$MNT_SYS/dessert/modules/lib/modules/"*-dessert-whl+; do
-  if [ -d "$_m" ]; then
-    _base="${_m%+}"
-    [ ! -d "$_base" ] && cp -a "$_m" "$_base" 2>/dev/null || true
-  fi
-done
-for _m in "$MNT_SYS/dessert/modules/lib/modules/"*-dessert-whl; do
-  if [ -d "$_m" ]; then
-    _plus="${_m}+"
-    [ ! -d "$_plus" ] && cp -a "$_m" "$_plus" 2>/dev/null || true
-  fi
-done
+# The Latitude 7320's motion sensors, if build.sh has built that part
+if [ -n "${DESSERT_SENSOR_PAYLOAD:-}" ]; then sh "$ROOT/sensors/trogdor/image_payload.sh" stage "$DESSERT_SENSOR_PAYLOAD" "$G"; fi
+sh "$ROOT/tools/module_names.sh" "$G/modules"
+sh "$ROOT/tools/system_image.sh" "$G" "$U"
 
-# The system image: build it from lapis/parts (the same call as tools/make_dessert86_image.sh), unless a built one is around
-SUPER=""
-for s in "$ROOT/dist" "$ROOT/build"; do [ -f "$s/super.img" ] && [ -f "$s/super.layout" ] && { SUPER=$s; break; }; done
-if [ -z "$SUPER" ]; then
-  P=$ROOT/lapis/parts
-  for n in system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a; do [ -f "$P/$n.img" ] || die "no system image: $P/$n.img is missing (run ./build.sh first)"; done
-  mkdir -p "$ROOT/build"
-  say "Building super.img from lapis/parts ..."
-  python3 "$U/make_super.py" "$ROOT/build/super.img" "$ROOT/build/super.layout" \
-    system_a="$P/system_a.img" vendor_a="$P/vendor_a.img" product_a="$P/product_a.img" \
-    system_ext_a="$P/system_ext_a.img" system_dlkm_a="$P/system_dlkm_a.img" vendor_dlkm_a="$P/vendor_dlkm_a.img" || die "make_super.py failed"
-  SUPER=$ROOT/build
+sed -i 's/^MODE=.*/MODE=boot/' "$G/dessert.cfg"
+if [ "${DESSERT_IPU6_CAMERA_BRIDGE:-0}" = 1 ]; then    # the Latitude 7320's cameras
+  sed -i 's/^CAMERA_BRIDGE=.*/CAMERA_BRIDGE=1/' "$G/dessert.cfg"
+  grep -qx 'CAMERA_BRIDGE=1' "$G/dessert.cfg" || printf '\nCAMERA_BRIDGE=1\n' >> "$G/dessert.cfg"
 fi
-say "Copying $SUPER/super.img ..."
-cp "$SUPER/super.img" "$MNT_SYS/dessert/super.img" && cp "$SUPER/super.layout" "$MNT_SYS/dessert/super.layout" || die "copying super.img failed"
-
-# Ensure MODE=boot in dessert.cfg
-sed -i 's/^MODE=.*/MODE=boot/' "$MNT_SYS/dessert/dessert.cfg" 2>/dev/null || true
-# Latitude 7320 cameras: build.sh passes DESSERT_IPU6_CAMERA_BRIDGE=1 by default (usb/dessert.cfg keeps CAMERA_BRIDGE=0).
-if [ "${DESSERT_IPU6_CAMERA_BRIDGE:-0}" = 1 ]; then
-  if grep -q '^CAMERA_BRIDGE=' "$MNT_SYS/dessert/dessert.cfg"; then sed -i 's/^CAMERA_BRIDGE=.*/CAMERA_BRIDGE=1/' "$MNT_SYS/dessert/dessert.cfg"
-  else printf '\nCAMERA_BRIDGE=1\n' >> "$MNT_SYS/dessert/dessert.cfg"; fi
+if [ -n "$HOST" ]; then
+  . "$ROOT/tools/detect_hardware.sh"
+  detect_host_hardware
+  echo "settings for this computer: $DETECTED_DEVICE_MODEL"
+  apply_hardware_config "$G/dessert.cfg"
 fi
+UUID=$(blkid -s UUID -o value "$SYS" 2>/dev/null || true)
+umount "$MNT"
 
-# Apply hardware auto-tailoring if enabled
-if [ "$AUTO_TAILOR" = 1 ]; then
-  if [ -f "$ROOT/tools/detect_hardware.sh" ]; then
-    . "$ROOT/tools/detect_hardware.sh"
-    detect_host_hardware
-    say "Tailoring dessert.cfg for host hardware: $DETECTED_DEVICE_MODEL ..."
-    apply_hardware_config "$MNT_SYS/dessert/dessert.cfg"
-  fi
+# ---- how to start it: the firmware's menu, and GRUB where there is one
+TITLE="Googlebook OS"
+mount "$EFI" "$MNT"
+mkdir -p "$MNT/EFI/dessert86"
+cp "$U/out/BOOTX64.EFI" "$MNT/EFI/dessert86/BOOTX64.EFI"
+umount "$MNT"
+if [ -d /sys/firmware/efi/efivars ] && command -v efibootmgr >/dev/null; then
+  _number=$(echo "$EFI" | sed 's/.*[^0-9]//')
+  efibootmgr | grep -q "$TITLE" ||
+    efibootmgr --create --disk "$DISK" --part "$_number" --label "$TITLE" --loader '\EFI\dessert86\BOOTX64.EFI' >/dev/null ||
+    echo "The firmware did not take an entry for its start menu."
 fi
+_custom=/etc/grub.d/40_custom
+if [ -n "$UUID" ] && [ -f $_custom ] && command -v update-grub >/dev/null && ! grep -q "$TITLE" $_custom; then
+  cat >> $_custom <<ENTRY
 
-# Copy kernel to EFI partition
-MNT_EFI=$(mktemp -d)
-mount "$EFI_PART" "$MNT_EFI"
-mkdir -p "$MNT_EFI/EFI/dessert86"
-if [ -f "$U/out/BOOTX64.EFI" ]; then
-  cp "$U/out/BOOTX64.EFI" "$MNT_EFI/EFI/dessert86/BOOTX64.EFI"
-  say "Installed Project Dessert x86 UEFI kernel to $EFI_PART -> EFI/dessert86/BOOTX64.EFI"
-fi
-umount "$MNT_EFI" && rmdir "$MNT_EFI"
-
-# Register in motherboard UEFI NVRAM if efibootmgr is available
-if command -v efibootmgr >/dev/null 2>&1 && [ -d /sys/firmware/efi/efivars ]; then
-  EFI_NUM=$(echo "$EFI_PART" | grep -o '[0-9]*$')
-  EFI_DISK=$(echo "$EFI_PART" | sed -E 's/p?[0-9]+$//')
-  if ! efibootmgr 2>/dev/null | grep -q "Googlebook OS"; then
-    say "Registering 'Googlebook OS' in motherboard UEFI NVRAM..."
-    efibootmgr -c -d "$EFI_DISK" -p "$EFI_NUM" -L "Googlebook OS" -l '\EFI\dessert86\BOOTX64.EFI' >/dev/null 2>&1 || true
-  fi
-fi
-
-# Configure GRUB 40_custom if running on Linux with GRUB
-if [ -d /etc/grub.d ] && command -v update-grub >/dev/null 2>&1; then
-  SYS_UUID=$(blkid -s UUID -o value "$SYS_PART" 2>/dev/null || true)
-  if [ -n "$SYS_UUID" ] && ! grep -q "Googlebook OS" /etc/grub.d/40_custom 2>/dev/null; then
-    say "Adding Project Dessert x86 dual-boot menu entry to /etc/grub.d/40_custom..."
-    cat <<GRUB_EOF >> /etc/grub.d/40_custom
-
-menuentry "Googlebook OS (Project Dessert x86 persistent)" --class android --class gnu-linux --class os {
+menuentry "$TITLE (Project Dessert x86)" --class android --class os {
     insmod part_gpt
     insmod fat
-    search --no-floppy --fs-uuid --set=root $SYS_UUID
+    search --no-floppy --fs-uuid --set=root $UUID
     chainloader /EFI/BOOT/BOOTX64.EFI
 }
-GRUB_EOF
-    update-grub || true
-  fi
+ENTRY
+  update-grub || echo "GRUB's menu could not be made again: run update-grub"
 fi
-
 sync
-say "Project Dessert x86 persistent dual-boot installation complete!"
-echo "Reboot and select Project Dessert x86 from GRUB or your UEFI boot menu (F12)."
+say "Done. Restart, and choose $TITLE in GRUB or in the firmware's start menu (often F12)."

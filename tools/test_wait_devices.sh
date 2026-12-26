@@ -74,8 +74,15 @@ echo 'snd_sof 0000:00:1f.3: probe with driver x failed with error -2' > "$T/dmes
 dessert_wifi_recover
 [ ! -s "$S/bus/pci/devices/0000:00:14.3/reset" ] && [ ! -s "$S/bus/pci/devices/0000:00:1f.3/reset" ] && ok "bound Wi-Fi and audio left alone" || bad "touched a device it should not"
 
-grep -q '^  dessert_wifi_recover$' "$HERE/../usb/hwdetect.sh" && grep -q '_wd_need=$(dessert_wait_needed)' "$HERE/../usb/hwdetect.sh" \
-  && ok "dessert_wait_devices uses both" || bad "dessert_wait_devices wiring"
+sed -n '/^dessert_wait_missing() {/,/^}/p; /^dessert_wait_devices() {/,/^}/p' "$HERE/../usb/hwdetect.sh" > "$T/wait.sh"
+( . "$T/wait.sh"; : > "$T/log"; rounds=0 passes=0
+  ls() { case $1 in */net) echo lo; [ $rounds -ge 3 ] && echo wlan0;; esac; }
+  dessert_wait_needed() { echo wifi; }; dessert_load_opmodes() { :; }; dessert_rename_wifi() { :; }
+  dessert_wifi_recover() { echo tried >> "$T/log"; }; dessert_coldplug_pass() { passes=$((passes+1)); }; sleep() { rounds=$((rounds+1)); }
+  dessert_wait_devices 9; echo "rounds=$rounds passes=$passes" >> "$T/log"
+  ls() { :; }; rounds=0; dessert_wait_devices 5; echo "gave up after $rounds" >> "$T/log" )
+grep -qx 'rounds=3 passes=1' "$T/log" && grep -q tried "$T/log" && ok "waits until Wi-Fi is there, tries to recover it, looks for devices again" || bad "wait: $(cat "$T/log")"
+grep -qx 'gave up after 5' "$T/log" && grep -q 'after 5s: still missing: wifi' "$T/log" && ok "gives up after the time it is given" || bad "wait: $(cat "$T/log")"
 
 echo "$n checks, $fails failed"
 [ $fails = 0 ] && echo WAIT_DEVICES_TEST_PASS || exit 1
