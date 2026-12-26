@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build_windows.py: build the flashable Project Dessert x86 image with Python alone: no WSL, docker, sh or admin rights. Made for Windows
+"""build_windows.py: build the flashable Project Dessert x86 image with Python alone: no docker, sh or admin rights. Made for Windows
 (run build.cmd), and works the same on macOS/Linux. It does what ./build.sh + tools/make_dessert86_image.sh do, with the docker
 steps replaced: busybox comes straight from Debian's archive, and the GPT, FAT32 and ext4 file systems are written by
 tools/imgfs.py instead of sfdisk/mkfs.fat/mcopy/mke2fs.
@@ -577,7 +577,7 @@ def make_image(usb, args, super_img, super_layout):
 # ---------------------------------------------------------------- main
 
 def main():
-    ap = argparse.ArgumentParser(description='Build the Project Dessert x86 USB image without docker/WSL.',
+    ap = argparse.ArgumentParser(description='Build the Project Dessert x86 USB image without docker.',
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split('\n\n', 1)[1])
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--standard', dest='type', action='store_const', const='standard')

@@ -10,7 +10,7 @@ repository: the build gets it from Google.
 
 | Computer | Needs | Command |
 |---|---|---|
-| Linux, macOS, WSL | docker (running), python3, curl | `./build.sh` |
+| Linux, macOS | docker (running), python3, curl | `./build.sh` |
 | Windows | Python 3.8 or newer; it offers to install it | `build.cmd` |
 
 Without options both ask what to build:
