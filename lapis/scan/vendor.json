@@ -1,0 +1,161 @@
+{
+ "label": "vendor",
+ "elf_files": 613,
+ "instructions": 88563748,
+ "timed_out": [],
+ "totals": {
+  "AVX-512": 107392,
+  "AVX-VNNI": 3287,
+  "GFNI": 2162,
+  "AMX": 822,
+  "ADX": 716,
+  "VAES (256/512-bit)": 272,
+  "SHA-NI": 256,
+  "AVX-VNNI-INT8/16": 144,
+  "AVX-NE-CONVERT": 9,
+  "CLFLUSHOPT": 5,
+  "AVX-IFMA": 3,
+  "WAITPKG": 2
+ },
+ "files_per_feature": {
+  "AVX-512": 11,
+  "AVX-VNNI": 20,
+  "GFNI": 52,
+  "AMX": 2,
+  "ADX": 2,
+  "VAES (256/512-bit)": 2,
+  "SHA-NI": 2,
+  "AVX-VNNI-INT8/16": 2,
+  "AVX-NE-CONVERT": 1,
+  "CLFLUSHOPT": 3,
+  "AVX-IFMA": 3,
+  "WAITPKG": 1
+ },
+ "all_files": {
+  "AVX-512": [
+   "lib64/hw/camera.libcamera_hal_base.so",
+   "lib64/hw/vulkan.intel.so",
+   "lib64/libcamera/pipeline/camera.libipu7_hal_fatcat.so",
+   "lib64/libcamera_internal.so",
+   "lib64/libcodec2_soft_common.so",
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so",
+   "lib64/libgpudataproducer.so",
+   "lib64/libopenvino_intel_cpu_plugin.so",
+   "lib64/libsfplugin_ccodec_utils.so",
+   "lib64/libyuv.so"
+  ],
+  "AVX-VNNI": [
+   "bin/hw/android.hardware.media.c2-cros-codecs-service",
+   "lib64/hw/camera.libcamera_hal_base.so",
+   "lib64/hw/vulkan.intel.so",
+   "lib64/libbluetooth_audio_session_aidl.so",
+   "lib64/libcamera/pipeline/camera.libipu7_hal_fatcat.so",
+   "lib64/libcamera_internal.so",
+   "lib64/libcodec2_soft_common.so",
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so",
+   "lib64/libflashrom.so",
+   "lib64/libopenvino_intel_cpu_plugin.so",
+   "lib64/libprotobuf-cpp-full-6.33.5-absl20260526.so",
+   "lib64/libprotobuf-cpp-lite-6.33.5-absl20260526.so",
+   "lib64/libsfplugin_ccodec_utils.so",
+   "lib64/libtflite.so",
+   "lib64/libyuv.so",
+   "lib64/libz.so",
+   "lib64/libzlib_rs.dylib.so",
+   "lib64/soundfx/libaudiopreprocessing.so",
+   "lib64/soundfx/libpreprocessingaidl.so"
+  ],
+  "GFNI": [
+   "bin/adb-usb-bridge",
+   "bin/aubinator_error_decode",
+   "bin/cbfstool",
+   "bin/desktop_init_dev_config",
+   "bin/di-edid-decode",
+   "bin/ectool",
+   "bin/hw/android.hardware.composer.hwc3-service.drm",
+   "bin/hw/android.hardware.media.c2-cros-codecs-service",
+   "bin/hw/android.hardware.power.stats-service.desktop",
+   "bin/hw/android.hardware.security.keymint-service.trusty_tee.nonsecure",
+   "bin/hw/android.hardware.security.secretkeeper.trusty",
+   "bin/hw/android.hardware.usb-service.desktop",
+   "bin/hw/android.hardware.wifi-service",
+   "bin/hw/hostapd",
+   "bin/hw/vendor.google.desktop.keyboard_proxy_service",
+   "bin/hw/wpa_supplicant",
+   "bin/init_provisioned_config",
+   "bin/ota_recovery_updater",
+   "bin/pps-producer",
+   "bin/rkp_factory_extraction_tool64",
+   "bin/toolbox",
+   "bin/typec_connector_class",
+   "lib64/hw/camera.libcamera_hal_base.so",
+   "lib64/hw/vulkan.intel.so",
+   "lib64/iHD_drv_video.so",
+   "lib64/libaconfig_storage_read_api_cc.so",
+   "lib64/libbase64_rust.dylib.so",
+   "lib64/libbluetooth_audio_session_aidl.so",
+   "lib64/libcamera/pipeline/camera.libipu7_hal_fatcat.so",
+   "lib64/libcamera_internal.so",
+   "lib64/libclvk.so",
+   "lib64/libcodec2_soft_common.so",
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so",
+   "lib64/libflashrom.so",
+   "lib64/libgpudataproducer.so",
+   "lib64/libhalconfig_cxx.so",
+   "lib64/libjpeg.so",
+   "lib64/libpng.so",
+   "lib64/libprotobuf-cpp-full-6.33.5-absl20260526.so",
+   "lib64/libprotobuf-cpp-lite-6.33.5-absl20260526.so",
+   "lib64/libsfplugin_ccodec_utils.so",
+   "lib64/libssl.so",
+   "lib64/libstd.dylib.so",
+   "lib64/libtflite.so",
+   "lib64/libvulkano.dylib.so",
+   "lib64/libyuv.so",
+   "lib64/libz.so",
+   "lib64/libzlib_rs.dylib.so",
+   "lib64/soundfx/libaudiopreprocessing.so",
+   "lib64/soundfx/libpreprocessingaidl.so",
+   "lib64/soundfx/libreverbwrapper.so"
+  ],
+  "AMX": [
+   "lib64/libcamera_internal.so",
+   "lib64/libcros_ml_core_internal.so"
+  ],
+  "ADX": [
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so"
+  ],
+  "VAES (256/512-bit)": [
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so"
+  ],
+  "SHA-NI": [
+   "lib64/libcros_ml_core_internal.so",
+   "lib64/libcrypto.so"
+  ],
+  "AVX-VNNI-INT8/16": [
+   "lib64/libcamera_internal.so",
+   "lib64/libcros_ml_core_internal.so"
+  ],
+  "AVX-NE-CONVERT": [
+   "lib64/libcros_ml_core_internal.so"
+  ],
+  "CLFLUSHOPT": [
+   "lib64/hw/vulkan.intel.so",
+   "lib64/libgbm.so",
+   "lib64/libminigbm_gralloc.so"
+  ],
+  "AVX-IFMA": [
+   "bin/ectool",
+   "bin/hw/android.hardware.usb-service.desktop",
+   "lib64/libzmij.dylib.so"
+  ],
+  "WAITPKG": [
+   "lib64/libze_intel_npu.so"
+  ]
+ }
+}

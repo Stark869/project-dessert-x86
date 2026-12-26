@@ -131,22 +131,44 @@ def the_template(folder):
         assert (out / 'dessert-gen' / name).read_bytes() == (AUDIO / 'dessert-hda-pch' / name).read_bytes(), name
 
 
-def routes(file):
-    """{path: {control: value}} of a mixer_paths file"""
-    return {p.get('name'): {c.get('name'): c.get('value') for c in p.findall('ctl')} for p in ET.parse(AUDIO / file).getroot().findall('path')}
+def laptop(folder, name):
+    """laptop.sh with this laptop's list; -> (its HiFi section, {path: {control: value}})"""
+    folder = folder / name
+    folder.mkdir(parents=True)
+    run = subprocess.run(['sh', AUDIO / 'laptop.sh', AUDIO / f'laptop_{name}.txt', AUDIO / 'dessert-hda-pch', folder, 'sofsoundwire', 'sof-soundwire'],
+                         env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True)
+    assert run.returncode == 0 and not run.stderr, run.stdout + run.stderr
+    assert sorted(f.name for f in folder.iterdir()) == ['audio_config.xml', 'mixer_paths.xml']
+    config = ET.parse(folder / 'audio_config.xml').getroot()
+    assert config.findtext('SoundCardName') == 'hw:sofsoundwire' and 'PCH' not in ET.tostring(config, 'unicode')
+    hifi = config.find('HiFi')
+    for section in hifi:
+        for field in FIELDS[section.tag.rstrip('123')]:
+            assert section.findtext(field), f'no {field} in {section.tag}'
+    paths = {p.get('name'): {c.get('name'): c.get('value') for c in p.findall('ctl')} for p in ET.parse(folder / 'mixer_paths.xml').getroot().findall('path')}
+    assert list(paths) == ['Speaker', 'Headphone', 'Mic', 'InternalMic', 'HDMI1', 'HDMI2', 'HDMI3']
+    return hifi, paths
 
 
-def made_by_hand():
-    """the files for single laptops"""
+def single_laptops(folder):
+    """the lists and files for single laptops"""
     for file in AUDIO.glob('*.xml'):
         ET.parse(file)
-    latitude = routes('mixer_paths_latitude_7320.xml')
-    assert latitude['Speaker'] == {'rt1316-1 RX Channel Select': 'L,R', 'rt1316-1 DAC Switch': '1 1'}
-    assert latitude['Mic'] == {'rt711 FU0F Capture Switch': '1'} and latitude['InternalMic'] == {'rt714 FU02 Capture Switch': '1'}
-    hifi = ET.parse(AUDIO / 'audio_config_latitude_7320.xml').getroot().find('HiFi')
-    for path, value in {'Speaker/PlaybackPCM': 'hw:sofsoundwire,2', 'Headphone/PlaybackPCM': 'hw:sofsoundwire,0', 'Mic/CapturePCM': 'hw:sofsoundwire,1',
-                        'Mic/CaptureMixerElem': 'rt711 FU0F', 'Mic/JackDev': 'sof-soundwire Headset Jack', 'InternalMic/CapturePCM': 'hw:sofsoundwire,4'}.items():
-        assert hifi.findtext(path) == value, path
+    screens = {f'HDMI{n}/PlaybackPCM': f'hw:sofsoundwire,{n + 4}' for n in (1, 2, 3)} | {f'HDMI{n}/JackDev': f'sof-soundwire HDMI/DP,pcm={n + 4}' for n in (1, 2, 3)}
+    jack = {'Headphone/JackDev': 'sof-soundwire Headset Jack', 'Mic/JackDev': 'sof-soundwire Headset Jack'}
+    for name, devices, element in ('latitude_7320', (2, 0, 4, 1), 'rt711 FU0F'), ('surface_laptop_7', (2, 2, 4, 4), 'Capture'):
+        hifi, paths = laptop(folder, name)
+        uses = zip(('Speaker/PlaybackPCM', 'Headphone/PlaybackPCM', 'InternalMic/CapturePCM', 'Mic/CapturePCM'), devices)
+        for path, value in ({use: f'hw:sofsoundwire,{n}' for use, n in uses} | screens | jack | {'Mic/CaptureMixerElem': element}).items():
+            assert hifi.findtext(path) == value, f'{name}: {path} is {hifi.findtext(path)}'
+        if name == 'latitude_7320':
+            assert paths['Speaker'] == {'rt1316-1 RX Channel Select': 'L,R', 'rt1316-1 DAC Switch': '1 1'}
+            assert paths['Mic'] == {'rt711 FU0F Capture Switch': '1'} and paths['InternalMic'] == {'rt714 FU02 Capture Switch': '1'}
+        else:
+            assert paths['Speaker'] == {f'rt1320-{n} OT23 {side} Switch': '1' for n in (1, 2) for side in 'LR'}
+            assert paths['Mic'] == {'rt721 FU0F Capture Switch': '1 1', 'rt721 FU0F Capture Volume': '50 50'}
+            assert paths['InternalMic'] == {f'rt1320-{n} FU Capture {what}': value for n in (1, 2) for what, value in (('Switch', '1 1 1 1'), ('Volume', '50 50 50 50'))}
+        assert not paths['Headphone'] and not paths['HDMI1']
     bridge = ET.parse(AUDIO / 'mixer_paths_sdw_cs42l43_bridge.xml').getroot()
     controls = {c.get('name'): c.get('value') for c in bridge.iter('ctl')}
     assert controls['cs42l43 ASPTX1 Input'] == 'DP6RX1' and controls['cs42l43 Headphone Digital Volume'] == '229 229'     # 0 is silence
@@ -156,10 +178,10 @@ def main():
     failed = 0
     with tempfile.TemporaryDirectory() as work:
         tests = {title: (check, *card) for title, card in CARDS.items()}
-        tests |= {'the template is right for a card called PCH': (the_template,), 'the files for single laptops': (made_by_hand,)}
+        tests |= {'the template is right for a card called PCH': (the_template,), 'the settings for single laptops': (single_laptops,)}
         for number, (title, (test, *args)) in enumerate(tests.items()):
             try:
-                test(*([] if test is made_by_hand else [pathlib.Path(work) / str(number)]), *args)
+                test(pathlib.Path(work) / str(number), *args)
                 print('ok  ', title)
             except (AssertionError, ET.ParseError) as e:
                 failed += 1

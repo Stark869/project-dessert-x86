@@ -1,104 +1,113 @@
-# Project Dessert x86 stage0 screen reader (Speakup + espeakup). Sourced by stage0_init.sh when dessert/a11y/ is on the stick; stage0 has copied
-# this folder to /a11y (RAM) and unmounted the stick, so everything runs from there. Never aborts the boot: every step may fail quietly.
-# The kernel has Speakup built in with the "soft" synthesizer (speakup.synth=soft on the command line); espeakup connects it to
-# espeak-ng, which plays through ALSA. Needs a sound card the kernel brings up by itself (legacy Intel HDA: most laptops).
-# SOF-only machines have none at this point, so there is no speech there (logged as "a11y: no sound card").
-# dessert.cfg: A11Y=0 turns it off; A11Y_MENU_TIMEOUT=N seconds for the boot menu (default 60 with speech).
-A=/a11y
-asr() { $A/lib/ld-musl-x86_64.so.1 --library-path $A/lib "$@"; }
-# Sets _c to the first sound card that is not an HDMI/DisplayPort one, waiting up to $1 seconds for it.
-a11y_find_card() {
-  _c=; _n=0
-  while [ -z "$_c" ]; do
-    for _d in /proc/asound/card[0-9]*; do
-      [ -d "$_d" ] || continue
-      case "$(cat $_d/id 2>/dev/null)" in *HDMI*|*hdmi*|*NVidia*|*DP*) continue;; esac
-      _c=${_d##*card}; return 0
+# Speech for the stick's menu and the installer. Part of stage0_init.sh, which has copied this folder to /a11y (memory) and taken the stick
+# off again. Whatever goes wrong here, the start goes on without speech.
+#
+# The way of a word: text on the screen -> Speakup, in the kernel -> /dev/softsynth -> espeakup with eSpeak NG -> ALSA -> the sound card.
+# That needs a card the kernel starts without firmware: Intel HD Audio, which most laptops have. Tested by tools/test_a11y_start.sh and,
+# with a sound card that records, by kernel/isa_emu_test/run_a11y_qemu.py.
+# In dessert.cfg: A11Y=0 for no speech, A11Y_MENU_TIMEOUT for how long the menu waits.
+SPEECH=/a11y
+
+# the programs bring their own C library
+speech_run() { "$SPEECH/lib/ld-musl-x86_64.so.1" --library-path "$SPEECH/lib" "$@"; }
+
+# speech_find_card SECONDS: speech_card = the number of the first card that is more than a monitor's sound
+speech_find_card() {
+  speech_left=$1
+  while :; do
+    for speech_file in /proc/asound/card[0-9]*/id; do
+      speech_id=$(cat "$speech_file" 2>/dev/null) || continue
+      case $speech_id in *HDMI* | *hdmi* | *DP* | *NVidia*) continue ;; esac
+      speech_card=${speech_file%/id}; speech_card=${speech_card##*/card}
+      return 0
     done
-    _n=$((_n+1)); [ $_n -gt $1 ] && return 1
+    [ "$speech_left" -gt 0 ] || return 1
+    speech_left=$((speech_left - 1)); sleep 1
+  done
+}
+
+speech_unmount() { umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null; }
+
+# On newer Intel laptops the sound controller waits for the graphics driver, because both talk to the monitor's sound. That driver would come
+# after the menu. So it is loaded now, with the stick's modules and firmware: the kernel file has neither all of its modules nor the
+# sound chip's. They have to stay in reach until the card is there.
+speech_card_after_gpu() {
+  speech_waits= speech_gpus=
+  for speech_dev in /sys/bus/pci/devices/*; do
+    case $(cat "$speech_dev/class" 2>/dev/null) in
+      0x0403*) [ -e "$speech_dev/driver" ] || speech_waits=yes ;;
+      0x03*) speech_gpus="$speech_gpus $speech_dev" ;;
+    esac
+  done
+  [ -n "$speech_waits" ] && [ -n "$speech_gpus" ] && [ -n "$STICK" ] || return 1
+  mount -t vfat -o ro "$STICK" /dessert 2>/dev/null || return 1
+  if [ "$(cfg_value LOAD_I915)" = 0 ]; then
+    log "a11y: the sound card needs the graphics driver, which LOAD_I915=0 keeps out"
+    speech_unmount /dessert
+    return 1
+  fi
+
+  speech_modules=/lib/modules/$(uname -r) speech_from="the stick" speech_bound=
+  if ! { [ -f "/dessert/dessert/modules$speech_modules/modules.dep" ] && mkdir -p "$speech_modules" &&
+         mount --bind "/dessert/dessert/modules$speech_modules" "$speech_modules" 2>/dev/null; }; then
+    speech_modules= speech_from="the kernel file"
+  fi
+  speech_firmware=/sys/module/firmware_class/parameters/path
+  printf /dessert/dessert/firmware > "$speech_firmware" 2>/dev/null
+  log "a11y: the sound card waits for the graphics driver, loading that now"
+  speech_said=$(for speech_dev in $speech_gpus; do modprobe "$(cat "$speech_dev/modalias")" 2>&1; done)
+  for speech_dev in $speech_gpus; do [ ! -e "$speech_dev/driver" ] || speech_bound=yes; done
+  if [ -n "$speech_bound" ]; then
+    speech_find_card 25
+  else      # then no card will come either: do not wait for it
+    log "a11y: no graphics driver (modules from $speech_from):" $(echo "$speech_said" | head -n 3)
+  fi
+  printf '' > "$speech_firmware" 2>/dev/null
+  [ -z "$speech_modules" ] || speech_unmount "$speech_modules"
+  speech_unmount /dessert
+  [ -n "$speech_card" ]
+}
+
+# Speakers are often muted, or as good as, until an operating system says otherwise. Microphones are left alone.
+speech_turn_up() {
+  speech_run "$SPEECH/bin/amixer" -c "$speech_card" scontrols 2>/dev/null | cut -d "'" -f 2 | grep -vE 'Capture|Mic|Boost|Beep|Auto-Mute' |
+    while read -r speech_control; do
+      speech_run "$SPEECH/bin/amixer" -q -c "$speech_card" sset "$speech_control" 85% unmute < /dev/null > /dev/null 2>&1
+    done
+}
+
+speech_start() {
+  speech_card=
+  [ -d /sys/accessibility/speakup ] || { log "a11y: no speech: the kernel has no Speakup"; return; }
+  mdev -s
+  if [ ! -c /dev/softsynth ] && speech_node=$(cat /sys/class/misc/softsynth/dev 2>/dev/null); then
+    mknod -m 660 /dev/softsynth c "${speech_node%:*}" "${speech_node#*:}"
+  fi
+  [ -c /dev/softsynth ] || { log "a11y: no speech: /dev/softsynth is missing"; return; }
+  grep -qx soft /sys/accessibility/speakup/synth 2>/dev/null || echo soft > /sys/accessibility/speakup/synth
+
+  speech_find_card 3 || speech_card_after_gpu || { log "a11y: no speech: no sound card"; return; }
+  mdev -s
+  # "plug" fits rate and format to the card. The usual mixing of several programs needs more than there is this early.
+  mkdir -p /etc /var/run
+  cat > /etc/asound.conf <<EOF
+pcm.!default { type plug; slave.pcm "hw:$speech_card,0" }
+ctl.!default { type hw; card $speech_card }
+EOF
+  export ALSA_CONFIG_PATH=$SPEECH/share/alsa/alsa.conf ESPEAK_DATA_PATH=$SPEECH/share
+  speech_turn_up
+
+  # The kernel's own messages are not to be read out. stop.sh undoes this.
+  if [ -f "$SPEECH/printk.sh" ]; then . "$SPEECH/printk.sh"; a11y_console_quiet "$SPEECH/printk.saved"; fi
+
+  speech_run "$SPEECH/bin/espeakup" -V en > "$SPEECH/espeakup.log" 2>&1      # goes to the background by itself
+  for speech_left in 9 8 7 6 5 4 3 2 1 0; do
+    if [ -s /var/run/espeakup.pid ]; then
+      : > "$SPEECH/active"      # the menu waits longer
+      log "a11y: espeakup running (pid $(cat /var/run/espeakup.pid)) on sound card $speech_card ($(cat /proc/asound/card$speech_card/id))"
+      return
+    fi
     sleep 1
   done
+  log "a11y: no speech: espeakup did not start:" $(head -c 200 "$SPEECH/espeakup.log")
 }
-a11y_start() {
-  if [ ! -d /sys/accessibility/speakup ]; then log "a11y: this kernel has no Speakup, no speech"; return 1; fi
-  mdev -s
-  if [ ! -c /dev/softsynth ]; then
-    _mm=$(cat /sys/class/misc/softsynth/dev 2>/dev/null)
-    [ -n "$_mm" ] && mknod -m 660 /dev/softsynth c ${_mm%:*} ${_mm#*:} 2>/dev/null
-  fi
-  [ -c /dev/softsynth ] || { log "a11y: no /dev/softsynth, no speech"; return 1; }
-  [ "$(cat /sys/accessibility/speakup/synth 2>/dev/null)" = soft ] || echo soft > /sys/accessibility/speakup/synth 2>/dev/null
-
-  # The sound card: the first one that is not an HDMI/DisplayPort output (those come first on some machines).
-  a11y_find_card 3
-  if [ -z "$_c" ]; then
-    # Newer Intel laptops (Raptor Lake, ...): the HDA controller (class 0403) cannot bind until the GPU driver is loaded, because the
-    # display codecs share it ("couldn't bind with audio component"). Stage0 loads the GPU driver only after the boot menu, so load it
-    # now, exactly as hwdetect does later (by the GPU's modalias, so xe or i915 as the hardware needs). The firmware comes from the stick.
-    # The stick's full module tree is bound over /lib/modules while this runs: the initramfs holds only some modules (up to kernel
-    # #78 not i915's hwmon.ko), and the HDA codec drivers the controller asks for once it binds live on the stick too.
-    _def=; _gpu=; _gpud=
-    for _d in /sys/bus/pci/devices/*; do
-      case "$(cat $_d/class 2>/dev/null)" in
-        0x0403*) [ -e $_d/driver ] || _def=1;;
-        0x03*) _gpu="$_gpu $(cat $_d/modalias 2>/dev/null)"; _gpud="$_gpud $_d";;
-      esac
-    done
-    if [ -n "$_def" ] && [ -n "$_gpu" ] && [ -n "$STICK" ] && mount -t vfat -o ro $STICK /dessert 2>/dev/null; then
-      if grep -q '^LOAD_I915=0' /dessert/dessert/dessert.cfg 2>/dev/null; then
-        log "a11y: LOAD_I915=0, not loading the GPU driver for the sound card"
-      else
-        log "a11y: sound controller waits for the GPU driver, loading it now ($_gpu)"
-        _kv=$(uname -r); _mt=
-        if [ -f /dessert/dessert/modules/lib/modules/$_kv/modules.dep ] && mkdir -p /lib/modules/$_kv &&
-           mount --bind /dessert/dessert/modules/lib/modules/$_kv /lib/modules/$_kv 2>/dev/null; then
-          _mt=1
-        fi
-        echo -n /dessert/dessert/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
-        _err=$(modprobe -a $_gpu 2>&1)
-        # Wait for the sound card only when a GPU driver actually bound (a failed load used to cost the full 25 s).
-        _bound=
-        for _d in $_gpud; do [ -e $_d/driver ] && _bound=1; done
-        if [ -n "$_bound" ]; then
-          a11y_find_card 25
-        else
-          log "a11y: the GPU driver did not load (module tree from the stick: ${_mt:-no}): $(echo "$_err" | head -n 3 | tr '\n' ' ')"
-        fi
-        echo -n > /sys/module/firmware_class/parameters/path 2>/dev/null
-        [ -n "$_mt" ] && { umount /lib/modules/$_kv 2>/dev/null || umount -l /lib/modules/$_kv 2>/dev/null; }
-      fi
-      umount /dessert 2>/dev/null || umount -l /dessert 2>/dev/null
-    fi
-  fi
-  [ -n "$_c" ] || { log "a11y: no sound card, no speech"; return 1; }
-  mdev -s
-  mkdir -p /etc
-  # Straight to the card (no dmix: it needs SysV IPC and /tmp in this early environment); plug converts rate and format.
-  printf 'pcm.!default { type plug; slave.pcm "hw:%s,0" }\nctl.!default { type hw; card %s }\n' $_c $_c > /etc/asound.conf
-  export ALSA_CONFIG_PATH=$A/share/alsa/alsa.conf ESPEAK_DATA_PATH=$A/share
-  # Laptops boot with the speakers muted or very quiet: unmute and raise every playback control (not the microphone ones).
-  asr $A/bin/amixer -c $_c scontrols 2>/dev/null | sed -n "s/^Simple mixer control '\(.*\)',[0-9]*$/\1/p" | while read -r _k; do
-    case "$_k" in *Capture*|*Mic*|*Beep*|*Boost*|*Auto-Mute*) continue;; esac
-    asr $A/bin/amixer -q -c $_c sset "$_k" 85% unmute > /dev/null 2>&1
-  done
-  # Kernel messages must not be read aloud: switch ignore_loglevel off (the debug command line has it; it beats the console level)
-  # and set the console level to 1. stop.sh restores both. The log on the stick is unaffected (it reads /dev/kmsg).
-  if [ -f $A/printk.sh ]; then
-    . $A/printk.sh && a11y_console_quiet $A/printk.saved
-  else
-    echo 0 > /sys/module/printk/parameters/ignore_loglevel 2>/dev/null
-    dmesg -n 1 2>/dev/null
-  fi
-  # This espeakup has no working -P: it daemonizes and writes /var/run/espeakup.pid.
-  mkdir -p /var/run
-  asr $A/bin/espeakup -V en > $A/espeakup.log 2>&1
-  _t=0; while [ $_t -lt 10 ] && [ ! -s /var/run/espeakup.pid ]; do sleep 1; _t=$((_t+1)); done
-  if [ -s /var/run/espeakup.pid ]; then
-    : > $A/active
-    log "a11y: espeakup running (pid $(cat /var/run/espeakup.pid)) on sound card $_c ($(cat /proc/asound/card$_c/id 2>/dev/null))"
-    return 0
-  fi
-  log "a11y: espeakup did not start: $(head -c 200 $A/espeakup.log 2>/dev/null)"
-  return 1
-}
-a11y_start || true
+speech_start

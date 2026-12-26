@@ -1,0 +1,29 @@
+# Microsoft Surface Laptop 7 with an Intel chip, SoundWire: an RT1320 for the speakers and the microphones, an RT721 for the jack.
+Speaker.PlaybackPCM=hw:PCH,2
+Headphone.PlaybackPCM=hw:PCH,2
+Headphone.JackDev=HDA Intel PCH Headset Jack
+InternalMic.CapturePCM=hw:PCH,4
+Mic.CapturePCM=hw:PCH,4
+Mic.JackDev=HDA Intel PCH Headset Jack
+HDMI1.PlaybackPCM=hw:PCH,5
+HDMI1.JackDev=HDA Intel PCH HDMI/DP,pcm=5
+HDMI2.PlaybackPCM=hw:PCH,6
+HDMI2.JackDev=HDA Intel PCH HDMI/DP,pcm=6
+HDMI3.PlaybackPCM=hw:PCH,7
+HDMI3.JackDev=HDA Intel PCH HDMI/DP,pcm=7
+
+# The BIOS lists an amplifier that is not there, so the real one is number 2. Number 1 is for a BIOS without that mistake; the HAL passes
+# over names it does not find. OT23 is the amplifier's output, off at the start.
+[Speaker]
+rt1320-1 OT23 L Switch=1
+rt1320-1 OT23 R Switch=1
+rt1320-2 OT23 L Switch=1
+rt1320-2 OT23 R Switch=1
+[Mic]
+rt721 FU0F Capture Switch=1 1
+rt721 FU0F Capture Volume=50 50
+[InternalMic]
+rt1320-1 FU Capture Switch=1 1 1 1
+rt1320-1 FU Capture Volume=50 50 50 50
+rt1320-2 FU Capture Switch=1 1 1 1
+rt1320-2 FU Capture Volume=50 50 50 50

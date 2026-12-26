@@ -3608,21 +3608,15 @@ else
       log "hook: audio gen_config.sh failed (${AMSG:-no output}): the usual settings under this card's name"
       _aplain; sed -i "s/HDA Intel PCH/$CNAME/g; s/PCH/$CID/g" $_aw/$AC/*.xml
     fi
-    # SoundWire cards have controls of their own, and all have the same id: two laptops with settings made for them.
-    if [ "$CID" = sofsoundwire ] && grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name; then
-      for _af in mixer_paths audio_config; do
-        cp $G/audio/${_af}_surface_laptop_7.xml $_aw/$AC/$_af.xml && log "hook: audio: $_af for the Surface Laptop 7"
-      done
-    fi
-    if [ "$CID" = sofsoundwire ] && [ -f $G/audio/mixer_paths_latitude_7320.xml ] \
-       && grep -qi 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name 2>/dev/null \
-       && grep -qi '0TNW0H' /sys/class/dmi/id/board_name 2>/dev/null; then
-      cp $G/audio/mixer_paths_latitude_7320.xml /tmp/dessert-audio/$AC/mixer_paths.xml \
-        && log "hook: audio mixer_paths for Dell Latitude 7320 Detachable (RT1316) installed"
-      if [ -f $G/audio/audio_config_latitude_7320.xml ]; then
-        cp $G/audio/audio_config_latitude_7320.xml /tmp/dessert-audio/$AC/audio_config.xml \
-          && log "hook: audio audio_config for Dell Latitude 7320 Detachable (RT711/RT714) installed"
-      fi
+    # SoundWire cards all have the same id, and not all say which device is what: laptops with a list of their own.
+    _al=
+    if [ "$CID" = sofsoundwire ]; then
+      if grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name; then _al=surface_laptop_7
+      elif grep -qi 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name && grep -qi '0TNW0H' /sys/class/dmi/id/board_name; then _al=latitude_7320; fi
+    fi 2>/dev/null
+    if [ -n "$_al" ]; then
+      if AMSG=$(sh $G/audio/laptop.sh $G/audio/laptop_$_al.txt $G/audio/dessert-hda-pch $_aw/$AC "$CID" "$CNAME" 2>&1); then log "hook: audio: the settings for $_al"
+      else log "hook: audio: laptop.sh failed for $_al ($AMSG): the settings from the card's own names stay"; fi
     fi
     # Cirrus CS42L43 SoundWire codec (Lenovo Yoga Slim 7 14ILL10 and other Lunar/Meteor Lake machines): its muxes start at None, so
     # nothing is heard until they are routed. With "sidecar" CS35L56 amps (spi-cs35l56-left/right on the codec's SPI bus) the speaker

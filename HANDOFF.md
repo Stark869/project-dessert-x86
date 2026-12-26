@@ -3364,3 +3364,14 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Rollback:* the delta taken on, three starts cut after 45 s, the fourth put the old set and kernel #126 back by itself; Android starts with every patch bound.
 - 2026-12-26 **Update 202612261839 published** (commit 597fb95, kernel #127, modules r29): everything written anew, PRs 215-220. Set 3e99c18e…, tree build/upd-127. Full 885 MB, delta 86 MB for 202612261512, 202612261617 and 202612261632; both downloads compared with the local files.
   Not tried on hardware yet: an installed system on this set, sleep, older processors, any Surface.
+- 2026-12-26 **The last parts that were mostly gbOS86's are written anew (not published yet).**
+  - *Speech in the stick's menu* (`usb/a11y/start.sh`, `stop.sh`): new; `tools/test_a11y_start.sh` runs them on made-up computers (card that comes late, card that waits for the graphics driver, driver that fails, `LOAD_I915=0`), `run_a11y_qemu.py` still hears the menu.
+    `LOAD_I915` now counts as in the other scripts: the last line in dessert.cfg wins.
+  - *Sound of the Latitude 7320 and the Surface Laptop 7:* `usb/audio/laptop_*.txt` lists what differs from the usual settings, `laptop.sh` makes both files from it. Compared as XML with the four files they replace: the same. On the 7320, `gen_config.sh` alone gets all but two fields right:
+    the lid's microphones ("Microphone" in the PCM list, taken for nothing) and their mixer element.
+  - *`iptsd.conf`, touchpad `.idc`:* same values, now with what each is for; three that are iptsd's own defaults are gone (`Overshoot`, `OrientationThresholdMin`, `AspectMin`).
+  - *`lapis/scan`:* made by our own `isa_scan.py` from build 17068098; three lists that nothing read are gone; `port_build.sh --isa --write` renews them. No new CPU features against the old lists.
+  - *Kept:* the HD audio template (`dessert-hda-pch/*.xml`, 36 lines), whose tags Google's audio HAL dictates and whose control names are the kernel's.
+  - `test_port_scripts.sh` was wrong on main (it looked for a word that `apex_patch.sh` no longer says).
+  - *Tests:* 148 host tests pass, `camera_capture_integration` fails as on main; `run_a11y_qemu.py`; whole system with SELinux blocking on: everything passes but the known `com.google.android.as` crash at the first start (WorkManager before the unlock, 2026-12-24), which the owner said to ignore.
+    Sound on the 7320 and touch on a Surface have not been tried with the new files.
