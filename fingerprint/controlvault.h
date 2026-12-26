@@ -2,7 +2,7 @@
 /*
  * Broadcom ControlVault 3 fingerprint readers (USB 0a5c:5843, BCM58200: Dell Latitude 5420 and relatives).
  *
- * EXPERIMENTAL: tested only against the simulated reader in controlvault_sim_test.c, never on a real one.
+ * EXPERIMENTAL: stored fingers and unlocked on one Latitude 5420; the rest only on the reader in controlvault_sim_test.c.
  *
  * Written for Project Dessert x86. The protocol facts come from two MIT-licensed projects that worked them out on
  * real readers; no code of theirs is used here:
@@ -16,6 +16,8 @@
  *   - A command goes out on bulk 0x01. The answer is announced on interrupt 0x85 (status, length) and read from
  *     bulk 0x81. The same interrupt endpoint also says "finger read" (3) and "tell me the time" (5). Until the
  *     time request is answered the reader stays silent, whatever it was doing.
+ *   - The second word is a length only when an answer could be that short: 44 bytes or more. A Latitude 5420 sent a 7
+ *     there while it waited for a finger. Such a message is a notice, and its first word says what it is.
  *   - Everything about fingers happens in a session: a key exchange, then encrypted commands with a counter.
  *   - Templates stay in the reader. It names each with a 32-bit handle and refuses to list them, so the names
  *     dessert_fp uses are kept with their handles in CV_RECORD. Losing that file leaves templates in the reader that
@@ -286,6 +288,16 @@ static inline int cv_bulk(struct goodix *s, unsigned int ep, void *data, size_t 
 	return cv_usb_result(s, ioctl(s->fd, (int)CV_USB_BULK, &bulk));
 }
 
+/* Does this message announce an answer to read? Otherwise it is a notice; an unknown one is logged with its type. */
+static inline bool cv_announced(uint32_t what, uint32_t size)
+{
+	if (size >= CV_HEADER)
+		return true;
+	if (size)
+		GOODIX_LOGW("ControlVault: notice 0x%02x with %u, not an answer", what, size);
+	return false;
+}
+
 /* One message from the interrupt endpoint. The request stays with the kernel until something arrives, so an event is
  * never lost between two short waits. ms 0 = for a finger: no end, but a cancel or a sleep stops it. */
 static inline int cv_interrupt(struct goodix *s, uint8_t *buf, size_t size, unsigned int ms)
@@ -497,7 +509,7 @@ static inline int cv_exchange(struct goodix *s, uint8_t *frame, size_t len, unsi
 			continue;
 		what = cv_get32(word);
 		size = r >= 8 ? cv_get32(word + 4) : 0;
-		if (size)
+		if (cv_announced(what, size))
 			return cv_read_answer(s, size, ms, a);
 		if (what == CV_EVENT_CLOCK) {
 			if ((r = cv_answer_clock(s)) < 0) {
@@ -506,7 +518,7 @@ static inline int cv_exchange(struct goodix *s, uint8_t *frame, size_t len, unsi
 			}
 		} else if (what == CV_EVENT_FINGER) {
 			GOODIX_LOGI("ControlVault: a finger event while waiting for the answer to 0x%02x", cmd);
-		} else {
+		} else if (!size) {
 			a->status = what;
 			a->bare = true;
 			return 0;
@@ -930,7 +942,7 @@ static inline int cv_capture(struct goodix *s, const struct goodix_ev *ev, uint8
 			continue;
 		what = cv_get32(word);
 		size = r >= 8 ? cv_get32(word + 4) : 0;
-		if (size) {	/* an answer nobody waits for: take it, so it cannot pass for the next one */
+		if (cv_announced(what, size)) {	/* an answer nobody waits for: take it, so it cannot pass for the next one */
 			GOODIX_LOGW("ControlVault: an unexpected answer of %u bytes while waiting for a finger", size);
 			if ((r = cv_read_answer(s, size, CV_TIME_COMMAND, &a)) < 0)
 				return r;
@@ -940,7 +952,7 @@ static inline int cv_capture(struct goodix *s, const struct goodix_ev *ev, uint8
 		} else if (what == CV_EVENT_FINGER) {
 			goodix_emit(ev, GOODIX_EV_CAPTURE, 0);
 			return GOODIX_OK;
-		} else {
+		} else if (!size) {
 			GOODIX_LOGW("ControlVault: event 0x%02x while waiting for a finger", what);
 		}
 	}

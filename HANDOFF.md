@@ -3320,3 +3320,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   - *Fix:* `bt_fixes.py` marks `8087:0aaa` with a quirk and clears the LL Privacy bit in the LE Read Local Supported Features reply on the user channel. Read in AOSP main (not in the shipped binary): without the bit `BTM_BleConfigPrivacy` picks privacy 1.1, the resolving list is not set up and
     none of its commands are sent, also not the Broadcom-style vendor ones. Price: an LE device that reconnects from a changing private address may need connecting by hand on this chip.
   - *Tested:* `tools/test_bt_fixes.sh` on both kernel sources (23 checks), `hci_core.o` and `btusb.o` compile in 6.18.70. In a report of the new kernel look for `hiding LL Privacy from the user channel`, then for `0x0c` in crash.txt.
+- 2026-12-26 **ControlVault driver works on a real Latitude 5420** (report dessert86-3cda8f87, update 202612261512, "Fingerprint scanner works after setup"): firmware 1.02, two fingers stored
+  (handles 00acac65, 002f90ed), one unlock about 2 s after it began to wait. No 0x24 at the store. Not in the report: delete, sleep, a restart, a wrong finger; SELinux blocking was off.
+  - One enrollment of the three that ran on failed after 4 s (-71): a message with 7 as its second word came while waiting for a finger, and the driver took it for the length of an answer.
+    Now only 44 bytes (the header) or more announce an answer; shorter ones are judged by their first word (3 finger, 5 clock) and logged with it. The simulator failed with the laptop's two log
+    lines before the change. What the first word was is unknown: look for `notice 0x` in the next `fingerprint.txt`. On main, not published.
