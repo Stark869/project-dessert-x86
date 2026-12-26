@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""run_isa_qemu.py [KERNEL] [CPU] -- boot KERNEL with the ISA emulator's own test program as /init.
+"""run_isa_qemu.py [KERNEL] [CPU] -- boot KERNEL with the instruction emulator's own test program (guest_test.c) as /init.
 
-This is the project's ISA emulator test (kernel/isa_emu_test/t.c, one known answer per check() call)
-without the gbrunch helper module: the test program is put into a tiny initramfs and the kernel is
-booted in QEMU (CPU model Skylake-Client unless given; Haswell also exercises ADCX/ADOX). The stock
-kernel dies with SIGILL on the first emulated instruction, ours must pass every check in t.c.
+The virtual processor (Skylake-Client unless given; Haswell also lacks ADX, RDSEED and CLFLUSHOPT) does not have the instructions, so
+a kernel without the emulator ends in SIGILL. QEMU computes the processor itself, never KVM: the real one could run them.
 """
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,19 +33,14 @@ def cpio(files):
     return bytes(out)
 
 
-def expected_checks() -> int:
-    """Number of known answers in t.c: one check("...") call each (several can share a line)."""
-    return (HERE / "t.c").read_text().count('check("')
-
-
 def main() -> int:
-    kernel = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "usb/out/BOOTX64.EFI")
+    kernel = str(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "usb/out/BOOTX64.EFI").resolve())
     # QEMU CPU model. Skylake-Client lacks the AVX-512-era instructions the emulator covers, but it has ADX; Haswell does not,
     # so `run_isa_qemu.py KERNEL Haswell` also exercises the ADCX/ADOX emulation.
     cpu = sys.argv[2] if len(sys.argv) > 2 else "Skylake-Client"
     test = HERE / "t"
     if not test.exists():
-        print("no test program (kernel/isa_emu_test/t): run kernel/isa_emu_test/build_test.sh in dessert-kbuild")
+        print("no test program (kernel/isa_emu_test/t): run kernel/isa_emu_test/build_test.sh")
         return 2
     files = [
         ("dev", 0o40755, b""),
@@ -56,21 +50,25 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         rd = pathlib.Path(tmp) / "rd.cpio"
         rd.write_bytes(cpio(files))
-        cmd = ["qemu-system-x86_64", "-machine", "q35", "-cpu", cpu, "-m", "1024",
+        qemu = ["qemu-system-x86_64"]
+        if not shutil.which(qemu[0]):       # not installed here: the image tools/boringssl-android/qemu_test.py builds
+            paths = [arg for d in (tmp, str(pathlib.Path(kernel).resolve().parent)) for arg in ("-v", d + ":" + d + ":ro")]
+            qemu = ["docker", "run", "--rm"] + paths + ["dessert-qemu"] + qemu
+        cmd = qemu + ["-machine", "q35,accel=tcg", "-cpu", cpu, "-m", "1024",
                "-smp", "2", "-nographic", "-no-reboot", "-nic", "none", "-kernel", kernel,
                "-initrd", str(rd), "-append",
                "console=ttyS0 8250.nr_uarts=1 panic=-1 loglevel=4 rdinit=/init"]
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=300)
     out = r.stdout + r.stderr
-    (HERE / "last_isa.log").write_text(out)
+    (HERE / ("last_isa.%s.log" % cpu)).write_text(out)
     passes = out.count("PASS ")
     fails = out.count("FAIL ")
-    want = expected_checks()
-    print("%d PASS, %d FAIL (of %d in t.c, -cpu %s)" % (passes, fails, want, cpu))
+    print("%d PASS, %d FAIL (-cpu %s)" % (passes, fails, cpu))
     for line in out.splitlines():
         if line.startswith(("PASS ", "FAIL ")):
             print(" ", line)
-    if passes == want and fails == 0:
+    # the program prints its verdict last: a crash or a hang on the way cannot look like success
+    if "ISA_EMU_TEST_PASS" in out and passes and fails == 0:
         print("ISA_EMU_TEST_PASS")
         return 0
     print("ISA_EMU_TEST_FAIL")

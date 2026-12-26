@@ -58,7 +58,8 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
 ## Where things run
 - Kernel builds: docker volume `dessert-ksrc` (`/build/src`, `/build/out`), image `dessert-kbuild`,
   `kernel/isa_emu_patch/build.sh`. Modules for kernel #29 must come from the same tree.
-- Emulator test: `kernel/isa_emu_test/run_qemu.py <bzImage>` must print `ISA_EMU_TEST_PASS`.
+- Emulator tests: `kernel/isa_emu_test/build_test.sh`, then `core_test` (must print `ISA_CORE_TEST_PASS`) and `run_isa_qemu.py <bzImage>`, also with
+  `Haswell` (must print `ISA_EMU_TEST_PASS`).
 - Shell syntax checks: `sh -n usb/hook.sh usb/install.sh usb/stage0_init.sh usb/apex_patch.sh`.
 
 ## Commits

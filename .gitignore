@@ -18,6 +18,7 @@
 /kernel/out_isa/
 /kernel/microcode/
 /kernel/isa_emu_test/t
+/kernel/isa_emu_test/core_test
 
 # Build intermediates. The deployable results ARE tracked:
 #   usb/out/BOOTX64.EFI   current kernel + stage0 initramfs

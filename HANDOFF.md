@@ -3259,3 +3259,8 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
   Checked against the old tools on build 17068098: every patched library, `system_ext_manifest.xml`, `MANIFEST` and the kernel config are the same byte for byte, the SHA fallback on five different libcryptos too, the initramfs has
   the same files, and on a build damaged in 9 places both report the same 3 FAIL and 7 WARN. The old `isa_scan.py` kept whole disassemblies in memory: 8 at once pushed the load on a 7.7 GB PC to 93 and the vendor scan
   died; the new one reads line by line, all of vendor in 68 s.
+- 2026-12-26 **New instruction emulator** (`kernel/isa_emu_patch/isa_emu.c`, `isa_emu_core.c`; replaces the one from gbOS86). It works on the processor's live vector registers like KVM (`fpregs_lock_and_load()`), so `core.c`
+  and `xstate.c` are no longer patched and a VEX write clears the upper half by itself, also on processors with AVX-512. Two tests: `core_test` compares the arithmetic with this computer's own instructions (Tiger Lake has
+  all but AVX-VNNI-INT8; 2.78 million comparisons, 0 differences), `guest_test.c` runs every instruction in QEMU as /init with low and high registers, memory operands, flags, faults and two processes at once.
+  Found on the way: the old one gave `vpdpbuuds` the signed limit instead of the unsigned one and accepted two encodings a processor refuses. Google's `boringssl_self_test64` passes on Haswell with 3.1 million emulated
+  instructions. `isa_emu_prof` lines now name the instruction and count a sample; a sampling step of 64 falls in step with SHA-256's 64 rounds, so it is 61.
