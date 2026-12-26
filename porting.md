@@ -6,7 +6,7 @@ them, and what they cannot know.
 
 ## Steps
 
-**1. Is there one?** `tools/check_new_build.sh` asks Google. A build number you have heard of can be given to it.
+**1. Is there one?** `tools/check_new_build.py` asks Google. A build number you have heard of can be given to it.
 
 **2. Get it.** There are two ways. The update that Google's own laptops get is there first, and it is much smaller:
 

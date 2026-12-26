@@ -294,7 +294,7 @@ and scales it down, so everything is smaller. Both are in Dessert Toolbox. A siz
 |---|---|
 | Google's partitions | `lapis/dl.sh`, or `tools/fetch_google_parts.py` for only what is needed; `usb/make_super.py` puts them together |
 | Kernel and drivers | `kernel/fetch_kernel_sources.sh` once (2.5 GB), then `kernel/build_kernel.sh` |
-| Firmware | `tools/fetch_firmware.sh` |
+| Firmware | `tools/fetch_firmware.py` |
 | Our `libcrypto` | `tools/boringssl-android/build.sh`; with its own test, `test.py` |
 | Other replaced files | `tools/port_build.sh --write` |
 | Graphics drivers | `tools/radv-android/build.sh`, `tools/swiftshader-android/build.sh` |

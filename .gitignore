@@ -34,7 +34,7 @@ __pycache__/
 /usb/modroot/
 /usb/stage0.cpio
 
-# Firmware (300 MB, tools/fetch_firmware.sh), but for the few files that were always here
+# Firmware (300 MB, tools/fetch_firmware.py), but for the few files that were always here
 /usb/firmware/*/
 !/usb/firmware/intel/
 /usb/firmware/intel/*

@@ -1,99 +1,61 @@
 #!/bin/sh
-# make_dessert86_image.sh: build a flashable Project Dessert x86 USB image.
+# Puts an image for a USB stick together from what build.sh has fetched and built.
+#   tools/make_dessert86_image.sh [--type standard|looper] [--data-size GB] [--auto] [FOLDER]      (FOLDER: dist/)
 #
-# Supported modes:
-#   standard: ~6.3 GiB GPT image (live USB installer, MODE=ask)
-#     p1 EFI       256 MiB FAT32  EFI/BOOT/BOOTX64.EFI
-#     p2 DESSERT        6 GiB FAT32  /dessert: super.img, installer, patches
+#   standard  EFI 256 MiB, DESSERT 6 GiB (FAT32): the installer. MODE stays as it is in usb/dessert.cfg
+#   looper    DESSERT_EFI 512 MiB, DESSERTSYS 12 GiB (FAT32), DESSERT_META 64 MiB, DESSERT_DATA (ext4): what usb/install.sh makes on
+#             a disk, with MODE=boot. DESSERTSYS has room for a second super.img, for updates; DESSERT_DATA grows at the first start
 #
-#   looper: persistent GPT image matching install.sh layout (MODE=boot)
-#     p1 DESSERT_EFI  512 MiB FAT32  EFI/BOOT/BOOTX64.EFI
-#     p2 DESSERTSYS    12 GiB FAT32  /dessert: super.img, patches, MODE=boot (12 GiB as install.sh: room for a second super.img
-#                                  when the Updater app stages a new Google build, HANDOFF 2026-12-04)
-#     p3 DESSERT_META  64 MiB ext4   Android /metadata
-#     p4 DESSERT_DATA   N GiB ext4   Android /data (sparse, expands up to N GiB)
-#
-# Usage:
-#   sh tools/make_dessert86_image.sh [--type standard|looper] [--data-size N_GB] [--auto] [OUT_DIR]
-#   DESSERT_DEBUG_LOGS=1 enables full logcat and verbose startup diagnostics in the image.
-#   DESSERT_ENCRYPT_DATA=1 (looper): /data with Android's file encryption (usb/data_encryption.sh)
-#   DESSERT_CFG_SET="CAMERA_LIBCAMERA=both DEBUG_LOGS=1" sets dessert.cfg keys in this image only (applied last).
-#   DESSERT_USB_SOURCE=/path/to/usb uses a separately staged USB payload tree.
+# --auto takes the settings that suit this computer (tools/detect_hardware.sh). Other wishes come from the environment:
+#   DESSERT_CFG_SET="NAME=value ..."   settings in this image's dessert.cfg, the last word
+#   DESSERT_DEBUG_LOGS=1               everything in the logs
+#   DESSERT_ENCRYPT_DATA=1             looper: with file encryption (usb/data_encryption.sh)
+#   DESSERT_USB_SOURCE=FOLDER          instead of usb/
+#   SECURE_BOOT_STICK=0, REFIND_THEME=NAME, DESSERT_SENSOR_PAYLOAD=FILE, DESSERT_IPU6_CAMERA_BRIDGE=1: see below
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT="$ROOT/dist"
-BUILD_TYPE="standard"
-DATA_GB=8   # GB; /data grows to fill the stick at its first boot (hook.sh, DATA_GROW)
-AUTO_TAILOR=0
-
-# Argument parsing
+OUT=$ROOT/dist TYPE=standard DATA_GB=8 HOST=0
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --type=*) BUILD_TYPE="${1#*=}";;
-    --type) shift; BUILD_TYPE="$1";;
-    --data-size=*) DATA_GB="${1#*=}";;
-    --data-size) shift; DATA_GB="$1";;
-    -a|--auto|--host) AUTO_TAILOR=1;;
-    standard|looper|loopback)
-      case "$1" in loopback) BUILD_TYPE="looper";; *) BUILD_TYPE="$1";; esac
-      ;;
-    *)
-      if [ -d "$1" ] || [ ! -e "$1" ]; then OUT="$1"; fi
-      ;;
+  case $1 in
+    --type|--data-size) [ $# -gt 1 ] || { echo "$1 needs a value" >&2; exit 1; }; _opt=$1=$2; shift;;
+    *) _opt=$1;;
   esac
   shift
+  case $_opt in
+    --type=looper|--type=loopback|looper|loopback) TYPE=looper;;
+    --type=standard|standard) TYPE=standard;;
+    --data-size=*[!0-9]*|--data-size=|--data-size=0*) echo "$_opt: a number of GB is needed" >&2; exit 1;;
+    --data-size=*) DATA_GB=${_opt#*=};;
+    -a|--auto|--host) HOST=1;;
+    -*) echo "$_opt is not an option of this script" >&2; exit 1;;
+    *) OUT=$_opt;;
+  esac
 done
-
-case "$BUILD_TYPE" in
-  looper|loopback) BUILD_TYPE="looper";;
-  *) BUILD_TYPE="standard";;
-esac
+mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 
 U=${DESSERT_USB_SOURCE:-$ROOT/usb}
-P=$ROOT/lapis/parts
 (
   CAMERA_CONFIG=$(mktemp)
   trap 'rm -f "$CAMERA_CONFIG"' EXIT HUP INT TERM
-  KREL=$(grep -a -m1 -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-dessert-whl+\{0,1\} (' "$U/out/BOOTX64.EFI" 2>/dev/null | sed 's/ ($//')
   python3 "$ROOT/tools/extract_ikconfig.py" "$U/out/BOOTX64.EFI" > "$CAMERA_CONFIG" ||
     { echo "camera payload: cannot read the kernel config; rebuild with kernel/build_kernel.sh" >&2; exit 1; }
-  sh "$ROOT/tools/check_camera_payload.sh" "$CAMERA_CONFIG" "$KREL" "$U"
+  sh "$ROOT/tools/check_camera_payload.sh" "$CAMERA_CONFIG" "$(sh "$ROOT/tools/kernel_release.sh" "$U/out/BOOTX64.EFI")" "$U"
 )
-if [ "$BUILD_TYPE" = "looper" ]; then
-  NAME="Dessert86-looper-$(date +%Y%m%d)"
-else
-  NAME="Dessert86-$(date +%Y%m%d)"
-fi
-STAGE="$OUT/$NAME.stage"
-mkdir -p "$OUT"; rm -rf "$STAGE"; mkdir -p "$STAGE/efi/EFI/BOOT" "$STAGE/dessert/EFI/BOOT" "$STAGE/dessert/dessert"
+NAME=Dessert86-$(date +%Y%m%d); [ $TYPE = standard ] || NAME=Dessert86-looper-$(date +%Y%m%d)
+# Two folders with what goes on the EFI partition and on the one for the system
+STAGE=$OUT/$NAME.stage
+rm -rf "$STAGE"
+G=$STAGE/dessert/dessert
+mkdir -p "$STAGE/efi/EFI/BOOT" "$STAGE/dessert/EFI/BOOT" "$G/logs"
 
-# 1. System: super.img from Google's partitions or pre-built build/super.img
-if [ -f "$ROOT/build/super.img" ] && [ -f "$ROOT/build/super.layout" ]; then
-  echo "== super.img (reusing pre-built image from build/)"
-  cp "$ROOT/build/super.img" "$STAGE/dessert/dessert/super.img"
-  cp "$ROOT/build/super.layout" "$STAGE/dessert/dessert/super.layout"
-elif [ -f "$ROOT/dist/super.img" ] && [ -f "$ROOT/dist/super.layout" ]; then
-  echo "== super.img (reusing pre-built image from dist/)"
-  cp "$ROOT/dist/super.img" "$STAGE/dessert/dessert/super.img"
-  cp "$ROOT/dist/super.layout" "$STAGE/dessert/dessert/super.layout"
-else
-  for n in system_a vendor_a product_a system_ext_a system_dlkm_a vendor_dlkm_a; do
-    [ -f "$P/$n.img" ] || { echo "missing $P/$n.img"; exit 1; }
-  done
-  echo "== super.img"
-  python3 "$U/make_super.py" "$STAGE/dessert/dessert/super.img" "$STAGE/dessert/dessert/super.layout" \
-    system_a="$P/system_a.img" vendor_a="$P/vendor_a.img" product_a="$P/product_a.img" \
-    system_ext_a="$P/system_ext_a.img" system_dlkm_a="$P/system_dlkm_a.img" vendor_dlkm_a="$P/vendor_dlkm_a.img"
-fi
+sh "$ROOT/tools/system_image.sh" "$G" "$U"
 
-# 2. Everything else stage0/hook/install expect on the stick
-echo "== assembling files ($BUILD_TYPE mode)"
+echo "== files ($TYPE)"
 # Secure Boot (docs/secure-boot.md): the stick's EFI partition boots Fedora's Microsoft-signed shim as EFI/BOOT/BOOTX64.EFI, and shim
 # starts the kernel (grubx64.efi, signed with the Dessert MOK) after checking it; with Secure Boot off shim just starts it. mmx64.efi
 # is MokManager, where the owner enrols DESSERT_MOK.cer once. The DESSERT copy of the kernel stays BOOTX64.EFI. SECURE_BOOT_STICK=0:
 # the kernel alone, as before.
 SBD=$U/secureboot; [ -f "$SBD/shimx64.efi" ] || SBD=$ROOT/usb/secureboot
-G="$STAGE/dessert/dessert"
 if [ "${SECURE_BOOT_STICK:-1}" = 1 ] && [ -f "$SBD/shimx64.efi" ] && [ -f "$SBD/mmx64.efi" ] && [ -f "$SBD/DESSERT_MOK.cer" ]; then
   sh "$ROOT/tools/secureboot/sign_kernel.sh" --check "$U/out/BOOTX64.EFI" \
     || echo "WARNING: the kernel is not signed with the Dessert MOK: this stick starts only with Secure Boot off" >&2
@@ -162,32 +124,13 @@ if [ -s "$U/ipu6pub/root.tgz" ]; then cp -R "$U/ipu6pub" "$G/ipu6pub"; echo "   
 if [ -d "$U/ipu6hal" ]; then cp -R "$U/ipu6hal" "$G/ipu6hal"; echo "   Intel camera HAL: included (ipu6hal/: $(ls "$U/ipu6hal" | tr '\n' ' '))"; fi
 # The staged stick's kernel-bound payloads (module tree, kmod/, the camera pack's PSYS driver) must all be this kernel's.
 sh "$ROOT/tools/check_kernel_payloads.sh" "$U/out/BOOTX64.EFI" "$G" || { echo "ERROR: modules on the image do not belong to its kernel (above)" >&2; exit 1; }
-# Ensure both '+' and non-'+' versions exist on the FAT32 image filesystem
-for _m in "$G/modules/lib/modules/"*-dessert-whl+; do
-  if [ -d "$_m" ]; then
-    _base="${_m%+}"
-    [ ! -d "$_base" ] && cp -a "$_m" "$_base" 2>/dev/null || true
-  fi
-done
-for _m in "$G/modules/lib/modules/"*-dessert-whl; do
-  if [ -d "$_m" ]; then
-    _plus="${_m}+"
-    [ ! -d "$_plus" ] && cp -a "$_m" "$_plus" 2>/dev/null || true
-  fi
-done
-mkdir -p "$G/logs"
+sh "$ROOT/tools/module_names.sh" "$G/modules"
 
-# Configure boot mode
-if [ "$BUILD_TYPE" = "looper" ]; then
-  # looper mode sets MODE=boot so Android starts immediately with persistent storage
-  sed -i.bak -e 's/^MODE=.*/MODE=boot/' "$G/dessert.cfg" && rm -f "$G/dessert.cfg.bak"
-  grep -q '^MODE=boot$' "$G/dessert.cfg" || { echo "failed to set MODE=boot in $G/dessert.cfg"; exit 1; }
-else
-  # standard installer mode: defaults to MODE=install (direct to clean installer menu) or MODE=ask
-  if ! grep -q '^MODE=\(ask\|install\)$' "$G/dessert.cfg"; then
-    sed -i.bak -e 's/^MODE=.*/MODE=install/' "$G/dessert.cfg" && rm -f "$G/dessert.cfg.bak"
-  fi
-fi
+# usb/dessert.cfg stays as it is: only the image's copy is changed
+if [ $TYPE = looper ]; then _mode=boot; else _mode=$(sed -n 's/^MODE=//p' "$G/dessert.cfg"); fi
+case $_mode in boot|ask|install) ;; *) _mode=install;; esac
+sed -i.bak "s/^MODE=.*/MODE=$_mode/" "$G/dessert.cfg"; rm -f "$G/dessert.cfg.bak"
+grep -qx "MODE=$_mode" "$G/dessert.cfg" || { echo "dessert.cfg has no MODE= line" >&2; exit 1; }
 
 dessert_enable_image_debug_logs() {
   _debug_config=$1
@@ -237,14 +180,11 @@ elif [ "${DESSERT_SENSOR_MOTION_PROBE:-0}" = 1 ]; then
   sh "$ROOT/sensors/trogdor/image_payload.sh" enable-motion-probe "$G/dessert.cfg"
 fi
 
-# Apply hardware auto-tailoring if enabled
-if [ "$AUTO_TAILOR" = 1 ]; then
-  if [ -f "$ROOT/tools/detect_hardware.sh" ]; then
-    . "$ROOT/tools/detect_hardware.sh"
-    detect_host_hardware
-    echo "== tailoring image configuration for host hardware: $DETECTED_DEVICE_MODEL"
-    apply_hardware_config "$G/dessert.cfg"
-  fi
+if [ $HOST = 1 ]; then
+  . "$ROOT/tools/detect_hardware.sh"
+  detect_host_hardware
+  echo "   settings for this computer: $DETECTED_DEVICE_MODEL"
+  apply_hardware_config "$G/dessert.cfg"
 fi
 
 # DESSERT_CFG_SET="KEY=value KEY2=value2": settings for this image only, applied last (usb/dessert.cfg is unchanged).
@@ -270,103 +210,78 @@ dessert_image_cfg_set() {
 
 cp "$ROOT/kernel/out/busybox" "$STAGE/dessert/busybox"
 
-if [ "$BUILD_TYPE" = "looper" ]; then
-  cat > "$STAGE/dessert/README.txt" <<EOF
-Project Dessert x86: Persistent image (looper mode).
-Pre-configured with persistent ext4 /metadata and /data (${DATA_GB} GB sparse userdata partition).
-Boots directly into Android (MODE=boot).
-Settings: dessert/dessert.cfg. Logs: dessert/logs/boot-N/.
-EOF
+{
+  echo 'Project Dessert x86: Googlebook OS on ordinary laptops'
+  echo
+  if [ $TYPE = looper ]; then
+    echo 'This stick is an installation. Start the computer from it: apps, accounts and settings stay on the stick.'
+  else
+    echo 'Start the computer from this stick (often with F12 or F9 when the maker'"'"'s logo is there) and choose what to do.'
+  fi
+  echo
+  echo 'dessert/dessert.cfg      the settings'
+  echo 'dessert/logs/boot-N/     what happened at each start. hwdetect.txt says which hardware was found'
+} > "$STAGE/dessert/README.txt"
+du -sh "$G/super.img" "$STAGE/dessert"
+
+# One line per partition: label, MiB, FAT or ext4, the folder that goes in or ext4 features, and its name in the partition table
+if [ $TYPE = looper ]; then
+  _features=verity; [ "${DESSERT_ENCRYPT_DATA:-0}" != 1 ] || _features=verity,encrypt
+  cat <<PARTITIONS
+DESSERT_EFI  512 efi $STAGE/efi DESSERT_EFI
+DESSERTSYS 12288 fat $STAGE/dessert DESSERTSYS
+DESSERT_META 64 ext4 - DESSERT_META
+DESSERT_DATA $((DATA_GB * 1024)) ext4 $_features DESSERT_DATA
+PARTITIONS
 else
-  cat > "$STAGE/dessert/README.txt" <<'EOF'
-Project Dessert x86: Googlebook OS on x86 laptops (Intel 6th gen+; boot-time hardware detection; tested: Dell Latitude 5300, i5-8365U).
-Boot this USB (F12 at the Dell logo) for the Project Dessert x86 menu:
-  1) live from USB   2) install or update on the internal SSD   3) boot the installed system
-Settings: dessert/dessert.cfg (MODE, DENSITY, RESOLUTION, HWDETECT ...). Logs: dessert/logs/boot-N/ (hwdetect.txt = what was detected).
-EOF
-fi
-du -sh "$STAGE/dessert/dessert/super.img" "$STAGE/dessert"
+  cat <<PARTITIONS
+EFI 256 efi $STAGE/efi Project Dessert x86 EFI
+DESSERT 6144 fat $STAGE/dessert Project Dessert x86
+PARTITIONS
+fi | sed "s,$STAGE,$NAME.stage," > "$OUT/$NAME.parts"
 
-# 3. Assemble the GPT image (partitions created as files, then placed at their GPT offsets)
-echo "== image assembly in docker"
-IMG="$OUT/$NAME.img"
-Z=; if [ "$(getenforce 2>/dev/null)" = Enforcing ]; then case $OUT in "$ROOT"/*) Z=:z;; esac; fi
+echo "== the image, in docker"
+IMG=$NAME.img
+cat > "$OUT/$NAME.sh" <<'IN_DOCKER'
+set -e
+apk add -q coreutils dosfstools e2fsprogs mtools sfdisk
+cd /o
+rm -f "$1.img"
+{ echo 'label: gpt'; _at=1; while read -r _label _size _kind _what _title; do
+    case $_kind in
+      efi) _type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B;;
+      fat) _type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7;;
+      ext4) _type=0FC63DAF-8483-4772-8E79-3D69D8477DE4;;
+    esac
+    echo "start=$((_at * 2048)), size=$((_size * 2048)), type=$_type, name=\"$_title\""
+    _at=$((_at + _size))
+  done < "$1.parts"; echo $((_at + 1)) > "$1.size"; } > "$1.table"
+truncate -s "$(cat "$1.size")M" "$1.img"          # 1 MiB in front and behind for the partition table and its copy
+sfdisk -q "$1.img" < "$1.table"
+_at=1
+while read -r _label _size _kind _what _title; do
+  rm -f "$1.fs"; truncate -s "${_size}M" "$1.fs"
+  case $_kind in
+    efi|fat)
+      mkfs.fat -F 32 -n "$_label" "$1.fs" > /dev/null
+      if [ $_kind = efi ]; then mcopy -s -i "$1.fs" "$_what/EFI" ::/; else mcopy -s -i "$1.fs" "$_what"/* ::/; fi;;
+    ext4)
+      # nodiscard: the file stays as small as what is in it
+      if [ "$_what" = - ]; then mke2fs -q -F -t ext4 -E nodiscard -L "$_label" "$1.fs"
+      else mke2fs -q -F -t ext4 -E nodiscard -m 0 -O "$_what" -L "$_label" "$1.fs"; fi;;
+  esac
+  dd if="$1.fs" of="$1.img" bs=1M seek=$_at conv=sparse,notrunc status=none
+  [ $_kind != fat ] || mdir -i "$1.img@@${_at}M" ::/dessert | head -n 25
+  _at=$((_at + _size))
+done < "$1.parts"
+rm -f "$1.fs" "$1.table" "$1.size"
+sfdisk -l "$1.img"
+IN_DOCKER
+Z=; if [ "$(getenforce 2>/dev/null)" = Enforcing ]; then case $OUT in "$ROOT"/*) Z=:z;; esac; fi   # SELinux on this computer
+docker run --rm --platform linux/amd64 -v "$OUT:/o$Z" alpine:latest sh "/o/$NAME.sh" "$NAME"
+rm -rf "$STAGE" "$OUT/$NAME.parts" "$OUT/$NAME.sh"
 
-DATA_FEATURES=; [ "${DESSERT_ENCRYPT_DATA:-0}" = 1 ] && DATA_FEATURES=,encrypt
-if [ "$BUILD_TYPE" = "looper" ]; then
-  # Looper layout: matching install.sh
-  docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
-  set -e
-  apk add -q mtools dosfstools sfdisk coreutils e2fsprogs >/dev/null
-  cd /o; S='"$NAME"'.stage
-  EFI_MB=512; SYS_MB=12288; META_MB=64; DATA_MB='"$(( DATA_GB * 1024 ))"'
-  rm -f p1.fat p2.fat p3.ext4 p4.ext4
-
-  # Build FAT32 partitions
-  truncate -s ${EFI_MB}M p1.fat
-  mkfs.fat -F 32 -n DESSERT_EFI p1.fat >/dev/null
-  mcopy -s -i p1.fat $S/efi/EFI ::/
-
-  truncate -s ${SYS_MB}M p2.fat
-  mkfs.fat -F 32 -n DESSERTSYS p2.fat >/dev/null
-  mcopy -s -i p2.fat $S/dessert/* ::/
-
-  # Build ext4 partitions (-E nodiscard keeps sparse allocation)
-  truncate -s ${META_MB}M p3.ext4
-  mke2fs -F -q -t ext4 -E nodiscard -L DESSERT_META p3.ext4
-
-  truncate -s ${DATA_MB}M p4.ext4
-  mke2fs -F -q -t ext4 -E nodiscard -m 0 -O verity'"$DATA_FEATURES"' -L DESSERT_DATA p4.ext4
-
-  # Total size with GPT header and secondary backup table at end
-  TOTAL_MB=$(( 1 + EFI_MB + SYS_MB + META_MB + DATA_MB + 1 ))
-  rm -f '"$NAME"'.img
-  truncate -s ${TOTAL_MB}M '"$NAME"'.img
-
-  P1_SEC=$(( EFI_MB * 2048 ))
-  P2_SEC=$(( SYS_MB * 2048 ))
-  P3_SEC=$(( META_MB * 2048 ))
-  P4_SEC=$(( DATA_MB * 2048 ))
-
-  printf "label: gpt\nstart=2048, size=$P1_SEC, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"DESSERT_EFI\"\nsize=$P2_SEC, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"DESSERTSYS\"\nsize=$P3_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"DESSERT_META\"\nsize=$P4_SEC, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"DESSERT_DATA\"\n" | sfdisk -q '"$NAME"'.img
-
-  SEEK1=1
-  SEEK2=$(( SEEK1 + EFI_MB ))
-  SEEK3=$(( SEEK2 + SYS_MB ))
-  SEEK4=$(( SEEK3 + META_MB ))
-
-  dd if=p1.fat of='"$NAME"'.img bs=1M seek=$SEEK1 conv=notrunc,sparse status=none
-  dd if=p2.fat of='"$NAME"'.img bs=1M seek=$SEEK2 conv=notrunc,sparse status=none
-  dd if=p3.ext4 of='"$NAME"'.img bs=1M seek=$SEEK3 conv=notrunc,sparse status=none
-  dd if=p4.ext4 of='"$NAME"'.img bs=1M seek=$SEEK4 conv=notrunc,sparse status=none
-
-  rm -f p1.fat p2.fat p3.ext4 p4.ext4
-  sfdisk -l '"$NAME"'.img | tail -6
-  mdir -i '"$NAME"'.img@@$(( 1048576 * SEEK2 )) ::/dessert | head -25'
-else
-  # Standard live/installer layout
-  docker run --rm --platform linux/amd64 -v "$OUT":/o$Z alpine:latest sh -c '
-  set -e
-  apk add -q mtools dosfstools sfdisk coreutils >/dev/null
-  cd /o; S='"$NAME"'.stage
-  EFI_MB=256; DESSERT_MB=6144
-  rm -f p1.fat p2.fat
-  truncate -s ${EFI_MB}M p1.fat;  mkfs.fat -F 32 -n EFI  p1.fat >/dev/null; mcopy -s -i p1.fat $S/efi/EFI ::/
-  truncate -s ${DESSERT_MB}M p2.fat; mkfs.fat -F 32 -n DESSERT p2.fat >/dev/null; mcopy -s -i p2.fat $S/dessert/* ::/
-  rm -f '"$NAME"'.img; truncate -s $(( (EFI_MB + DESSERT_MB + 2) * 1048576 )) '"$NAME"'.img
-  printf "label: gpt\nstart=2048, size=$((EFI_MB*2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"Project Dessert x86 EFI\"\nsize=$((DESSERT_MB*2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"Project Dessert x86\"\n" | sfdisk -q '"$NAME"'.img
-  dd if=p1.fat of='"$NAME"'.img bs=1M seek=1 conv=notrunc,sparse status=none
-  dd if=p2.fat of='"$NAME"'.img bs=1M seek=$((1 + EFI_MB)) conv=notrunc,sparse status=none
-  rm -f p1.fat p2.fat
-  sfdisk -l '"$NAME"'.img | tail -3
-  mdir -i '"$NAME"'.img@@$((1048576*(1+EFI_MB))) ::/dessert | head -25'
-fi
-
-rm -rf "$STAGE"
-# sha256sum (Linux, where shasum may be missing); shasum -a 256 elsewhere (macOS). Same output format.
-if command -v sha256sum >/dev/null 2>&1; then SHA256="sha256sum"; else SHA256="shasum -a 256"; fi
-(cd "$OUT" && $SHA256 "$NAME.img" > "$NAME.img.sha256" && cat "$NAME.img.sha256")
-echo "Logical size:  $(ls -lh "$IMG" | awk '{print $5}')"
-echo "Physical size: $(du -sh "$IMG" | awk '{print $1}') (sparse image)"
-ls -la "$IMG"
-echo "Write $IMG to target drive with balenaEtcher, Rufus, or: sudo dd if=$IMG of=/dev/rdiskN bs=4m"
+cd "$OUT"
+{ sha256sum "$IMG" 2>/dev/null || shasum -a 256 "$IMG"; } > "$IMG.sha256"
+cat "$IMG.sha256"
+echo "$OUT/$IMG: $(ls -lh "$IMG" | awk '{ print $5 }'), of which $(du -h "$IMG" | cut -f1) are in use"
