@@ -3332,3 +3332,6 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     lines before the change. What the first word was is unknown: look for `notice 0x` in the next `fingerprint.txt`.
 - 2026-12-26 **Update 202612261617 published** (commit 3ce571f, kernel #122): the ControlVault notice fix. Differs from 202612261512 only in `dessert_fp_cv3`, `hook.sh` (a comment) and
   `dessert.cfg.default`; QEMU SELinux test PASS (41); feed and files downloaded back identical. Discord #changelogs compared with all releases since 2026-12-17: eleven had no post, now covered by one catch-up post.
+- 2026-12-26 **Update 202612261632 published** (commit c2de338, kernel #126): the Bluetooth fix for the Intel 9560 and the Surface tablet switch driver. Differs from 202612261617 only in the kernel, its modules and `kmod/`.
+  The full Android start passed on this exact set; the SELinux test passed on the same kernel with set 202612261512. Feed and files downloaded back identical. Answered on issue 125, changelog on Discord.
+  Wanted: does Bluetooth on the 82QD stay connected, and do LE mice still reconnect by themselves? The kernel log then has "hiding LL Privacy from the user channel".
