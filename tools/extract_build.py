@@ -1,77 +1,92 @@
 #!/usr/bin/env python3
 """extract_build.py PARTS WORK [--product]
 
-Unpack the pieces of a Google build that tools/port_build.py looks at, from the partition images in PARTS
-(system_a.img, vendor_a.img, system_ext_a.img, [product_a.img]; see tools/fetch_google_parts.py) into WORK:
+Unpack a Google build for tools/port_build.py: system, vendor and system_ext (with --product also product) from PARTS/NAME_a.img into
+WORK/NAME, and the file system of every APEX package in them into WORK/apex/PACKAGE. Runs where fsck.erofs is: tools/port_build.sh starts
+it in the dessert-erofs container.
 
-  WORK/system  WORK/vendor  WORK/system_ext  [WORK/product]     the erofs filesystems, extracted
-  WORK/apex/<name>/                                              every APEX payload (erofs) up to 64 MB
-
-Runs inside the dessert-erofs container (needs fsck.erofs); tools/port_build.sh does that. APEX payloads that are ext4 are
-listed and skipped (no debugfs in the image); payloads over 64 MB (art, runtime, i18n) are listed and skipped too.
+Left out, and said so: APEX packages that are not erofs, and those over 64 MB (they hold nothing we change).
 """
-import io, os, shutil, subprocess, sys, zipfile
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import zipfile
 
-EROFS_MAGIC = bytes.fromhex('e2e1f5e0')     # little-endian 0xE0F5E1E2 at offset 1024
-BIG = 64 << 20
+LARGEST = 64 << 20
 
 
-def erofs(img, dst):
-    os.makedirs(dst, exist_ok=True)
-    r = subprocess.run(['fsck.erofs', '--extract=' + dst, '--force', img], capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit('fsck.erofs failed on %s:\n%s' % (img, (r.stdout + r.stderr)[-600:]))
+class Skip(Exception):
+    pass
+
+
+def unpack(image, folder):
+    os.makedirs(folder, exist_ok=True)
+    r = subprocess.run(['fsck.erofs', '--force', '--extract=' + folder, image], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode:
+        sys.exit('cannot unpack %s:\n%s' % (image, r.stdout[-800:]))
+
+
+def payload(package, scratch):
+    """Copy the file system image out of an .apex (or out of the .apex inside a compressed .capex) to scratch."""
+    with zipfile.ZipFile(package) as z:
+        if package.endswith('.capex'):
+            inner = scratch + '.apex'
+            with z.open('original_apex') as src, open(inner, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+            try:
+                return payload(inner, scratch)
+            finally:
+                os.remove(inner)
+        entry = z.getinfo('apex_payload.img')
+        if entry.file_size > LARGEST:
+            raise Skip('%d MB' % (entry.file_size >> 20))
+        with z.open(entry) as src, open(scratch, 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+    with open(scratch, 'rb') as f:
+        f.seek(1024)                                    # the superblock
+        if f.read(4) != struct.pack('<I', 0xE0F5E1E2):
+            raise Skip('not erofs')
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    parts, work = args
-    names = ['system', 'vendor', 'system_ext'] + (['product'] if '--product' in sys.argv else [])
-    os.makedirs(work, exist_ok=True)
-    for n in names:
-        img = os.path.join(parts, n + '_a.img')
-        if not os.path.isfile(img):
-            sys.exit('missing %s' % img)
-        print('extracting %s ...' % n, flush=True)
-        erofs(img, os.path.join(work, n))
-    skipped = []
-    done = 0
-    tmp = os.path.join(work, 'payload.img')
-    for n in names:
-        d = os.path.join(work, n, 'system', 'apex') if n == 'system' and os.path.isdir(os.path.join(work, n, 'system')) else os.path.join(work, n, 'apex')
-        if not os.path.isdir(d):
-            continue
-        for f in sorted(os.listdir(d)):
-            if not f.endswith(('.apex', '.capex')):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('parts')
+    ap.add_argument('work')
+    ap.add_argument('--product', action='store_true')
+    a = ap.parse_args()
+    trees = ['system', 'vendor', 'system_ext'] + ['product'] * a.product
+    images = {t: os.path.join(a.parts, t + '_a.img') for t in trees}
+    missing = [i for i in images.values() if not os.path.isfile(i)]
+    if missing:
+        sys.exit('missing: ' + ' '.join(missing))
+
+    for tree, image in images.items():
+        print(tree, flush=True)
+        unpack(image, os.path.join(a.work, tree))
+
+    scratch = os.path.join(a.work, 'apex_payload.tmp')
+    unpacked, skipped = 0, []
+    for tree in trees:
+        # the system image is the root of the whole device, so its own files are in system/system
+        folder = os.path.join(a.work, tree, *['system'] * (tree == 'system'), 'apex')
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            package, kind = os.path.splitext(name)
+            if kind not in ('.apex', '.capex'):
                 continue
-            name = f.rsplit('.', 1)[0]
             try:
-                z = zipfile.ZipFile(os.path.join(d, f))
-                if f.endswith('.capex'):                      # compressed APEX: the real one is inside
-                    z = zipfile.ZipFile(io.BytesIO(z.read('original_apex')))
-                info = z.getinfo('apex_payload.img')
-            except (KeyError, zipfile.BadZipFile) as e:
-                skipped.append('%s (%s)' % (name, e))
-                continue
-            if info.file_size > BIG:
-                skipped.append('%s (%d MB, over the size limit)' % (name, info.file_size >> 20))
-                continue
-            with z.open(info) as src, open(tmp, 'wb') as dst:
-                shutil.copyfileobj(src, dst)
-            with open(tmp, 'rb') as fh:
-                fh.seek(1024)
-                magic = fh.read(4)
-            if magic != EROFS_MAGIC:
-                skipped.append('%s (not erofs)' % name)
-                continue
-            erofs(tmp, os.path.join(work, 'apex', name))
-            done += 1
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    print('extracted %d APEX payloads' % done)
-    if skipped:
-        print('skipped: ' + '; '.join(skipped))
-    open(os.path.join(work, '.done'), 'w').write('ok\n')
+                payload(os.path.join(folder, name), scratch)
+                unpack(scratch, os.path.join(a.work, 'apex', package))
+                unpacked += 1
+            except (Skip, KeyError, zipfile.BadZipFile) as e:
+                skipped.append('%s (%s)' % (package, e))
+    if os.path.exists(scratch):
+        os.remove(scratch)
+    print('%d APEX packages unpacked%s' % (unpacked, '; left out: ' + ', '.join(skipped) if skipped else ''))
+    with open(os.path.join(a.work, '.done'), 'w'):
+        pass                                            # port_build.sh: a kept WORK is complete
 
 
 if __name__ == '__main__':

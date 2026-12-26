@@ -279,7 +279,7 @@ shipped), `hook.sh` switches to **software rendering**, logged as `hook: softwar
 
 - `usb/patched/vulkan.swiftshader.so` (SwiftShader, a CPU Vulkan driver built for Android by `tools/swiftshader-android/build.sh`; fetched by
   `build.sh` from the release, 24 MB) is bind-mounted over `/vendor/lib64/hw/vulkan.intel.so`, so ANGLE, Skia and SurfaceFlinger render on the CPU.
-- `usb/patched/libminigbm_gralloc.amdgpu.so` (`tools/patch_gralloc_amdgpu.py`) is bind-mounted over `/vendor/lib64/libminigbm_gralloc.so`
+- `usb/patched/libminigbm_gralloc.amdgpu.so` (`tools/patch_minigbm.py amdgpu`) is bind-mounted over `/vendor/lib64/libminigbm_gralloc.so`
   (Google's gralloc, minigbm built in): one of its identical generic linear dumb-buffer backends (the ARM-only "komeda" one) now answers to DRM
   driver `amdgpu`, so gralloc can allocate scanout/render buffers; and Google's "software renderer" flag (lets a CPU Vulkan driver lock buffers that
   were allocated for the GPU only) is switched on for `ro.hardware.vulkan=intel`. `libgbm.amdgpu.so` does the same for `/vendor/lib64/libgbm.so` (only the
@@ -358,7 +358,7 @@ driver inside Google's userspace under QEMU.
 | `kernel/ashmem_shim/` | C memfd ashmem shim |
 | `kernel/isa_emu_test/` | QEMU tests: the emulator (16 instructions), `run_isa_qemu.py` and `run_ksu_qemu.py` (KernelSU in the kernel), hwdetect, `run_installer_sata.py` (installer on emulated SATA disks, disk menu, USB refused), `run_installer_dualboot.py` (next to Windows) and `run_installer_emmc.py` (eMMC; skipped where QEMU cannot create one), sharing `installer_qemu.py` |
 | `isa-emu/` | known-answer tests for the emulator core (`kernel/isa_emu_patch/isa_emu_core.c`) |
-| `tools/` | image extraction (`lp_extract.py`), ISA scanner (`isa_scan.py`), binary patchers, and the new-build porting tools (`port_build.sh`, `check_new_build.sh`, `ota_check.py`/`ota_apply.py` for Google delta updates, see [`porting.md`](../porting.md); `google_delta_feed.py` lists Google's deltas for the Updater app, see [`docs/system-update.md`](system-update.md); `qemu_boot_test.py` boots the whole system in QEMU/KVM to Google's desktop) |
+| `tools/` | image extraction (`android_image.py`), ISA scanner (`isa_scan.py`), binary patchers, and the new-build porting tools (`port_build.sh`, `check_new_build.sh`, `ota_check.py`/`ota_apply.py` for Google delta updates, see [`porting.md`](../porting.md); `google_delta_feed.py` lists Google's deltas for the Updater app, see [`docs/system-update.md`](system-update.md); `qemu_boot_test.py` boots the whole system in QEMU/KVM to Google's desktop) |
 | `lapis/BUILD` | the Google build this repo is ported to (id, version, download URL) |
 | `lapis/` | download script, ISA scan results, QEMU userspace harness |
 
@@ -452,10 +452,10 @@ default: the screen's own) makes Android render at a larger logical size that th
 Needs macOS or Linux with docker, python3, qemu (for tests) and ~30 GB free. The build images used:
 `dessert-kbuild` (`kernel/docker/Dockerfile`) and `dessert-erofs` (`tools/erofs-docker/Dockerfile`).
 
-1. **Google's OS image:** `lapis/dl.sh` downloads `lapis-user/16833189/recovery.zip` from
+1. **Google's OS image:** `lapis/dl.sh` downloads the `recovery.zip` named in `lapis/BUILD` from
    `dl.google.com`. Extract the recovery disk image from it, then pull the logical partitions (system,
    vendor, product, system_ext, system_dlkm, vendor_dlkm; slot `_a`) out of `super` with
-   `tools/lp_extract.py DISK.raw lapis/parts NAME...` (run it with just `DISK.raw` to list the names).
+   `tools/android_image.py DISK.raw lapis/parts NAME...` (run it with just `DISK.raw` to list the names).
 2. **`super.img`:** `usb/make_super.py OUT/super.img OUT/super.layout system_a=... vendor_a=...`
    (system_a first). It must stay under 4 GB (FAT32).
 3. **Kernel source:** AOSP `kernel/common`, branch `android17-6.18-lts`, commit

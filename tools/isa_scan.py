@@ -1,131 +1,134 @@
 #!/usr/bin/env python3
-"""Scan x86 ELF files under a directory for instructions older Intel CPUs (Haswell, Whiskey Lake) lack.
+"""isa_scan.py ROOT LABEL OUT.json
 
-  isa_scan.py ROOT LABEL OUT.json
+Which CPU features do the programs and libraries under ROOT use that a 4th gen Intel laptop does not have? Every x86 ELF file is
+disassembled and its instructions are counted by feature (names as in Intel's manual). A program may carry such code and ask the CPU
+before using it, so a hit means "look here", not "this breaks". tools/port_build.py compares two of these reports.
 
-Disassembles every x86 ELF with objdump and counts instructions by the CPU feature they need.
-Haswell has SSE4.2, AVX, AVX2, FMA, F16C, BMI1/2, LZCNT, MOVBE, AES-NI and 128-bit PCLMULQDQ;
-anything below is newer.
+ISA_JOBS=N    files at a time (default: one per CPU, at most one per 1.5 GB of memory)
 """
-import json, os, re, subprocess, sys
-from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+import functools
+import json
+import multiprocessing
+import os
+import re
+import subprocess
+import sys
+import threading
+from collections import Counter
 
-OBJDUMP = '/usr/bin/objdump'
+LIMIT = 900                                             # seconds for one file
 
-FEATURES = [
-    ('GFNI', r'v?gf2p8(affineqb|affineinvqb|mulb)'),
-    ('SHA-NI', r'sha(1rnds4|1nexte|1msg1|1msg2|256rnds2|256msg1|256msg2)'),
-    ('SHA512/SM3/SM4', r'v(sha512\w*|sm3\w*|sm4\w*)'),
-    ('AVX-VNNI', r'(\{vex\}\s*)?vpdp(busd|busds|wssd|wssds)'),
-    ('AVX-VNNI-INT8/16', r'vpdp(bssd|bssds|bsud|bsuds|buud|buuds|wsud|wsuds|wusd|wusds|wuud|wuuds)'),
-    ('AVX-IFMA', r'vpmadd52(l|h)uq'),
-    ('AVX-NE-CONVERT', r'v(bcstnebf162ps|bcstnesh2ps|cvtneebf162ps|cvtneeph2ps|cvtneobf162ps|cvtneoph2ps|cvtneps2bf16)'),
-    ('ADX', r'(adcx|adox)[lq]?'),
-    ('RDSEED', r'rdseed[wlq]?'),
-    ('RDPID', r'rdpid[lq]?'),
-    ('CLFLUSHOPT', r'clflushopt'),
-    ('CLWB', r'clwb'),
-    ('CLDEMOTE', r'cldemote'),
-    ('MOVDIRI', r'movdiri[lq]?|movdir64b'),
-    ('SERIALIZE/HRESET', r'serialize|hreset'),
-    ('WAITPKG', r'umwait|umonitor|tpause'),
-    ('XSAVEC/XSAVES', r'xsavec(64)?|xsaves(64)?|xrstors(64)?'),
-    ('CMPCCXADD', r'cmp\w+xadd'),
-    ('PREFETCHI', r'prefetchit[01]'),
-    ('AMX', r'tile\w+|tdp\w+'),
-]
-FEATURE_RE = [(n, re.compile(r'^(' + p + r')\b')) for n, p in FEATURES]
-YMM_ONLY = [  # instructions Haswell has only in 128-bit form; 256/512-bit forms are newer
-    ('VAES (256/512-bit)', re.compile(r'^vaes(enc|enclast|dec|declast)\b')),
-    ('VPCLMULQDQ (256/512-bit)', re.compile(r'^vpclmulqdq\b')),
-]
-# Whiskey Lake (i5-8365U) adds these over Haswell
-WHISKEY_LAKE_HAS = {'ADX', 'RDSEED', 'CLFLUSHOPT', 'XSAVEC/XSAVES'}
-AVX512 = re.compile(r'%zmm\d|%k[1-7]\b|\{%k[0-7]\}|\{1to\d+\}')
-LINE = re.compile(r'^\s*[0-9a-f]+:\s+(\S+)\s*(.*)$')
+# feature: its instructions, as shell-style patterns with | between them ("*" = any letters or digits)
+BY_NAME = {
+    'GFNI': 'gf2p8affineqb|gf2p8affineinvqb|gf2p8mulb|vgf2p8affineqb|vgf2p8affineinvqb|vgf2p8mulb',
+    'SHA-NI': 'sha1rnds4|sha1nexte|sha1msg1|sha1msg2|sha256rnds2|sha256msg1|sha256msg2',
+    'SHA512/SM3/SM4': 'vsha512*|vsm3*|vsm4*',
+    'AVX-VNNI': 'vpdpbusd|vpdpbusds|vpdpwssd|vpdpwssds',
+    'AVX-VNNI-INT8/16': 'vpdpbssd|vpdpbssds|vpdpbsud|vpdpbsuds|vpdpbuud|vpdpbuuds|vpdpwsud|vpdpwsuds|vpdpwusd|vpdpwusds|vpdpwuud|vpdpwuuds',
+    'AVX-IFMA': 'vpmadd52luq|vpmadd52huq',
+    'AVX-NE-CONVERT': 'vbcstnebf162ps|vbcstnesh2ps|vcvtneebf162ps|vcvtneeph2ps|vcvtneobf162ps|vcvtneoph2ps|vcvtneps2bf16',
+    'ADX': 'adcx|adcxl|adcxq|adox|adoxl|adoxq',
+    'RDSEED': 'rdseed|rdseedw|rdseedl|rdseedq',
+    'RDPID': 'rdpid|rdpidl|rdpidq',
+    'CLFLUSHOPT': 'clflushopt',
+    'CLWB': 'clwb',
+    'CLDEMOTE': 'cldemote',
+    'MOVDIRI': 'movdiri|movdiril|movdiriq|movdir64b',
+    'SERIALIZE/HRESET': 'serialize|hreset',
+    'WAITPKG': 'umwait|umonitor|tpause',
+    'XSAVEC/XSAVES': 'xsavec|xsavec64|xsaves|xsaves64|xrstors|xrstors64',
+    'CMPCCXADD': 'cmp?*xadd',
+    'PREFETCHI': 'prefetchit0|prefetchit1',
+    'AMX': 'tile?*|tdp?*',
+}
+# older than these CPUs in the 128-bit form, newer in the wider ones
+WIDE = {'vaesenc': 'VAES (256/512-bit)', 'vaesenclast': 'VAES (256/512-bit)', 'vaesdec': 'VAES (256/512-bit)',
+        'vaesdeclast': 'VAES (256/512-bit)', 'vpclmulqdq': 'VPCLMULQDQ (256/512-bit)'}
+AVX512 = re.compile(r'%zmm|%k[1-7]\b|\{1to')            # wide registers, mask registers, broadcast from memory
+PATTERNS = [(feature, re.compile(names.replace('?', r'\w').replace('*', r'\w*'))) for feature, names in BY_NAME.items()]
 
 
-def is_x86_elf(path):
-    try:
-        with open(path, 'rb') as f:
-            h = f.read(20)
-    except OSError:
-        return False
-    return h[:4] == b'\x7fELF' and h[18:20] in (b'\x3e\x00', b'\x03\x00')  # x86-64, i386
+@functools.lru_cache(maxsize=None)
+def by_name(op):
+    return next((feature for feature, names in PATTERNS if names.fullmatch(op)), None)
+
+
+def feature_of(op, args):
+    if '%' in args and AVX512.search(args):
+        return 'AVX-512'
+    if op in WIDE:
+        return WIDE[op] if '%ymm' in args else None
+    return by_name(op)
 
 
 def scan(path):
-    counts = Counter()
-    total = 0
-    try:
-        out = subprocess.run([OBJDUMP, '-d', '--no-show-raw-insn', path],
-                             capture_output=True, text=True, errors='replace', timeout=900).stdout
-    except subprocess.TimeoutExpired:
-        return path, None, 0
-    for line in out.splitlines():
-        m = LINE.match(line)
-        if not m:
-            continue
-        total += 1
-        mn, ops = m.group(1), m.group(2)
-        if mn.startswith('{'):  # e.g. "{vex}" prefix printed as its own token
-            mn = ops.split(None, 1)[0] if ops else mn
-        if AVX512.search(ops):
-            counts['AVX-512'] += 1
-            continue
-        for name, rx in FEATURE_RE:
-            if rx.match(mn):
-                counts[name] += 1
-                break
-        else:
-            for name, rx in YMM_ONLY:
-                if rx.match(mn) and ('%ymm' in ops or '%zmm' in ops):
-                    counts[name] += 1
-    return path, dict(counts), total
-
-
-def main():
-    root, label, out_json = sys.argv[1:4]
-    files = []
-    for d, _, names in os.walk(root):
-        for n in names:
-            p = os.path.join(d, n)
-            if not os.path.islink(p) and is_x86_elf(p):
-                files.append(p)
-    totals = Counter()
-    file_hits = defaultdict(dict)
-    instr_total = 0
-    failed = []
-    # ISA_JOBS=N: fewer workers (each objdump of a big library takes ~1 GB; 8 at once broke the pool on a 7 GB WSL)
-    with ProcessPoolExecutor(max_workers=int(os.environ.get('ISA_JOBS') or 0) or os.cpu_count()) as ex:
-        for path, counts, n in ex.map(scan, files, chunksize=4):
-            if counts is None:
-                failed.append(os.path.relpath(path, root))
+    """(path, number of instructions, {feature: count}); None instead of the counts when objdump took too long."""
+    found, total, late = Counter(), 0, threading.Event()
+    with subprocess.Popen(['objdump', '-d', '--no-show-raw-insn', path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, errors='replace') as p:
+        timer = threading.Timer(LIMIT, lambda: (late.set(), p.kill()))
+        timer.start()
+        for line in p.stdout:                           # "  1234:<tab>vaddps %ymm0,%ymm1,%ymm2"
+            address, tab, text = line.partition(':\t')
+            if not tab or not text.strip():
                 continue
-            instr_total += n
-            for k, v in counts.items():
-                totals[k] += v
-                file_hits[k][os.path.relpath(path, root)] = v
-    result = {
-        'label': label,
-        'elf_files': len(files),
-        'instructions': instr_total,
-        'timed_out': failed,
-        'totals': dict(totals.most_common()),
-        'files_per_feature': {k: len(v) for k, v in file_hits.items()},
-        'top_files': {k: sorted(v.items(), key=lambda x: -x[1])[:15] for k, v in file_hits.items()},
-        'all_files': {k: sorted(v) for k, v in file_hits.items()},
+            total += 1
+            op, _, args = text.strip().partition(' ')
+            if op[0] == '{':                            # an encoding prefix such as {vex}
+                op, _, args = args.strip().partition(' ')
+            feature = feature_of(op, args)
+            if feature:
+                found[feature] += 1
+        timer.cancel()
+    return path, total, None if late.is_set() else dict(found)
+
+
+def x86_files(root):
+    for folder, _, names in os.walk(root):
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and not os.path.islink(path):
+                with open(path, 'rb') as f:
+                    head = f.read(20)
+                if head[:4] == b'\x7fELF' and head[18:20] in (b'\x3e\0', b'\x03\0'):
+                    yield path
+
+
+def jobs():
+    wanted = int(os.environ.get('ISA_JOBS') or 0)
+    memory = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+    return wanted or max(1, min(os.cpu_count() or 1, int(memory / 1.5e9)))
+
+
+def main(root, label, out):
+    # biggest first, so one large library does not end up running alone at the end
+    files = sorted(x86_files(root), key=os.path.getsize, reverse=True)
+    instructions, late, where = 0, [], {}
+    with multiprocessing.Pool(jobs()) as pool:
+        for path, total, found in pool.imap_unordered(scan, files):
+            name = os.path.relpath(path, root)
+            if found is None:
+                late.append(name)
+                continue
+            instructions += total
+            for feature, n in found.items():
+                where.setdefault(feature, {})[name] = n
+    order = sorted(where, key=lambda f: (-sum(where[f].values()), f))
+    report = {
+        'label': label, 'elf_files': len(files), 'instructions': instructions, 'timed_out': sorted(late),
+        'totals': {f: sum(where[f].values()) for f in order},
+        'files_per_feature': {f: len(where[f]) for f in order},
+        'all_files': {f: sorted(where[f]) for f in order},
     }
-    with open(out_json, 'w') as f:
-        json.dump(result, f, indent=1)
-    print('%s: %d ELF files, %d instructions' % (label, len(files), instr_total))
-    for k, v in totals.most_common():
-        tag = 'ok on i5-8365U' if k in WHISKEY_LAKE_HAS else 'MISSING on i5-8365U'
-        print('  %-26s %8d instr in %4d files   %s' % (k, v, len(file_hits[k]), tag))
-    if failed:
-        print('  timed out:', len(failed))
+    with open(out, 'w') as f:
+        json.dump(report, f, indent=1)
+    print('%s: %d files, %d instructions%s' % (label, len(files), instructions, ', %d files took too long' % len(late) if late else ''))
+    for f in order:
+        print('  %-26s %9d in %5d files' % (f, report['totals'][f], len(where[f])))
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

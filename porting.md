@@ -45,11 +45,11 @@ and the scripts on the stick read [`usb/patched/MANIFEST`](usb/patched/MANIFEST)
 
 | Substitution | Tool | How it finds the site | If it finds nothing |
 |---|---|---|---|
-| `libz.so` (system, vendor): `adler32_z` never calls its AVX-VNNI helper | `tools/patch_libz_adler.py` | the `cmp $0x40,%rdx; jae` gate, `cmpl $0,x86_cpu_enable_simd; je; call` and the scalar entry bytes | exit 3; read the new `adler32_z` in `objdump -d` and adjust `GATE` |
+| `libz.so` (system, vendor): `adler32_z` stays on its plain loop | `tools/patch_libz_adler.py` | the exported `adler32_z`, then the jump between the "SIMD is on" test and the call of the helper | exit 3; read `adler32_z` in `objdump -d` |
 | `libcrypto.so` (system, vendor, every APEX copy): our source-built BoringSSL `usb/patched/libcrypto.so`, one file for all | `tools/boringssl_replace.py` | `tools/boringssl-android/compare_exports.py`: every Google export present with the same type/size, same NEEDED and SONAME | falls back to `tools/sha_redirect.py` (WARN). For a new Google build, rebuild with `BORINGSSL_COMMIT=` set to the upstream commit whose exports match (`git log -S<new symbol>` in boringssl.googlesource.com), run `qemu_test.py`, copy `build/boringssl/libcrypto.so` to `usb/patched/` |
 | `libcrypto_httpengine.so` (tethering APEX; Cronet's own BoringSSL, 323 exports under the version `INTERSECTED_SYMBOLS`): `usb/patched/libcrypto_httpengine.so`, our source-built BoringSSL of the `httpengine` flavour (`BORINGSSL_FLAVOR=httpengine tools/boringssl-android/build.sh`) | `tools/httpengine_replace.py` | `compare_exports.py`: every export with the same type, object size and symbol version, same SONAME, nothing extra NEEDED | exit 3, FAIL: Cronet TLS (every download in Play, Chrome-based apps) runs on the kernel emulator again |
-| (fallback) `libcrypto.so`: SHA-NI block functions jump to the scalar ones | `tools/sha_redirect.py` | every `sha*` instruction, back to the function prologue, and the scalar sibling's prologue | exit 3 with `UNMATCHED`; add the new prologue to `FAMILIES` |
-| `libkm_compat.so`: software KeyMint for every security level | `tools/patch_km_compat.py` | the exported `KeystoreCompatService::getKeyMintDevice` symbol, the first `mov %edx,%reg` in its prologue becomes `xor reg,reg` | exit 3; disassemble `getKeyMintDevice`, the level is argument 2 (`edx`) |
+| (fallback) `libcrypto.so`: the SHA-NI functions jump to the plain ones | `tools/sha_redirect.py` | function limits from the unwind tables; the plain version uses the same constants and no vector register | exit 3 with `UNMATCHED` and the addresses |
+| `libkm_compat.so`: software KeyMint for every security level | `tools/patch_km_compat.py` | the exported `KeystoreCompatService::getKeyMintDevice`, where it copies its level (`edx`) to another register | exit 3; read the function in `objdump -d` |
 | `system_ext_manifest.xml`: VINTF without the Trusty KeyMint/RKP/SecureClock `<hal>`s | `port_build.py` | removes those three blocks from Google's own manifest, so it is always in sync with the build | WARN names the HAL that is no longer declared |
 
 On the device, `hook.sh` (`dessert_bind_patches`), `early_patch.sh` and `apex_patch.sh` bind a patched file only over a file whose sha256 is
@@ -65,21 +65,17 @@ hook: PATCH-STATUS 4 applied, 1 not applied
 
 ## Reading the `port_build` output
 
-* `OK ... identical to the shipped file`: the patcher reproduces what is already in `usb/` (the proof that the tool, not a
-  lucky hand edit, makes our patches; on builds 16452207, 16658739, 16693588 and 16833189 all six patches and the VINTF manifest match byte for byte).
-* `FAIL ...`: a patch could not be made. Nothing is written. Fix the patcher's pattern (the table above), run again.
-* `WARN anchor GONE: ...`: a file, line or property the boot scripts assume has moved or been renamed. Each line says what
-  breaks and lists similar paths. Typical case: Google renames a Trusty-backed service's VINTF fragment, so `hook.sh` no longer hides
-  it and boot hangs on it ("Waited one second for ..."): update the path in `hook.sh` and in `port_build.py`'s `anchors()` together.
-* `WARN watched file ... CHANGED`: a file our overlay was copied from changed in Google's build (the audio HAL config,
-  `sof-soundwire_*` configs, the vold fstab). Compare it with `usb/audio/` / the `hook.sh` code, merge the difference, and
-  re-run with `--write` to record the new baseline.
-* `FAIL isa ...: NOT emulated`: the build uses an instruction family the kernel emulator lacks (AVX-512, AMX, ...). It needs an
-  emulator addition (`kernel/isa_emu_patch/`, kernel rebuild) or a CPU-feature gate, as for the existing ones. Instructions listed
-  `OK ... emulated` need nothing.
-* `OK other APEX libcrypto ... replaced by our BoringSSL too`: APEX copies with another hash (clearkey, crosfp, StrongBox) whose
-  exports also match get their own `apex` line pointing at the same `patched/libcrypto.so`. `INFO other APEX libcrypto` means one
-  did not match and stays Google's.
+| Line | Meaning | What to do |
+|---|---|---|
+| `OK ... same as in usb/` | the tool made exactly the file we ship | nothing |
+| `OK ... DIFFERENT from the one in usb/` | Google's file changed and the patch still fits | nothing, `--write` saves it |
+| `FAIL <library>` | the patch does not fit any more; nothing is written | the table above says where to look |
+| `WARN ... sha_redirect` | our BoringSSL lacks something this build needs | build a newer one (the table above) |
+| `WARN expected: ... GONE` | something a start script relies on moved; the line lists similar names | change `hook.sh` and `usb/port_anchors.txt` together. A security-chip service that is no longer hidden stops the start ("Waited one second for ...") |
+| `FAIL expected: ... NEW` | a library `hook.sh` knows by checksum changed | the line says what to redo. Without it, AMD and older Intel laptops have no graphics driver |
+| `WARN Google changed ...` | a file that ours was made from | compare it with `usb/audio/` or `hook.sh`, take over what matters, then `--write` |
+| `FAIL <partition>: <feature> ... not emulated` | instructions nobody used before | add them to `kernel/isa_emu_patch/`, or keep the programs from choosing them |
+| `INFO ... Google's own copy stays` | an APEX package with a libcrypto ours does not fit | nothing, it is only slower |
 
 ## What no tool can check (needs the laptop)
 

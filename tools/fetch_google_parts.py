@@ -1,104 +1,71 @@
 #!/usr/bin/env python3
 """fetch_google_parts.py RECOVERY.zip OUTDIR [NAME ...]
 
-Pull the Android logical partitions Project Dessert x86 needs (default: system_a vendor_a product_a system_ext_a system_dlkm_a
-vendor_dlkm_a) out of Google's recovery.zip WITHOUT unpacking its 19 GB raw disk image: the zip entry is decompressed as
-a stream, the GPT and the liblp (super) metadata are read from the first ~0.8 GB, and only the byte ranges of the
-wanted partitions are written, to OUTDIR/NAME.img. Peak extra disk use is just the partitions (~8 GB). Stops reading as
-soon as the last wanted byte has been written.
+Copy Android's logical partitions out of Google's recovery.zip to OUTDIR/NAME.img, without unpacking the 19 GB disk image inside: the
+zip entry is read as a stream and only the wanted ranges are written, in the order they lie on the disk. It stops after the last one.
+Without names: the six partitions Project Dessert x86 is built from.
 """
-import os, sys, zipfile
+import os
+import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lp_extract import gpt, lp
+import android_image  # noqa: E402
 
-DEFAULT = ['system_a', 'vendor_a', 'product_a', 'system_ext_a', 'system_dlkm_a', 'vendor_dlkm_a']
-CHUNK = 8 << 20
-
-
-class ForwardFile:
-    """Read-only file over a stream: seek() may only move forward (it discards bytes), which is all gpt()/lp() need."""
-
-    def __init__(self, stream):
-        self.s, self.pos = stream, 0
-
-    def tell(self):
-        return self.pos
-
-    def seek(self, off, whence=0):
-        assert whence == 0, 'only absolute seeks'
-        if off < self.pos:
-            raise ValueError('stream cannot seek backwards (%d < %d)' % (off, self.pos))
-        self.skip(off - self.pos)
-        return self.pos
-
-    def skip(self, n):
-        while n:
-            b = self.s.read(min(n, CHUNK))
-            if not b:
-                raise EOFError('disk image ended early')
-            self.pos += len(b)
-            n -= len(b)
-
-    def read(self, n):
-        b = self.s.read(n)
-        self.pos += len(b)
-        return b
+WANTED = [p + '_a' for p in ('system', 'vendor', 'product', 'system_ext', 'system_dlkm', 'vendor_dlkm')]
 
 
-def main():
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    zpath, outdir = sys.argv[1], sys.argv[2]
-    names = sys.argv[3:] or DEFAULT
-    zf = zipfile.ZipFile(zpath)
-    big = max(zf.infolist(), key=lambda i: i.file_size)
-    print('disk image in zip: %s (%.1f GB uncompressed)' % (big.filename, big.file_size / 1e9), flush=True)
-    f = ForwardFile(zf.open(big))
-    parts = gpt(f)
-    sup = parts.get('super') or parts.get('super_a')
-    if not sup:
-        sys.exit('no super partition in the disk image')
-    ver, lps = lp(f, sup[0])
-    missing = [n for n in names if n not in lps]
-    if missing:
-        sys.exit('partitions not found in super: %s (have: %s)' % (missing, ', '.join(sorted(lps))))
-    os.makedirs(outdir, exist_ok=True)
-    jobs = []  # (disk offset, size, name, offset inside the partition)
-    outs = {}
-    for n in names:
-        dst = os.path.join(outdir, n + '.img')
-        outs[n] = open(dst, 'wb')
-        pos = 0
-        for off, size in lps[n]:
-            if off is not None:
-                jobs.append((off, size, n, pos))
-            pos += size
-        outs[n].truncate(pos)  # sparse until written; zero-fill extents stay zero
-    jobs.sort()
-    for a, b in zip(jobs, jobs[1:]):
-        if a[0] + a[1] > b[0]:
-            sys.exit('overlapping extents in super metadata: %s' % (a, b))
-    total = sum(j[1] for j in jobs)
-    done = 0
-    for off, size, n, dpos in jobs:
-        f.seek(off)
-        o = outs[n]
-        o.seek(dpos)
-        left = size
-        while left:
-            b = f.read(min(left, CHUNK))
-            if not b:
-                sys.exit('disk image ended inside %s' % n)
-            o.write(b)
-            left -= len(b)
-            done += len(b)
-        print('\r%5.1f%%  %s' % (100 * done / total, n), end='', flush=True)
+class Progress:
+    def __init__(self, total):
+        self.total, self.done, self.shown = total, 0, -1
+
+    def __call__(self, n):
+        self.done += n
+        percent = 100 * self.done // self.total
+        if percent != self.shown:
+            self.shown = percent
+            print('\r%3d%%' % percent, end='', flush=True)
+
+
+def main(zip_path, outdir, names):
+    with zipfile.ZipFile(zip_path) as archive:
+        entry = max(archive.infolist(), key=lambda e: e.file_size)
+        print('%s: %.1f GB when unpacked' % (entry.filename, entry.file_size / 1e9), flush=True)
+        with archive.open(entry) as disk:                           # seeking forward skips; nothing here seeks back
+            have = android_image.open_super(disk).partitions
+            unknown = [n for n in names if n not in have]
+            if unknown:
+                raise android_image.ImageError('not in this image: %s (it has %s)' % (', '.join(unknown), ', '.join(sorted(have))))
+            os.makedirs(outdir, exist_ok=True)
+            files, pieces = {}, []
+            for name in names:
+                files[name] = open(os.path.join(outdir, name + '.img'), 'wb')
+                at = 0
+                for extent in have[name]:
+                    if extent.offset is not None:
+                        pieces.append((extent.offset, extent.size, at, files[name]))
+                    at += extent.size
+                files[name].truncate(at)                            # parts without data on the disk stay zero
+            pieces.sort(key=lambda p: p[0])
+            end = 0
+            for offset, size, _, _ in pieces:
+                if offset < end:
+                    raise android_image.ImageError('two partitions share the same place on the disk')
+                end = offset + size
+            progress = Progress(sum(p[1] for p in pieces) or 1)
+            for offset, size, at, out in pieces:
+                out.seek(at)
+                android_image.copy_range(disk, offset, size, out, progress)
     print()
-    for n, o in outs.items():
-        o.close()
-        print('wrote %s/%s.img (%.1f MB)' % (outdir, n, os.path.getsize(os.path.join(outdir, n + '.img')) / 1e6))
+    for name, out in files.items():
+        out.close()
+        print('%s: %.1f MB' % (out.name, os.path.getsize(out.name) / 1e6))
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    try:
+        main(sys.argv[1], sys.argv[2], sys.argv[3:] or WANTED)
+    except android_image.ImageError as e:
+        sys.exit('fetch_google_parts.py: %s' % e)
