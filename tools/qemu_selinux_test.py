@@ -67,6 +67,8 @@ def main():
             break
         c = g.sh('/system/bin/getenforce; cat /sys/module/kernel/parameters/dessert_selinux_enforce; dmesg | grep -a "hook: selinux" | tail -2')
         ck('SELinux is %s' % want, c.startswith(want) and (a.off or 'blocking ON' in c), c)
+        c = g.sh('getprop bluetooth.core.le.min_connection_interval_relaxed; getprop bluetooth.core.le.max_connection_interval_relaxed')
+        ck('Bluetooth links keep a mouse\'s speed (9 to 12)', c.split() == ['9', '12'], c)
         c = g.sh('getprop ro.crypto.state'); ck('files are %sencrypted' % ('' if a.encrypt else 'not '), (c == 'encrypted') == a.encrypt, c)
         if n == 1:
             ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"; ls -d ' + d, 'RUNNING_UNLOCKED', 180) and g.wait('ls -d %s/. 2>/dev/null' % d, d, 120))

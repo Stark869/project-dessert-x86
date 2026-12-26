@@ -527,6 +527,15 @@ rm -rf "$T/sys/class/input/input14"
 dessert_tablet_mode_config
 [ -z "$DESSERT_TABLET_MODE_START$DESSERT_TABLET_MODE_SERVICE" ] || fail "helper started on a plain laptop"
 if dessert_tablet_capable "$T/sys" > /dev/null; then fail "plain laptop reported as tablet-capable"; fi
+# A Surface Pro 9 (chassis type 9): its switch comes from a module that loads later; the Aggregator's ACPI id gives it away.
+mkdir -p "$T/sys/bus/acpi/devices/MSHW0343:00"; printf '9\n' > "$T/sys/class/dmi/id/chassis_type"
+dessert_tablet_mode_config
+case "$DESSERT_TABLET_MODE_SERVICE" in *'tablet-mode.txt 0 ime 0'*) ;; *) fail "Surface Pro 9: unexpected service: $DESSERT_TABLET_MODE_SERVICE" ;; esac
+[ "$(dessert_tablet_capable "$T/sys")" = "SW_TABLET_MODE of the Surface Aggregator (MSHW0343)" ] || fail "Aggregator not named as the reason"
+# A Surface Laptop 5 has an Aggregator too, but no tablet switch.
+rm -rf "$T/sys/bus/acpi"; mkdir -p "$T/sys/bus/acpi/devices/MSHW0350:00"
+if dessert_tablet_capable "$T/sys" > /dev/null; then fail "Surface Laptop 5 reported as tablet-capable"; fi
+rm -rf "$T/sys/bus/acpi"
 
 grep -q '^\$DESSERT_TABLET_MODE_SERVICE$' "$ROOT/usb/hook.sh" || fail "service not in dessert.rc"
 grep -q '^\$DESSERT_TABLET_MODE_START$' "$ROOT/usb/hook.sh" || fail "start not in dessert.rc"
