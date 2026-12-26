@@ -75,7 +75,7 @@ if [ "$_nk" -gt 0 ] || [ -n "$(src kmod/kmod.kernel)" ]; then
     got=$(head -n 1 "$_km" | tr -d '\r')
     [ "$got" = "$WANT" ] || no "kmod/kmod.kernel was written for '$got', the kernel is '$WANT': run tools/build_kmods.sh"
     grep -E '^kmod/[^	]*\.ko	' "$T/list" | while IFS="$(printf '\t')" read -r p s; do
-      h=$(sha256sum < "$s" | cut -d' ' -f1)
+      h=$({ sha256sum "$s" 2>/dev/null || shasum -a 256 "$s"; } | cut -d' ' -f1)      # macOS: shasum
       grep -qxF "$h  $p" "$_km" || echo "$p is not the module tools/build_kmods.sh checked for this kernel (rebuild: tools/build_kmods.sh)"
     done > "$T/kmbad"
     if [ -s "$T/kmbad" ]; then sed 's/^/kernel payloads: /' "$T/kmbad"; bad=1; fi
