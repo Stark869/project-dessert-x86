@@ -3377,3 +3377,5 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
     Sound on the 7320 and touch on a Surface have not been tried with the new files.
 - 2026-12-26 **Update 202612261918 published** (PR 242, commit 4d1239c, kernel still #127): the parts above. Set 975f63ed…, tree build/upd-128. Full 885 MB, delta 86 MB for 202612261617, 202612261632 and 202612261839; feed and files downloaded back identical.
   Wanted: sound on a Latitude 7320 and touch on a Surface with it.
+- 2026-12-26 **`kernel/memfd-ashmem-shim.c` written anew, with a first test of its own (source only: the published kernel #127 still has the old one).** `run_ashmem_qemu.py` asks all of ashmem's calls on a memfd, as a 64-bit and as a 32-bit program:
+  61 checks, the same answers from #127 and from a test kernel with the new file. Not tried with a whole Android start: do that with the next kernel.
