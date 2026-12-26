@@ -186,8 +186,8 @@ changing anything.
 
 ## Tested laptops
 
-Reports from people who booted the stick (2026-10-18). A row says what was reported, not what the newest build can do. The same list is on
-[TODO-DOMAIN/hardware](https://TODO-DOMAIN/hardware); the source of truth is [`website/laptops.py`](../website/laptops.py).
+Reports from people who booted the stick (2026-10-18). A row says what was reported, not what the newest build can do.
+This is the full list; the README has a short copy.
 
 | Laptop | CPU | Result | Works | Does not work / notes |
 |---|---|---|---|---|

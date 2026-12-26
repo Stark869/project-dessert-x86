@@ -3,7 +3,7 @@
 
 Rendered with cairo through ctypes (libcairo2 and the DejaVu Sans font, no Python modules), at three scales so the screen looks the
 same on 1080p, 1440p-ish and 4K panels. Nothing generated is committed: tools/build_splash.sh runs this, then compiles.
-The cupcake is website/static/icon.svg's, in the dark Dessert palette (docs/bootscreen-preview.html). DejaVu Sans's licence
+The cupcake is docs/brand/icon.svg's, in the dark Dessert palette (docs/bootscreen-preview.html). DejaVu Sans's licence
 (Bitstream Vera / public domain changes) allows embedding its glyphs."""
 import ctypes, ctypes.util, math, sys
 

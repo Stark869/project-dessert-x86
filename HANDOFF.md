@@ -3252,3 +3252,4 @@ SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use th
 - 2026-12-26 **Unused files removed.** Nothing referred to them: the sound files for the Inspiron 3493 and Precision 5530 (`hook.sh` never picked them; `gen_config.sh` makes those configs), `tools/patch_tree.py`,
   `repack_erofs.sh`, `tree_manifest.py` and `patch_init_sha.py` (replaced by `port_build.py`), `build_syms.sh`, `build_thc.sh`, `lapis/qemu/run_a.sh`, and the second copy of the emulator core in `isa-emu/`
   (its test now builds `kernel/isa_emu_patch/isa_emu_core.c`: 213385 checks, 0 failures). Also four dead links in the top folder (`awk`, `printf`, `sed`, `sh`), left by a test in 3370ddc.
+- 2026-12-26 **The website is gone** (gbOS86's, as far as we know never online for Dessert: its address was still `TODO-DOMAIN`). The logo files moved to `docs/brand/`; the full list of tested laptops is in `docs/technical.md`.
