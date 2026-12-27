@@ -228,9 +228,12 @@ features or anything from Google, and the project stays free whether you give or
 
 ## 🍬 Credits
 
-**[gbOS86](https://github.com/linuxkid473/gbos-x86)** served as the base of Project Dessert x86. Its code has been rewritten since;
-what is left of theirs are parts under open licences, named at the top of each file (texts in [`LICENSES/`](LICENSES)). Thanks to its maintainer and to
-[everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
+**[gbOS86](https://github.com/linuxkid473/gbos-x86)** is where Project Dessert x86 started: it showed that Googlebook OS can run on ordinary PCs. We have since
+rewritten the code we took from it. What remains of theirs are parts under open licences, named at the top of each file (texts in [`LICENSES/`](LICENSES)). Thank you
+to its maintainer and to [everyone who contributed to it](https://github.com/linuxkid473/gbos-x86/graphs/contributors).
+
+**[Project Churro](https://github.com/alesimula/project-churro)** by alesimula brings Googlebook OS to ordinary PCs too. Several of our fixes began with ideas from it:
+graphics on AMD and on 5th gen Intel, video effects on PCs without an AI chip, and keeping Google's firmware updaters away from a PC's own firmware. Thank you!
 
 Thanks also to everyone who sent changes to this project: RayTrunk, Artem Pozharov, Daniel Long and ivanrg1981.
 
