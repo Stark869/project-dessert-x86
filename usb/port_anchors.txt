@@ -1,0 +1,35 @@
+# Project Dessert x86 port anchors: what hook.sh, apex_patch.sh and dessert.rc assume about a Google build. sysupdate.sh port-check reads this on the laptop
+# (a new Google build installed straight from Google, docs/google-direct-update-study.md phase 1): any anchor that fails stops the
+# install ("needs a Project Dessert x86 port"). tools/port_build.py checks the same list on the PC. Fields are separated by one TAB. Paths are inside the Android root as stage0 mounts it (/new: system_a, /new/vendor, ...).
+#   file   PATH                    DESC        the file must exist
+#   count1 PATH  TEXT              DESC        exactly one line equal to TEXT
+#   line   PATH  TEXT              DESC        at least one line equal to TEXT
+#   grep   PATH  REGEX             DESC        at least one line matching REGEX (awk)
+#   service NAME                   DESC        "service NAME" defined in some etc/init(/hw)/*.rc of system, system_ext or vendor
+#   sepolicy TYPE                  DESC        the type's name is in vendor/etc/selinux/precompiled_sepolicy (dessert.rc seclabels)
+count1	/system/etc/init/hw/init.rc	    wait_for_prop apexd.status activated	init.rc's apexd line (apex_patch.sh is hooked after it)
+file	/vendor/etc/vintf/manifest/android.hardware.weaver-service.android-desktop.xml	Weaver VINTF (hook.sh hides it)
+file	/vendor/etc/vintf/manifest/android.hardware.security.secretkeeper.trusty.xml	Secretkeeper VINTF (hook.sh hides it)
+file	/vendor/etc/init/android.hardware.security.secretkeeper.trusty.desktop.rc	Secretkeeper rc (hook.sh hides it)
+file	/vendor/etc/vintf/manifest/android.hardware.gatekeeper-service.trusty.xml	Trusty Gatekeeper VINTF (hook.sh hides it)
+file	/vendor/etc/init/android.hardware.gatekeeper-service.trusty.rc	Trusty Gatekeeper rc (hook.sh hides it)
+file	/system_ext/etc/init/desktop-trusty_security_vm_launcher.rc	plain Trusty VM launcher rc (hook.sh edits it)
+file	/system_ext/etc/init/apgetty.rc	apgetty rc (hook.sh hides it)
+file	/vendor/etc/fstab.android-desktop	vold fstab (hook.sh overlays it)
+file	/vendor/etc/data/hal_configs/audio_default.xml	audio HAL config (hook.sh overlays it)
+file	/vendor/bin/crossystem	crossystem (hook.sh binds over it)
+file	/vendor/apex/com.android.hardware.keymint.strongbox.desktop.apex	StrongBox KeyMint APEX (hook.sh hides it)
+file	/system_ext/etc/vm/trusty_vm/desktop_trusty_ext_boot_signed.elf	Trusty VM boot image
+line	/system_ext/etc/init/desktop-trusty_security_vm_launcher.rc	    start trusty_security_vm_launcher	VM launcher start line (hook.sh comments it out)
+grep	/vendor/etc/fstab.android-desktop	voldmanaged=usb	fstab voldmanaged=usb rule (hook.sh removes it so vold leaves the stick alone)
+grep	/vendor/build.prop	^ro\.boot\.hypervisor\.protected_vm\.supported=1	vendor build.prop protected_vm (hook.sh filters it)
+grep	/vendor/build.prop	^ro\.surface_flinger\.has_wide_color_display=	vendor build.prop wide colour (hook.sh overrides it)
+grep	/vendor/build.prop	^ro\.surface_flinger\.has_HDR_display=	vendor build.prop HDR (hook.sh overrides it)
+grep	/vendor/build.prop	^ro\.sf\.lcd_density=	vendor build.prop density (hook.sh overrides it)
+grep	/vendor/build.prop	^vendor\.hwc\.drm\.enable_color_pipeline=true	vendor build.prop colour pipeline (hook.sh overrides it)
+grep	/vendor/build.prop	^ro\.hwui\.use_vulkan=true	vendor build.prop hwui Vulkan (hook.sh overrides it)
+service	trusty_security_protected_vm_launcher	dessert.rc starts it in early-fs
+sepolicy	shell	dessert.rc / hook.sh services run as u:r:shell:s0
+sepolicy	hal_gatekeeper_default	soft_gk runs as u:r:hal_gatekeeper_default:s0
+sepolicy	hal_fingerprint_default	dessert_fp runs as u:r:hal_fingerprint_default:s0
+sepolicy	hal_thermal_default	dessert_thermal_hal runs as u:r:hal_thermal_default:s0

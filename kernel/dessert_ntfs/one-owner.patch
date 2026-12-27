@@ -1,0 +1,59 @@
+Dessert: owner and permissions of every file are the mount options' (uid, gid, fmask, dmask), as with vfat and exfat. Upstream gives a new
+file the owner and mode of the program that made it, stores them on the drive ($LXUID, $LXGID, $LXMOD) and obeys them later: on Android a file
+made by one app was then closed to the others (the Files app's provider got "Permission denied", QEMU 2026-12-24). chmod and chown are accepted
+and do nothing. Nothing of Linux is written into the drive's files. Applied by tools/build_ntfs.sh after no-repair.patch (6.18.39).
+diff -u -r a/file.c b/file.c
+--- a/file.c	2026-12-24 13:15:25.140851919 +0000
++++ b/file.c	2026-12-24 13:15:25.313523062 +0000
+@@ -782,6 +782,8 @@
+ 	if (unlikely(ntfs3_forced_shutdown(inode->i_sb)))
+ 		return -EIO;
+ 
++	ia_valid &= ~(ATTR_UID | ATTR_GID | ATTR_MODE);
++	attr->ia_valid = ia_valid;
+ 	err = setattr_prepare(idmap, dentry, attr);
+ 	if (err)
+ 		goto out;
+diff -u -r a/inode.c b/inode.c
+--- a/inode.c	2026-12-24 13:15:25.137798290 +0000
++++ b/inode.c	2026-12-24 13:15:25.312664818 +0000
+@@ -1309,6 +1309,9 @@
+ 		goto out2;
+ 	}
+ 
++	if (!S_ISLNK(mode))
++		mode = (mode & S_IFMT) | (0777 & (S_ISDIR(mode) ? sbi->options->fs_dmask_inv : sbi->options->fs_fmask_inv));
++
+ 	/* Mark rw ntfs as dirty. it will be cleared at umount. */
+ 	ntfs_set_state(sbi, NTFS_DIRTY_DIRTY);
+ 
+@@ -1325,7 +1328,9 @@
+ 	}
+ 	inode = &ni->vfs_inode;
+ 	inode_init_owner(idmap, inode, dir, mode);
+-	mode = inode->i_mode;
++	inode->i_uid = sbi->options->fs_uid;
++	inode->i_gid = sbi->options->fs_gid;
++	inode->i_mode = mode;
+ 
+ 	ni->i_crtime = current_time(inode);
+ 
+diff -u -r a/xattr.c b/xattr.c
+--- a/xattr.c	2026-12-24 13:15:25.139315473 +0000
++++ b/xattr.c	2026-12-24 13:15:25.313120676 +0000
+@@ -983,6 +983,7 @@
+ 	__le32 value;
+ 	struct ntfs_inode *ni = ntfs_i(inode);
+ 
++	return 0;
+ 	ni_lock(ni);
+ 	value = cpu_to_le32(i_uid_read(inode));
+ 	err = ntfs_set_ea(inode, "$LXUID", sizeof("$LXUID") - 1, &value,
+@@ -1027,6 +1028,7 @@
+ 	size_t sz;
+ 	__le32 value[3];
+ 
++	return;
+ 	if (ntfs_get_ea(inode, "$LXUID", sizeof("$LXUID") - 1, &value[0],
+ 			sizeof(value[0]), &sz) == sizeof(value[0]) &&
+ 	    ntfs_get_ea(inode, "$LXGID", sizeof("$LXGID") - 1, &value[1],

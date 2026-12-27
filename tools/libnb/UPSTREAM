@@ -1,0 +1,3 @@
+SGNight/libnb (Apache-2.0) https://github.com/SGNight/libnb
+commit 581b5a4a21e12ea841751d80466818d1050eb4ab (2026-12-01)
+Copied: src/ include/ test/ tools/check-patches.py LICENSE README.md, unchanged.

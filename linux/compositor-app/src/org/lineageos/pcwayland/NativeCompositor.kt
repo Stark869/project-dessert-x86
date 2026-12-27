@@ -1,0 +1,275 @@
+package org.lineageos.pcwayland
+
+import android.os.Handler
+import android.os.Looper
+import android.view.SurfaceControl
+import org.lineageos.pcwayland.core.CursorRect
+import org.lineageos.pcwayland.core.ImeEdit
+import org.lineageos.pcwayland.core.TextFieldReport
+import org.lineageos.pcwayland.core.TrayIcon
+import org.lineageos.pcwayland.core.TrayIconFormat
+import org.lineageos.pcwayland.core.TrayItem
+import org.lineageos.pcwayland.core.TrayMenuEntry
+import org.lineageos.pcwayland.core.TrayStatus
+import org.lineageos.pcwayland.core.WindowRequest
+
+/**
+ * The compositor in libpcwayland_jni. The native side runs its own thread: these calls only queue work
+ * there. Its callbacks arrive on that thread and are moved to the main thread for [listener].
+ */
+object NativeCompositor {
+    interface Listener {
+        fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean)
+        fun onWindowChanged(window: Int, title: String, appId: String)
+        fun onWindowUnmapped(window: Int)
+        fun onWindowRequest(window: Int, request: WindowRequest)
+        fun onWindowDrag(window: Int, edges: Int)
+        // The size (pixels) the client settled on in a window of frameWidth x frameHeight pixels; the
+        // same size when it fills the window.
+        fun onWindowSized(window: Int, width: Int, height: Int, frameWidth: Int, frameHeight: Int)
+        // A cursor image of width x height pixels shown at surfaceWidth x surfaceHeight logical, hotspot logical,
+        // or (shape not 0) the wp_cursor_shape_device_v1.shape the client asked for, which has no image.
+        fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int)
+        fun onPointerLock(window: Int, isLocked: Boolean)
+        // The text field of the window's focused surface changed (zwp_text_input_v3), and the client asked
+        // for the on-screen keyboard to show or hide.
+        fun onTextInput(window: Int, field: TextFieldReport) {}
+        fun onInputPanel(window: Int, isShown: Boolean) {}
+
+        // A Linux app started a drag in the window: [types] it offers (Wayland MIME types), and the text and
+        // the file list (text/uri-list) it gave, which an Android app that takes the drop receives.
+        fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {}
+
+        // A key the container's screen reader grabbed (org.freedesktop.a11y.KeyboardMonitor): the focused app did
+        // not get it. [state] is X11's modifier bits, [keycode] the evdev code plus 8.
+        fun onKeyMonitor(container: String, isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) {}
+    }
+
+    @Volatile
+    var listener: Listener? = null
+
+    /** The tray icons of the containers' apps (pc_tray_v1), on the main thread. */
+    interface TrayListener {
+        fun onTrayItem(item: TrayItem)
+        fun onTrayItemRemoved(id: Int)
+    }
+
+    @Volatile
+    var trayListener: TrayListener? = null
+
+    /** What the person did with a tray icon; the codes index the native side's kTrayActions. */
+    enum class TrayAction(val code: Int) {
+        Activate(0), SecondaryActivate(1), ContextMenu(2), ScrollVertical(3), ScrollHorizontal(4),
+        MenuOpened(5), MenuClicked(6),
+    }
+
+    /** What the clipboard carries; the codes are the native side's ClipKind. */
+    enum class ClipKind(val code: Int) {
+        Text(0), Image(1), Files(2);
+
+        companion object {
+            fun of(code: Int) = entries.firstOrNull { it.code == code }
+        }
+    }
+
+    /** A Linux app copied something (text as UTF-8, or a PNG), on the main thread. */
+    fun interface ClipboardListener {
+        fun onClipboard(kind: ClipKind, data: ByteArray)
+    }
+
+    @Volatile
+    var clipboardListener: ClipboardListener? = null
+
+    private val main = Handler(Looper.getMainLooper())
+
+    init {
+        System.loadLibrary("pcwayland_jni")
+    }
+
+    private fun onMain(block: Listener.() -> Unit) {
+        main.post { listener?.block() }
+    }
+
+    @JvmStatic
+    fun onWindowMapped(window: Int, title: ByteArray, appId: ByteArray, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) =
+        onMain { onWindowMapped(window, title.decodeToString(), appId.decodeToString(), parent, width, height, isSelfDecorated) }
+
+    @JvmStatic
+    fun onWindowChanged(window: Int, title: ByteArray, appId: ByteArray) =
+        onMain { onWindowChanged(window, title.decodeToString(), appId.decodeToString()) }
+
+    @JvmStatic
+    fun onWindowUnmapped(window: Int) = onMain { onWindowUnmapped(window) }
+
+    @JvmStatic
+    fun onWindowRequest(window: Int, request: Int) {
+        val known = WindowRequest.of(request) ?: return
+        onMain { onWindowRequest(window, known) }
+    }
+
+    @JvmStatic
+    fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
+
+    @JvmStatic
+    fun onWindowSized(window: Int, width: Int, height: Int, frameWidth: Int, frameHeight: Int) =
+        onMain { onWindowSized(window, width, height, frameWidth, frameHeight) }
+
+    @JvmStatic
+    fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int) =
+        onMain { onCursor(window, pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY, shape) }
+
+    @JvmStatic
+    fun onPointerLock(window: Int, isLocked: Boolean) = onMain { onPointerLock(window, isLocked) }
+
+    /** The cursor rectangle is in window pixels, width -1 when the client sends none. */
+    @JvmStatic
+    fun onTextInput(
+        window: Int, isEnabled: Boolean, hint: Int, purpose: Int, surrounding: ByteArray?, cursor: Int, anchor: Int,
+        x: Int, y: Int, width: Int, height: Int, canSubmit: Boolean, isChangedOutside: Boolean, isNewField: Boolean,
+    ) {
+        val rect = CursorRect(x, y, width, height).takeIf { width >= 0 && height >= 0 }
+        val field = TextFieldReport(isEnabled, hint, purpose, surrounding, cursor, anchor, rect, canSubmit, isChangedOutside, isNewField)
+        onMain { onTextInput(window, field) }
+    }
+
+    @JvmStatic
+    fun onInputPanel(window: Int, isShown: Boolean) = onMain { onInputPanel(window, isShown) }
+
+    @JvmStatic
+    fun onKeyMonitor(container: ByteArray, isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) =
+        onMain { onKeyMonitor(container.decodeToString(), isReleased, state, keysym, unichar, keycode) }
+
+    /** The types come as one string, one per line. */
+    @JvmStatic
+    fun onDragStart(window: Int, types: ByteArray, text: ByteArray?, uriList: ByteArray?) =
+        onMain { onDragStart(window, types.decodeToString().lines().filter { it.isNotEmpty() }, text, uriList) }
+
+    /**
+     * An Android drag over [window] at ([x], [y]) pixels. [types] are what the drag offers the Linux apps
+     * (DragOffer.waylandTypesOf), none during a Linux app's own drag.
+     */
+    fun sendDragOver(window: Int, x: Float, y: Float, types: List<String>) =
+        nativeDragOver(window, x, y, types.joinToString("\n").encodeToByteArray())
+
+    /** The drop, with the text and the file list (text/uri-list) the drag carried; null when it carried none. */
+    fun sendDragDrop(window: Int, x: Float, y: Float, text: ByteArray?, uriList: ByteArray?) =
+        nativeDragDrop(window, x, y, text, uriList)
+
+    /** One step of Android's input method for [window]'s text field. */
+    fun sendImeEdit(window: Int, edit: ImeEdit) = nativeImeEdit(
+        window, edit.preedit?.encodeToByteArray(), edit.preeditCursor, edit.preeditCursor, edit.commit.encodeToByteArray(),
+        edit.deleteBefore, edit.deleteAfter, edit.isSubmit,
+    )
+
+    @JvmStatic
+    fun onTrayItem(
+        id: Int, title: ByteArray, tooltip: ByteArray, status: Int, isMenu: Boolean, iconFormat: Int,
+        iconWidth: Int, iconHeight: Int, icon: ByteArray, menuIds: IntArray, menuParents: IntArray,
+        menuFlags: IntArray, menuLabels: ByteArray,
+    ) {
+        val item = TrayItem(
+            id = id,
+            title = title.decodeToString(),
+            tooltip = tooltip.decodeToString(),
+            status = TrayStatus.of(status),
+            isMenu = isMenu,
+            icon = TrayIcon(TrayIconFormat.of(iconFormat), iconWidth, iconHeight, icon),
+            menu = TrayMenuEntry.treeOf(menuIds, menuParents, menuFlags, menuLabels),
+        )
+        main.post { trayListener?.onTrayItem(item) }
+    }
+
+    @JvmStatic
+    fun onTrayItemRemoved(id: Int) {
+        main.post { trayListener?.onTrayItemRemoved(id) }
+    }
+
+    @JvmStatic
+    fun onClipboard(kind: Int, data: ByteArray) {
+        val known = ClipKind.of(kind) ?: return
+        main.post { clipboardListener?.onClipboard(known, data) }
+    }
+
+    fun setClip(kind: ClipKind, data: ByteArray) = nativeSetClip(kind.code, data)
+
+    fun sendTrayAction(id: Int, action: TrayAction, argument: Int = 0) = nativeTrayAction(id, action.code, argument)
+
+    /** Null when serving, else why the socket could not be opened (for the log). */
+    @JvmStatic
+    external fun nativeStart(
+        socketRoot: String, user: Int, density: Float, displayWidth: Int, displayHeight: Int,
+        refreshMilliHz: Int, renderNode: String, repeatRate: Int, repeatDelayMs: Int,
+    ): String?
+
+    @JvmStatic external fun nativeStop()
+
+    /** Project Dessert x86: the GPU self-test's report, one line per test (also in logcat under dessert-gpu). */
+    @JvmStatic external fun nativeProbeGpu(): String
+    @JvmStatic external fun nativeAttach(window: Int, surfaceControl: SurfaceControl, width: Int, height: Int)
+    @JvmStatic external fun nativeResize(window: Int, width: Int, height: Int)
+    @JvmStatic external fun nativeDetach(window: Int)
+    @JvmStatic external fun nativeFocus(window: Int, isFocused: Boolean)
+    @JvmStatic external fun nativeStates(window: Int, isMaximized: Boolean, isFullscreen: Boolean, isSuspended: Boolean)
+    @JvmStatic external fun nativeClose(window: Int)
+    @JvmStatic external fun nativeMotion(window: Int, x: Float, y: Float, timeMs: Long)
+    @JvmStatic external fun nativeButton(window: Int, button: Int, isPressed: Boolean, timeMs: Long)
+    @JvmStatic external fun nativeAxis(window: Int, axis: Int, value: Float, value120: Int, source: Int, timeMs: Long)
+    @JvmStatic external fun nativeAxisStop(window: Int, axis: Int, source: Int, timeMs: Long)
+    @JvmStatic external fun nativeLeave(window: Int)
+    @JvmStatic external fun nativeRelative(window: Int, dx: Float, dy: Float, dxRaw: Float, dyRaw: Float, timeUs: Long)
+    @JvmStatic external fun nativeKey(window: Int, code: Int, isPressed: Boolean, timeMs: Long)
+    @JvmStatic external fun nativeSetKeymap(table: IntArray)
+    @JvmStatic external fun nativeSetDensity(density: Float)
+
+    /** One Android display, added or changed: pixels, density, refresh rate and where it sits among the others in dp. */
+    @JvmStatic external fun nativeSetDisplay(id: Int, widthPx: Int, heightPx: Int, density: Float, refreshMilliHz: Int, leftDp: Int, topDp: Int)
+    @JvmStatic external fun nativeRemoveDisplay(id: Int)
+
+    /** The display [window]'s Activity is on: its wl_output, scale and size follow. */
+    @JvmStatic external fun nativeSetWindowDisplay(window: Int, display: Int)
+    @JvmStatic external fun nativeTrayAction(item: Int, action: Int, argument: Int)
+    @JvmStatic external fun nativeSetClip(kind: Int, data: ByteArray)
+
+    /** A touch screen finger; [action] is one of WaylandView's TOUCH_* codes (FRAME ends a sample). */
+    @JvmStatic external fun nativeTouch(window: Int, action: Int, id: Int, x: Float, y: Float, timeMs: Long)
+
+    /** zwp_pointer_gestures_v1; [kind] is one of TouchpadGestures' KIND_* codes. */
+    @JvmStatic external fun nativeGestureBegin(window: Int, kind: Int, fingers: Int, timeMs: Long)
+    @JvmStatic external fun nativeGestureUpdate(window: Int, kind: Int, dx: Float, dy: Float, scale: Float, rotation: Float, timeMs: Long)
+    @JvmStatic external fun nativeGestureEnd(window: Int, kind: Int, isCancelled: Boolean, timeMs: Long)
+
+    /** A pen sample (StylusMapping's TOOL_* and TOOL_BUTTON_* codes), and its leaving the window. */
+    @JvmStatic external fun nativeTool(
+        window: Int, tool: Int, x: Float, y: Float, isDown: Boolean, pressure: Float, distance: Float,
+        tiltX: Float, tiltY: Float, buttons: Int, timeMs: Long,
+    )
+    @JvmStatic external fun nativeToolOut(window: Int, tool: Int, timeMs: Long)
+
+    /** What Android has: the seat offers touch and tablets only when it does. */
+    @JvmStatic external fun nativeSetInputDevices(hasTouchScreen: Boolean, hasStylus: Boolean)
+
+    /** An xdg_activation_v1 token made here (a click on a Linux notification), good once, as the compositor's. */
+    @JvmStatic external fun nativeAddActivationToken(token: String)
+
+    /** The container [window]'s app runs in (UTF-8): the one whose screen reader sees the window's keys first. */
+    @JvmStatic external fun nativeSetWindowContainer(window: Int, container: ByteArray)
+
+    /** What [container]'s screen reader grabbed: all keys, or modifiers (keysyms) and (keysym, modifiers) pairs; none clears it. */
+    @JvmStatic external fun nativeSetKeyGrabs(container: ByteArray, isAllKeys: Boolean, isWatching: Boolean, modifiers: IntArray, keystrokes: IntArray)
+
+    @JvmStatic external fun nativeDragOver(window: Int, x: Float, y: Float, types: ByteArray)
+    @JvmStatic external fun nativeDragLeave()
+    @JvmStatic external fun nativeDragDrop(window: Int, x: Float, y: Float, text: ByteArray?, uriList: ByteArray?)
+
+    /** Every Linux window gets the end of an Android drag; [isDropped] when some target took the drop. */
+    @JvmStatic external fun nativeDragEnd(isDropped: Boolean)
+
+    /** Android could not start the drag a Linux app asked for. */
+    @JvmStatic external fun nativeDragFailed()
+
+    /** zwp_text_input_v3 events and a done: a null [preedit] hides it; offsets and lengths are UTF-8 bytes. */
+    @JvmStatic external fun nativeImeEdit(
+        window: Int, preedit: ByteArray?, cursorBegin: Int, cursorEnd: Int, commit: ByteArray, deleteBefore: Int,
+        deleteAfter: Int, isSubmit: Boolean,
+    )
+}

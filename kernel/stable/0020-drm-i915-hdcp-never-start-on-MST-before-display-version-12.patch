@@ -1,0 +1,46 @@
+Subject: [PATCH] drm/i915/hdcp: never start content protection on MST monitors before display version 12
+
+Written for Dessert. Android asks for HDCP on an external monitor when a protected window shows. On a Latitude 7400 (Whiskey Lake,
+display version 9) with a WD19TBS dock, kernel #110 no longer crashes there (0013-0016), but intel_dp_mst_hdcp2_stream_encryption()
+reads register 0x665c0, which that hardware does not have ("Unclaimed read from register 0x665c0"): "Timed out waiting for
+transcoder: B stream encryption enabled" every 6 to 8 seconds, and the monitor stays black with red flashes after the PIN
+(report bb527efb, 2026-12-25). Monitors that are not behind MST keep HDCP. Mainline 7.4 has the same code.
+
+First version (kernel #114): no property at all. The flashes were gone, but Android then asked again on every frame (11322 times in
+one start). Now the property is there and nothing acts on it, so the monitor counts as not protected, which is true.
+
+---
+--- a/drivers/gpu/drm/i915/display/intel_dp_hdcp.c
++++ b/drivers/gpu/drm/i915/display/intel_dp_hdcp.c
+@@ -897,6 +897,18 @@
+ 	if (!is_hdcp_supported(display, port))
+ 		return 0;
+ 
++	/*
++	 * dessert: never start content protection on a dock's (MST) monitor before
++	 * display version 12. The HDCP 2.2 stream status register read there does
++	 * not exist, so the monitor is told to decrypt, the driver times out and
++	 * tries again every few seconds: a black picture with red flashes. The
++	 * property stays, without a shim to act on it: a request is never answered
++	 * with "enabled". Without the property Android asks again on every frame.
++	 */
++	if (intel_connector->mst.dp && DISPLAY_VER(display) < 12)
++		return drm_connector_attach_content_protection_property(&intel_connector->base,
++									true);
++
+ 	if (intel_connector->mst.dp)
+ 		return intel_hdcp_init(intel_connector, dig_port,
+ 				       &intel_dp_mst_hdcp_shim);
+--- a/drivers/gpu/drm/i915/display/intel_hdcp.c
++++ b/drivers/gpu/drm/i915/display/intel_hdcp.c
+@@ -2696,6 +2696,10 @@
+ 	u64 new_cp = new_state->content_protection;
+ 	struct drm_crtc_state *crtc_state;
+ 
++	/* dessert: nothing acts on the property here (intel_dp_hdcp_init()): no modeset for it */
++	if (!to_intel_connector(connector)->hdcp.shim)
++		return;
++
+ 	if (!new_state->crtc) {
+ 		/*
+ 		 * If the connector is being disabled with CP enabled, mark it

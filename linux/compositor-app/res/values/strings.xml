@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dessert Linux apps</string>
+    <string name="apps_refresh">Refresh</string>
+    <string name="apps_empty">No Linux apps yet. Create a container in Dessert Linux and install apps there.</string>
+    <string name="launch_failed">Could not open %1$s. Check its container in Dessert Linux.</string>
+    <string name="daemon_unreachable">The Linux container service is not responding. Restart the device and try again.</string>
+    <string name="windows_unavailable">Linux windows are not available right now. Restart the device and try again.</string>
+    <string name="open_link_failed">No app can open this link. Install a browser and try again.</string>
+    <string name="open_file_missing">The file was not found in your files. Save it in your home folder and try again.</string>
+    <string name="open_file_failed">No app can open this file. Install an app for this file type and try again.</string>
+    <string name="notification_group">%1$s (Linux)</string>
+    <string name="open_with_label">Linux app</string>
+    <string name="open_with_title">Open with</string>
+    <string name="open_with_none">No Linux app opens this type of file. Install one in its container and try again.</string>
+    <string name="open_with_denied">This file cannot be opened with a Linux app. Save it in your files and open it from there.</string>
+    <string name="open_with_unreadable">Could not read the file. Save it in your files and try again.</string>
+    <string name="app_info_open">Open</string>
+    <string name="app_info_uninstall">Uninstall</string>
+    <string name="app_info_container">Container</string>
+    <string name="app_info_package">Package</string>
+    <string name="app_info_version">Version</string>
+    <string name="app_info_entry">Launcher entry</string>
+    <string name="app_info_command">Command</string>
+    <string name="app_info_loading">Looking up…</string>
+    <string name="app_info_no_package">None</string>
+    <string name="uninstall_title">Uninstall %1$s?</string>
+    <string name="uninstall_message">This removes the package %1$s from the container %2$s.</string>
+    <string name="uninstall_confirm">Uninstall</string>
+    <string name="uninstall_cancel">Cancel</string>
+    <string name="uninstall_no_package">%1$s was not installed from a package. Remove it in Dessert Linux.</string>
+    <string name="uninstall_channel">Uninstalling Linux apps</string>
+    <string name="uninstall_running">Uninstalling %1$s</string>
+    <string name="uninstall_done">%1$s was uninstalled</string>
+    <string name="uninstall_failed">Could not uninstall %1$s. Try again in Dessert Linux.</string>
+    <string name="portal_choose_storage">Choose a place in this device\'s storage.</string>
+    <string name="portal_print_failed">This document cannot be printed.</string>
+    <string name="portal_print_job">Linux document</string>
+    <string name="portal_access_grant">Allow</string>
+    <string name="portal_access_deny">Deny</string>
+    <string name="drag_default_label">Item</string>
+    <!-- Project Dessert x86 restyle -->
+    <string name="apps_heading">Your Linux apps</string>
+    <plurals name="apps_count">
+        <item quantity="one">%1$d app from your containers</item>
+        <item quantity="other">%1$d apps from your containers</item>
+    </plurals>
+    <string name="app_info_title">App info</string>
+    <string name="app_info_details">Details</string>
+    <string name="back">Back</string>
+</resources>

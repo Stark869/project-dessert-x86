@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Replaces Google's desktop copy (product/overlay/FrameworkDesktopOverlay.apk res/xml/config_user_types.xml, build 17068098)
+     as a whole: an overlay swaps the file, so Google's secondary-user line is kept as it is. Only change: the private (Private
+     Space) and clone (app cloning) profile types are enabled (Google: enabled="0"). -->
+<user-types>
+    <full-type name="android.os.usertype.full.SECONDARY" max-allowed="249">
+        <default-restrictions no_outgoing_calls="false" no_sms="false" />
+    </full-type>
+    <profile-type name="android.os.usertype.profile.PRIVATE" enabled="1" />
+    <profile-type name="android.os.usertype.profile.CLONE" enabled="1" />
+</user-types>

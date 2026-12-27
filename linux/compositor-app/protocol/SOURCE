@@ -1,0 +1,7 @@
+Protocol descriptions copied unchanged from wayland-protocols 1.50
+(https://gitlab.freedesktop.org/wayland/wayland-protocols, tag 1.50), MIT license: COPYING.wayland-protocols.
+The tree's external/wayland-protocols is older (xdg-shell 3, linux-dmabuf 3, no fractional-scale),
+so the compositor generates its own code from these files with external/wayland's wayland_scanner.
+The core protocol (wayland.xml) comes from external/wayland itself.
+tablet-unstable-v2.xml (pens) and pointer-gestures-unstable-v1.xml (version 3, with hold; the tree's copy is version 2) are offered as globals.
+text-input-unstable-v3.xml (version 2: the submit action and show/hide_input_panel) is offered as a global: Android's input method types into Linux apps.

@@ -1,0 +1,5 @@
+# Speakers of the Samsung Galaxy Book4 Pro, Pro 360 and Ultra and the Book5 Pro 360 (issue 80): four MAX98390 amplifiers on I2C, for which
+# the kernel has no driver next to an HD audio codec. This is thesofproject/linux pull request 5616 at bfa17b7c1a43 (Kevin Cuperus,
+# GPL-2.0) without its ASoC part; the alc269.c part is in kernel/small_changes.py. Known gaps, as in the pull request: nothing sets the
+# amplifiers up again after sleep, and all models use the same sound tables. Drop it once the kernel has such a driver.
+0001-ALSA-hda-MAX98390-side-codec-for-Samsung-Galaxy-Book4.patch

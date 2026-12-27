@@ -1,0 +1,1652 @@
+#define _GNU_SOURCE
+#include "server.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "accounts.h"
+#include "audio.h"
+#include "backup.h"
+#include "cgroup.h"
+#include "desktop.h"
+#include "devices.h"
+#include "switches.h"
+#include "hostdev.h"
+#include "ids.h"
+#include "inroot.h"
+#include "json.h"
+#include "media.h"
+#include "mounts.h"
+#include "netpolicy.h"
+#include "nodes.h"
+#include "runtime.h"
+#include "session.h"
+#include "settings.h"
+#include "store.h"
+#include "tar.h"
+#include "tar_write.h"
+#include "util.h"
+
+#define CONTAINERS_MAX 64
+#define ARGV_MAX 64
+#define DNS_MAX 3
+#define PROGRESS_EVERY_MS 250
+#define STOP_WAIT_STEPS 70 /* of STEP_MS: the init gives its processes 5 s */
+#define KILL_WAIT_STEPS 20
+#define STEP_MS 100
+#define TERMINAL_MAX 1000
+#define BACKUP_ZSTD_LEVEL 3
+
+struct request {
+	struct server *s;
+	const struct json *j;
+	long long id;
+	unsigned user;
+	int fd; /* attached to the request; closed after the handler unless it took it (-1) */
+	reply_fn reply;
+	void *ctx;
+	struct store st;
+	char message[256];
+	long long last_progress_ms;
+};
+
+void server_init(struct server *s, const struct sys_env *env, const struct sys_ops *ops)
+{
+	*s = (struct server){ .env = env, .ops = ops };
+}
+
+/* ---- replies ---------------------------------------------------------------------------- */
+
+static const char *const DEFAULT_MESSAGES[][2] = {
+	{ "bad_request", "the request is not valid" },  { "bad_name", "the container name is not valid" },
+	{ "bad_user", "the user is not valid" },	  { "not_found", "no such container" },
+	{ "exists", "a container with that name exists" }, { "running", "the container is running" },
+	{ "no_fd", "the request needs an fd" },	  { "bad_archive", "the stream is not a tar archive" },
+	{ "no_space", "the disk is full" },		  { "start_failed", "the container could not start" },
+	{ "exec_failed", "the command could not run" },	  { "no_icon", "no icon file" },
+	{ "not_running", "the container is not running" }, { "no_device", "no such device" },
+	{ "busy", "the device is in use" },		  { "share_failed", "the device could not be given to the container" },
+	{ "unsupported", "this system cannot share devices" },
+	{ "io", "the daemon could not finish" },
+	{ "cancelled", "the operation was cancelled" },
+};
+
+static const char *find_default_message(const char *code)
+{
+	for (size_t i = 0; i < sizeof DEFAULT_MESSAGES / sizeof *DEFAULT_MESSAGES; i++)
+		if (!strcmp(DEFAULT_MESSAGES[i][0], code))
+			return DEFAULT_MESSAGES[i][1];
+	return code;
+}
+
+static void begin_reply(const struct request *q, struct jw *w)
+{
+	jw_init(w);
+	jw_begin_object(w);
+	jw_key_int(w, "id", q->id);
+	jw_key_bool(w, "ok", 1);
+}
+
+static void send_reply(const struct request *q, struct jw *w, int fd)
+{
+	jw_end_object(w);
+	q->reply(q->ctx, jw_line(w), fd);
+	jw_free(w);
+}
+
+static void send_ok(const struct request *q)
+{
+	struct jw w;
+	begin_reply(q, &w);
+	send_reply(q, &w, -1);
+}
+
+static void send_error(const struct request *q, const char *code)
+{
+	struct jw w;
+	jw_init(&w);
+	jw_begin_object(&w);
+	jw_key_int(&w, "id", q->id);
+	jw_key_bool(&w, "ok", 0);
+	jw_key_string(&w, "error", code);
+	jw_key_string(&w, "message", *q->message ? q->message : find_default_message(code));
+	send_reply(q, &w, -1);
+}
+
+static const char *fail(struct request *q, const char *code, const char *message)
+{
+	snprintf(q->message, sizeof q->message, "%s", message);
+	return code;
+}
+
+/* ---- containers ------------------------------------------------------------------------- */
+
+static void build_cgroup_path(const struct request *q, const char *name, char *out, size_t cap)
+{
+	build_cgroup_dir(q->s->env->cgroup_root, q->user, name, out, cap);
+}
+
+static int find_running_init(const struct request *q, const char *name)
+{
+	char dir[PATH_MAX];
+	build_cgroup_path(q, name, dir, sizeof dir);
+	return find_init_pid(dir, q->s->env->proc);
+}
+
+static int open_rootfs(struct request *q, const struct container *c)
+{
+	char rootfs[PATH_MAX];
+	build_container_path(&q->st, q->user, c->name, "rootfs", rootfs, sizeof rootfs);
+	return open(rootfs, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+}
+
+static const char *find_named(struct request *q, const char *key, struct container *c)
+{
+	const char *name = json_string(q->j, key);
+	if (!name)
+		return fail(q, "bad_request", "the request needs a name");
+	return find_container(&q->st, q->user, name, c) ? "not_found" : NULL;
+}
+
+static void write_container(struct jw *w, const struct container *c, int running)
+{
+	jw_begin_object(w);
+	jw_key_string(w, "name", c->name);
+	jw_key_string(w, "distro", c->distro);
+	jw_key_string(w, "release", c->release);
+	jw_key_int(w, "created", c->created);
+	jw_key_string(w, "user", c->user);
+	jw_key_string(w, "state", running ? "running" : "stopped");
+	jw_end_object(w);
+}
+
+static void send_container(const struct request *q, const struct container *c)
+{
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key(&w, "container");
+	write_container(&w, c, find_running_init(q, c->name) > 0);
+	send_reply(q, &w, -1);
+}
+
+/* ---- starting and stopping ------------------------------------------------------------- */
+
+/* Memory and pids accounting for the containers' groups; Android may have enabled some already. */
+static void prepare_cgroup(const struct request *q, const char *dir)
+{
+	char parent[PATH_MAX], control[PATH_MAX];
+	snprintf(parent, sizeof parent, "%s/pc-containers", q->s->env->cgroup_root);
+	/* chmod past the daemon's umask (077): the compositor finds a bridge peer's container by these folders. */
+	if (!mkdir(parent, 0755))
+		chmod(parent, 0755);
+	static const char *const CONTROLLERS[] = { "+memory", "+pids" };
+	const char *const LEVELS[] = { q->s->env->cgroup_root, parent };
+	for (size_t i = 0; i < 2; i++)
+		for (size_t k = 0; k < 2; k++) {
+			snprintf(control, sizeof control, "%s/cgroup.subtree_control", LEVELS[i]);
+			int fd = open(control, O_WRONLY | O_CLOEXEC);
+			if (fd >= 0 && write(fd, CONTROLLERS[k], strlen(CONTROLLERS[k])) < 0)
+				errno = 0;
+			if (fd >= 0)
+				close(fd);
+		}
+	if (!mkdir(dir, 0755))
+		chmod(dir, 0755);
+}
+
+/* <wayland_root>/<user>: owned by that user's compositor uid (Project Dessert x86: the compositor package's app, else the
+ * system uid; the compositor connects as it and puts
+ * wayland-0 there), mode 0711 so the container's uids reach the socket. Put right at every start. */
+static void prepare_wayland_dir(const struct server *s, unsigned user)
+{
+	char name[16];
+	struct stat st;
+	unsigned owner = user * AID_USER_OFFSET + find_compositor_app_id();
+	snprintf(name, sizeof name, "%u", user);
+	if (mkdir(s->env->wayland_root, 0711) && errno != EEXIST)
+		return;
+	int root = open(s->env->wayland_root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (root < 0)
+		return;
+	mkdirat(root, name, 0711);
+	if (!fstatat(root, name, &st, AT_SYMLINK_NOFOLLOW) && S_ISDIR(st.st_mode) &&
+	    !s->ops->chown_at(NULL, root, name, owner, owner))
+		fchmodat(root, name, 0711, 0);
+	close(root);
+}
+
+static unsigned read_storage_uid(const struct request *q)
+{
+	static char text[1 << 20];
+	return read_text_file(q->s->env->packages_list, text, sizeof text) ? 0 : find_storage_uid(text, q->user);
+}
+
+static const char *start_container(struct request *q, const struct container *c, const char *resolv)
+{
+	char cgroup_dir[PATH_MAX], rootfs[PATH_MAX];
+	struct mount_step plan[MOUNT_STEPS_MAX];
+	const struct sys_env *env = q->s->env;
+	struct plan_input in = { env->dev, env->media_root, env->wayland_root, q->user, c->user, env->x11_bundle, env->external_root != NULL,
+				 env->system_fonts, env->product_fonts };
+	int count = build_mount_plan(&in, plan, MOUNT_STEPS_MAX), pid = 0;
+	build_cgroup_path(q, c->name, cgroup_dir, sizeof cgroup_dir);
+	build_container_path(&q->st, q->user, c->name, "rootfs", rootfs, sizeof rootfs);
+	prepare_cgroup(q, cgroup_dir);
+	/* Before the session: PipeWire's modules need the pipes at their first load. The user's folder is there
+	 * since the client (a system app) connected; prepare_wayland_dir then puts it right. */
+	if (make_audio_fifos(q->s->ops, env->wayland_root, q->user, c->name, q->user * AID_USER_OFFSET + find_compositor_app_id()))
+		fprintf(stderr, "dessert-linuxd: %s: no sound pipes\n", c->name);
+	prepare_wayland_dir(q->s, q->user);
+	open_container_dirs(&q->st, q->user, c->name); /* containers made before the folders were 0711 */
+	struct start_spec spec = { c->name, rootfs, cgroup_dir, c->user, c->id_base, read_storage_uid(q), plan, count, resolv };
+	if (count < 0 || q->s->ops->start_init(env, &spec, &pid)) {
+		rmdir(cgroup_dir);
+		return "start_failed";
+	}
+	sync_media(env, q->s->ops, pid, c->id_base);
+	struct pc_features features;
+	read_user_features(env, q->user, &features);
+	sync_host_devices(env, q->s->ops, pid, c->id_base, &features);
+	return NULL;
+}
+
+static int is_cgroup_empty(const char *dir)
+{
+	char path[PATH_MAX + 32], text[64];
+	snprintf(path, sizeof path, "%s/cgroup.procs", dir);
+	return read_text_file(path, text, sizeof text) || !*text;
+}
+
+static int wait_until_empty(const struct request *q, const char *dir, int steps)
+{
+	for (int i = 0; i < steps && !is_cgroup_empty(dir); i++)
+		q->s->ops->sleep_ms(STEP_MS);
+	return is_cgroup_empty(dir);
+}
+
+/* The init gives its processes 5 s after SIGTERM; when it ends, the kernel ends its pid namespace. */
+static void wait_for_init(const struct request *q, const char *dir)
+{
+	for (int i = 0; i < STOP_WAIT_STEPS && !is_cgroup_empty(dir) && find_init_pid(dir, q->s->env->proc) > 0; i++)
+		q->s->ops->sleep_ms(STEP_MS);
+}
+
+/* cgroup.kill (Linux 5.14) ends every process at once; the init's SIGKILL ends its pid namespace. */
+static void kill_group(const struct request *q, const char *dir, int init)
+{
+	char path[PATH_MAX + 32];
+	snprintf(path, sizeof path, "%s/cgroup.kill", dir);
+	if (q->s->env->is_rootless || save_text_file(path, "1", 0644))
+		q->s->ops->send_signal(init, SIGKILL);
+}
+
+static void remove_cgroup(const struct request *q, const char *dir)
+{
+	for (int i = 0; i < KILL_WAIT_STEPS && rmdir(dir) && errno == EBUSY; i++)
+		q->s->ops->sleep_ms(STEP_MS);
+}
+
+static void stop_container(struct request *q, const struct container *c)
+{
+	char dir[PATH_MAX];
+	build_cgroup_path(q, c->name, dir, sizeof dir);
+	int init = find_init_pid(dir, q->s->env->proc);
+	if (init > 0) {
+		q->s->ops->send_signal(init, SIGTERM);
+		wait_for_init(q, dir);
+	}
+	init = find_init_pid(dir, q->s->env->proc);
+	if (init > 0) {
+		kill_group(q, dir, init);
+		wait_until_empty(q, dir, KILL_WAIT_STEPS);
+	}
+	remove_cgroup(q, dir);
+}
+
+/* ---- handlers --------------------------------------------------------------------------- */
+
+static void start_user_session(struct request *q, const struct container *c, int applies_settings);
+
+static const char *handle_version(struct request *q)
+{
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_int(&w, "protocol", PROTOCOL_VERSION);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+static const char *handle_list(struct request *q)
+{
+	struct container list[CONTAINERS_MAX];
+	int n = list_containers(&q->st, q->user, list, CONTAINERS_MAX);
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key(&w, "containers");
+	jw_begin_array(&w);
+	for (int i = 0; i < n; i++)
+		write_container(&w, &list[i], find_running_init(q, list[i].name) > 0);
+	jw_end_array(&w);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* ---- create ----------------------------------------------------------------------------- */
+
+static int is_label(const char *s)
+{
+	size_t len = s ? strlen(s) : 0;
+	if (!len || len > 63)
+		return 0;
+	for (size_t i = 0; i < len; i++)
+		if (!strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-", s[i]))
+			return 0;
+	return 1;
+}
+
+static long long read_clock_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void send_progress(void *ctx, const struct tar_progress *p)
+{
+	struct request *q = ctx;
+	long long now = read_clock_ms();
+	if (p->files > 1 && now - q->last_progress_ms < PROGRESS_EVERY_MS)
+		return;
+	q->last_progress_ms = now;
+	struct jw w;
+	jw_init(&w);
+	jw_begin_object(&w);
+	jw_key_int(&w, "id", q->id);
+	jw_key_string(&w, "event", "progress");
+	jw_key_int(&w, "bytes", (long long)p->bytes);
+	jw_key_int(&w, "files", (long long)p->files);
+	send_reply(q, &w, -1);
+}
+
+static int chown_entry(void *ctx, int dirfd, const char *name, unsigned uid, unsigned gid)
+{
+	struct request *q = ctx;
+	return q->s->ops->chown_at(NULL, dirfd, name, uid, gid);
+}
+
+static const char *check_create(struct request *q, struct container *c)
+{
+	const char *name = json_string(q->j, "name"), *user = json_string(q->j, "user");
+	const char *distro = json_string(q->j, "distro"), *release = json_string(q->j, "release");
+	if (!is_valid_name(name))
+		return "bad_name";
+	if (!is_valid_user_name(user ? user : "user"))
+		return "bad_user";
+	if (!is_label(distro) || !is_label(release))
+		return fail(q, "bad_request", "distro and release are needed");
+	if (q->fd < 0)
+		return "no_fd";
+	*c = (struct container){ .created = (long long)time(NULL), .id_base = find_host_id_base(q->user) };
+	snprintf(c->name, sizeof c->name, "%s", name);
+	snprintf(c->distro, sizeof c->distro, "%s", distro);
+	snprintf(c->release, sizeof c->release, "%s", release);
+	snprintf(c->user, sizeof c->user, "%s", user ? user : "user");
+	return NULL;
+}
+
+static const char *extract_rootfs(struct request *q, const struct container *c)
+{
+	char rootfs[PATH_MAX];
+	build_container_path(&q->st, q->user, c->name, "rootfs", rootfs, sizeof rootfs);
+	int root = open(rootfs, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (root < 0)
+		return "io";
+	struct tar_target t = { .root_fd = root, .id_base = c->id_base, .chown_at = chown_entry, .ctx = q, .on_progress = send_progress };
+	const char *error = extract_tar(q->fd, &t, NULL);
+	if (!error && q->s->ops->chown_at(NULL, root, "", c->id_base, c->id_base))
+		error = "io";
+	close(root);
+	return error;
+}
+
+static const char *handle_create(struct request *q)
+{
+	struct container c, existing;
+	const char *error = check_create(q, &c);
+	if (error)
+		return error;
+	if (!find_container(&q->st, q->user, c.name, &existing))
+		return "exists";
+	if (add_container_dirs(&q->st, q->user, c.name))
+		return errno == EEXIST ? "exists" : "io";
+	error = extract_rootfs(q, &c);
+	error = error ? error : save_container(&q->st, q->user, &c) ? "io" : NULL;
+	if (error) {
+		remove_container(&q->st, q->user, c.name);
+		return error;
+	}
+	send_container(q, &c);
+	return NULL;
+}
+
+/* ---- start, stop, delete, rename -------------------------------------------------------- */
+
+static const char *read_resolv(struct request *q, const char *key, char *out, size_t cap, const char **resolv)
+{
+	const struct json *dns = json_find(q->j, key);
+	const char *servers[DNS_MAX];
+	size_t n = json_count(dns);
+	*resolv = NULL;
+	if (!dns)
+		return NULL;
+	if (dns->type != JSON_ARRAY || n > DNS_MAX)
+		return fail(q, "bad_request", "dns and vpn_dns are lists of at most 3 addresses");
+	for (size_t i = 0; i < n; i++) {
+		servers[i] = json_at(dns, i)->type == JSON_STRING ? json_at(dns, i)->str : "";
+	}
+	if (build_resolv_conf(servers, (int)n, out, cap))
+		return fail(q, "bad_request", "dns holds something that is not an address");
+	*resolv = out;
+	return NULL;
+}
+
+/* The network the containers use: the request's `dns` (the physical network's), and, when it names the active
+ * VPN (vpn_net_id, vpn_dns), the policy applied (netpolicy.h) and the VPN's name servers when the containers
+ * follow it now. Without vpn_net_id the policy is left as it is. */
+static const char *build_resolv(struct request *q, char *out, size_t cap, const char **resolv)
+{
+	char vpn_text[512];
+	const char *vpn_resolv = NULL;
+	long long net_id = 0;
+	struct pc_features f;
+	const char *error = read_resolv(q, "dns", out, cap, resolv);
+	if (error || !json_find(q->j, "vpn_net_id"))
+		return error;
+	if (json_int(q->j, "vpn_net_id", &net_id) || net_id < 0 || net_id > VPN_NET_ID_MAX)
+		return fail(q, "bad_request", "vpn_net_id is a network id, 0 for none");
+	error = read_resolv(q, "vpn_dns", vpn_text, sizeof vpn_text, &vpn_resolv);
+	if (error)
+		return error;
+	read_user_features(q->s->env, q->user, &f);
+	long long applied = apply_network_policy(q->s->env, q->s->ops, q->user, &f, net_id);
+	if (applied && vpn_resolv) {
+		snprintf(out, cap, "%s", vpn_resolv);
+		*resolv = out;
+	}
+	return NULL;
+}
+
+static void send_state(const struct request *q, const char *state)
+{
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_string(&w, "state", state);
+	send_reply(q, &w, -1);
+}
+
+/* A running container keeps the file its last start wrote, and the network may have changed since (a hotspot
+ * hands out another name server each time): a start that brings the current ones rewrites it. */
+static void refresh_resolv(const struct request *q, const struct container *c, const char *resolv)
+{
+	char rootfs[PATH_MAX], path[PATH_MAX + 32];
+	if (!resolv)
+		return;
+	build_container_path(&q->st, q->user, c->name, "rootfs", rootfs, sizeof rootfs);
+	snprintf(path, sizeof path, "%s/etc/resolv.conf", rootfs);
+	save_text_file(path, resolv, 0644);
+}
+
+static const char *handle_start(struct request *q)
+{
+	struct container c;
+	char text[512];
+	const char *resolv = NULL;
+	const char *error = find_named(q, "name", &c);
+	int is_new = !error && find_running_init(q, c.name) < 0;
+	error = error ? error : build_resolv(q, text, sizeof text, &resolv);
+	if (is_new && !error)
+		error = start_container(q, &c, resolv);
+	if (error)
+		return error;
+	if (!is_new)
+		refresh_resolv(q, &c, resolv);
+	start_user_session(q, &c, is_new);
+	send_state(q, "running");
+	return NULL;
+}
+
+/* The network changed while containers run: the policy follows the VPN and every running container gets the
+ * name servers of the network it now uses. */
+static const char *handle_network(struct request *q)
+{
+	char text[512];
+	const char *resolv = NULL;
+	struct container list[CONTAINERS_MAX];
+	const char *error = build_resolv(q, text, sizeof text, &resolv);
+	if (error)
+		return error;
+	int n = list_containers(&q->st, q->user, list, CONTAINERS_MAX);
+	for (int i = 0; i < n; i++)
+		if (find_running_init(q, list[i].name) > 0)
+			refresh_resolv(q, &list[i], resolv);
+	struct net_state st;
+	read_net_state(q->s->env, q->user, &st);
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_int(&w, "vpn_net_id", st.applied_net_id);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+static const char *handle_stop(struct request *q)
+{
+	struct container c;
+	const char *error = find_named(q, "name", &c);
+	if (error)
+		return error;
+	stop_container(q, &c);
+	send_state(q, "stopped");
+	return NULL;
+}
+
+static const char *handle_delete(struct request *q)
+{
+	struct container c;
+	const char *error = find_named(q, "name", &c);
+	if (error)
+		return error;
+	stop_container(q, &c);
+	if (remove_container(&q->st, q->user, c.name))
+		return "io";
+	remove_audio_fifos(q->s->env->wayland_root, q->user, c.name);
+	send_ok(q);
+	return NULL;
+}
+
+static const char *handle_rename(struct request *q)
+{
+	struct container c, renamed;
+	const char *new_name = json_string(q->j, "new_name");
+	const char *error = find_named(q, "name", &c);
+	if (error)
+		return error;
+	if (!is_valid_name(new_name))
+		return "bad_name";
+	if (find_running_init(q, c.name) > 0)
+		return "running";
+	if (rename_container(&q->st, q->user, c.name, new_name))
+		return errno == EEXIST || errno == ENOTEMPTY ? "exists" : "io";
+	remove_audio_fifos(q->s->env->wayland_root, q->user, c.name); /* the next start makes the new name's */
+	if (find_container(&q->st, q->user, new_name, &renamed))
+		return "io";
+	send_container(q, &renamed);
+	return NULL;
+}
+
+/* ---- exec ------------------------------------------------------------------------------- */
+
+struct exec_request {
+	char *argv[ARGV_MAX + 1];
+	char shell[256], home[64], cwd[PATH_MAX];
+	const char *account;
+	unsigned uid;
+	int use_pty, rows, cols;
+	struct pc_settings settings;
+	char lang[48];
+	struct exec_env env;
+};
+
+static int read_terminal_size(const struct request *q, int *rows, int *cols)
+{
+	long long r = 24, c = 80;
+	if ((json_find(q->j, "rows") && json_int(q->j, "rows", &r)) || (json_find(q->j, "cols") && json_int(q->j, "cols", &c)))
+		return -1;
+	if (r < 1 || r > TERMINAL_MAX || c < 1 || c > TERMINAL_MAX)
+		return -1;
+	*rows = (int)r;
+	*cols = (int)c;
+	return 0;
+}
+
+static void set_account(struct exec_request *x, const struct container *c, int is_root)
+{
+	x->account = is_root ? "root" : c->user;
+	x->uid = is_root ? 0 : CONTAINER_USER_ID;
+	snprintf(x->home, sizeof x->home, is_root ? "/root" : "/home/%s", c->user);
+}
+
+static const char *read_account(struct request *q, const struct container *c, struct exec_request *x)
+{
+	const char *user = json_string(q->j, "user");
+	if (json_find(q->j, "user") && !user)
+		return "bad_user";
+	int is_root = user && !strcmp(user, "root");
+	if (user && !is_root && strcmp(user, c->user))
+		return "bad_user";
+	set_account(x, c, is_root);
+	return NULL;
+}
+
+/* The account's login shell from the container's /etc/passwd, else /bin/sh. */
+static void read_shell(struct request *q, const struct container *c, struct exec_request *x)
+{
+	static char passwd[1 << 16];
+	char rootfs[PATH_MAX];
+	build_container_path(&q->st, q->user, c->name, "rootfs", rootfs, sizeof rootfs);
+	int root = open(rootfs, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	int fd = root >= 0 ? open_in_root(root, "etc/passwd", O_RDONLY | O_NONBLOCK, 0) : -1;
+	ssize_t n = fd >= 0 ? read(fd, passwd, sizeof passwd - 1) : -1;
+	passwd[n > 0 ? n : 0] = 0;
+	if (fd >= 0)
+		close(fd);
+	if (root >= 0)
+		close(root);
+	if (find_login_shell(passwd, x->account, x->shell, sizeof x->shell) || x->shell[0] != '/')
+		snprintf(x->shell, sizeof x->shell, "/bin/sh");
+}
+
+static const char *read_argv(struct request *q, struct exec_request *x)
+{
+	static char login_flag[] = "-l";
+	const struct json *argv = json_find(q->j, "argv");
+	size_t n = json_count(argv);
+	if (!argv) {
+		x->argv[0] = x->shell;
+		x->argv[1] = login_flag;
+		x->argv[2] = NULL;
+		return NULL;
+	}
+	if (argv->type != JSON_ARRAY || n < 1 || n > ARGV_MAX)
+		return fail(q, "bad_request", "argv is a list of 1 to 64 strings");
+	for (size_t i = 0; i < n; i++) {
+		if (json_at(argv, i)->type != JSON_STRING)
+			return fail(q, "bad_request", "argv is a list of 1 to 64 strings");
+		x->argv[i] = json_at(argv, i)->str;
+	}
+	x->argv[n] = NULL;
+	return NULL;
+}
+
+static const char *read_env(struct request *q, struct exec_request *x)
+{
+	const struct json *env = json_find(q->j, "env");
+	const char *keys[EXEC_ENV_MAX], *values[EXEC_ENV_MAX];
+	int n = 0;
+	if (env && env->type != JSON_OBJECT)
+		return fail(q, "bad_request", "env is an object of strings");
+	for (const struct json *m = env ? env->child : NULL; m; m = m->next) {
+		if (m->type != JSON_STRING || n == EXEC_ENV_MAX)
+			return fail(q, "bad_request", "env is an object of strings");
+		keys[n] = m->key;
+		values[n++] = m->str;
+	}
+	struct env_input in = { x->account, x->uid, x->home, x->shell, x->use_pty, x->lang, x->settings.cursor_size };
+	return build_exec_env(&x->env, &in, keys, values, n) ? fail(q, "bad_request", "env has a name that is not valid") : NULL;
+}
+
+/* <data_root>/<user>/settings.json: Android's settings, sent by the compositor (handle_settings). */
+static void build_settings_path(const struct request *q, char *out, size_t cap)
+{
+	snprintf(out, cap, "%s/%u/" SETTINGS_FILE, q->s->env->data_root, q->user);
+}
+
+/* Android's settings and the LANG they give in this container (settings.h). */
+static void read_exec_settings(struct request *q, const struct container *c, struct exec_request *x)
+{
+	char path[PATH_MAX];
+	build_settings_path(q, path, sizeof path);
+	read_settings(path, &x->settings);
+	int root = open_rootfs(q, c);
+	build_lang(root, &x->settings, x->lang, sizeof x->lang);
+	if (root >= 0)
+		close(root);
+}
+
+static const char *read_exec(struct request *q, const struct container *c, struct exec_request *x)
+{
+	const char *cwd = json_string(q->j, "cwd");
+	const char *error = read_account(q, c, x);
+	if (error)
+		return error;
+	x->use_pty = json_bool(q->j, "pty", 0);
+	if (read_terminal_size(q, &x->rows, &x->cols))
+		return fail(q, "bad_request", "rows and cols go from 1 to 1000");
+	read_shell(q, c, x);
+	read_exec_settings(q, c, x);
+	snprintf(x->cwd, sizeof x->cwd, "%s", cwd && cwd[0] == '/' ? cwd : x->home);
+	error = read_argv(q, x);
+	return error ? error : read_env(q, x);
+}
+
+/* The bus, sound and X11 of the container's user (session.h); what runs already is left alone. Host trials
+ * map only container root, so the user's programs cannot run there. With applies_settings (a container that
+ * just started, or new settings) Android's time zone and appearance are written too. */
+static void start_user_session(struct request *q, const struct container *c, int applies_settings)
+{
+	static struct exec_request x;
+	char cgroup_dir[PATH_MAX];
+	if (q->s->env->is_rootless)
+		return;
+	set_account(&x, c, 0);
+	read_shell(q, c, &x);
+	read_exec_settings(q, c, &x);
+	struct env_input in = { x.account, x.uid, x.home, x.shell, 0, x.lang, x.settings.cursor_size };
+	int root = open_rootfs(q, c);
+	build_cgroup_path(q, c->name, cgroup_dir, sizeof cgroup_dir);
+	struct session_target t = { q->s->env, q->s->ops, root, cgroup_dir, find_running_init(q, c->name), c->id_base, x.env.vars, x.home,
+				    c->name, &x.settings };
+	if (root >= 0 && t.init_pid > 0 && !build_exec_env(&x.env, &in, NULL, NULL, 0)) {
+		start_session(&t);
+		if (applies_settings)
+			apply_settings(&t);
+	}
+	if (root >= 0)
+		close(root);
+}
+
+static void send_exec_reply(const struct request *q, int pid, int pty)
+{
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_int(&w, "pid", pid);
+	if (pty >= 0)
+		jw_key_bool(&w, "fd", 1);
+	send_reply(q, &w, pty);
+}
+
+static const char *handle_exec(struct request *q)
+{
+	struct container c;
+	static struct exec_request x;
+	char cgroup_dir[PATH_MAX];
+	int pty = -1, pid = 0;
+	const char *error = find_named(q, "name", &c);
+	error = error ? error : read_exec(q, &c, &x);
+	int is_new = !error && find_running_init(q, c.name) < 0;
+	if (is_new)
+		error = start_container(q, &c, NULL);
+	if (error)
+		return error;
+	start_user_session(q, &c, is_new);
+	build_cgroup_path(q, c.name, cgroup_dir, sizeof cgroup_dir);
+	struct exec_spec spec = { find_running_init(q, c.name), cgroup_dir, x.argv, x.env.vars, x.cwd, x.uid, x.uid,
+				  x.use_pty, x.rows, x.cols, c.id_base, q->s->env->is_rootless };
+	if (spec.init_pid < 0)
+		return "start_failed";
+	if (q->s->ops->exec_in(q->s->env, &spec, &pty, &pid, q->message, sizeof q->message))
+		return "exec_failed";
+	send_exec_reply(q, pid, pty);
+	return NULL;
+}
+
+/* A shell on Android itself, as adb shell gives it (root with Rooted debugging on): the Terminal offers it to the PC's
+ * administrators. */
+static const char *handle_android_shell(struct request *q)
+{
+	int rows = 0, cols = 0, pty = -1, pid = 0;
+	if (read_terminal_size(q, &rows, &cols))
+		return fail(q, "bad_request", "rows and cols go from 1 to 1000");
+	if (q->s->ops->android_shell(q->s->env, q->user, rows, cols, &pty, &pid, q->message, sizeof q->message))
+		return "exec_failed";
+	send_exec_reply(q, pid, pty);
+	return NULL;
+}
+
+static const char *handle_resize(struct request *q)
+{
+	int rows = 0, cols = 0;
+	if (q->fd < 0)
+		return "no_fd";
+	if (!json_find(q->j, "rows") || !json_find(q->j, "cols") || read_terminal_size(q, &rows, &cols))
+		return fail(q, "bad_request", "rows and cols go from 1 to 1000");
+	if (q->s->ops->set_window_size(q->fd, rows, cols))
+		return "io";
+	send_ok(q);
+	return NULL;
+}
+
+/* ---- apps, icon, stats ------------------------------------------------------------------ */
+
+/* A ';' list of a desktop entry as a JSON array ("\;" is a ';' inside an item). */
+static void write_list(struct jw *w, const char *key, const char *list)
+{
+	static char copy[8192];
+	snprintf(copy, sizeof copy, "%s", list);
+	jw_key(w, key);
+	jw_begin_array(w);
+	for (char *save = NULL, *c = strtok_r(copy, ";", &save); c; c = strtok_r(NULL, ";", &save))
+		jw_string(w, c);
+	jw_end_array(w);
+}
+
+static void write_words(struct jw *w, const char *key, const struct app_argv *a)
+{
+	jw_key(w, key);
+	jw_begin_array(w);
+	for (int i = 0; i < a->argc; i++)
+		jw_string(w, a->argv[i]);
+	jw_end_array(w);
+}
+
+/* argv without field codes and exec_args with them (empty when Exec is malformed). */
+static void write_exec(struct jw *w, const char *exec)
+{
+	static struct app_argv a;
+	jw_key_string(w, "exec", exec);
+	if (split_exec(exec, &a))
+		a.argc = 0;
+	write_words(w, "argv", &a);
+	if (split_exec_template(exec, &a))
+		a.argc = 0;
+	write_words(w, "exec_args", &a);
+}
+
+static void write_actions(struct jw *w, const struct desktop_app *a)
+{
+	jw_key(w, "actions");
+	jw_begin_array(w);
+	for (int i = 0; i < a->action_count; i++) {
+		jw_begin_object(w);
+		jw_key_string(w, "id", a->actions[i].id);
+		jw_key_string(w, "name", a->actions[i].name);
+		write_exec(w, a->actions[i].exec);
+		jw_key_string(w, "icon", a->actions[i].icon);
+		jw_end_object(w);
+	}
+	jw_end_array(w);
+}
+
+static const char *empty_as_null(const char *s)
+{
+	return *s ? s : NULL;
+}
+
+/* What version 2 adds (PROTOCOL.md, "apps"). */
+static void write_app_details(struct jw *w, const struct desktop_app *a)
+{
+	static struct app_argv args;
+	if (split_exec_template(a->exec, &args))
+		args.argc = 0;
+	write_words(w, "exec_args", &args);
+	write_list(w, "keywords", a->keywords);
+	write_list(w, "mime_types", a->mime_types);
+	jw_key_string_or_null(w, "startup_wm_class", empty_as_null(a->startup_wm_class));
+	jw_key_string_or_null(w, "path", empty_as_null(a->path));
+	jw_key_bool(w, "no_display", a->no_display);
+	jw_key_string(w, "file", a->file);
+	jw_key_string(w, "source", a->source ? a->source : "system");
+	jw_key_string_or_null(w, "flatpak", empty_as_null(a->flatpak));
+	write_actions(w, a);
+}
+
+static void write_app(struct jw *w, const struct desktop_app *a, long long version)
+{
+	jw_begin_object(w);
+	jw_key_string(w, "id", a->id);
+	jw_key_string(w, "name", a->name);
+	jw_key_string(w, "exec", a->exec);
+	write_words(w, "argv", &a->argv);
+	jw_key_string(w, "icon", a->icon);
+	jw_key_string_or_null(w, "icon_path", *a->icon_path ? a->icon_path : NULL);
+	jw_key_string_or_null(w, "icon_format", a->icon_format);
+	jw_key_bool(w, "terminal", a->terminal);
+	write_list(w, "categories", a->categories);
+	if (version >= 2)
+		write_app_details(w, a);
+	jw_end_object(w);
+}
+
+/* The container's rootfs and its user's home (Android's storage, PROTOCOL.md "Container layout"). */
+struct opened_places {
+	struct app_places places;
+	char home[64];
+};
+
+static int open_places(struct request *q, const struct container *c, struct opened_places *o)
+{
+	char storage[PATH_MAX];
+	snprintf(o->home, sizeof o->home, "/home/%s", c->user);
+	snprintf(storage, sizeof storage, "%s/%u", q->s->env->media_root ? q->s->env->media_root : "", q->user);
+	o->places.root_fd = open_rootfs(q, c);
+	o->places.home_fd = q->s->env->media_root ? open(storage, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+	o->places.home = o->home;
+	return o->places.root_fd < 0 ? -1 : 0;
+}
+
+static void close_places(struct opened_places *o)
+{
+	if (o->places.root_fd >= 0)
+		close(o->places.root_fd);
+	if (o->places.home_fd >= 0)
+		close(o->places.home_fd);
+}
+
+static const char *handle_apps(struct request *q)
+{
+	struct container c;
+	struct opened_places o = { { -1, -1, "" }, "" };
+	struct desktop_app *apps = NULL;
+	long long version = 1;
+	const char *error = find_named(q, "name", &c);
+	if (error || open_places(q, &c, &o)) {
+		close_places(&o);
+		return error ? error : "io";
+	}
+	json_int(q->j, "version", &version);
+	int n = list_apps_in(&o.places, json_string(q->j, "locale"), json_bool(q->j, "all", 0), &apps);
+	close_places(&o);
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key(&w, "apps");
+	jw_begin_array(&w);
+	for (int i = 0; i < n; i++)
+		write_app(&w, &apps[i], version);
+	jw_end_array(&w);
+	free(apps);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* The icon path of the app with that desktop id; "" when it has none. */
+static void find_icon_path(const struct app_places *p, const char *app, char *out, size_t cap)
+{
+	struct desktop_app *apps = NULL;
+	int n = list_apps_in(p, NULL, 1, &apps);
+	*out = 0;
+	for (int i = 0; i < n; i++)
+		if (!strcmp(apps[i].id, app))
+			snprintf(out, cap, "%s", apps[i].icon_path);
+	free(apps);
+}
+
+static const char *handle_icon(struct request *q)
+{
+	struct container c;
+	struct opened_places o = { { -1, -1, "" }, "" };
+	char path[512];
+	const char *app = json_string(q->j, "app"), *given = json_string(q->j, "path"), *format = NULL;
+	const char *error = find_named(q, "name", &c);
+	int size = 0;
+	if (!error && !app && !given)
+		error = fail(q, "bad_request", "the request needs app or path");
+	if (error || open_places(q, &c, &o)) {
+		close_places(&o);
+		return error ? error : "io";
+	}
+	if (app)
+		find_icon_path(&o.places, app, path, sizeof path);
+	else
+		snprintf(path, sizeof path, "%s", given);
+	int fd = *path ? open_icon_in(&o.places, path, &format, &size) : -1;
+	close_places(&o);
+	if (fd < 0)
+		return "no_icon";
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_bool(&w, "fd", 1);
+	jw_key_string(&w, "format", format);
+	jw_key_int(&w, "size", size);
+	send_reply(q, &w, fd);
+	return NULL;
+}
+
+static void write_stat(struct jw *w, const char *key, int has, unsigned long long value)
+{
+	if (has)
+		jw_key_int(w, key, (long long)value);
+	else
+		jw_key_null(w, key);
+}
+
+static const char *handle_stats(struct request *q)
+{
+	struct container c;
+	struct cgroup_stats s = { 0 };
+	char dir[PATH_MAX], rootfs[PATH_MAX];
+	const char *error = find_named(q, "name", &c);
+	if (error)
+		return error;
+	int running = find_running_init(q, c.name) > 0;
+	build_cgroup_path(q, c.name, dir, sizeof dir);
+	if (running)
+		read_cgroup_stats(dir, &s);
+	build_container_path(&q->st, q->user, c.name, "rootfs", rootfs, sizeof rootfs);
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_string(&w, "state", running ? "running" : "stopped");
+	write_stat(&w, "memory_bytes", s.has_memory, s.memory_bytes);
+	write_stat(&w, "cpu_usec", s.has_cpu, s.cpu_usec);
+	write_stat(&w, "pids", s.has_pids, s.pids);
+	jw_key_int(&w, "disk_bytes", (long long)find_disk_usage(rootfs));
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* ---- USB devices and disks -------------------------------------------------------------- */
+
+/* The container of this user that holds the node, or NULL. */
+static const char *find_holder_name(const struct request *q, const struct node_holder *holders, int count, const char *path)
+{
+	for (int i = 0; i < count; i++)
+		if (holders[i].user == q->user && !strcmp(holders[i].path, path))
+			return holders[i].container;
+	return NULL;
+}
+
+static int is_node_held(const struct node_holder *holders, int count, const char *path)
+{
+	for (int i = 0; i < count; i++)
+		if (!strcmp(holders[i].path, path))
+			return 1;
+	return 0;
+}
+
+/* The container's init for a request that changes its nodes; the device must be shareable on this system. */
+static const char *find_share_target(struct request *q, struct container *c, int *init)
+{
+	const char *error = find_named(q, "name", c);
+	if (error)
+		return error;
+	if (!q->s->env->sys || q->s->env->is_rootless)
+		return "unsupported";
+	*init = find_running_init(q, c->name);
+	return *init > 0 ? NULL : "not_running";
+}
+
+static int sync_one_node(const struct request *q, int init, unsigned id_base, const struct node_spec *attach, int attach_count,
+			 const char *const *detach, int detach_count)
+{
+	struct media_spec spec = { init, id_base };
+	int lock = lock_nodes(q->s->env);
+	int failed = lock < 0 || q->s->ops->sync_nodes(q->s->env, &spec, attach, attach_count, detach, detach_count);
+	if (lock >= 0)
+		close(lock);
+	notify_nodes_changed(q->s->env);
+	return failed;
+}
+
+/* Android has a file system of one of the device's disks mounted. */
+static int is_device_in_use(const struct sys_env *env, const struct usb_device *d, const char *mountinfo)
+{
+	static struct usb_disk disks[DISKS_MAX];
+	int n = list_usb_disks(env, disks, DISKS_MAX);
+	for (int i = 0; i < n; i++)
+		if (is_disk_of_device(&disks[i], d) && is_disk_mounted(mountinfo, &disks[i]))
+			return 1;
+	return 0;
+}
+
+static int is_device_disk_held(const struct sys_env *env, const struct usb_device *d, const struct node_holder *holders, int count)
+{
+	static struct usb_disk disks[DISKS_MAX];
+	char path[NODE_PATH_MAX];
+	int n = list_usb_disks(env, disks, DISKS_MAX);
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof path, "/dev/%.15s", disks[i].name);
+		if (is_disk_of_device(&disks[i], d) && is_node_held(holders, count, path))
+			return 1;
+	}
+	return 0;
+}
+
+static const char *handle_usb_list(struct request *q)
+{
+	static struct usb_device devices[USB_DEVICES_MAX];
+	static struct node_holder holders[HOLDERS_MAX];
+	static char mountinfo[MOUNTINFO_MAX];
+	char path[NODE_PATH_MAX];
+	int n = list_usb_devices(q->s->env, devices, USB_DEVICES_MAX), held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	if (read_host_mountinfo(q->s->env, mountinfo, sizeof mountinfo))
+		mountinfo[0] = 0;
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key(&w, "devices");
+	jw_begin_array(&w);
+	for (int i = 0; i < n; i++) {
+		build_usb_node_path(devices[i].bus, devices[i].dev, path, sizeof path);
+		jw_begin_object(&w);
+		jw_key_int(&w, "bus", devices[i].bus);
+		jw_key_int(&w, "dev", devices[i].dev);
+		jw_key_string(&w, "vendor", devices[i].vendor);
+		jw_key_string(&w, "product", devices[i].product);
+		jw_key_string(&w, "name", devices[i].name);
+		jw_key_bool(&w, "storage", devices[i].is_storage);
+		jw_key_bool(&w, "android_mounted", is_device_in_use(q->s->env, &devices[i], mountinfo));
+		jw_key_string_or_null(&w, "container", find_holder_name(q, holders, held, path));
+		jw_end_object(&w);
+	}
+	jw_end_array(&w);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+static int read_usb_address(const struct request *q, long long *bus, long long *dev)
+{
+	return json_int(q->j, "bus", bus) || json_int(q->j, "dev", dev) || *bus < 1 || *bus > 999 || *dev < 1 || *dev > 999;
+}
+
+static const char *handle_usb_share(struct request *q)
+{
+	static struct node_holder holders[HOLDERS_MAX];
+	static char mountinfo[MOUNTINFO_MAX];
+	struct container c;
+	struct usb_device d;
+	char path[NODE_PATH_MAX], source[PATH_MAX];
+	long long bus = 0, dev = 0;
+	int init = 0;
+	const char *error = find_share_target(q, &c, &init);
+	if (error)
+		return error;
+	if (read_usb_address(q, &bus, &dev))
+		return fail(q, "bad_request", "bus and dev are numbers from 1 to 999");
+	if (find_usb_device(q->s->env, (int)bus, (int)dev, &d))
+		return "no_device";
+	build_usb_node_path(d.bus, d.dev, path, sizeof path);
+	snprintf(source, sizeof source, "%s%s", q->s->env->dev, path + 4);
+	int held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	const char *holder = find_holder_name(q, holders, held, path);
+	if (holder && !strcmp(holder, c.name)) {
+		send_ok(q);
+		return NULL;
+	}
+	/* Android's file systems and the containers' disks are not to be shared from under their owners. */
+	if (read_host_mountinfo(q->s->env, mountinfo, sizeof mountinfo))
+		mountinfo[0] = 0;
+	if (is_node_held(holders, held, path) || is_device_in_use(q->s->env, &d, mountinfo) || is_device_disk_held(q->s->env, &d, holders, held))
+		return "busy";
+	struct node_spec node = { source, path };
+	if (sync_one_node(q, init, c.id_base, &node, 1, NULL, 0))
+		return "share_failed";
+	send_ok(q);
+	return NULL;
+}
+
+static const char *handle_usb_unshare(struct request *q)
+{
+	static struct node_holder holders[HOLDERS_MAX];
+	struct container c;
+	char path[NODE_PATH_MAX];
+	long long bus = 0, dev = 0;
+	int init = 0;
+	const char *error = find_share_target(q, &c, &init);
+	if (error && strcmp(error, "not_running"))
+		return error;
+	if (read_usb_address(q, &bus, &dev))
+		return fail(q, "bad_request", "bus and dev are numbers from 1 to 999");
+	build_usb_node_path((int)bus, (int)dev, path, sizeof path);
+	int held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	const char *holder = find_holder_name(q, holders, held, path);
+	if (!error && holder && !strcmp(holder, c.name)) {
+		const char *detach[] = { path };
+		if (sync_one_node(q, init, c.id_base, NULL, 0, detach, 1))
+			return "share_failed";
+	}
+	send_ok(q);
+	return NULL;
+}
+
+static void write_disk(struct jw *w, const struct usb_disk *d, int is_mounted, const char *holder)
+{
+	jw_begin_object(w);
+	jw_key_string(w, "name", d->name);
+	jw_key_int(w, "bytes", (long long)d->bytes);
+	jw_key_string(w, "model", d->model);
+	jw_key(w, "partitions");
+	jw_begin_array(w);
+	for (int i = 0; i < d->part_count; i++)
+		jw_string(w, d->parts[i].name);
+	jw_end_array(w);
+	jw_key_bool(w, "android_mounted", is_mounted);
+	jw_key_string_or_null(w, "container", holder);
+	jw_end_object(w);
+}
+
+static const char *handle_disk_list(struct request *q)
+{
+	static struct usb_disk disks[DISKS_MAX];
+	static struct node_holder holders[HOLDERS_MAX];
+	static char mountinfo[MOUNTINFO_MAX];
+	char path[NODE_PATH_MAX];
+	int n = list_usb_disks(q->s->env, disks, DISKS_MAX), held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	if (read_host_mountinfo(q->s->env, mountinfo, sizeof mountinfo))
+		mountinfo[0] = 0;
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key(&w, "disks");
+	jw_begin_array(&w);
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof path, "/dev/%.15s", disks[i].name);
+		write_disk(&w, &disks[i], is_disk_mounted(mountinfo, &disks[i]), find_holder_name(q, holders, held, path));
+	}
+	jw_end_array(&w);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+struct disk_nodes {
+	struct node_spec specs[DISK_PARTS_MAX + 1];
+	char sources[DISK_PARTS_MAX + 1][PATH_MAX];
+	char targets[DISK_PARTS_MAX + 1][NODE_PATH_MAX];
+	int count;
+};
+
+/* The disk and its partitions as nodes to attach: /dev/block/sda on the host, /dev/sda in the container. */
+static void build_disk_nodes(const struct sys_env *env, const struct usb_disk *d, struct disk_nodes *out)
+{
+	out->count = 0;
+	for (int i = 0; i <= d->part_count; i++) {
+		const char *name = i ? d->parts[i - 1].name : d->name;
+		snprintf(out->sources[out->count], PATH_MAX, "%s/block/%s", env->dev, name);
+		snprintf(out->targets[out->count], NODE_PATH_MAX, "/dev/%s", name);
+		if (access(out->sources[out->count], F_OK))
+			continue;
+		out->specs[out->count] = (struct node_spec){ out->sources[out->count], out->targets[out->count] };
+		out->count++;
+	}
+}
+
+static int is_disk_held(const struct node_holder *holders, int count, const char *disk)
+{
+	for (int i = 0; i < count; i++)
+		if (is_node_of_disk(holders[i].path, disk))
+			return 1;
+	return 0;
+}
+
+static int is_disk_held_by(const struct request *q, const struct node_holder *holders, int count, const char *disk, const char *name)
+{
+	for (int i = 0; i < count; i++)
+		if (holders[i].user == q->user && !strcmp(holders[i].container, name) && is_node_of_disk(holders[i].path, disk))
+			return 1;
+	return 0;
+}
+
+static const char *handle_disk_share(struct request *q)
+{
+	static struct node_holder holders[HOLDERS_MAX];
+	static char mountinfo[MOUNTINFO_MAX];
+	static struct disk_nodes nodes;
+	struct container c;
+	struct usb_disk d;
+	int init = 0;
+	const char *disk = json_string(q->j, "disk");
+	const char *error = find_share_target(q, &c, &init);
+	if (error)
+		return error;
+	if (!disk || !is_disk_name(disk))
+		return fail(q, "bad_request", "disk is a name such as sda");
+	if (find_usb_disk(q->s->env, disk, &d))
+		return "no_device";
+	int held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	if (is_disk_held_by(q, holders, held, disk, c.name)) {
+		send_ok(q);
+		return NULL;
+	}
+	/* Two systems never have the same file system mounted: Android lets go of the disk first. */
+	if (read_host_mountinfo(q->s->env, mountinfo, sizeof mountinfo))
+		mountinfo[0] = 0;
+	if (is_disk_held(holders, held, disk) || is_disk_mounted(mountinfo, &d))
+		return "busy";
+	build_disk_nodes(q->s->env, &d, &nodes);
+	if (!nodes.count || sync_one_node(q, init, c.id_base, nodes.specs, nodes.count, NULL, 0))
+		return "share_failed";
+	send_ok(q);
+	return NULL;
+}
+
+static const char *handle_disk_unshare(struct request *q)
+{
+	static struct node_holder holders[HOLDERS_MAX];
+	static char mountinfo[MOUNTINFO_MAX];
+	static char paths[NODES_MAX][NODE_PATH_MAX];
+	const char *detach[NODES_MAX];
+	struct container c;
+	int init = 0, count = 0;
+	const char *disk = json_string(q->j, "disk");
+	const char *error = find_share_target(q, &c, &init);
+	if (error && strcmp(error, "not_running"))
+		return error;
+	if (!disk || !is_disk_name(disk))
+		return fail(q, "bad_request", "disk is a name such as sda");
+	int held = find_node_holders(q->s, holders, HOLDERS_MAX);
+	for (int i = 0; !error && i < held; i++)
+		if (holders[i].user == q->user && !strcmp(holders[i].container, c.name) && is_node_of_disk(holders[i].path, disk)) {
+			snprintf(paths[count], NODE_PATH_MAX, "%s", holders[i].path);
+			detach[count] = paths[count];
+			count++;
+		}
+	/* A file system the container mounted on it (a FUSE driver) must be unmounted there first. */
+	if (count && !read_guest_mountinfo(q->s->env, init, mountinfo, sizeof mountinfo) && has_disk_mounts(mountinfo, disk))
+		return "busy";
+	if (count && sync_one_node(q, init, c.id_base, NULL, 0, detach, count))
+		return "share_failed";
+	send_ok(q);
+	return NULL;
+}
+
+/* ---- Android's settings ------------------------------------------------------------------ */
+
+/* Kept for the containers that start later, and applied to the running ones at once. */
+static const char *handle_settings(struct request *q)
+{
+	struct pc_settings s;
+	struct container list[CONTAINERS_MAX];
+	char path[PATH_MAX];
+	int applied = 0;
+	build_settings_path(q, path, sizeof path);
+	read_settings(path, &s);
+	if (merge_settings(&s, q->j))
+		return fail(q, "bad_request", "a setting is not valid");
+	snprintf(path, sizeof path, "%s/%u", q->s->env->data_root, q->user);
+	if (make_dirs(path, 0711))
+		return "io";
+	build_settings_path(q, path, sizeof path);
+	if (save_settings(path, &s))
+		return "io";
+	int n = list_containers(&q->st, q->user, list, CONTAINERS_MAX);
+	for (int i = 0; i < n; i++) {
+		if (find_running_init(q, list[i].name) < 0)
+			continue;
+		start_user_session(q, &list[i], 1);
+		applied++;
+	}
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_int(&w, "applied", applied);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* ---- backup and restore ------------------------------------------------------------------ */
+
+/* A long request ends when the client sends anything (a cancel line) or hangs up. */
+static int is_request_cancelled(void *ctx)
+{
+	const struct request *q = ctx;
+	char buf[256];
+	struct pollfd p = { q->s->cancel_fd, POLLIN, 0 };
+	if (!q->s->has_cancel_fd || poll(&p, 1, 0) <= 0)
+		return 0;
+	if (p.revents & (POLLHUP | POLLERR))
+		return 1;
+	return recv(p.fd, buf, sizeof buf, MSG_DONTWAIT) != -1 || (errno != EAGAIN && errno != EWOULDBLOCK);
+}
+
+struct backup_job {
+	struct request *q;
+	struct zstd_writer *zstd;
+};
+
+static int write_backup_chunk(void *ctx, const void *buf, size_t n) { return write_zstd(((struct backup_job *)ctx)->zstd, buf, n); }
+
+static void send_backup_progress(void *ctx, const struct tar_progress *p) { send_progress(((struct backup_job *)ctx)->q, p); }
+
+static int is_backup_cancelled(void *ctx) { return is_request_cancelled(((struct backup_job *)ctx)->q); }
+
+/* What import needs to rebuild the container: the first file of the archive (BACKUP_META_NAME). */
+static void build_backup_meta(const struct container *c, char *out, size_t cap)
+{
+	struct jw w;
+	jw_init(&w);
+	jw_begin_object(&w);
+	jw_key_int(&w, "format", 1);
+	jw_key_string(&w, "name", c->name);
+	jw_key_string(&w, "distro", c->distro);
+	jw_key_string(&w, "release", c->release);
+	jw_key_string(&w, "user", c->user);
+	jw_key_int(&w, "created", c->created);
+	jw_end_object(&w);
+	snprintf(out, cap, "%s", jw_line(&w));
+	jw_free(&w);
+}
+
+static const char *write_backup(struct request *q, const struct container *c, int root, unsigned long long *bytes, unsigned long long *files)
+{
+	char meta[1024];
+	struct tar_progress progress;
+	struct backup_job job = { q, open_zstd_writer(q->fd, BACKUP_ZSTD_LEVEL) };
+	if (!job.zstd)
+		return "io";
+	build_backup_meta(c, meta, sizeof meta);
+	struct tar_export x = { .root_fd = root, .id_base = c->id_base, .meta = meta, .write = write_backup_chunk,
+				.on_progress = send_backup_progress, .is_cancelled = is_backup_cancelled, .ctx = &job };
+	const char *error = write_tar(&x, &progress);
+	*files = progress.files;
+	return close_zstd_writer(job.zstd, bytes) && !error ? "io" : error;
+}
+
+/* The archive of a stopped container goes to the fd the app opened (a document the person chose). */
+static const char *handle_export(struct request *q)
+{
+	struct container c;
+	unsigned long long bytes = 0, files = 0;
+	const char *error = find_named(q, "name", &c);
+	if (error)
+		return error;
+	if (q->fd < 0)
+		return "no_fd";
+	if (find_running_init(q, c.name) > 0)
+		return "running";
+	int root = open_rootfs(q, &c);
+	if (root < 0)
+		return "io";
+	error = write_backup(q, &c, root, &bytes, &files);
+	close(root);
+	if (error)
+		return error;
+	struct jw w;
+	begin_reply(q, &w);
+	jw_key_int(&w, "bytes", (long long)bytes);
+	jw_key_int(&w, "files", (long long)files);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* The archive's own file ".pc-backup.json" says what the container was; it is read and taken out of the rootfs. */
+static const char *read_backup_meta(int root, struct container *c)
+{
+	char text[2048];
+	int fd = open_in_root(root, BACKUP_META_NAME, O_RDONLY | O_NOFOLLOW | O_CLOEXEC, 0);
+	ssize_t n = fd >= 0 ? read(fd, text, sizeof text - 1) : -1;
+	if (fd >= 0)
+		close(fd);
+	unlinkat(root, BACKUP_META_NAME, 0);
+	if (n <= 0)
+		return "bad_archive";
+	text[n] = 0;
+	struct json *j = json_parse(text);
+	const char *name = json_string(j, "name"), *distro = json_string(j, "distro"), *release = json_string(j, "release");
+	const char *user = json_string(j, "user");
+	long long created = 0;
+	int is_valid = j && is_valid_name(name) && is_label(distro) && is_label(release) && is_valid_user_name(user ? user : "");
+	if (is_valid) {
+		json_int(j, "created", &created);
+		snprintf(c->name, sizeof c->name, "%s", name);
+		snprintf(c->distro, sizeof c->distro, "%s", distro);
+		snprintf(c->release, sizeof c->release, "%s", release);
+		snprintf(c->user, sizeof c->user, "%s", user);
+		c->created = created;
+	}
+	json_free(j);
+	return is_valid ? NULL : "bad_archive";
+}
+
+/* The decompressed stream, extracted into a container of a temporary name. */
+static const char *extract_backup(struct request *q, struct container *tmp)
+{
+	char rootfs[PATH_MAX];
+	int decoder = 0;
+	int tar = open_zstd_reader(q->fd, &decoder);
+	if (tar < 0)
+		return "io";
+	build_container_path(&q->st, q->user, tmp->name, "rootfs", rootfs, sizeof rootfs);
+	int root = open(rootfs, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	const char *error = root < 0 ? "io" : NULL;
+	if (!error) {
+		struct tar_target t = { .root_fd = root, .id_base = tmp->id_base, .chown_at = chown_entry, .ctx = q,
+					.on_progress = send_progress, .is_cancelled = is_request_cancelled };
+		error = extract_tar(tar, &t, NULL);
+		error = error ? error : q->s->ops->chown_at(NULL, root, "", tmp->id_base, tmp->id_base) ? "io" : NULL;
+		error = error ? error : read_backup_meta(root, tmp);
+		close(root);
+	}
+	close(tar);
+	/* A stream that stopped at a block boundary reads as a short archive: the decoder says if it was whole. */
+	int is_decoded = !wait_zstd_reader(decoder);
+	return error ? error : is_decoded ? NULL : "bad_archive";
+}
+
+static const char *place_backup(struct request *q, struct container *c, const char *tmp, const char *name)
+{
+	struct container existing;
+	if (name)
+		snprintf(c->name, sizeof c->name, "%s", name);
+	if (!find_container(&q->st, q->user, c->name, &existing))
+		return "exists";
+	char saved[sizeof c->name];
+	snprintf(saved, sizeof saved, "%s", c->name);
+	snprintf(c->name, sizeof c->name, "%s", tmp);
+	if (save_container(&q->st, q->user, c))
+		return "io";
+	snprintf(c->name, sizeof c->name, "%s", saved);
+	return rename_container(&q->st, q->user, tmp, c->name) ? (errno == EEXIST ? "exists" : "io") : NULL;
+}
+
+/* A container made again from an archive of `export`; `name` (optional) replaces the archive's. */
+static const char *handle_import(struct request *q)
+{
+	struct container c = { .created = (long long)time(NULL), .id_base = find_host_id_base(q->user) }, existing;
+	char tmp[32];
+	const char *name = json_string(q->j, "name");
+	if (q->fd < 0)
+		return "no_fd";
+	if (json_find(q->j, "name") && !is_valid_name(name))
+		return "bad_name";
+	if (name && !find_container(&q->st, q->user, name, &existing))
+		return "exists";
+	snprintf(tmp, sizeof tmp, "import-%d", (int)getpid());
+	snprintf(c.name, sizeof c.name, "%s", tmp);
+	if (add_container_dirs(&q->st, q->user, tmp))
+		return errno == EEXIST ? "exists" : "io";
+	const char *error = extract_backup(q, &c);
+	error = error ? error : place_backup(q, &c, tmp, name);
+	if (error) {
+		remove_container(&q->st, q->user, tmp);
+		return error;
+	}
+	send_container(q, &c);
+	return NULL;
+}
+
+/* ---- features: controllers, KVM and the VPN ---------------------------------------------- */
+
+static void write_features(struct jw *w, const struct sys_env *env, const struct pc_features *f)
+{
+	struct node_set pads;
+	jw_key_bool(w, "gamepads", f->gamepads);
+	jw_key_bool(w, "kvm", f->kvm);
+	jw_key_bool(w, "screen_reader", f->screen_reader);
+	jw_key_string(w, "vpn", f->vpn_follow ? "follow" : "bypass");
+	jw_key_bool(w, "kvm_available", has_host_kvm(env));
+	jw_key_int(w, "gamepad_nodes", list_gamepad_nodes(env, &pads));
+}
+
+/* The running containers show the controllers and /dev/kvm the switches now allow. */
+static void sync_running_devices(const struct request *q, const struct pc_features *f)
+{
+	struct container list[CONTAINERS_MAX];
+	int n = list_containers(&q->st, q->user, list, CONTAINERS_MAX);
+	for (int i = 0; i < n; i++) {
+		int init = find_running_init(q, list[i].name);
+		if (init > 0)
+			sync_host_devices(q->s->env, q->s->ops, init, list[i].id_base, f);
+	}
+}
+
+static int has_feature_members(const struct json *j)
+{
+	return json_find(j, "gamepads") || json_find(j, "kvm") || json_find(j, "vpn") || json_find(j, "screen_reader");
+}
+
+static const char *handle_features(struct request *q)
+{
+	struct pc_features f;
+	char path[PATH_MAX];
+	build_features_path(q->s->env, q->user, path, sizeof path);
+	read_features(path, &f);
+	if (has_feature_members(q->j)) {
+		if (merge_features(&f, q->j))
+			return fail(q, "bad_request", "gamepads, kvm and screen_reader are true or false, vpn is follow or bypass");
+		snprintf(path, sizeof path, "%s/%u", q->s->env->data_root, q->user);
+		if (make_dirs(path, 0711))
+			return "io";
+		build_features_path(q->s->env, q->user, path, sizeof path);
+		if (save_features(path, &f))
+			return "io";
+		sync_running_devices(q, &f);
+		if (json_find(q->j, "vpn"))
+			apply_network_policy(q->s->env, q->s->ops, q->user, &f, -1);
+	}
+	struct jw w;
+	begin_reply(q, &w);
+	write_features(&w, q->s->env, &f);
+	send_reply(q, &w, -1);
+	return NULL;
+}
+
+/* ---- dispatch --------------------------------------------------------------------------- */
+
+static const struct {
+	const char *cmd;
+	const char *(*handle)(struct request *);
+} HANDLERS[] = {
+	{ "version", handle_version }, { "list", handle_list },	    { "create", handle_create }, { "start", handle_start },
+	{ "stop", handle_stop },       { "delete", handle_delete }, { "rename", handle_rename }, { "exec", handle_exec },
+	{ "resize", handle_resize },   { "apps", handle_apps },	    { "icon", handle_icon },	 { "stats", handle_stats },
+	{ "android_shell", handle_android_shell }, { "settings", handle_settings }, { "features", handle_features }, { "network", handle_network },
+	{ "export", handle_export }, { "import", handle_import },
+	{ "usb_list", handle_usb_list },	   { "usb_share", handle_usb_share },	  { "usb_unshare", handle_usb_unshare },
+	{ "disk_list", handle_disk_list },     { "disk_share", handle_disk_share },	  { "disk_unshare", handle_disk_unshare },
+};
+
+static const char *dispatch(struct request *q)
+{
+	const char *cmd = json_string(q->j, "cmd");
+	if (!q->j)
+		return fail(q, "bad_request", "not a JSON request");
+	if (!cmd || json_int(q->j, "id", &q->id))
+		return fail(q, "bad_request", "the request needs an integer id and a cmd");
+	for (size_t i = 0; i < sizeof HANDLERS / sizeof *HANDLERS; i++)
+		if (!strcmp(HANDLERS[i].cmd, cmd))
+			return HANDLERS[i].handle(q);
+	return fail(q, "bad_request", "unknown command");
+}
+
+void server_on_connect(struct server *s, unsigned peer_uid)
+{
+	if (is_compositor_uid(peer_uid))
+		prepare_wayland_dir(s, find_android_user(peer_uid));
+}
+
+void handle_request(struct server *s, unsigned peer_uid, const char *line, int fd, reply_fn reply, void *ctx)
+{
+	struct json *j = json_parse(line);
+	struct request q = { .s = s, .j = j, .user = find_android_user(peer_uid), .fd = fd, .reply = reply, .ctx = ctx,
+			     .st = { s->env->data_root } };
+	const char *error = dispatch(&q);
+	if (error)
+		send_error(&q, error);
+	if (q.fd >= 0)
+		close(q.fd);
+	json_free(j);
+}

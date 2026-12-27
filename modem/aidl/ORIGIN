@@ -1,0 +1,3 @@
+AOSP's frozen android.hardware.gnss AIDL, version 6, unmodified:
+https://android.googlesource.com/platform/hardware/interfaces/+/refs/heads/android16-qpr2-release/gnss/aidl/aidl_api/android.hardware.gnss/6
+Apache License 2.0 (the license header in each file). .hash is AOSP's.

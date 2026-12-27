@@ -1,0 +1,55 @@
+From: Project Dessert x86
+Subject: [PATCH] media: dw9714: do not fail system sleep on a lens power error
+
+Adapted from gbOS86 PR #45 (0200-dw9714-best-effort-system-sleep): the lens is still parked and powered
+down exactly as at runtime suspend (the Latitude 7320 rear camera uses this driver); only an error no
+longer aborts system suspend/resume.
+---
+--- a/drivers/media/i2c/dw9714.c
++++ b/drivers/media/i2c/dw9714.c
+@@ -271,6 +271,20 @@
+ }
+ 
+ /*
++ * System sleep: the same lens park and power-down as runtime suspend (dw9714_vcm_suspend), but a failure only warns.
++ * On some ACPI laptops (Latitude 5290 2-in-1) the lens is already unreachable when system suspend walks the devices,
++ * and an error here would keep the whole machine from sleeping. Runtime PM still reports real failures.
++ */
++static int __maybe_unused dw9714_vcm_system_suspend(struct device *dev)
++{
++	int ret = dw9714_vcm_suspend(dev);
++
++	if (ret)
++		dev_warn(dev, "Ignoring lens power down failure during system suspend: %d\n", ret);
++	return 0;
++}
++
++/*
+  * This function sets the vcm position to the value set by the user
+  * through v4l2_ctrl_ops s_ctrl handler
+  * The lens position is gradually moved in units of DW9714_CTRL_STEPS,
+@@ -306,6 +320,15 @@
+ 	return 0;
+ }
+ 
++static int __maybe_unused dw9714_vcm_resume_system(struct device *dev)
++{
++	int ret = dw9714_vcm_resume(dev);
++
++	if (ret)
++		dev_warn(dev, "Ignoring lens power up failure during system resume: %d\n", ret);
++	return 0;
++}
++
+ static const struct i2c_device_id dw9714_id_table[] = {
+ 	{ DW9714_NAME },
+ 	{ }
+@@ -319,7 +342,7 @@
+ MODULE_DEVICE_TABLE(of, dw9714_of_table);
+ 
+ static const struct dev_pm_ops dw9714_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(dw9714_vcm_suspend, dw9714_vcm_resume)
++	SET_SYSTEM_SLEEP_PM_OPS(dw9714_vcm_system_suspend, dw9714_vcm_resume_system)
+ 	SET_RUNTIME_PM_OPS(dw9714_vcm_suspend, dw9714_vcm_resume, NULL)
+ };
+ 

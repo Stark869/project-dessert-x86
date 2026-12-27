@@ -1,0 +1,23 @@
+# Dell Latitude 7320 Detachable, SoundWire: speakers on an RT1316, jack on an RT711, microphones in the lid on an RT714.
+Speaker.PlaybackPCM=hw:PCH,2
+Headphone.PlaybackPCM=hw:PCH,0
+Headphone.JackDev=HDA Intel PCH Headset Jack
+InternalMic.CapturePCM=hw:PCH,4
+Mic.CapturePCM=hw:PCH,1
+Mic.CaptureMixerElem=rt711 FU0F
+Mic.JackDev=HDA Intel PCH Headset Jack
+HDMI1.PlaybackPCM=hw:PCH,5
+HDMI1.JackDev=HDA Intel PCH HDMI/DP,pcm=5
+HDMI2.PlaybackPCM=hw:PCH,6
+HDMI2.JackDev=HDA Intel PCH HDMI/DP,pcm=6
+HDMI3.PlaybackPCM=hw:PCH,7
+HDMI3.JackDev=HDA Intel PCH HDMI/DP,pcm=7
+
+# The amplifier starts switched off, and with only one side connected.
+[Speaker]
+rt1316-1 RX Channel Select=L,R
+rt1316-1 DAC Switch=1 1
+[Mic]
+rt711 FU0F Capture Switch=1
+[InternalMic]
+rt714 FU02 Capture Switch=1

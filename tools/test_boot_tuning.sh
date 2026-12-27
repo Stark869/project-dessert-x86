@@ -1,0 +1,446 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+HOOK=$ROOT/usb/hook.sh
+CFG=$ROOT/usb/dessert.cfg
+BUILDER=$ROOT/tools/make_dessert86_image.sh
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+
+sed -n '/^dessert_configure_boot_debug() {/,/^}/p' "$HOOK" > "$TMP/functions.sh"
+sed -n '/^DESSERT_KVM_EVENTS=/,/"$/p' "$HOOK" >> "$TMP/functions.sh"
+sed -n '/^dessert_configure_kvm_trace() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
+sed -n '/^dessert_hide_boot_usb_from_vold() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
+sed -n '/^dessert_vold_boot_disk() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
+sed -n '/^dessert_stage0_fstab_overlay() {/,/^}/p' "$HOOK" >> "$TMP/functions.sh"
+. "$TMP/functions.sh"
+
+DEBUG_LOGS=0
+dessert_configure_boot_debug
+[ -z "$DESSERT_LOGCAT_START" ] && [ -z "$DESSERT_DEBUG_DIAGNOSTIC_START" ] && [ -z "$DESSERT_DRM_DEBUG_STOP" ]
+DEBUG_LOGS=1
+dessert_configure_boot_debug
+[ "$DESSERT_LOGCAT_START" = '    start dessert_logcat
+    start dessert_logcat_boot' ]
+[ "$DESSERT_LOGCAT_FILTER" = ' pixel-thermal:W keystore2:F' ]
+LOGCAT_FULL=1
+dessert_configure_boot_debug
+[ -z "$DESSERT_LOGCAT_FILTER" ]
+unset LOGCAT_FULL
+grep -q '^service dessert_logcat_boot /system/bin/timeout 600 /system/bin/logcat .*-f /postinstall/dessert/logs/boot-\$N/logcat-boot.txt\$DESSERT_LOGCAT_FILTER$' "$HOOK"
+grep -q '^service dessert_logcat /system/bin/logcat .*/logcat.txt\$DESSERT_LOGCAT_FILTER$' "$HOOK"
+case "$DESSERT_DEBUG_DIAGNOSTIC_START" in
+  *'start dessert_audiodiag'*'start dessert_displaydiag'*'start dessert_aidiag'*) ;;
+  *) echo "DEBUG_LOGS did not enable the expected diagnostics" >&2; exit 1;;
+esac
+[ "$DESSERT_DRM_DEBUG_STOP" = '    write /sys/module/drm/parameters/debug 0' ]
+
+KVM_TRACE=0
+dessert_configure_kvm_trace
+[ -z "$DESSERT_KVM_TRACE_SETUP" ] && [ -z "$DESSERT_KVM_TRACE_ON" ] && [ -z "$DESSERT_KVM_TRACE_STOP" ]
+KVM_TRACE=1
+dessert_configure_kvm_trace
+case "$DESSERT_KVM_TRACE_SETUP" in
+  *'events/kvm/kvm_exit/enable 1'*'events/kvm/kvm_mmio/enable 1'*) ;;
+  *) echo "KVM_TRACE did not enable the expected events" >&2; exit 1;;
+esac
+[ "$DESSERT_KVM_TRACE_ON" = '    write /sys/kernel/tracing/tracing_on 1' ]
+[ "$DESSERT_KVM_TRACE_STOP" = '    write /sys/kernel/tracing/tracing_on 0' ]
+
+cat > "$TMP/fstab" <<'EOF'
+/dev/block/by-name/system /system erofs ro wait,first_stage_mount
+/dev/block/by-name/userdata /data ext4 noatime,nosuid,nodev wait,check,encryptable=userdata
+/dev/block/by-name/metadata /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
+/devices/*/usb* auto auto defaults voldmanaged=usb:auto
+EOF
+cat > "$TMP/expected" <<'EOF'
+/dev/block/by-name/system /system erofs ro wait,first_stage_mount
+LABEL=dessert-data-mounted-by-stage0 /data ext4 noatime,nosuid,nodev wait,check,encryptable=userdata
+/dev/block/by-name/metadata /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
+EOF
+dessert_stage0_fstab_overlay "$TMP/fstab" 0 > "$TMP/actual"
+diff -u "$TMP/expected" "$TMP/actual"
+cat > "$TMP/expected-usb" <<'EOF'
+/dev/block/by-name/system /system erofs ro wait,first_stage_mount
+LABEL=dessert-data-mounted-by-stage0 /data ext4 noatime,nosuid,nodev wait,check,encryptable=userdata
+/dev/block/by-name/metadata /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
+/devices/*/usb* auto auto defaults voldmanaged=usb:auto
+EOF
+dessert_stage0_fstab_overlay "$TMP/fstab" 1 > "$TMP/actual"
+diff -u "$TMP/expected-usb" "$TMP/actual"
+
+BOOT_PART_SYS=$TMP/sys/devices/pci0000:00/usb1/1-2/1-2:1.0/host0/target0:0:0/0:0:0:0/block/sda/sda2
+EXTERNAL_PART_SYS=$TMP/sys/devices/pci0000:00/usb1/1-3/1-3:1.0/host1/target1:0:0/1:0:0:0/block/sdb/sdb1
+mkdir -p "${BOOT_PART_SYS%/*}" "$BOOT_PART_SYS" "${EXTERNAL_PART_SYS%/*}" "$EXTERNAL_PART_SYS"
+: > "$BOOT_PART_SYS/partition"
+: > "$EXTERNAL_PART_SYS/partition"
+readlink() {
+  [ "$1" = -f ] || return 1
+  case $2 in
+    /sys/class/block/sda2) printf '%s\n' "$BOOT_PART_SYS";;
+    /sys/class/block/sdb1) printf '%s\n' "$EXTERNAL_PART_SYS";;
+    *) return 1;;
+  esac
+}
+mkdir() {
+  [ "$1" = -p ] && [ "$2" = /dev/dessert-vold-exclude ]
+}
+log() { :; }
+mount() {
+  [ "$1" = --bind ] && [ "$2" = /dev/dessert-vold-exclude ] || return 1
+  printf '%s\n' "$3" > "$TMP/masked-device"
+  [ "${FAIL_MASK:-0}" = 0 ]
+}
+VOLD_USB_OK=0
+if dessert_hide_boot_usb_from_vold /dev/sda2; then VOLD_USB_OK=1; fi
+[ "$VOLD_USB_OK" = 1 ]
+[ "$(cat "$TMP/masked-device")" = "${BOOT_PART_SYS%/*}" ]
+[ "${BOOT_PART_SYS%/*}" != "${EXTERNAL_PART_SYS%/*}" ]
+dessert_stage0_fstab_overlay "$TMP/fstab" "$VOLD_USB_OK" > "$TMP/actual"
+grep -Fqx '/devices/*/usb* auto auto defaults voldmanaged=usb:auto' "$TMP/actual"
+[ -d "$EXTERNAL_PART_SYS" ]
+VOLD_USB_OK=0
+if FAIL_MASK=1 dessert_hide_boot_usb_from_vold /dev/sda2; then VOLD_USB_OK=1; fi
+if [ "$VOLD_USB_OK" = 1 ]; then
+  echo "FAIL: accepted failure to hide the DESSERT boot disk" >&2
+  exit 1
+fi
+if dessert_hide_boot_usb_from_vold /dev/unknown; then
+  echo "FAIL: accepted an unresolved DESSERT block device" >&2
+  exit 1
+fi
+dessert_stage0_fstab_overlay "$TMP/fstab" "$VOLD_USB_OK" > "$TMP/actual"
+if grep -q 'voldmanaged=usb' "$TMP/actual"; then
+  echo "FAIL: retained the generic vold rule after boot-disk masking failed" >&2
+  exit 1
+fi
+# which disk is hidden: the DESSERT stick; else the mounted volume when it is on USB (persistent DESSERTSYS stick); else none (NVMe)
+NVME_PART_SYS=$TMP/sys/devices/pci0000:00/0000:00:06.0/nvme/nvme0/nvme0n1/nvme0n1p2
+command mkdir -p "$NVME_PART_SYS"
+readlink() {
+  [ "$1" = -f ] || return 1
+  case $2 in
+    /sys/class/block/sda2) printf '%s\n' "$BOOT_PART_SYS";;
+    /sys/class/block/sdb1) printf '%s\n' "$EXTERNAL_PART_SYS";;
+    /sys/class/block/nvme0n1p2) printf '%s\n' "$NVME_PART_SYS";;
+    *) return 1;;
+  esac
+}
+[ "$(dessert_vold_boot_disk /dev/sdb1 /dev/sda2)" = /dev/sdb1 ] || { echo "FAIL: DESSERT stick not preferred" >&2; exit 1; }
+[ "$(dessert_vold_boot_disk '' /dev/sda2)" = /dev/sda2 ] || { echo "FAIL: DESSERTSYS volume on USB not hidden from vold" >&2; exit 1; }
+[ -z "$(dessert_vold_boot_disk '' /dev/nvme0n1p2)" ] || { echo "FAIL: an NVMe volume chosen for the vold USB mask" >&2; exit 1; }
+[ -z "$(dessert_vold_boot_disk '' /dev/unknown)" ] && [ -z "$(dessert_vold_boot_disk '' '')" ] || { echo "FAIL: unresolved/empty DEV" >&2; exit 1; }
+rm -f "$TMP/masked-device"; VOLD_USB_OK=0
+if dessert_hide_boot_usb_from_vold "$(dessert_vold_boot_disk '' /dev/sda2)"; then VOLD_USB_OK=1; fi
+[ "$VOLD_USB_OK" = 1 ] && [ "$(cat "$TMP/masked-device")" = "${BOOT_PART_SYS%/*}" ] || { echo "FAIL: persistent stick not masked" >&2; exit 1; }
+awk 'BEGIN { exit !(length("dessert-data-mounted-by-stage0") > 16) }'
+grep -q 'VOLD_BOOT_DISK=$(dessert_vold_boot_disk "${STICK:-}" "${DEV:-}")' "$HOOK"
+grep -q 'dessert_hide_boot_usb_from_vold "$VOLD_BOOT_DISK"' "$HOOK"
+grep -q '^  for _ir in gscd gscutil ' "$HOOK"
+grep -q '^DEBUG_LOGS=0$' "$CFG"
+grep -q '^KVM_TRACE=0$' "$CFG"
+grep -q '^    start dessert_crashlog$' "$HOOK"
+grep -q '^    start dessert_sensordiag$' "$HOOK"
+grep -q '^    start dessert_cameradiag$' "$HOOK"
+
+sed -n '/^dessert_enable_image_debug_logs() {/,/^}/p' "$BUILDER" > "$TMP/builder-function.sh"
+. "$TMP/builder-function.sh"
+cat > "$TMP/image.cfg" <<'EOF'
+MODE=ask
+DEBUG_LOGS=0
+EOF
+DESSERT_DEBUG_LOGS=0
+dessert_enable_image_debug_logs "$TMP/image.cfg"
+grep -q '^DEBUG_LOGS=0$' "$TMP/image.cfg"
+DESSERT_DEBUG_LOGS=1
+dessert_enable_image_debug_logs "$TMP/image.cfg"
+grep -q '^DEBUG_LOGS=1$' "$TMP/image.cfg"
+
+# drmhwc: the vendor log level is replaced by WARN on every GPU path unless DRMHWC_VERBOSE=1.
+sed -n '/^DROP=/,/^{ grep -v -E "\$DROP"/p' "$HOOK" > "$TMP/drop.sh"
+grep -q 'DRMHWC_VERBOSE:-0}" != 1 ] && DROP="$DROP|^log.tag.drmhwc=|^persist.log.tag.drmhwc="' "$TMP/drop.sh"
+! grep -q 'GPU_SW" = 1 ] && DROP=.*log.tag.drmhwc' "$HOOK"
+for v in 0 1; do
+  ( DRMHWC_VERBOSE=$v; DROP=x; eval "$(grep '^\[ "\${DRMHWC_VERBOSE' "$TMP/drop.sh")" || true; echo "$DROP" ) > "$TMP/drop.$v"
+done
+grep -q 'log.tag.drmhwc' "$TMP/drop.0" && ! grep -q 'log.tag.drmhwc' "$TMP/drop.1"
+[ "$(grep -c "printf '%slog.tag.drmhwc=WARN" "$HOOK")" = 1 ]
+grep -q '^#DRMHWC_VERBOSE=1$' "$CFG"
+
+# Stage0 screen reader: skipped only when no legacy HDA controller (PCI class 0x0403xx) exists.
+sed -n '/^has_hda_controller() {/,/^}/p' "$ROOT/usb/stage0_init.sh" > "$TMP/hda.sh"
+. "$TMP/hda.sh"
+command mkdir -p "$TMP/sys/bus/pci/devices/a" "$TMP/sys/bus/pci/devices/b"
+echo 0x040100 > "$TMP/sys/bus/pci/devices/a/class"
+echo 0x030000 > "$TMP/sys/bus/pci/devices/b/class"
+! DESSERT_SYSFS_ROOT="$TMP/sys" has_hda_controller
+for c in 0x040300 0x040380; do
+  echo $c > "$TMP/sys/bus/pci/devices/b/class"
+  DESSERT_SYSFS_ROOT="$TMP/sys" has_hda_controller
+done
+grep -q '! has_hda_controller; then' "$ROOT/usb/stage0_init.sh"
+
+# Quiet kernel console (P4): the kernel command line is quiet.
+GEN=$(cat "$ROOT/kernel/isa_emu_patch/generic_cmdline.txt")
+case " $GEN " in *" loglevel=3 "*) ;; *) echo "generic cmdline lacks loglevel=3" >&2; exit 1;; esac
+case " $GEN " in *" ignore_loglevel "*|*" loglevel=8 "*) echo "generic cmdline is not quiet" >&2; exit 1;; esac
+# The screen reader silences the console and stop.sh restores the command line's levels (quiet stays quiet, debug stays verbose).
+command mkdir -p "$TMP/a11ysys/module/printk/parameters" "$TMP/a11yproc/sys/kernel"
+for st in "N 4" "Y 8"; do
+  set -- $st
+  echo "$1" > "$TMP/a11ysys/module/printk/parameters/ignore_loglevel"
+  printf '%s\t4\t1\t7\n' "$2" > "$TMP/a11yproc/sys/kernel/printk"
+  ( DESSERT_SYSFS_ROOT="$TMP/a11ysys" DESSERT_PROC_ROOT="$TMP/a11yproc"; . "$ROOT/usb/a11y/printk.sh"
+    a11y_console_quiet "$TMP/printk.saved"; a11y_console_quiet "$TMP/printk.saved"
+    [ "$(cat "$_a11y_il")" = 0 ]
+    [ "$(cat "$_a11y_pk")" = 1 ]
+    a11y_console_restore "$TMP/printk.saved" )
+  want=0; [ "$1" = Y ] && want=1
+  [ "$(cat "$TMP/a11ysys/module/printk/parameters/ignore_loglevel")" = $want ]
+  [ "$(cat "$TMP/a11yproc/sys/kernel/printk")" = "$2" ]
+  [ ! -f "$TMP/printk.saved" ]
+done
+# That start.sh and stop.sh use it, and how they find the sound card: tools/test_a11y_start.sh
+
+# ISnapshot, IAqueduct and IVideoChatManager are system_server's own services (desktop-services.jar): their VINTF
+# declarations must stay, or servicemanager refuses system_server's registration (boot-5, 2026-11-22). Nothing in the
+# hook may bind over those manifests, and the removed HIDE_UNIMPLEMENTED_HALS switch must not come back.
+# (A leading "!" would not trip set -e, so each check exits explicitly.)
+if grep -v '^[[:space:]]*#' "$HOOK" | grep -q -e 'com\.google\.android\.snapshot' -e 'com\.android\.desktop\.video_chat' -e '/system/etc/vintf/manifest'; then
+  echo "hook.sh touches the system VINTF manifests of system_server's snapshot/video-chat services" >&2; exit 1
+fi
+if grep -q 'dessert_hide_unimplemented_hals\|HIDE_UNIMPLEMENTED_HALS' "$HOOK" "$CFG"; then
+  echo "HIDE_UNIMPLEMENTED_HALS is back" >&2; exit 1
+fi
+
+# Coldplug: sleep 1 s only after a pass that loaded new modules.
+sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/coldplug.sh"
+. "$TMP/coldplug.sh"
+DESSERT_MODALIAS="$TMP/modules.alias"; : > "$DESSERT_MODALIAS"
+DESSERT_PROC_MODULES="$TMP/proc_modules"
+dessert_load_opmodes() { :; }
+dessert_load_first() { :; }                            # tools/test_driver_options.sh
+dessert_load_tps68470_children() { :; }; dessert_modcache_load() { :; }   # tested below
+mdev() { :; }
+log() { :; }
+sleep() { echo s >> "$TMP/sleeps"; }
+dessert_usb_modeswitch() { echo u >> "$TMP/switches"; }   # itself tested by test_pctool.sh
+dessert_settle_devices() { sleep; }
+dessert_coldplug_pass() {
+  cp_add=$(echo "$CP_PLAN" | cut -d' ' -f1); CP_PLAN=$(echo "$CP_PLAN" | cut -s -d' ' -f2-)
+  i=0; while [ $i -lt "${cp_add:-0}" ]; do echo m >> "$DESSERT_PROC_MODULES"; i=$((i+1)); done
+  echo p >> "$TMP/passes"
+}
+cp_case() {
+  : > "$DESSERT_PROC_MODULES"; : > "$TMP/sleeps"; : > "$TMP/passes"; : > "$TMP/switches"; CP_PLAN=$1
+  dessert_coldplug
+  [ "$(wc -l < "$TMP/passes")" = "$2" ] && [ "$(wc -l < "$TMP/sleeps")" = "$3" ] && [ "$(wc -l < "$TMP/switches")" = "$2" ]
+}
+cp_case "5 3 0" 3 2      # settles: no sleep after the empty pass
+cp_case "0" 1 0          # nothing to load (the hook's second run): no sleep at all
+cp_case "1 1 1 1 1" 4 4  # still loading: capped at 4 passes, each followed by the settle
+unset -f sleep dessert_coldplug_pass dessert_load_first mdev dessert_settle_devices dessert_load_tps68470_children dessert_modcache_load dessert_usb_modeswitch
+
+sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -q 'dessert_load_tps68470_children && dessert_modcache_load' \
+  || { echo "coldplug: the cached driver list must load (after the PMIC children) before pass 1" >&2; exit 1; }
+sed -n '/^dessert_hwdetect() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -A1 'dessert_wait_devices ' | grep -q 'dessert_modcache_save' \
+  || { echo "hwdetect: the driver list must be saved after the devices settled" >&2; exit 1; }
+
+# Driver list cache: used only with a matching key, loads in one modprobe, saved in load order, rewritten only on change.
+sed -n '/^dessert_modcache_key() {/,/^dessert_modcache_save() {/p' "$ROOT/usb/hwdetect.sh" > "$TMP/mc.sh"
+sed -n '/^dessert_modcache_save() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | tail -n +2 >> "$TMP/mc.sh"
+MC="$TMP/mc"; command mkdir -p "$MC/dmi"; echo "Dell Inc." > "$MC/dmi/sys_vendor"; echo "Latitude 7320 Detachable" > "$MC/dmi/product_name"; echo 0A45 > "$MC/dmi/product_sku"
+echo "intel_hid: kernel/x.ko" > "$MC/modules.dep"
+printf 'snd_sof 1 0\nintel_hid 1 0\nwmi 1 0\n' > "$MC/proc_modules"   # newest first, as in /proc/modules
+mc_run() { ( set +e; G=$MC; DESSERT_MODCACHE="$MC/cache.txt"; DESSERT_DMI_DIR="$MC/dmi"; DESSERT_MODDEP="$MC/modules.dep"; DESSERT_PROC_MODULES="$MC/proc_modules"
+  modprobe() { echo "modprobe $*" >> "$MC/calls"; }; log() { echo "LOG $*" >> "$MC/calls"; }
+  . "$TMP/mc.sh"; "$@" ); }
+: > "$MC/calls"; mc_run dessert_modcache_load; [ ! -s "$MC/calls" ] || { echo "cache: no file must mean no action" >&2; exit 1; }
+mc_run dessert_modcache_save
+[ "$(tail -n +2 "$MC/cache.txt" | tr '\n' ' ')" = "wmi intel_hid snd_sof " ] || { echo "cache: must be saved in load order: $(cat "$MC/cache.txt")" >&2; exit 1; }
+head -1 "$MC/cache.txt" | grep -q 'Latitude_7320_Detachable' || { echo "cache: key must name the machine" >&2; exit 1; }
+: > "$MC/calls"; mc_run dessert_modcache_load
+grep -qx 'modprobe -a -q -b wmi intel_hid snd_sof' "$MC/calls" || { echo "cache: one modprobe with the list expected: $(cat "$MC/calls")" >&2; exit 1; }
+touch -d '2001-01-01' "$MC/cache.txt"; mc_run dessert_modcache_save; [ "$(date -r "$MC/cache.txt" +%Y)" = 2001 ] || { echo "cache: unchanged list must not be rewritten" >&2; exit 1; }
+echo "Latitude 5300" > "$MC/dmi/product_name"; : > "$MC/calls"; mc_run dessert_modcache_load
+if grep -q '^modprobe' "$MC/calls"; then echo "cache: another machine's list must not load" >&2; exit 1; fi
+echo "Latitude 7320 Detachable" > "$MC/dmi/product_name"; echo "changed" >> "$MC/modules.dep"; : > "$MC/calls"; mc_run dessert_modcache_load
+if grep -q '^modprobe' "$MC/calls"; then echo "cache: a list for another module tree must not load" >&2; exit 1; fi
+: > "$MC/calls"; ( MODULE_CACHE=0; mc_run dessert_modcache_load ); if grep -q '^modprobe' "$MC/calls"; then echo "cache: MODULE_CACHE=0 must turn it off" >&2; exit 1; fi
+
+# Settle after a pass: returns once the modalias count holds for two polls, at most DESSERT_SETTLE_POLLS polls.
+sed -n '/^dessert_settle_devices() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/settle.sh"
+. "$TMP/settle.sh"
+D="$TMP/sysdev"; command mkdir -p "$D/a"; : > "$D/a/modalias"
+sleep() { echo s >> "$TMP/polls"; [ -n "${GROW:-}" ] && { GROW=$((GROW-1)); [ $GROW -ge 0 ] && : > "$D/a/m$GROW"; command mkdir -p "$D/n$GROW" && : > "$D/n$GROW/modalias"; } ; return 0; }
+: > "$TMP/polls"; GROW=; DESSERT_SYSFS_DEVICES=$D dessert_settle_devices
+[ "$(wc -l < "$TMP/polls")" = 2 ] || { echo "settle: quiet devices must take 2 polls, took $(wc -l < "$TMP/polls")" >&2; exit 1; }
+: > "$TMP/polls"; GROW=9; DESSERT_SYSFS_DEVICES=$D dessert_settle_devices
+[ "$(wc -l < "$TMP/polls")" = 5 ] || { echo "settle: still-growing devices must hit the 5-poll cap, took $(wc -l < "$TMP/polls")" >&2; exit 1; }
+unset -f sleep; unset GROW
+if sed -n '/^dessert_coldplug() {/,/^}/p' "$ROOT/usb/hwdetect.sh" | grep -q 'then sleep 1; fi'; then echo "coldplug: the fixed 1 s settle is back" >&2; exit 1; fi
+
+# Thermal report: zone types, temperatures and trip points from sysfs.
+sed -n '/^dessert_report_thermal() {/,/^}/p' "$ROOT/usb/hwdetect.sh" > "$TMP/thermal.sh"
+. "$TMP/thermal.sh"
+T="$TMP/thermsys/class/thermal"
+command mkdir -p "$T/thermal_zone0" "$T/thermal_zone1" "$T/cooling_device0"
+echo TSKN > "$T/thermal_zone0/type"; echo 41000 > "$T/thermal_zone0/temp"; echo step_wise > "$T/thermal_zone0/policy"
+echo passive > "$T/thermal_zone0/trip_point_0_type"; echo 50000 > "$T/thermal_zone0/trip_point_0_temp"
+echo TCPU > "$T/thermal_zone1/type"; echo 55000 > "$T/thermal_zone1/temp"
+echo Processor > "$T/cooling_device0/type"; echo 0 > "$T/cooling_device0/cur_state"; echo 3 > "$T/cooling_device0/max_state"
+DESSERT_SYSFS_ROOT="$TMP/thermsys" dessert_report_thermal > "$TMP/thermal.out"
+grep -qx 'thermal_zone0 TSKN 41000 step_wise' "$TMP/thermal.out"
+grep -qx '  trip_point_0: passive 50000' "$TMP/thermal.out"
+grep -q '^thermal_zone1 TCPU 55000' "$TMP/thermal.out"
+grep -qx 'cooling_device0 Processor 0/3' "$TMP/thermal.out"
+grep -q '^    dessert_report_thermal$' "$ROOT/usb/hwdetect.sh"
+
+# Lapis power limits: only the powercap/TCC writes go; permissions and other commands stay.
+sed -n '/^dessert_filter_lapis_power_limits() {/,/^}/p' "$HOOK" > "$TMP/lapis.sh"
+sed -n '/^dessert_latitude_thermal_config() {/,/^}/p' "$HOOK" >> "$TMP/lapis.sh"
+. "$TMP/lapis.sh"
+cat > "$TMP/init.lapis.rc" <<'RC'
+on init
+    write /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw 25000000
+    write /sys/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw 55000000
+    write /sys/class/powercap/intel-rapl:0/constraint_0_time_window_us 28000000
+    write /sys/devices/pci0000:00/0000:00:04.0/tcc_offset_degree_celsius 5
+    write /proc/acpi/wakeup "CREC"
+
+on property:vendor.thermal.link_ready=1
+    chown root system /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw
+    chmod 0664 /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw
+RC
+dessert_filter_lapis_power_limits "$TMP/init.lapis.rc" "$TMP/init.lapis.out"
+! grep -q 'powercap.*power_limit_uw 25000000\|55000000\|time_window_us 28000000\|tcc_offset' "$TMP/init.lapis.out"
+grep -q '^    write /proc/acpi/wakeup "CREC"$' "$TMP/init.lapis.out"
+[ "$(grep -c 'powercap' "$TMP/init.lapis.out")" = 2 ]
+grep -q '^on init$' "$TMP/init.lapis.out" && grep -q '^on property:vendor.thermal.link_ready=1$' "$TMP/init.lapis.out"
+grep -q 'KEEP_LAPIS_POWER_LIMITS:-0}" != 1' "$HOOK"
+
+# Latitude thermal config: DMI-scoped, bind-mounted over the existing HAL config paths.
+command mkdir -p "$TMP/troot/vendor/etc/thermal/lapis"
+: > "$TMP/troot/vendor/etc/thermal/lapis/thermal_info_config.json"
+: > "$TMP/troot/vendor/etc/thermal_info_config.json"
+: > "$TMP/mounts"
+mount() { echo "$*" >> "$TMP/mounts"; }
+log() { :; }
+CFGJ="$ROOT/usb/thermal/latitude7320_thermal_info_config.json"
+! dessert_latitude_thermal_config "$TMP/troot" "$CFGJ" "Latitude 5300"
+[ ! -s "$TMP/mounts" ]
+dessert_latitude_thermal_config "$TMP/troot" "$CFGJ" "Latitude 7320 Detachable"
+[ "$(wc -l < "$TMP/mounts")" = 2 ]
+! dessert_latitude_thermal_config "$TMP/troot" "$TMP/missing.json" "Latitude 7320 Detachable"
+unset -f mount
+python3 -I -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+names = {s["Name"] for s in d["Sensors"]}
+assert {"TSKN","TCPU","TMEM","CHRG","AMBF","NGFF"} <= names
+for s in d["Sensors"]:
+    assert "BindedCdevInfo" not in s and "PIDInfo" not in s, s["Name"]
+    t = s.get("HotThreshold")
+    if t: assert len(t) == 7 and t[6] == "NaN", s["Name"]
+assert "CoolingDevices" not in d' "$CFGJ"
+grep -q 'for d in patched audio installer kmod ksu a11y surface thermal[ a-z0-9]*; do' "$ROOT/tools/deploy_stick.sh"
+grep -q 'surface ksu thermal[ a-z]*; do' "$ROOT/tools/make_dessert86_image.sh"
+
+# RAPL report: firmware power limits recorded before Android.
+P="$TMP/thermsys/class/powercap/intel-rapl:0"
+command mkdir -p "$P"
+echo package-0 > "$P/name"; echo long_term > "$P/constraint_0_name"; echo 15000000 > "$P/constraint_0_power_limit_uw"; echo 28000000 > "$P/constraint_0_time_window_us"
+DESSERT_SYSFS_ROOT="$TMP/thermsys" dessert_report_thermal > "$TMP/thermal2.out"
+grep -qx 'intel-rapl:0 package-0 constraint_0: long_term 15000000 28000000' "$TMP/thermal2.out"
+
+# stage0: USB settle check (stop waiting for a DESSERT stick once USB is quiet) and busybox copied only when it changed.
+sed -n '/^usb_settled() {/,/^}/p' "$ROOT/usb/stage0_init.sh" > "$TMP/usbs.sh"
+grep -q 'drivers/uas' "$TMP/usbs.sh" || { echo "usb_settled must also check uas" >&2; exit 1; }
+. "$TMP/usbs.sh"
+U="$TMP/usbsys/bus/usb"; command mkdir -p "$U/devices/1-0:1.0" "$U/devices/usb1" "$U/drivers/usb-storage"
+[ "$(DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled)" = 2 ] || { echo "usb_settled: device count" >&2; exit 1; }
+command mkdir -p "$U/drivers/usb-storage/1-1:1.0/host0"
+if DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled >/dev/null; then echo "usb_settled: a stick without its disk must not be settled" >&2; exit 1; fi
+command mkdir -p "$U/drivers/usb-storage/1-1:1.0/host0/target0:0:0/0:0:0:0/block/sdb"
+DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled >/dev/null || { echo "usb_settled: a stick with its disk is settled" >&2; exit 1; }
+command mkdir -p "$U/drivers/uas/2-1:1.0/host1"
+if DESSERT_SYSFS_ROOT="$TMP/usbsys" usb_settled >/dev/null; then echo "usb_settled: a uas stick without its disk must not be settled" >&2; exit 1; fi
+grep -q 'STICK_SETTLE_Q' "$ROOT/usb/stage0_init.sh" && grep -qF 'n -ge $((24+slow*24))' "$ROOT/usb/stage0_init.sh" && grep -q 'sleep 0.25' "$ROOT/usb/stage0_init.sh" || { echo "stage0: settle wait, quarter-second poll or 6 s cap missing" >&2; exit 1; }
+# The wait loop itself, with stubs: quiet USB ends it after the settle (7 polls = 1750 ms), a busy USB at the 6 s cap,
+# a stick that shows up wins, and before DESSERTSYS appears it waits in whole seconds.
+sed -n '/^STICK=; SYS=; n=0; usbn=; still=0; waited=0/,/^done$/p' "$ROOT/usb/stage0_init.sh" > "$TMP/wait.sh"
+[ -s "$TMP/wait.sh" ] || { echo "stage0: stick wait loop not found" >&2; exit 1; }
+wait_run() {  # $1 = polls before DESSERTSYS appears, $2 = poll at which a stick appears (0 = never), $3 = busy USB (1/0)
+  ( set +e; calls=0; slept=
+    mdev() { calls=$((calls+1)); }
+    findfs() { case $1 in LABEL=DESSERT) [ "$W_STICK" != 0 ] && [ $calls -ge $W_STICK ] && echo /dev/sdb1;; LABEL=DESSERTSYS) [ $calls -gt $W_SYS ] && echo /dev/nvme0n1p5;; esac; }
+    usb_settled() { [ "$W_BUSY" = 1 ] && echo $calls || echo 30; }
+    usb_pending() { echo 0; }; usb_unready() { return 1; }
+    sleep() { slept="$slept $1"; }
+    log() { echo "LOG $*"; }
+    W_SYS=$1; W_STICK=$2; W_BUSY=$3
+    . "$TMP/wait.sh"
+    echo "STICK=$STICK SYS=$SYS n=$n slept=$slept" )
+}
+o=$(wait_run 0 0 0); echo "$o" | grep -q 'after 1750 ms with DESSERTSYS' || { echo "wait: quiet USB should settle at 1750 ms: $o" >&2; exit 1; }
+o=$(wait_run 0 0 1); echo "$o" | grep -q 'n=24 ' || { echo "wait: busy USB must stop at the 6 s cap: $o" >&2; exit 1; }
+o=$(wait_run 0 3 1); echo "$o" | grep -q 'STICK=/dev/sdb1' || { echo "wait: a stick that appears must win: $o" >&2; exit 1; }
+o=$(wait_run 2 0 0); echo "$o" | grep -q 'slept= 1 1 0.25' || { echo "wait: whole seconds before DESSERTSYS, then quarters: $o" >&2; exit 1; }
+grep -q 'cmp -s /bin/busybox /dessert/busybox' "$ROOT/usb/stage0_init.sh" || { echo "stage0: busybox must be copied only when it changed" >&2; exit 1; }
+if grep -qx 'cp /bin/busybox /dessert/busybox 2>/dev/null' "$ROOT/usb/stage0_init.sh"; then echo "stage0: unconditional busybox copy is back" >&2; exit 1; fi
+
+# Power HAL: i915's interrupt linked under the xe name, only when there is no xe interrupt; the .rc lines carry no '$'.
+sed -n '/^  DESSERT_GPU_IRQ_LINK=$/,/^  DESSERT_SENSOR_TRIAL_START=$/p' "$HOOK" > "$TMP/irq.sh"
+log() { :; }
+I="$TMP/irq"; command mkdir -p "$I/7" "$I/151/i915" "$I/200"
+DESSERT_PROC_IRQ=$I; . "$TMP/irq.sh"
+printf '%s\n' "$DESSERT_GPU_IRQ_LINK" | grep -qx '    symlink /proc/irq/151 /dev/power/irq-by-name/xe' || { echo "irq link: wrong rc: $DESSERT_GPU_IRQ_LINK" >&2; exit 1; }
+printf '%s\n' "$DESSERT_GPU_IRQ_LINK" | grep -qx 'on property:init.svc.vendor.set_power_symlinks=stopped' || { echo "irq link: trigger missing" >&2; exit 1; }
+case "$DESSERT_GPU_IRQ_LINK" in *'$'*) echo "irq link: rc line has a \$" >&2; exit 1;; esac
+command mkdir -p "$I/160/xe"; . "$TMP/irq.sh"
+[ -z "$DESSERT_GPU_IRQ_LINK" ] || { echo "irq link: must do nothing when xe has its interrupt" >&2; exit 1; }
+rm -rf "$I/160" "$I/151"; . "$TMP/irq.sh"
+[ -z "$DESSERT_GPU_IRQ_LINK" ] || { echo "irq link: must do nothing without i915" >&2; exit 1; }
+command mkdir -p "$I/151/i915"; GPU_IRQ_LINK=0; . "$TMP/irq.sh"; unset GPU_IRQ_LINK DESSERT_PROC_IRQ
+[ -z "$DESSERT_GPU_IRQ_LINK" ] || { echo "irq link: GPU_IRQ_LINK=0 must turn it off" >&2; exit 1; }
+grep -qx '\$DESSERT_GPU_IRQ_LINK' "$HOOK" || { echo "irq link: not in the rc" >&2; exit 1; }
+grep -qx 'log.tag.touchpad-inhibitor=ERROR' "$HOOK" 2>/dev/null || grep -q 'echo "log.tag.touchpad-inhibitor=ERROR"' "$HOOK" || { echo "touchpad-inhibitor log level missing" >&2; exit 1; }
+
+for _d in /dev/input /dev/dri /dev/snd; do
+  sed -n '/^on early-init$/,/^on /p' "$HOOK" | grep -qx "    restorecon_recursive $_d" || { echo "early-init must relabel $_d" >&2; exit 1; }
+done
+
+# Qualcomm Wi-Fi with the ath11k driver: no power saving on its PCIe link and no searching for other networks while connected; both lost
+# the connection. Other computers are left alone.
+sed -n '/^dessert_ath11k_wifi_tuning() {/,/^}/p; /^dessert_over() {/,/^}/p' "$HOOK" > "$TMP/ath11k.sh"
+. "$TMP/ath11k.sh"
+QC=$TMP/qualcomm; _card=$QC/pci/drivers/ath11k_pci/0000:71:00.0; _wifi=$QC/root/vendor/etc/wifi
+command mkdir -p "$_card/link" "$_card/power" "$_wifi" "$QC/tmp"
+echo auto > "$_card/power/control"
+for _state in l1_aspm l1_1_aspm l1_2_aspm l1_1_pcipm l1_2_pcipm; do echo 1 > "$_card/link/$_state"; done
+printf '%s\n' ctrl_interface=wlan0 android_force_roaming_enabled=1 bgscan_enabled=1 > "$_wifi/wpa_supplicant.conf"
+printf '%s\n' disable_scan_offload=1 'bgscan="simple:64:-70:360"' p2p_disabled=1 > "$_wifi/wpa_supplicant_overlay.conf"
+log() { :; }
+mount() { echo "$*" >> "$QC/mounts"; }
+qualcomm() { : > "$QC/mounts"; NEWROOT=$QC/root DESSERT_PROC_MODULES=$QC/modules DESSERT_TMP=$QC/tmp DESSERT_SYS_PCI=$QC/pci dessert_ath11k_wifi_tuning; }
+qualcomm_is() { [ "$2" = "$3" ] || { echo "ath11k: $1: '$2', not '$3'" >&2; exit 1; }; }     # TEXT IS SHOULD-BE
+qualcomm_service() { printf '%s\n' "$DESSERT_ATH11K_PS_RC"; }
+
+: > "$QC/modules"; qualcomm
+qualcomm_is "without the driver" "$(cat "$QC/mounts" "$_card/power/control" "$_card"/link/* | tr '\n' ' ')$DESSERT_ATH11K_PS_RC" 'auto 1 1 1 1 1 '
+echo 'ath11k_pci 36864 0 - Live 0x0' > "$QC/modules"; qualcomm
+qualcomm_is "the PCIe link" "$(cat "$_card/power/control" "$_card"/link/* | tr '\n' ' ')" 'on 0 0 0 0 0 '
+qualcomm_is "files put over Google's" "$(wc -l < "$QC/mounts" | tr -d ' ')" 2
+qualcomm_is "wpa_supplicant.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant.conf")" 'ctrl_interface=wlan0 android_force_roaming_enabled=0 bgscan_enabled=0 '
+qualcomm_is "wpa_supplicant_overlay.conf" "$(tr '\n' ' ' < "$QC/tmp/wpa_supplicant_overlay.conf")" 'disable_scan_offload=1 p2p_disabled=1 '
+_loop='while :; do /vendor/bin/iw dev wlan0 set power_save off'
+qualcomm_is "the service" "$(qualcomm_service | sed -n '1s/;.*sleep.*//p')" "service dessert_ath11k_ps /system/bin/sh -c \"${_loop%%;*}"
+for _line in 'on property:init.svc.wpa_supplicant_mainline=running' '    exec_background - root root -- /system/bin/settings put global wifi_scan_always_enabled 0'; do
+  qualcomm_service | grep -qxF -- "$_line" || { echo "ath11k: the service has no line $_line" >&2; exit 1; }
+done
+qualcomm_is "a service that starts again when it ends" "$(qualcomm_service | grep -c oneshot || true)" 0
+WIFI_COUNTRY=US; qualcomm; unset WIFI_COUNTRY
+qualcomm_service | grep -qF -- "-c \"/vendor/bin/iw reg set US; $_loop" || { echo "ath11k: WIFI_COUNTRY=US is not set" >&2; exit 1; }
+unset -f mount
+
+echo "BOOT_TUNING_TEST_PASS"

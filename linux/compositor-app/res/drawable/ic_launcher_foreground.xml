@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon foreground: a laptop with an app window on its screen, the Dessert Linux apps compositor (Linux windows on Android).
+     Same laptop as the Updater's icon (updater-app/res/drawable/ic_launcher_foreground.xml): 108dp adaptive-icon canvas, the
+     laptop spans 28-80 x 34-69, inside the 66dp safe-zone circle; the glyph is centred on the display (54,48), 18dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="@color/ic_launcher_body" android:pathData="M37,34 h34 a4,4 0 0 1 4,4 v24 h-42 v-24 a4,4 0 0 1 4,-4 z" />
+    <path android:fillColor="@color/ic_launcher_display" android:pathData="M38,37 h32 a2,2 0 0 1 2,2 v20 h-36 v-20 a2,2 0 0 1 2,-2 z" />
+    <path android:fillColor="@color/ic_launcher_body" android:pathData="M28,63 h52 v2 a4,4 0 0 1 -4,4 h-44 a4,4 0 0 1 -4,-4 z" />
+    <!-- trackpad notch -->
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M47,63 h14 v1 a1,1 0 0 1 -1,1 h-12 a1,1 0 0 1 -1,-1 z" />
+    <!-- glyph -->
+    <path android:fillColor="@color/ic_launcher_glyph" android:fillType="evenOdd" android:pathData="M46.5,41 h15 a1.5,1.5 0 0 1 1.5,1.5 v11 a1.5,1.5 0 0 1 -1.5,1.5 h-15 a1.5,1.5 0 0 1 -1.5,-1.5 v-11 a1.5,1.5 0 0 1 1.5,-1.5 z M46.6,44.6 v8.8 h14.8 v-8.8 z" />
+    <path android:fillColor="@color/ic_launcher_glyph" android:fillType="evenOdd" android:pathData="M48.6,47.1 l1,-1 l2.9,2.9 l-2.9,2.9 l-1,-1 l1.9,-1.9 z" />
+    <path android:fillColor="@color/ic_launcher_glyph" android:fillType="evenOdd" android:pathData="M53.4,50.6 h4.4 v1.3 h-4.4 z" />
+</vector>

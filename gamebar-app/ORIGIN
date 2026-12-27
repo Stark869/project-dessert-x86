@@ -1,0 +1,14 @@
+Game keys: CapivaOS PcKeyMapper
+  https://github.com/mateusseiboth/android_packages_apps_PcKeyMapper
+  commit 07d7a1cefe2db6074ba1fdf062f236c1408a274a (2026-12-19), GPL-3.0 (LICENSE)
+  Files: core/src/org/lineageos, src/org/lineageos, res
+
+Changes by Project Dessert x86 (2026-12-20 on):
+- Gradle build instead of Soong; application id org.dessert86.gamebar.
+- Calls that need CapivaOS's platform key (touch injection, mouse acceleration, focused task, switching the accessibility service on)
+  go through PrivilegedPort to a helper process that runs as Android's shell user.
+- "Hide keyboard and mouse from this game" removed: it needs CapivaOS's changes to Android itself.
+
+Hardware readings: DessertBar 0.1.6 alpha (de.dessertbar.monitor)
+  Used with the author's permission (confirmed by the project owner on 2026-12-20). DessertBar follows ideas of BentoBar
+  (Meridian11 LLC, MIT, https://github.com/Meridian11Labs/bentobar), whose notice is kept in assets/BentoBar-LICENSE.txt.

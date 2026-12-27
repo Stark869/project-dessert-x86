@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mixer>
+	<!-- Cirrus CS42L43 that drives the speakers itself, from port DP6. The jack has PCM port DP5, the headset's microphone comes in at IN1 and leaves on DP2. Speakers and jack
+	     have ports of their own, so everything can stay connected: it is done once, when the sound service starts, and the paths below only
+	     switch. The headphone volume is 0 (silent) after a reset; 229 is 0 dB, and Android does the rest. Controls that a card does not have are
+	     left out by the sound service.
+	     The connections are those of ALSA (alsa-ucm-conf, BSD-3-Clause licence, ucm2/sof-soundwire and ucm2/codecs):
+	     cs42l43.conf, cs42l43-spk.conf and, for laptops whose own microphones are on this chip, cs42l43-dmic.conf (port DP1).  -->
+	<ctl name="cs42l43 Speaker L Input 1" value="DP6RX1" />
+	<ctl name="cs42l43 Speaker R Input 1" value="DP6RX2" />
+	<ctl name="cs42l43 Speaker Digital Switch" value="1" />
+	<ctl name="cs42l43 Speaker Digital Volume" value="128" />
+	<ctl name="cs42l43 Headphone L Input 1" value="DP5RX1" />
+	<ctl name="cs42l43 Headphone R Input 1" value="DP5RX2" />
+	<ctl name="cs42l43 Headphone Digital Volume" value="229 229" />
+	<ctl name="cs42l43 ADC1 Input" value="IN1" />
+	<ctl name="cs42l43 Decimator 1 Mode" value="ADC" />
+	<ctl name="cs42l43 DP2TX1 Input" value="Decimator 1" />
+	<ctl name="cs42l43 DP2TX2 Input" value="Decimator 1" />
+	<ctl name="cs42l43 Decimator 1 Switch" value="1" />
+	<ctl name="cs42l43 DP1TX1 Input" value="Decimator 3" />
+	<ctl name="cs42l43 DP1TX2 Input" value="Decimator 4" />
+	<ctl name="PGA2.0 2 Master Capture Switch" value="1" />
+	<ctl name="PGA5.0 5 Master Capture Switch" value="1" />
+	<path name="Speaker">
+		<ctl name="cs42l43 Speaker Digital Switch" value="1" />
+	</path>
+	<path name="Headphone">
+		<ctl name="cs42l43 Headphone L Input 1" value="DP5RX1" />
+		<ctl name="cs42l43 Headphone R Input 1" value="DP5RX2" />
+		<ctl name="cs42l43 Headphone Digital Volume" value="229 229" />
+	</path>
+	<path name="Mic">
+		<ctl name="cs42l43 DP2TX1 Input" value="Decimator 1" />
+		<ctl name="cs42l43 DP2TX2 Input" value="Decimator 1" />
+		<ctl name="cs42l43 Decimator 1 Switch" value="1" />
+	</path>
+	<path name="InternalMic" />
+	<path name="HDMI1" />
+	<path name="HDMI2" />
+	<path name="HDMI3" />
+</mixer>

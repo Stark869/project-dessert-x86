@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon colours, light theme (values-night/ has the dark ones). MD3 baseline tones of the app's blue. -->
+<resources>
+    <color name="ic_launcher_background">#D3E3FD</color> <!-- primary container, tone 90 -->
+    <color name="ic_launcher_body">#1F1F1F</color>       <!-- laptop lid and base -->
+    <color name="ic_launcher_display">#0B57D0</color>    <!-- primary, tone 40 -->
+    <color name="ic_launcher_glyph">#FFFFFF</color>      <!-- sync arrows: on primary -->
+</resources>

@@ -1,0 +1,17 @@
+--- a/drivers/media/i2c/ov5670.c
++++ b/drivers/media/i2c/ov5670.c
+@@ -2554,6 +2554,14 @@
+ 				DIV_ROUND_UP(OV5670_XVCLK_FREQ, 1000));
+ 	fsleep(delay_us);
+ 
++	/*
++	 * The clock-pulse minimum is not enough on some ACPI/IPU3 systems after
++	 * hibernation.  Give the TPS68470-backed rails and the sensor extra time
++	 * to settle before the first SCCB transaction in start_streaming().
++	 */
++	usleep_range(20000, 25000);
++
++
+ 	return 0;
+ }
+ 

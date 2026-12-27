@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static overlay of Google's SystemUI (target com.android.systemui), built by tools/build_systemui_clocks_overlay.sh into
+     usb/display/dessert-systemui-clocks.apk and placed in /vendor/overlay by hook.sh (dessert_systemui_clocks_overlay).
+     Settings > Wallpaper & style > Lock screen offers Google's clock faces, which are SystemUI plugin apps in
+     /system_ext/priv-app/SystemUIClocks-* (action com.android.systemui.action.PLUGIN_CLOCK_PROVIDER). SystemUI loads a
+     plugin on a user build only when its package is in config_pluginAllowlist (PluginsModule.providesPackageConfig), and
+     Google's build lists only com.android.systemui, so every face was refused ("Plugin cannot be loaded in production",
+     Latitude 7320 boot 68) and the lock screen kept the default clock whatever the picker saved. This list adds the 7 clock
+     packages of Google build 17068098 and keeps Google's own entry. -->
+<resources>
+    <string-array name="config_pluginAllowlist">
+        <item>com.android.systemui</item>
+        <item>com.android.systemui.clocks.bignum</item>
+        <item>com.android.systemui.clocks.calligraphy</item>
+        <item>com.android.systemui.clocks.growth</item>
+        <item>com.android.systemui.clocks.inflate</item>
+        <item>com.android.systemui.clocks.metro</item>
+        <item>com.android.systemui.clocks.numoverlap</item>
+        <item>com.android.systemui.clocks.weather</item>
+    </string-array>
+</resources>

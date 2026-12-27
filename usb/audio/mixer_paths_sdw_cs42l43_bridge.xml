@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mixer>
+	<!-- Cirrus CS42L43 with two CS35L56 amplifiers behind it (Lenovo Yoga Slim 7 14ILL10 and others): the sound for the speakers comes in
+	     on port DP6, goes on to the amplifiers (ASPTX) and comes back from them (ASPRX). The jack has PCM port DP5, the headset's microphone comes in at IN1 and leaves on DP2. Speakers and jack
+	     have ports of their own, so everything can stay connected: it is done once, when the sound service starts, and the paths below only
+	     switch. The headphone volume is 0 (silent) after a reset; 229 is 0 dB, and Android does the rest. Controls that a card does not have are
+	     left out by the sound service.
+	     The connections are those of ALSA (alsa-ucm-conf, BSD-3-Clause licence, ucm2/sof-soundwire and ucm2/codecs):
+	     cs35l56-bridge.conf and cs42l43.conf. The laptop's own microphones are not on this chip. Heard on a Lenovo 83JX.  -->
+	<ctl name="cs42l43 Speaker L Input 1" value="ASPRX1" />
+	<ctl name="cs42l43 Speaker R Input 1" value="ASPRX2" />
+	<ctl name="cs42l43 ASPTX1 Input" value="DP6RX1" />
+	<ctl name="cs42l43 ASPTX2 Input" value="DP6RX2" />
+	<ctl name="AMPL ASP1 TX1 Source" value="DSP1TX1" />
+	<ctl name="AMPL ASP1 TX2 Source" value="None" />
+	<ctl name="AMPL ASP1 TX3 Source" value="None" />
+	<ctl name="AMPL ASP1 TX4 Source" value="None" />
+	<ctl name="AMPR ASP1 TX1 Source" value="None" />
+	<ctl name="AMPR ASP1 TX2 Source" value="DSP1TX1" />
+	<ctl name="AMPR ASP1 TX3 Source" value="None" />
+	<ctl name="AMPR ASP1 TX4 Source" value="None" />
+	<ctl name="cs42l43 Speaker Digital Switch" value="1" />
+	<ctl name="cs42l43 Speaker Digital Volume" value="128" />
+	<ctl name="AMPL Speaker Switch" value="1" />
+	<ctl name="AMPR Speaker Switch" value="1" />
+	<ctl name="cs42l43 Headphone L Input 1" value="DP5RX1" />
+	<ctl name="cs42l43 Headphone R Input 1" value="DP5RX2" />
+	<ctl name="cs42l43 Headphone Digital Volume" value="229 229" />
+	<ctl name="cs42l43 ADC1 Input" value="IN1" />
+	<ctl name="cs42l43 Decimator 1 Mode" value="ADC" />
+	<ctl name="cs42l43 DP2TX1 Input" value="Decimator 1" />
+	<ctl name="cs42l43 DP2TX2 Input" value="Decimator 1" />
+	<ctl name="cs42l43 Decimator 1 Switch" value="1" />
+	<ctl name="PGA2.0 2 Master Capture Switch" value="1" />
+	<ctl name="PGA5.0 5 Master Capture Switch" value="1" />
+	<path name="Speaker">
+		<ctl name="cs42l43 Speaker Digital Switch" value="1" />
+		<ctl name="AMPL Speaker Switch" value="1" />
+		<ctl name="AMPR Speaker Switch" value="1" />
+	</path>
+	<path name="Headphone">
+		<ctl name="cs42l43 Headphone L Input 1" value="DP5RX1" />
+		<ctl name="cs42l43 Headphone R Input 1" value="DP5RX2" />
+		<ctl name="cs42l43 Headphone Digital Volume" value="229 229" />
+	</path>
+	<path name="Mic">
+		<ctl name="cs42l43 DP2TX1 Input" value="Decimator 1" />
+		<ctl name="cs42l43 DP2TX2 Input" value="Decimator 1" />
+		<ctl name="cs42l43 Decimator 1 Switch" value="1" />
+	</path>
+	<path name="InternalMic" />
+	<path name="HDMI1" />
+	<path name="HDMI2" />
+	<path name="HDMI3" />
+</mixer>

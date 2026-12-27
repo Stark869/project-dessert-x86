@@ -1,0 +1,72 @@
+# Google's system: never in this repository. build.sh gets it from Google.
+*.img
+*.apex
+/lapis/parts/
+/lapis/parts-*/
+/lapis/probe/
+/lapis/apex/
+/lapis/patched/
+/lapis/qemu/*.cpio
+# ... but this one is ours, an empty disk with a partition table
+!/usb/bootdisk.img
+
+# Images of ours: Google's system is inside
+/dist/
+
+# Downloads and results of build.sh and the tests
+/build/
+/gbrunch/
+__pycache__/
+*.o
+*.log
+*.done
+.wrangler/
+
+# Kernel. The finished one is in git, its modules are not (1 GB; releases have them)
+/kernel/out/
+/kernel/out_isa/
+/kernel/microcode/
+/kernel/isa_emu_test/t
+/kernel/isa_emu_test/core_test
+/usb/out/*
+!/usb/out/BOOTX64.EFI
+/usb/modules/
+/usb/modroot/
+/usb/stage0.cpio
+
+# Firmware (300 MB, tools/fetch_firmware.py), but for the few files that were always here
+/usb/firmware/*/
+!/usb/firmware/intel/
+/usb/firmware/intel/*
+/usb/firmware/iwlwifi-*
+!/usb/firmware/iwlwifi-9000-pu-b0-jf-b0-46.ucode
+
+# Built, or fetched from a release by build.sh
+/usb/patched/vulkan.*
+/usb/ksu/ksud
+/usb/ksu/manager.apk
+/usb/ipu6pub/
+/usb/dessert_thermal_hal
+/usb/surface/surface-webcam
+/usb/audio/tinymix
+/gatekeeper/libs/
+/gatekeeper/soft_gk
+/fingerprint/libs/
+/fingerprint/dessert_fp
+/fingerprint/goodix_test
+/thermal/out/
+/modem/out/
+# Dessert Toolbox: one with a test key must never get in, Android would refuse every later one
+/usb/dessert86-updater.apk
+/usb/dessert86-updater.apk.idsig
+
+# Not ours to give away: from Windows drivers, or without a licence. Only in images
+/usb/ipu6hal/
+/usb/camera/
+*.aiqb
+ov5678_ccm.txt
+ov5678_lsc.txt
+ov8856_ccm.txt
+ov8856_lsc.txt
+/usb/refind-theme/*
+!/usb/refind-theme/dessert-m3/

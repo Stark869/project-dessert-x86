@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dessert Linux</string>
+    <string name="terminal_view_label">Terminal</string>
+    <string name="terminal_space">space</string>
+
+    <string name="action_open">Open terminal</string>
+    <string name="action_open_root">Open as root</string>
+    <string name="action_start">Start</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_install">Install a distribution</string>
+    <string name="action_manage">Manage containers</string>
+    <string name="action_android_shell">Android shell</string>
+    <string name="action_new_tab">New tab</string>
+    <string name="action_close_tab">Close tab</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_back">Back</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_ok">OK</string>
+
+    <string name="menu_copy">Copy</string>
+    <string name="menu_paste">Paste</string>
+    <string name="menu_select_all">Select all</string>
+    <string name="keys_copy">Ctrl+Shift+C</string>
+    <string name="keys_paste">Ctrl+Shift+V</string>
+    <string name="keys_select_all">Ctrl+Shift+A</string>
+
+    <string name="tab_root">%1$s (root)</string>
+    <string name="state_running">Running</string>
+    <string name="state_stopped">Stopped</string>
+    <string name="container_summary">%1$s %2$s, %3$s</string>
+
+    <string name="picker_title">Choose a container</string>
+    <string name="manage_title">Containers</string>
+    <string name="manage_empty">No containers yet. Install a distribution to start.</string>
+
+    <string name="stats_memory">Memory: %1$s</string>
+    <string name="stats_cpu">CPU: %1$s</string>
+    <string name="stats_processes">Processes: %1$d</string>
+    <string name="stats_disk">Disk: %1$s</string>
+
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_text">The container and its files will be removed. Files in your storage folder stay.</string>
+    <string name="rename_title">Rename %1$s</string>
+
+    <string name="install_title">Install a distribution</string>
+    <string name="install_loading">Loading the list of distributions</string>
+    <string name="install_list_failed">Could not load the list. Check the internet connection and try again.</string>
+    <string name="install_chosen">%1$s %2$s</string>
+    <string name="install_name_label">Container name</string>
+    <string name="install_button">Install</string>
+    <string name="install_downloading">Downloading: %1$s of %2$s</string>
+    <string name="install_checking">Checking the download</string>
+    <string name="install_extracting">Installing: %1$s files</string>
+    <string name="install_failed_download">The download failed. Check the internet connection and try again.</string>
+    <string name="install_failed_checksum">The download is damaged. Try again.</string>
+    <string name="install_failed_space">There is not enough space. Free some space and try again.</string>
+    <string name="install_failed_archive">This image could not be installed. Choose another release.</string>
+
+    <string name="error_unreachable">The container service is not running. Restart the PC and try again.</string>
+    <string name="error_start">The container did not start. Try again or restart the PC.</string>
+    <string name="error_exec">The terminal did not open. Try again.</string>
+    <string name="error_running">Stop the container first.</string>
+    <string name="error_exists">This name is in use. Choose another one.</string>
+    <string name="error_bad_name">Use lowercase letters, numbers and hyphens.</string>
+    <string name="error_generic">Something went wrong. Try again.</string>
+    <string name="action_devices">USB devices</string>
+    <string name="action_share_with">Share with %1$s</string>
+    <string name="action_stop_sharing">Stop sharing</string>
+    <string name="action_give_disk">Give to %1$s</string>
+    <string name="action_give_back">Give back to Android</string>
+    <string name="devices_title">USB devices and drives</string>
+    <string name="devices_no_containers">Install a distribution to share devices with it.</string>
+    <string name="devices_usb_heading">Devices</string>
+    <string name="devices_empty">No USB devices connected.</string>
+    <string name="devices_drives_heading">Drives</string>
+    <string name="devices_drives_empty">No USB drives connected.</string>
+    <string name="device_ids">%1$s, USB %2$d/%3$d</string>
+    <string name="device_shared">Shared with %1$s.</string>
+    <string name="device_android_drive">Android is using this drive. Give it to Linux under Drives.</string>
+    <string name="disk_summary">%1$s, %2$s</string>
+    <string name="disk_partitions">Partitions: %1$s</string>
+    <string name="disk_android">Mounted in Android. Giving it to Linux unmounts it first.</string>
+    <string name="disk_held">Whole disk in %1$s.</string>
+    <string name="error_no_device">The device is gone. Plug it in again.</string>
+    <string name="error_busy">Still in use. Unmount the drive in the container, or close what uses it, and try again.</string>
+    <string name="error_share">The device could not be shared. Try again.</string>
+    <string name="error_unmount">Android could not let go of the drive. Close the apps that use it and try again.</string>
+    <string name="action_backup">Back up</string>
+    <string name="action_restore">Restore a backup</string>
+    <string name="backup_running_title">Backing up %1$s</string>
+    <string name="restore_running_title">Restoring a backup</string>
+    <string name="backup_progress">%1$s and %2$d files so far.</string>
+    <string name="restore_title">Name of the restored container</string>
+    <string name="error_bad_archive">This file is not a backup of a container.</string>
+    <string name="features_heading">Linux features</string>
+    <string name="feature_gamepads">Game controllers in containers</string>
+    <string name="feature_kvm">KVM for emulators and virtual machines</string>
+    <string name="feature_kvm_missing">This PC has no KVM.</string>
+    <string name="feature_vpn">Containers use the VPN</string>
+    <string name="feature_screen_reader">Start Orca with each container</string>
+    <!-- Project Dessert x86 restyle -->
+    <string name="container_release">%1$s %2$s</string>
+    <string name="home_empty_title">Linux on Project Dessert x86</string>
+    <string name="home_empty_text">Install a distribution to get a Linux terminal, and its apps as windows.</string>
+    <plurals name="home_count">
+        <item quantity="one">%1$d Linux container</item>
+        <item quantity="other">%1$d Linux containers</item>
+    </plurals>
+    <string name="home_running">%1$d of %2$d running</string>
+    <string name="action_more">More</string>
+    <string name="action_home">Containers</string>
+    <string name="action_terminals">Open terminals</string>
+    <string name="stats_memory_label">Memory</string>
+    <string name="stats_cpu_label">CPU</string>
+    <string name="stats_processes_label">Processes</string>
+    <string name="stats_disk_label">Disk</string>
+    <string name="install_new">New container</string>
+    <string name="install_progress">Installing</string>
+    <string name="install_failed_title">Install failed</string>
+</resources>

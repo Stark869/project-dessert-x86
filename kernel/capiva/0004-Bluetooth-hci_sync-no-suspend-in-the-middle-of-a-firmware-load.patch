@@ -1,0 +1,49 @@
+From: LineageOS for PCs (Dell Latitude 7490 report)
+Subject: [PATCH] Bluetooth: hci_sync: no suspend in the middle of a firmware load
+
+The USB controller of a Dell Latitude 7490 loses power in S3: every resume
+resets the Intel 8265 Bluetooth adapter, which comes back in its bootloader
+and loads its firmware again (about 2 s). Android sleeps again half a second
+after a resume that nobody asked for (a wake alarm), so the PC went to sleep
+in the middle of the download. On the next resume the download timed out
+(command 0xfc09 tx timeout, "Failed to send firmware data (-110)"), the
+resume of the devices took 22 s, and the cycle started again: a suspend
+loop that drained the battery.
+
+The setup stage, where the drivers load their firmware, now holds a wakeup
+source: the PC sleeps once the controller is ready.
+---
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index 1101358..61c7beb 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -6,6 +6,7 @@
+  * Copyright 2023 NXP
+  */
+ 
++#include <linux/device.h>
+ #include <linux/property.h>
+ 
+ #include <net/bluetooth/bluetooth.h>
+@@ -5192,8 +5193,20 @@ static int hci_dev_setup_sync(struct hci_dev *hdev)
+ 
+ 	hci_sock_dev_event(hdev, HCI_DEV_SETUP);
+ 
+-	if (hdev->setup)
++	if (hdev->setup) {
++		/*
++		 * The setup loads the firmware (Intel, Realtek, MediaTek, Broadcom): a system that
++		 * suspends in the middle of it leaves the controller half loaded. Each resume then
++		 * timed out on the download and blocked the resume for 22 s (Intel 8265 on a Dell
++		 * Latitude 7490, whose USB lost power in S3 and reloaded the firmware every time).
++		 */
++		struct wakeup_source *ws = wakeup_source_register(NULL, "hci_setup");
++
++		if (ws)
++			__pm_stay_awake(ws);
+ 		ret = hdev->setup(hdev);
++		wakeup_source_unregister(ws);
++	}
+ 
+ 	for (i = 0; i < ARRAY_SIZE(hci_broken_table); i++) {
+ 		if (hci_test_quirk(hdev, hci_broken_table[i].quirk))

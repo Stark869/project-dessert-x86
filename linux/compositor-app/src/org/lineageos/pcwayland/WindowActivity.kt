@@ -1,0 +1,204 @@
+package org.lineageos.pcwayland
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.OutcomeReceiver
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import org.lineageos.pcwayland.core.Bounds
+import org.lineageos.pcwayland.core.KeymapTable
+import org.lineageos.pcwayland.core.WindowPlacement
+import org.lineageos.pcwayland.core.WindowRequest
+
+/** One Linux window (an xdg_toplevel): its own task, its own caption, the client's pixels inside. */
+open class WindowActivity : Activity() {
+    var view: WaylandView? = null
+        private set
+    private var window = 0
+    private var isFinishingByClient = false
+    private var isFullscreenRequested = false
+    private var isStopped = false
+    private var boundsBeforeMaximize: Bounds? = null
+    private val task = TaskBounds(this)
+    private val fit = TaskFit(task, { view }, ::canResize)
+    private val hub get() = (application as WaylandApp).windows
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window = intent.getIntExtra(EXTRA_WINDOW, 0)
+        if (hub.recordOf(window) == null) {
+            finishAndRemoveTask()
+            return
+        }
+        view = WaylandView(this, window).also { setContentView(it) }
+        hub.attach(window, this)
+        updateTaskDescription()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isStopped = false
+        sendDisplay()
+        sendStates()
+    }
+
+    // The display the window is on sets its wl_output and scale; a window dragged to another monitor moves along.
+    // Project Dessert x86: Activity.onMovedToDisplay is hidden, so not an override at compile time; it still overrides the
+    // framework's empty hook at run time (same signature), which calls it.
+    @Suppress("unused")
+    fun onMovedToDisplay(displayId: Int, config: Configuration) {
+        NativeCompositor.nativeSetWindowDisplay(window, displayId)
+    }
+
+    // A Linux screen reader of the window's container reads it: the window announces itself once (Android says
+    // its title when it opens) and its content is not a node TalkBack would read again.
+    private fun setTalkBackQuiet() {
+        val isQuiet = hub.isTalkBackQuietFor(window)
+        view?.importantForAccessibility =
+            if (isQuiet) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    private fun sendDisplay() {
+        val id = runCatching { display.displayId }.getOrNull() ?: return
+        NativeCompositor.nativeSetWindowDisplay(window, id)
+    }
+
+    override fun onStop() {
+        isStopped = true
+        sendStates()
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Before the focus: the Linux app that gets it is offered the clip that is current now.
+        if (hasFocus) hub.focusedWindow = window
+        if (hasFocus) setTalkBackQuiet()
+        if (hasFocus) (application as WaylandApp).clipboard.sync()
+        NativeCompositor.nativeFocus(window, hasFocus)
+        if (hasFocus) view?.requestFocus()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        sendStates()
+    }
+
+    // A new size may fill the display without its bars: the client's maximized state follows it.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        sendDisplay()
+        sendStates()
+    }
+
+    override fun onDestroy() {
+        fit.stop()
+        hub.detach(window, this)
+        if (isFinishing && !isFinishingByClient && window != 0) hub.onClosedByUser(window)
+        super.onDestroy()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = sendKey(event, true) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = sendKey(event, false) || super.onKeyUp(keyCode, event)
+
+    fun updateTaskDescription() {
+        val record = hub.recordOf(window) ?: return
+        val label = record.title.ifEmpty { record.appId }
+        val icon = AppCatalog(this).bitmapForAppId(record.appId)
+        @Suppress("DEPRECATION")
+        setTaskDescription(ActivityManager.TaskDescription(label, icon))
+    }
+
+    fun finishByClient() {
+        isFinishingByClient = true
+        finishAndRemoveTask()
+    }
+
+    fun onClientRequest(request: WindowRequest) {
+        val handlers = mapOf(
+            WindowRequest.FULLSCREEN to { setFullscreen(true) },
+            WindowRequest.EXIT_FULLSCREEN to { setFullscreen(false) },
+            WindowRequest.MINIMIZE to { moveTaskToBack(true); Unit },
+            WindowRequest.MAXIMIZE to ::maximize,
+            WindowRequest.EXIT_MAXIMIZE to ::restore,
+            // xdg_activation_v1: an X11 window (through xwayland-satellite) or an app asked for focus.
+            WindowRequest.ACTIVATE to ::moveTaskToFront,
+        )
+        handlers.getValue(request)()
+    }
+
+    /** The client settled on [width] x [height] pixels in a window of [frameWidth] x [frameHeight]. */
+    fun onClientSized(width: Int, height: Int, frameWidth: Int, frameHeight: Int) =
+        fit.onSized(width, height, frameWidth, frameHeight)
+
+    /** The client's own title bar moves or resizes the window (xdg_toplevel.move and resize). */
+    fun startDrag(edges: Int) {
+        view?.startDrag(edges, task)
+    }
+
+    // A freeform window fills the display but its bars, as the caption's maximize button does.
+    private fun maximize() {
+        if (!isInMultiWindowMode || task.isMaximized()) return sendStates()
+        boundsBeforeMaximize = task.current()
+        task.moveTo(task.stable(), then = ::sendStates)
+    }
+
+    private fun restore() {
+        if (!task.isMaximized()) return sendStates()
+        val display = task.display()
+        val bounds = boundsBeforeMaximize
+            ?: WindowPlacement.launchBounds(0, 0, 1.0, display.right - display.left, display.bottom - display.top, 0)
+        boundsBeforeMaximize = null
+        task.moveTo(bounds, then = ::sendStates)
+    }
+
+    private fun moveTaskToFront() {
+        getSystemService(ActivityManager::class.java).appTasks.firstOrNull { it.taskInfo?.taskId == taskId }?.moveToFront()
+    }
+
+    private fun setFullscreen(isOn: Boolean) {
+        isFullscreenRequested = isOn
+        setSystemBarsHidden(isOn)
+        val mode = if (isOn) FULLSCREEN_MODE_REQUEST_ENTER else FULLSCREEN_MODE_REQUEST_EXIT
+        requestFullscreenMode(mode, object : OutcomeReceiver<Void, Throwable> {
+            override fun onResult(result: Void?) = sendStates()
+            override fun onError(error: Throwable) = sendStates()
+        })
+    }
+
+    // A game in full screen hides the status bar and the taskbar, like an Android app that goes immersive;
+    // a swipe from the edge brings them back for a moment. (`window` here is the Wayland window.)
+    private fun setSystemBarsHidden(isHidden: Boolean) {
+        val bars = getWindow().insetsController ?: return
+        bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isHidden) bars.hide(WindowInsets.Type.systemBars()) else bars.show(WindowInsets.Type.systemBars())
+    }
+
+    // A freeform window the person can resize: a maximized or full screen one has the size it must.
+    private fun canResize() = isInMultiWindowMode && !isFullscreenRequested && !task.isMaximized()
+
+    private fun sendStates() {
+        val isFullscreen = isFullscreenRequested && !isInMultiWindowMode
+        val isMaximized = (!isInMultiWindowMode && !isFullscreen) || task.isMaximized()
+        NativeCompositor.nativeStates(window, isMaximized, isFullscreen, isStopped)
+    }
+
+    // Key repeats come from the client (wl_keyboard.repeat_info); system keys stay with Android.
+    private fun sendKey(event: KeyEvent, isPressed: Boolean): Boolean {
+        if (event.isSystem || window == 0) return false
+        val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+        val code = KeymapTable.evdevCodeOf(event.scanCode, keyName, (application as WaylandApp).keyboards.layout) ?: return false
+        if (isPressed && event.repeatCount > 0) return true
+        NativeCompositor.nativeKey(window, code, isPressed, event.eventTime)
+        return true
+    }
+
+    companion object {
+        const val EXTRA_WINDOW = "org.lineageos.pcwayland.extra.WINDOW"
+    }
+}

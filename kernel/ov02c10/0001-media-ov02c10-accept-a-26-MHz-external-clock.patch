@@ -1,0 +1,126 @@
+Subject: [PATCH] media: ov02c10: accept a 26 MHz external clock
+
+The driver takes only 19.2 MHz. Some Samsung Galaxy Book3/Book4 boards feed the sensor 26 MHz (NP960XGK: "ov02c10 i2c-OVTI02C1:00:
+error -EINVAL: external clock 26000000 is not supported"). Accept it and report the link frequency, pixel rate and frame length that
+the faster clock gives; the PLL registers stay as they are. The firmware still declares 400 MHz, which check_hwcfg() keeps matching.
+
+From ov02c10-26mhz-fix/ in github.com/Andycodeman/samsung-galaxy-book-linux-fixes (8d8835e4973c, GPL-2.0, driver GPL-2.0), reported
+there to make the sensor probe on a Galaxy Book3 Pro 940XFG. Left out: its module parameters, gain limits, flip controls and changed
+window registers. The clock check itself was first posted on linux-media:
+https://lore.kernel.org/linux-media/CAKP_te-WT+HTEyhSvQ3snEOaTp5B1OUL18JjuzO238=_fTOuXQ@mail.gmail.com/
+---
+--- a/drivers/media/i2c/ov02c10.c
++++ b/drivers/media/i2c/ov02c10.c
+@@ -16,6 +16,7 @@
+ 
+ #define OV02C10_LINK_FREQ_400MHZ	400000000ULL
+ #define OV02C10_MCLK			19200000
++#define OV02C10_MCLK_26MHZ		26000000
+ #define OV02C10_RGB_DEPTH		10
+ 
+ #define OV02C10_REG_CHIP_ID		CCI_REG16(0x300a)
+@@ -393,6 +394,10 @@
+ 	/* MIPI lane info */
+ 	u32 link_freq_index;
+ 	u8 mipi_lanes;
++
++	/* External clock, and link_freq_menu_items at that clock */
++	unsigned long mclk_freq;
++	s64 link_freqs[ARRAY_SIZE(link_freq_menu_items)];
+ };
+ 
+ static inline struct ov02c10 *to_ov02c10(struct v4l2_subdev *subdev)
+@@ -476,6 +481,24 @@
+ 	.s_ctrl = ov02c10_set_ctrl,
+ };
+ 
++/*
++ * The register lists set the PLLs for a 19.2 MHz external clock and nothing
++ * here re-times them, so with a 26 MHz clock the whole sensor runs 26 / 19.2
++ * times as fast. Report the real link frequency and pixel rate, and make the
++ * default frame that much longer to stay at 30 fps. At 19.2 MHz all of this
++ * changes nothing.
++ */
++static u32 ov02c10_vts_def(struct ov02c10 *ov02c10,
++			   const struct ov02c10_mode *mode)
++{
++	/*
++	 * For default multiple min by number of lanes to keep the default
++	 * FPS the same indepenedent of the lane count.
++	 */
++	return mult_frac(mode->vts_min * ov02c10->mipi_lanes,
++			 ov02c10->mclk_freq, OV02C10_MCLK);
++}
++
+ static int ov02c10_init_controls(struct ov02c10 *ov02c10)
+ {
+ 	struct v4l2_ctrl_handler *ctrl_hdlr = &ov02c10->ctrl_handler;
+@@ -483,31 +506,39 @@
+ 	u32 vblank_min, vblank_max, vblank_default, vts_def;
+ 	struct v4l2_fwnode_device_properties props;
+ 	s64 exposure_max, h_blank, pixel_rate;
++	unsigned int i;
+ 	int ret;
+ 
+ 	v4l2_ctrl_handler_init(ctrl_hdlr, 10);
+ 
++	for (i = 0; i < ARRAY_SIZE(link_freq_menu_items); i++)
++		ov02c10->link_freqs[i] = mult_frac(link_freq_menu_items[i],
++						   ov02c10->mclk_freq,
++						   OV02C10_MCLK);
++
+ 	ov02c10->link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr,
+ 						    &ov02c10_ctrl_ops,
+ 						    V4L2_CID_LINK_FREQ,
+ 						    ov02c10->link_freq_index, 0,
+-						    link_freq_menu_items);
++						    ov02c10->link_freqs);
+ 	if (ov02c10->link_freq)
+ 		ov02c10->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
+ 	/* MIPI lanes are DDR -> use link-freq * 2 */
+-	pixel_rate = div_u64(link_freq_menu_items[ov02c10->link_freq_index] *
++	pixel_rate = div_u64(ov02c10->link_freqs[ov02c10->link_freq_index] *
+ 			     2 * ov02c10->mipi_lanes, OV02C10_RGB_DEPTH);
+ 
+ 	ov02c10->pixel_rate = v4l2_ctrl_new_std(ctrl_hdlr, &ov02c10_ctrl_ops,
+ 						V4L2_CID_PIXEL_RATE, 0,
+ 						pixel_rate, 1, pixel_rate);
+ 
+-	/*
+-	 * For default multiple min by number of lanes to keep the default
+-	 * FPS the same indepenedent of the lane count.
+-	 */
+-	vts_def = mode->vts_min * ov02c10->mipi_lanes;
++	vts_def = ov02c10_vts_def(ov02c10, mode);
++	if (ov02c10->mclk_freq != OV02C10_MCLK)
++		dev_info(ov02c10->dev,
++			 "external clock %lu Hz: link frequency %lld, pixel rate %lld, %u lines\n",
++			 ov02c10->mclk_freq,
++			 ov02c10->link_freqs[ov02c10->link_freq_index],
++			 pixel_rate, vts_def);
+ 
+ 	vblank_min = mode->vts_min - mode->height;
+ 	vblank_max = OV02C10_VTS_MAX - mode->height;
+@@ -698,7 +729,7 @@
+ 		return 0;
+ 
+ 	/* Update limits and set FPS to default */
+-	vblank_def = mode->vts_min * ov02c10->mipi_lanes - mode->height;
++	vblank_def = ov02c10_vts_def(ov02c10, mode) - mode->height;
+ 	__v4l2_ctrl_modify_range(ov02c10->vblank, mode->vts_min - mode->height,
+ 				 OV02C10_VTS_MAX - mode->height, 1, vblank_def);
+ 	__v4l2_ctrl_s_ctrl(ov02c10->vblank, vblank_def);
+@@ -875,10 +906,11 @@
+ 				     "failed to get imaging clock\n");
+ 
+ 	freq = clk_get_rate(ov02c10->img_clk);
+-	if (freq != OV02C10_MCLK)
++	if (freq != OV02C10_MCLK && freq != OV02C10_MCLK_26MHZ)
+ 		return dev_err_probe(ov02c10->dev, -EINVAL,
+ 				     "external clock %lu is not supported",
+ 				     freq);
++	ov02c10->mclk_freq = freq;
+ 
+ 	v4l2_i2c_subdev_init(&ov02c10->sd, client, &ov02c10_subdev_ops);
+ 

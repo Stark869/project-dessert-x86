@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Project Dessert x86 app/site icon: the README banner's cupcake on its pastel tile. Source of icon-256/favicon/apple-touch-icon. -->
+  <rect width="256" height="256" rx="64" fill="#DDEBDF"/>
+  <g transform="translate(128 140) scale(1.75)" fill="none" stroke="#3E6B55" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-36 4 L36 4 L27 50 L-27 50 Z" fill="#F4F8F2"/>
+    <path d="M-17 6 L-13 48 M0 6 V48 M17 6 L13 48"/>
+    <path d="M-42 4 C-52 -12 -34 -26 -22 -20 C-22 -40 2 -46 10 -30 C22 -42 44 -30 36 -14 C50 -10 48 6 36 4 Z" fill="#BFDCC8"/>
+    <circle cx="6" cy="-44" r="9" fill="#E8838A" stroke="#B5525A" stroke-width="4"/>
+  </g>
+</svg>

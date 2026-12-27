@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Project Dessert x86: org.dessert86.wayland "Dessert Linux apps", an ordinary app (Google's platform key is not ours). dessert-linuxd
+     answers it because hook.sh names it as the compositor package, and gives this app's uid the Wayland folder
+     /data/misc/dessert-wayland/<user>. Upstream (CapivaOS):
+     Linux apps: the Wayland compositor of LineageOS for PCs. Every Linux window is its own Activity
+     (own task, freeform, Android's caption); the launcher entry lists the containers' apps.
+     System uid: pc-containerd only talks to root and the system uid of each user (uid % 100000 == 1000),
+     and that uid owns /data/misc/pc-wayland/<user>, where the Wayland socket lives. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    >
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The shortcuts follow installs in the containers: more updates than ShortcutManager's daily
+         limit for background apps. -->
+    <uses-permission android:name="android.permission.UNLIMITED_SHORTCUTS_API_CALLS" />
+
+    <!-- The clipboard is shared with the Linux apps: Android's clip is read while an Android app has the
+         focus, and the "pasted from clipboard" toast is not shown for it. -->
+    <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION" />
+
+    <!-- The containers' notifications, each headed by its Linux app's name instead of this app's. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
+
+    <!-- Linux apps made for a terminal open in a new Terminal tab (PcTerminal's RunActivity). -->
+    <uses-permission android:name="org.dessert86.linux.permission.RUN" />
+
+    <!-- The containers' microphone (MicIn): recorded only while a Linux app captures, with Android's indicator. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- The containers' portal (LinuxPortal): the screen stays on while a Linux app blocks idle, and a Linux
+         app's screenshot is Android's capture of the display. -->
+    <!-- The name servers a launcher entry hands pc-containerd when it starts a container (NetworkInfo). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+
+    <!-- Project Dessert x86: who may start CompositorService: apps signed with this app's key (Dessert Linux). Dessert Linux declares it
+         too, so it is granted whichever of the two apps is installed first. -->
+    <permission
+        android:name="org.dessert86.wayland.permission.START_COMPOSITOR"
+        android:protectionLevel="signature" />
+
+    <!-- SystemUI shows the containers' tray icons through TrayService. -->
+    <permission
+        android:name="org.dessert86.wayland.permission.TRAY"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".WaylandApp"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:allowBackup="false"
+        android:theme="@style/Theme.PcWayland">
+
+        <!-- The holder of the Linux apps' shortcuts (and the list of them, for other launchers). Our
+             Launcher3 hides it and shows each Linux app as an app instead. -->
+        <activity
+            android:name=".AppsActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <layout
+                android:defaultWidth="480dp"
+                android:defaultHeight="640dp" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Project Dessert x86: CapivaOS declared 39 more launcher aliases (LinuxApps1-39) to hold more shortcuts, which its own
+             Launcher3 hid. Google's launcher showed each as a "Dessert Linux apps" icon, so they are gone: the shortcuts
+             (long press on the icon) hold what ShortcutManager allows for one activity, and this screen lists every app. -->
+        <!-- One per Linux window (xdg_toplevel), each in its own task. -->
+        <activity
+            android:name=".WindowActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:documentLaunchMode="always"
+            android:launchMode="standard"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.PcWayland.Window"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|colorMode|touchscreen" />
+
+        <!-- A Linux window that draws its own title bar (client-side decorations): desktop windowing
+             gives its task resize edges and no caption (frameworks/base reads the property). -->
+        <activity
+            android:name=".SelfDecoratedWindowActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:documentLaunchMode="always"
+            android:launchMode="standard"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.PcWayland.Window"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|colorMode|touchscreen">
+            <property
+                android:name="org.lineageos.desktop.PROPERTY_SELF_DECORATED"
+                android:value="true" />
+        </activity>
+
+        <!-- A Linux app's launcher shortcut: runs the app and goes away. Takes only a shortcut id. -->
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Launcher3's jump list: LaunchActivity with one of the app's actions (EXTRA_ACTION). Only launchers
+             (ACCESS_SHORTCUTS) may start it, as they may start the shortcuts themselves. -->
+        <activity-alias
+            android:name=".LaunchAction"
+            android:targetActivity=".LaunchActivity"
+            android:exported="true"
+            android:permission="android.permission.ACCESS_SHORTCUTS" />
+
+        <!-- A Linux app's "App info" and "Uninstall", from Launcher3's menu (README, "Uninstalling"). -->
+        <activity
+            android:name=".LinuxAppInfoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:permission="android.permission.ACCESS_SHORTCUTS">
+            <layout
+                android:defaultWidth="480dp"
+                android:defaultHeight="560dp" />
+        </activity>
+        <activity
+            android:name=".UninstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PcWayland.Invisible"
+            android:permission="android.permission.ACCESS_SHORTCUTS" />
+
+        <!-- The portal's questions to the person (README, "Portals"): the document picker, a permission,
+             the print dialog. LinuxPortal starts it; it ends once answered. -->
+        <activity
+            android:name=".PortalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.PcWayland.Invisible" />
+
+        <!-- Opens an Android file with a Linux app (README, "Open with Linux apps"). Files names the app
+             (EXTRA_SHORTCUT); Android's chooser reaches it through the aliases below. -->
+        <activity
+            android:name=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PcWayland.Invisible" />
+        <!-- One per major type, turned on by ShortcutSync while some Linux app opens files of it, so the
+             chooser offers "Linux app" only for types a Linux app takes. -->
+        <activity-alias
+            android:name=".OpenWithText"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithImage"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithAudio"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithVideo"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithApplication"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithFont"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="font/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithModel"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="model/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- A picture copied in a Linux app, handed to Android's clipboard as a content URI. -->
+        <provider
+            android:name=".ClipProvider"
+            android:authorities="org.dessert86.wayland.clip"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- A file of the shared home a Linux app opens with xdg-open, for the Android app that shows it.
+             Exported without a permission: the compositor's uid (system) cannot grant URI permissions,
+             so each file is reachable only through a random token made for that request. -->
+        <!-- The Linux apps that open a file type, for Files' "Open with" (LinuxAppsProvider). -->
+        <provider
+            android:name=".LinuxAppsProvider"
+            android:authorities="org.dessert86.wayland.apps"
+            android:exported="true"
+            android:readPermission="android.permission.ACCESS_SHORTCUTS" />
+
+        <provider
+            android:name=".OpenProvider"
+            android:authorities="org.dessert86.wayland.open"
+            android:exported="true" />
+
+        <!-- Project Dessert x86: exported for Dessert Linux (org.dessert86.linux), whose terminal starts it when a shell opens. Not
+             exported, a start from that other app was answered "not found" (boot 72). Signature only. -->
+        <service
+            android:name=".CompositorService"
+            android:exported="true"
+            android:permission="org.dessert86.wayland.permission.START_COMPOSITOR" />
+
+        <service
+            android:name=".TrayService"
+            android:exported="true"
+            android:permission="org.dessert86.wayland.permission.TRAY" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Project Dessert x86: the GPU self-test at boot (linux/linux_check.sh, as root, through am broadcast): its report goes to logcat
+             under dessert-gpu and into logs/boot-N/linux.txt. Only callers holding DUMP (shell, root) can send it. -->
+        <receiver
+            android:name=".GpuProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <!-- A click, a button or a dismissal of a Linux notification (LinuxNotifications' PendingIntents). -->
+        <receiver
+            android:name=".NotificationActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

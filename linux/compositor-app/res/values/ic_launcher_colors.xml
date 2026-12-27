@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon colours, the Updater's tones in Material's baseline purple. -->
+<resources>
+    <color name="ic_launcher_background">#EADDFF</color> <!-- primary container, tone 90 -->
+    <color name="ic_launcher_body">#1F1F1F</color> <!-- laptop lid and base -->
+    <color name="ic_launcher_display">#6750A4</color> <!-- primary, tone 40 -->
+    <color name="ic_launcher_glyph">#FFFFFF</color> <!-- glyph: on primary -->
+</resources>

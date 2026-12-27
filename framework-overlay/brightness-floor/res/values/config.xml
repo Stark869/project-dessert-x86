@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Project Dessert x86: lowest brightness the slider (and adaptive brightness) may set. Google's desktop overlay sets only
+     config_screenBrightnessSettingMinimum=1 (of 255), and its lights HAL writes brightness * max_brightness / 255 to the
+     backlight: 0 on panels whose max_brightness is under 255 and a near-black 0.4% on the rest (gbOS86 issue 148).
+     Android uses this float when it is set and the integer only when it is not, so this wins over Google's product overlay.
+     0.02 is Android's int 6 of 255: 2.4% of max_brightness. -->
+<resources>
+    <item name="config_screenBrightnessSettingMinimumFloat" type="dimen" format="float">0.02</item>
+</resources>

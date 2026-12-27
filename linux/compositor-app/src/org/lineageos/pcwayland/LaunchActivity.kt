@@ -1,0 +1,126 @@
+package org.lineageos.pcwayland
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Bundle
+import android.widget.Toast
+import org.lineageos.pcwayland.core.AppShortcut
+import org.lineageos.pcwayland.core.DaemonResult
+import org.lineageos.pcwayland.core.DesktopExec
+import org.lineageos.pcwayland.core.Launch
+
+/**
+ * What a Linux app's launcher entry opens: asks pc-containerd to run the app and goes away. The app's
+ * window then comes back from the compositor as its own WindowActivity. Through the LaunchAction alias
+ * (only launchers may start it), Launcher3's jump list opens one of the app's actions.
+ */
+class LaunchActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val id = intent.getStringExtra(EXTRA_SHORTCUT)
+        val action = intent.getStringExtra(EXTRA_ACTION)
+        CompositorService.start(this) // in the foreground: allowed even when WaylandApp's own start was refused (Project Dessert x86)
+        finish()
+        if (id != null) launch(applicationContext, id, action)
+    }
+
+    companion object {
+        const val EXTRA_SHORTCUT = "org.lineageos.pcwayland.extra.SHORTCUT"
+        const val EXTRA_ACTION = "org.lineageos.pcwayland.extra.ACTION"
+
+        // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
+        private const val TERMINAL_PACKAGE = "org.dessert86.linux" // Project Dessert x86
+        private const val TERMINAL_RUN = "org.lineageos.pcterminal.RunActivity"
+        private const val ACTION_RUN = "org.lineageos.pcterminal.action.RUN"
+        private const val EXTRA_CONTAINER = "org.lineageos.pcterminal.extra.CONTAINER"
+        private const val EXTRA_ARGV = "org.lineageos.pcterminal.extra.ARGV"
+        private const val EXTRA_CWD = "org.lineageos.pcterminal.extra.CWD"
+
+        fun intentFor(context: Context, shortcutId: String): Intent =
+            Intent(context, LaunchActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra(EXTRA_SHORTCUT, shortcutId)
+
+        /**
+         * Runs the app of [shortcutId] (only apps the catalog knows: never an argv from an intent), or its
+         * action [actionId], with [files] (paths inside its container) in place of its Exec field codes.
+         */
+        fun launch(context: Context, shortcutId: String, actionId: String? = null, files: List<String> = emptyList()) {
+            val shortcut = AppCatalog(context).find(shortcutId) ?: return
+            val commands = DesktopExec.commandsOf(shortcut.app, actionId, files)
+            if (commands.isEmpty()) return toast(context, context.getString(R.string.launch_failed, shortcut.label))
+            if (shortcut.app.isTerminal) return commands.forEach { openInTerminal(context, shortcut, it) }
+            Thread { commands.forEach { run(context, shortcut, it) } }.start()
+        }
+
+        private fun run(context: Context, shortcut: AppShortcut, argv: List<String>) {
+            val app = context.applicationContext as WaylandApp
+            val result = DaemonConnection.withClient { client ->
+                // Connecting makes pc-containerd create the socket folder: serve before the app connects.
+                if (!app.ensureCompositor()) return@withClient null
+                // The name servers first: the container may be stopped, or running on an older network.
+                client.start(shortcut.app.container, findDnsServers(context))
+                client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir)
+            }
+            if (result is DaemonResult.Ok) return
+            val message = when {
+                result == null && !app.ensureCompositor() -> context.getString(R.string.windows_unavailable)
+                result == null -> context.getString(R.string.daemon_unreachable)
+                else -> context.getString(R.string.launch_failed, shortcut.label)
+            }
+            toast(context, message)
+        }
+
+        private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>) {
+            val intent = Intent(ACTION_RUN)
+                .setClassName(TERMINAL_PACKAGE, TERMINAL_RUN)
+                .putExtra(EXTRA_CONTAINER, shortcut.app.container)
+                .putExtra(EXTRA_ARGV, argv.toTypedArray())
+                .putExtra(EXTRA_CWD, shortcut.app.workDir)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                toast(context, context.getString(R.string.launch_failed, shortcut.label))
+            }
+        }
+
+        private fun toast(context: Context, message: String) {
+            context.mainExecutor.execute { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+/**
+ * The name servers of the network the containers use, for their resolv.conf (at most three, no scoped addresses).
+ * Same choice as PcTerminal's: the containers leave through the physical network even while a VPN is active, so a
+ * VPN's own name server is not one they can reach.
+ */
+fun findDnsServers(context: Context): List<String> {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+    val properties = findContainerNetwork(connectivity)?.let(connectivity::getLinkProperties) ?: return emptyList()
+    return properties.dnsServers.mapNotNull { it.hostAddress }.filterNot { '%' in it }.take(MAX_DNS)
+}
+
+private fun findContainerNetwork(connectivity: ConnectivityManager): Network? {
+    val active = connectivity.activeNetwork ?: return null
+    if (!isVpn(connectivity, active)) return active
+    @Suppress("DEPRECATION")
+    return connectivity.allNetworks.firstOrNull { isPhysicalInternet(connectivity, it) } ?: active
+}
+
+private fun isVpn(connectivity: ConnectivityManager, network: Network): Boolean =
+    connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+
+private fun isPhysicalInternet(connectivity: ConnectivityManager, network: Network): Boolean {
+    val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+private const val MAX_DNS = 3

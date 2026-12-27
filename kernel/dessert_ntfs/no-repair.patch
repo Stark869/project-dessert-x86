@@ -1,0 +1,24 @@
+Dessert: never repair an NTFS drive. A volume marked dirty, or whose journal holds unfinished work, is refused for writing before
+anything is written to it (upstream replays the journal first and checks the dirty mark afterwards). vold then opens it read-only, and Windows
+repairs it (tools/patch_vold_ntfs.py). Applied by tools/build_ntfs.sh to its copy of fs/ntfs3 (6.18.39).
+--- a/super.c
++++ b/super.c
+@@ -1305,4 +1305,9 @@
+ 	if (info->flags & VOLUME_FLAG_DIRTY) {
+ 		sbi->volume.real_dirty = true;
+ 		ntfs_info(sb, "It is recommened to use chkdsk.");
++		if (!ro && !options->force) {
++			ntfs_warn(sb, "volume is dirty: not opened for writing");
++			err = -EINVAL;
++			goto out;
++		}
+ 	}
+--- a/fslog.c
++++ b/fslog.c
+@@ -4731,5 +4731,4 @@
+ 	sbi->flags |= NTFS_FLAGS_NEED_REPLAY;
+-	if (is_ro)
+-		goto out;
++	goto out;
+ 
+ 	/* Reopen all of the attributes with dirty pages. */

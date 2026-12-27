@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dessert Linux</string>
+    <string name="terminal_view_label">Terminal</string>
+    <string name="terminal_space">espaço</string>
+
+    <string name="action_open">Abrir terminal</string>
+    <string name="action_open_root">Abrir como root</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_rename">Renomear</string>
+    <string name="action_delete">Excluir</string>
+    <string name="action_install">Instalar uma distribuição</string>
+    <string name="action_manage">Gerenciar contêineres</string>
+    <string name="action_android_shell">Shell do Android</string>
+    <string name="action_new_tab">Nova aba</string>
+    <string name="action_close_tab">Fechar aba</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_back">Voltar</string>
+    <string name="action_retry">Tentar de novo</string>
+    <string name="action_ok">OK</string>
+
+    <string name="menu_copy">Copiar</string>
+    <string name="menu_paste">Colar</string>
+    <string name="menu_select_all">Selecionar tudo</string>
+    <string name="keys_copy">Ctrl+Shift+C</string>
+    <string name="keys_paste">Ctrl+Shift+V</string>
+    <string name="keys_select_all">Ctrl+Shift+A</string>
+
+    <string name="tab_root">%1$s (root)</string>
+    <string name="state_running">Em execução</string>
+    <string name="state_stopped">Parado</string>
+    <string name="container_summary">%1$s %2$s, %3$s</string>
+
+    <string name="picker_title">Escolha um contêiner</string>
+    <string name="manage_title">Contêineres</string>
+    <string name="manage_empty">Nenhum contêiner ainda. Instale uma distribuição para começar.</string>
+
+    <string name="stats_memory">Memória: %1$s</string>
+    <string name="stats_cpu">CPU: %1$s</string>
+    <string name="stats_processes">Processos: %1$d</string>
+    <string name="stats_disk">Disco: %1$s</string>
+
+    <string name="delete_title">Excluir %1$s?</string>
+    <string name="delete_text">O contêiner e os arquivos dele serão apagados. Os arquivos da sua pasta de armazenamento continuam.</string>
+    <string name="rename_title">Renomear %1$s</string>
+
+    <string name="install_title">Instalar uma distribuição</string>
+    <string name="install_loading">Carregando a lista de distribuições</string>
+    <string name="install_list_failed">Não foi possível carregar a lista. Verifique a conexão com a internet e tente de novo.</string>
+    <string name="install_chosen">%1$s %2$s</string>
+    <string name="install_name_label">Nome do contêiner</string>
+    <string name="install_button">Instalar</string>
+    <string name="install_downloading">Baixando: %1$s de %2$s</string>
+    <string name="install_checking">Verificando o download</string>
+    <string name="install_extracting">Instalando: %1$s arquivos</string>
+    <string name="install_failed_download">O download falhou. Verifique a conexão com a internet e tente de novo.</string>
+    <string name="install_failed_checksum">O download está corrompido. Tente de novo.</string>
+    <string name="install_failed_space">Não há espaço suficiente. Libere espaço e tente de novo.</string>
+    <string name="install_failed_archive">Não foi possível instalar esta imagem. Escolha outra versão.</string>
+
+    <string name="error_unreachable">O serviço de contêineres não está em execução. Reinicie o PC e tente de novo.</string>
+    <string name="error_start">O contêiner não iniciou. Tente de novo ou reinicie o PC.</string>
+    <string name="error_exec">O terminal não abriu. Tente de novo.</string>
+    <string name="error_running">Pare o contêiner primeiro.</string>
+    <string name="error_exists">Este nome já está em uso. Escolha outro.</string>
+    <string name="error_bad_name">Use letras minúsculas, números e hífens.</string>
+    <string name="error_generic">Algo deu errado. Tente de novo.</string>
+    <string name="action_devices">Dispositivos USB</string>
+    <string name="action_share_with">Compartilhar com %1$s</string>
+    <string name="action_stop_sharing">Parar de compartilhar</string>
+    <string name="action_give_disk">Entregar a %1$s</string>
+    <string name="action_give_back">Devolver ao Android</string>
+    <string name="devices_title">Dispositivos e unidades USB</string>
+    <string name="devices_no_containers">Instale uma distribuição para compartilhar dispositivos com ela.</string>
+    <string name="devices_usb_heading">Dispositivos</string>
+    <string name="devices_empty">Nenhum dispositivo USB conectado.</string>
+    <string name="devices_drives_heading">Unidades</string>
+    <string name="devices_drives_empty">Nenhuma unidade USB conectada.</string>
+    <string name="device_ids">%1$s, USB %2$d/%3$d</string>
+    <string name="device_shared">Compartilhado com %1$s.</string>
+    <string name="device_android_drive">O Android está usando esta unidade. Entregue-a ao Linux em Unidades.</string>
+    <string name="disk_summary">%1$s, %2$s</string>
+    <string name="disk_partitions">Partições: %1$s</string>
+    <string name="disk_android">Montada no Android. Ao entregar ao Linux, ela é desmontada antes.</string>
+    <string name="disk_held">Disco inteiro em %1$s.</string>
+    <string name="error_no_device">O dispositivo não está mais aqui. Conecte-o de novo.</string>
+    <string name="error_busy">Ainda em uso. Desmonte a unidade no contêiner, ou feche o que a usa, e tente de novo.</string>
+    <string name="error_share">Não foi possível compartilhar o dispositivo. Tente de novo.</string>
+    <string name="error_unmount">O Android não conseguiu soltar a unidade. Feche os apps que a usam e tente de novo.</string>
+    <string name="action_backup">Fazer backup</string>
+    <string name="action_restore">Restaurar um backup</string>
+    <string name="backup_running_title">Fazendo backup de %1$s</string>
+    <string name="restore_running_title">Restaurando um backup</string>
+    <string name="backup_progress">%1$s e %2$d arquivos até agora.</string>
+    <string name="restore_title">Nome do contêiner restaurado</string>
+    <string name="error_bad_archive">Este arquivo não é um backup de contêiner.</string>
+    <string name="features_heading">Recursos do Linux</string>
+    <string name="feature_gamepads">Controles de jogo nos contêineres</string>
+    <string name="feature_kvm">KVM para emuladores e máquinas virtuais</string>
+    <string name="feature_kvm_missing">Este PC não tem KVM.</string>
+    <string name="feature_vpn">Contêineres usam a VPN</string>
+    <string name="feature_screen_reader">Iniciar o Orca com cada contêiner</string>
+    <!-- Project Dessert x86 restyle -->
+    <string name="container_release">%1$s %2$s</string>
+    <string name="home_empty_title">Linux no Project Dessert x86</string>
+    <string name="home_empty_text">Instale uma distribuição para ter um terminal Linux e os apps dela em janelas.</string>
+    <plurals name="home_count">
+        <item quantity="one">%1$d contêiner Linux</item>
+        <item quantity="many">%1$d contêineres Linux</item>
+        <item quantity="other">%1$d contêineres Linux</item>
+    </plurals>
+    <string name="home_running">%1$d de %2$d em execução</string>
+    <string name="action_more">Mais</string>
+    <string name="action_home">Contêineres</string>
+    <string name="action_terminals">Terminais abertos</string>
+    <string name="stats_memory_label">Memória</string>
+    <string name="stats_cpu_label">CPU</string>
+    <string name="stats_processes_label">Processos</string>
+    <string name="stats_disk_label">Disco</string>
+    <string name="install_new">Novo contêiner</string>
+    <string name="install_progress">Instalando</string>
+    <string name="install_failed_title">Falha na instalação</string>
+</resources>

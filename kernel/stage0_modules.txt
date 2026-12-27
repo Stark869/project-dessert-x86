@@ -1,0 +1,15 @@
+# The modules inside the kernel's own start system (stage0), one name per word. What they depend on comes along by itself
+# (kernel/make_stage0_initramfs.py). Everything else is on the disk or stick, and usb/hwdetect.sh loads it from there; so this list only
+# needs what helps to get that far, and what must still work when the disk's modules do not fit the kernel.
+
+# eMMC and card readers, disks of virtual computers
+sdhci-pci rtsx_pci_sdmmc virtio_pci virtio_blk
+# the screen of the boot menu, and sound for its screen reader
+i915
+# a way in and out: network, Bluetooth, serial adapters, docks
+iwlmvm r8153_ecm rtl8150 asix ax88179_178a aqc111 cdc_ncm cdc_eem cdc-acm ftdi_sio thunderbolt
+btusb btsdio hci_uart hidp rfcomm
+# compressed memory
+zram
+# test computers
+virtio_console virtio_balloon vmw_vsock_virtio_transport usbmon

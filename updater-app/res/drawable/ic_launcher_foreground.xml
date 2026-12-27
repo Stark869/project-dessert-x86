@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon foreground: a laptop with the Material "sync" arrows on its screen (same shapes as ic_launcher_monochrome).
+     108dp adaptive-icon canvas. The laptop spans 28-80 x 34-69 (52 x 35dp), centred, every corner inside the 66dp safe-zone circle
+     (r 33 around 54,54), so no launcher mask (circle, squircle, rounded square) cuts it.
+     No text, no shadows, no own background: the launcher adds the mask and its own shadow. Colours: values(-night)/ic_launcher_colors.xml. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="@color/ic_launcher_body" android:pathData="M37,34 h34 a4,4 0 0 1 4,4 v24 h-42 v-24 a4,4 0 0 1 4,-4 z" />
+    <path android:fillColor="@color/ic_launcher_display" android:pathData="M38,37 h32 a2,2 0 0 1 2,2 v20 h-36 v-20 a2,2 0 0 1 2,-2 z" />
+    <path android:fillColor="@color/ic_launcher_body" android:pathData="M28,63 h52 v2 a4,4 0 0 1 -4,4 h-44 a4,4 0 0 1 -4,-4 z" />
+    <!-- trackpad notch -->
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M47,63 h14 v1 a1,1 0 0 1 -1,1 h-12 a1,1 0 0 1 -1,-1 z" />
+    <!-- sync arrows, 24 units scaled to 18, centred on the display (54,48) -->
+    <group android:translateX="45" android:translateY="39" android:scaleX="0.75" android:scaleY="0.75">
+        <path android:fillColor="@color/ic_launcher_glyph" android:pathData="M12,4V1L8,5l4,4V6c3.31,0 6,2.69 6,6 0,1.01 -0.25,1.97 -0.7,2.8l1.46,1.46C19.54,15.03 20,13.57 20,12c0,-4.42 -3.58,-8 -8,-8zM12,18c-3.31,0 -6,-2.69 -6,-6 0,-1.01 0.25,-1.97 0.7,-2.8L5.24,7.74C4.46,8.97 4,10.43 4,12c0,4.42 3.58,8 8,8v3l4,-4 -4,-4v3z" />
+    </group>
+</vector>

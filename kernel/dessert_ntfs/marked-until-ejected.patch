@@ -1,0 +1,31 @@
+Dessert: the "in use" mark (VOLUME_FLAG_DIRTY) stays on the drive from the first change until it is ejected. Upstream takes it off at every sync
+and at every fsync of any one file, while changes to other files may still wait in memory: a drive unplugged then looked cleanly closed and was
+opened for writing again, damaged or not (no-repair.patch relies on the mark). Applied by tools/build_ntfs.sh after one-owner.patch (6.18.39).
+diff -u -r a/file.c b/file.c
+--- a/file.c	2026-12-24 15:22:36.356401331 +0000
++++ b/file.c	2026-12-24 15:23:15.215879744 +0000
+@@ -1398,10 +1398,8 @@
+ 		ret = ni_write_parents(ntfs_i(inode), !datasync);
+ 	}
+ 
+-	if (!ret) {
+-		ntfs_set_state(sbi, NTFS_DIRTY_CLEAR);
++	if (!ret)
+ 		ntfs_update_mftmirr(sbi, false);
+-	}
+ 
+ 	err = sync_blockdev(sb->s_bdev);
+ 	if (unlikely(err && !ret))
+diff -u -r a/super.c b/super.c
+--- a/super.c	2026-12-24 15:22:36.353348081 +0000
++++ b/super.c	2026-12-24 15:23:15.215710106 +0000
+@@ -806,9 +806,6 @@
+ 			err = err2;
+ 	}
+ 
+-	if (!err)
+-		ntfs_set_state(sbi, NTFS_DIRTY_CLEAR);
+-
+ 	ntfs_update_mftmirr(sbi, wait);
+ 
+ 	return err;
