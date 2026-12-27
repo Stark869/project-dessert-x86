@@ -25,3 +25,4 @@ what an entry says.
 ## Open questions
 - Kernel #128: the home screen crashed once in a virtual computer. The cause is not known and it did not come back in 9 more starts. If a report shows it, look at `kernel/memfd-ashmem-shim.c` first.
 - Google Play services can crash at the first start (`Timed out ... status=PENDING`) and starts again by itself. Older kernels have it too, also on a real laptop.
+- Still to be written anew: the power and temperature parts from itakosu55's fork, which has no licence (`cpu power` in `usb/optimize.sh`, `thermal HAL config` in `usb/hook.sh`, `long modaliases` in `usb/hwdetect.sh`, `tools/test_power.sh`). The other gbOS86 forks have not been compared yet.

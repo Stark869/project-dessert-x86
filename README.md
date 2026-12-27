@@ -239,6 +239,8 @@ Thanks also to everyone who sent changes to this project: RayTrunk, Artem Pozhar
 
 Also used, with thanks:
 
+- [itakosu55's gbOS86 fork](https://github.com/itakosu55/gbos-x86-dynabook): the processor's power settings and temperature (partly still their code), and the cause of apps freezing at the start
+- [OpenBook](https://github.com/Mhsbrian/OpenBook) (GPL-2.0): the lid guard, which keeps a closed laptop dark
 - [controlvault3-linux-fingerprint](https://github.com/japananimetime/controlvault3-linux-fingerprint) and [cv3-tod](https://github.com/cceglia/cv3-tod) (MIT): how the Broadcom ControlVault 3 fingerprint reader talks. Our driver is our own code
 - [CapivaOS](https://github.com/mateusseiboth/android_device_pc_x86_64) (Apache-2.0): the base of the former Dessert Linux app (source kept in `linux/`, no longer shipped)
 - [thewraith420/gbos-waydroid](https://github.com/thewraith420/gbos-waydroid) (MIT): the Phone Hub fix
