@@ -37,7 +37,12 @@ for i in $(grep -o '/postinstall/dessert/[A-Za-z0-9_.-]*' "$ROOT/usb/hook.sh" | 
 done
 # "$G/dessert.cfg.default" is written with its folder there, so the pattern above does not see it
 for t in make_dessert86_image install_dualboot; do grep -q '^cp "$U/dessert.cfg" "$G/dessert.cfg.default"' "$ROOT/tools/$t.sh" || { echo "FAIL: tools/$t.sh does not make dessert.cfg.default"; fail=1; }; done
-for f in google-ota.pub port_anchors.txt; do grep -q "'$f'" "$ROOT/tools/build_windows.py" || { echo "FAIL: tools/build_windows.py does not copy $f"; fail=1; }; done
+# The Windows build has its own list, in Python. super.img and super.layout are made there, dessert.cfg.default has a line of its own, and
+# sensors/ and ipu6hal/ only come with the Linux and macOS build. An image without a file of $FILES does not install at all.
+for i in $FILES $DIRS; do
+  skip "$i" "super.img super.layout sensors ipu6hal" && continue
+  grep -qF "'$i'" "$ROOT/tools/build_windows.py" || { echo "FAIL: tools/build_windows.py does not copy $i (usb/install.sh does)"; fail=1; }
+done
 check tools/make_dessert86_image.sh "super.img super.layout dessert.cfg.default sensors ipu6hal"
 grep -q 'cp -R "$U/sensors" "$G/sensors"' "$ROOT/tools/make_dessert86_image.sh" || { echo "FAIL: make_dessert86_image.sh does not include sensors/ of its source"; fail=1; }
 check tools/install_dualboot.sh "super.img super.layout dessert.cfg.default"

@@ -446,6 +446,7 @@ def stage_tree(usb, args, super_img, super_layout):
               'hwdetect.sh', 'sensordiag.sh', 'sleepdiag.sh', 'mask_vendor_modules.sh', 'install.sh', 'apex_patch.sh', 'dessert.cfg',
               'crossystem', 'bootdisk.img', 'libkm_compat.so', 'libnb.so', 'berberis_vdso.so', 'system_ext_manifest.xml', 'soft_gk', 'dessert_fp', 'dessert_fp_syna', 'dessert_fp_533c', 'dessert_fp_cros', 'dessert_fp_cv3',
               'sysupdate.sh', 'sysupdate.pub', 'report.pub', 'dessert86-updater.apk', 'apps_install.sh', 'phonehub_fix.sh',
+              'pccast_install.sh', 'pc-cast.apk', 'pc-cast-uinput-helper',
               'phonehub-tool.jar', 'ror_clear.sh', 'Setup-Boot-Menu.bat', 'Restart-to-Dessert86.bat', 'Install-rEFInd-Theme.bat',
               'dessert_thermal_hal', 'google-ota.pub', 'port_anchors.txt']:
         p = os.path.join(usb, f)
