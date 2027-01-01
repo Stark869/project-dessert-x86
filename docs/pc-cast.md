@@ -5,13 +5,41 @@ app without root, Android 11 or newer). A beta: it has run in a virtual computer
 
 ## Use it
 
-1. Dessert Toolbox, Settings, "Cast this screen to a phone", then restart. PC Cast appears among the apps.
-2. Install Dessert Cast on the phone. Both must be in the same Wi-Fi.
-3. PC Cast: **Start casting**, and allow recording the screen.
-4. Dessert Cast: **Scan QR code**, or type the six digits and the address below them.
+You need update 202701011353 or newer on the laptop, and a phone with Android 11 or newer. PC Cast and Dessert Cast 2.0 belong together: older
+versions of either one do not work with them.
 
-On the phone, touch the picture to touch the laptop. The thin line at the top brings back the toolbar: **Touch / Zoom** (in Zoom, fingers move the
-picture and not the laptop), turn, numbers, disconnect. In PC Cast, *Remote touch* stops the phone from controlling the laptop while it still watches.
+(The pictures are screenshots from the virtual computer; the phones around them are drawn.)
+
+**1. Turn it on.** Dessert Toolbox > Settings > Display > **Cast this screen to a phone**. Press **Apply** and restart. PC Cast is then among the apps.
+
+![The switch in Dessert Toolbox](pc-cast/1-turn-on.png)
+
+**2. Install Dessert Cast on the phone.** `DessertCast-2.0.apk` is in #changelogs on our Discord. Android may ask whether the app you open it from may
+install apps: allow it. Connect the phone to the same Wi-Fi as the laptop.
+
+![Dessert Cast on the phone](pc-cast/2-phone-app.png)
+
+**3. Open PC Cast on the laptop** and press **Start casting**.
+
+![Start casting](pc-cast/3-start.png)
+
+**4. Choose the screen, then press Share.**
+
+![Choose the screen, then Share](pc-cast/4-share.png)
+
+**5. Press Scan QR code on the phone** and point it at the laptop. Or type the six digits and the address below them.
+
+![Scan the code](pc-cast/5-scan.png)
+
+**6. Done.** Tap the picture to tap the laptop.
+
+![The laptop's screen on the phone](pc-cast/6-phone.png)
+
+The thin line at the top brings back the buttons. **Touch / Zoom**: in Zoom, your fingers move the picture and not the laptop. The others turn the
+picture, show the numbers and disconnect. In PC Cast, **Remote touch** stops the phone from controlling the laptop while it still watches, and
+**Stop casting** ends it.
+
+### If it does not work
 
 | You see | What it means |
 | --- | --- |
