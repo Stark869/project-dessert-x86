@@ -46,7 +46,11 @@ Only bluetooth.ko and btusb.ko change (and a quirk number in hci.h, two fields i
    - a reset during the first setup is noted and returns at once, "gone" and 100 ms later "back" are announced; done only if the setup fails;
    - whoever opens a controller during its first setup waits for the end of that instead of getting EBUSY;
    - the number (and the debugfs folder of that name) is free again when a controller is removed, as it was before Linux 5.14, not when the
-     last user lets go of it: the chip came back under another number, and the HAL's reset went to a file that was gone."""
+     last user lets go of it: the chip came back under another number, and the HAL's reset went to a file that was gone.
+9. bluetooth: a laptop that wakes for an alarm sleeps again after 0.1 to 0.3 s. kernel/capiva/0004 keeps it awake while the chip loads its
+   firmware, but the first setup goes on after that, with some dozens of commands: a Pavilion x360 (Realtek 8852BU) slept 1 ms after the
+   firmware was in. At the next wake the chip has forgotten the question, every further command waits 2 s for its answer, the wake waits
+   for all of them (14 s), and it all begins anew. Now awake until the whole first setup is done, 10 s at most."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -489,4 +493,30 @@ static int hci_sock_bind(struct socket *sock, struct sockaddr *addr,
 		    hci_dev_test_flag(hdev, HCI_SETUP) ||
 '''),
     ('#include <linux/compat.h>\n', '#include <linux/compat.h>\n#include <linux/delay.h>\n'),
+]))
+
+edit('net/bluetooth/hci_core.c', ('no sleep until the whole first setup is done', [
+    ('static void hci_power_off(struct work_struct *work)\n', '''/* dessert: no sleep until the whole first setup is done (10 s at most), not only the firmware (__hci_dev_setup_sync): the chip would forget
+ * what it was asked, and the next wake would wait until every command has timed out.
+ */
+static void hci_power_on_awake(struct work_struct *work)
+{
+	struct hci_dev *hdev = container_of(work, struct hci_dev, power_on);
+
+	hci_power_on(work);
+	pm_relax(&hdev->dev);
+}
+
+static void hci_power_off(struct work_struct *work)
+'''),
+    ('	INIT_WORK(&hdev->power_on, hci_power_on);\n', '	INIT_WORK(&hdev->power_on, hci_power_on_awake);\n'),
+    ('''	msft_register(hdev);
+
+	queue_work(hdev->req_workqueue, &hdev->power_on);
+''', '''	msft_register(hdev);
+
+	device_init_wakeup(&hdev->dev, true);
+	pm_wakeup_dev_event(&hdev->dev, 10000, false);	/* until hci_power_on_awake() */
+	queue_work(hdev->req_workqueue, &hdev->power_on);
+'''),
 ]))

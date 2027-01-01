@@ -23,6 +23,10 @@ static int setup_fails;		/* so many setups fail */
 module_param(setup_fails, int, 0644);
 static bool mute;		/* the chip no longer answers, until it is taken away */
 module_param(mute, bool, 0644);
+static int answer_ms;		/* how long each answer takes */
+module_param(answer_ms, int, 0644);
+static int answers;		/* answers given so far */
+module_param(answers, int, 0444);
 static int resets;		/* resets that reached the chip */
 module_param(resets, int, 0444);
 
@@ -88,6 +92,9 @@ static int sim_send(struct hci_dev *hdev, struct sk_buff *skb)
 		case HCI_OP_LE_READ_BUFFER_SIZE: p[0] = 251; p[2] = 8; break;
 		case HCI_OP_READ_LOCAL_COMMANDS: p[14] = 0x28; p[25] = 0x07; break;	/* version, features, buffer size */
 		}
+		if (answer_ms)
+			msleep(answer_ms);
+		answers++;
 		hci_skb_pkt_type(r) = HCI_EVENT_PKT;
 		hci_recv_frame(hdev, r);
 	}
