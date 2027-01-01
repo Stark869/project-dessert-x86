@@ -1917,6 +1917,11 @@ dessert_init_write_rc() {
     awk '{ printf "%s\\n", $0 } END { printf "\n" }'
 }
 
+dessert_touchpad_event() { # /dev/input/eventN of the touchpad vendor:product $1, or nothing. INPUTS= is for tests.
+  awk -v want=$1 -F '[ =]' '/^I:/ { id = tolower($5 ":" $7); pad = 0 } /^N:/ { pad = tolower($0) ~ /touchpad|trackpad/ }
+    /^H:/ && pad && id == want { for (i = 1; i <= NF; i++) if ($i ~ /^event[0-9]+$/) { print "/dev/input/" $i; exit } }' ${INPUTS:-/proc/bus/input/devices}
+}
+
 dessert_touchpads() { # vendor:product, as in the names of Android's IDC files, of each touchpad that is not on USB (bus 3). INPUTS= is for tests.
   awk -F '[ =]' '/^I:/ { bus = $3; id = tolower($5 ":" $7) }
     /^N:/ && bus != "0003" && tolower($0) ~ /touchpad|trackpad/ { print id }' ${INPUTS:-/proc/bus/input/devices} | sort -u
@@ -1939,11 +1944,6 @@ dessert_touchpad_lines() {
       # from 10, Android a tap only from 25. And they measure a finger in steps of about 4.3 mm: four are normal, but five already were a
       # palm (limit 21.2 mm). The TrackPoint of such a laptop has the same numbers and takes no notice. Values found by CapivaOS (issue 748).
       printf 'gestureProp.%s\n' 'Tap_Minimum_Pressure = 10.0' 'Palm_Width = 29.0' ;;
-    27c6:0d43)
-      # Dell Inspiron 15 3520, a Goodix I2C-HID touchpad (hid-multitouch): a light tap registers a pressure below Android's default
-      # tap threshold of 25, so roughly every other tap was dropped (about two taps for one click), with or without the flick setting.
-      # Lower the threshold to the floor the kernel counts a touch from; a firmer press still clicks as before.
-      printf 'gestureProp.%s\n' 'Tap_Minimum_Pressure = 10.0' ;;
   esac
 }
 
@@ -2196,7 +2196,14 @@ $(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
     printf '%s\n' 'touch.deviceType = touchScreen' 'touch.orientationAware = 1' 'device.internal = 1' > $L/touchscreen.idc
     dessert_idc $L/touchscreen.idc 1b96 0979 "built-in touch screen"
   fi
+  DESSERT_TAPLOG_START=; _tapdev=/dev/null
   for _tp in $(dessert_touchpads); do
+    # Inspiron 15 3520 (Goodix): every other tap is lost, and nobody knows why. It has no pressure, so Android's limit for that (tried on
+    # 2026-12-31) does nothing. logs/boot-N/touchpad-taps.txt has Android's settings and the first movements on it, for a report.
+    if [ $_tp = 27c6:0d43 ]; then
+      _tapdev=$(dessert_touchpad_event $_tp)
+      [ -z "$_tapdev" ] || DESSERT_TAPLOG_START="    start dessert_taplog"
+    fi
     _tpl=$(dessert_touchpad_lines $_tp)
     if [ -z "$_tpl" ]; then
       # the file of an earlier start stays in /data and would go on working with the switch off
@@ -2601,6 +2608,7 @@ $DESSERT_LOCKSCREEN_DIAG_START
 $DESSERT_SMARTSPACE_REBIND_START
 $DESSERT_KEYLOG_START
 $DESSERT_PENLOG_START
+$DESSERT_TAPLOG_START
 $DESSERT_POWERBTN_START
 $DESSERT_FLAGS_LATE
 $DESSERT_TABLET_MODE_START
@@ -2872,6 +2880,14 @@ service dessert_talkback /system/bin/sh /postinstall/dessert/optimize.sh talkbac
 service dessert_keylog /system/bin/sh -c ". /postinstall/dessert/hwdetect.sh; dessert_keylog /postinstall/dessert/logs/boot-$N/keys.txt"
     user root
     group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# The first 6000 events of a touchpad whose taps get lost (DESSERT_TAPLOG_START above): only how fingers touch it, a minute or so of use.
+service dessert_taplog /system/bin/sh -c "sleep 20; { dumpsys input | grep -A 70 'Touchpad Input Mapper'; echo '== events'; getevent -t -c 6000 ${_tapdev:-/dev/null}; } > /postinstall/dessert/logs/boot-$N/touchpad-taps.txt 2>&1"
+    user root
+    group root input
     seclabel u:r:shell:s0
     oneshot
     disabled

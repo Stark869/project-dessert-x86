@@ -64,6 +64,9 @@ step again; say "cycle 1"; {crcs}
 step power; say power; {crcs}
 step broken; mv /lib/firmware/ti/audio/tas2783 /good; mv /bad /lib/firmware/ti/audio/tas2783; say power
 step mended; mv /lib/firmware/ti/audio/tas2783 /bad; mv /good /lib/firmware/ti/audio/tas2783; say power; {crcs}
+step nacks; say "nack 20000"; say power; {crcs}; say "nack 0"
+step absent; say "dead d"; say open; say open; say open
+step back; say "dead 0"; say open; {crcs}
 step refused; say "fail 1"; say "cycle 25"
 step end; sleep 1; poweroff -f
 '''
@@ -84,8 +87,8 @@ def ram(name):
 
 
 check(not re.search(r'Oops|BUG:|Call Trace|Unknown symbol|disagrees|version magic', text), 'the modules load and nothing crashes')
-check(len(step) == 7, 'the test ran to its end')
-for name in ('first', 'again', 'power', 'mended'):
+check(len(step) == 10, 'the test ran to its end')
+for name in ('first', 'again', 'power', 'mended', 'nacks', 'back'):
     for address, length in big:
         check(all(want[amp, address] in step.get(name, '') for amp in 'ad'), f'{name}: both amplifiers have their {length} bytes for {address:#x}')
     check(not re.search('init writes failed|corrupt|mismatch', step.get(name, '')), f'{name}: no error')
@@ -93,7 +96,11 @@ first = step.get('first', '')
 check('d: 800419+1' in first and re.search(r'd: 800419\+1 .* last 5a', first) and re.search(r'd: 800034\+1 .* last 06', first), "amplifier d has the settings of the PC's table")
 check(re.search(r'a: 800419\+1 .* last 00', first), "amplifier a has the driver's")
 check(ram('again') == ram('first') and ram('power') == [2 * x for x in ram('first')], 'the big part is written again only after the power was gone')
-check([b - a for a, b in zip(resets('mended'), resets('refused'))] == [10, 10], 'an amplifier that never starts is left alone after ten times')
+starts = re.findall(r': (a|d): open (quick|slow), result ([-\d ]+)', step.get('absent', ''))
+check(len(starts) == 6 and all(result == '0 0 0' for _, _, result in starts), 'without one amplifier the sound still starts')
+check([t for _, t, _ in starts].count('slow') <= 1 and [t for _, t, _ in starts[-2:]] == ['quick'] * 2, 'and it waits for that one only once')
+check(len(re.findall('open quick, result 0 0 0', step.get('back', ''))) == 2, 'an amplifier that comes back is taken back')
+check([b - a for a, b in zip(resets('back'), resets('refused'))] == [10, 10], 'an amplifier that never starts is left alone after ten times')
 check('giving up' in step.get('refused', ''), 'and the log says so')
 check('corrupt firmware file' in step.get('broken', '') and 'size is too small' in step.get('broken', ''), 'broken files are refused')
 print('log:', log)

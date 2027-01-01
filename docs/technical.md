@@ -120,6 +120,25 @@ use `su`. The kernel only listens to the app from KernelSU's own releases, by it
 `KSU_MANAGER=0` leaves the app out. Since Linux 6.9 system calls no longer go through a table that could be changed; KernelSU then
 changes the code that chooses (`CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER`).
 
+#### An app has root, but says it has not
+
+Nobody signs in to user 0 on this system. Google keeps it for the system itself, and you are user 10. Some root apps start a helper
+that runs as user 0 and looks for the app there. It does not find it, and the app says that root was refused or that its helper could not
+start. InstallerX and Shizuku are examples. KernelSU is not the cause.
+
+In a root terminal, this makes such an app known to user 0. Then close the app and open it again:
+
+```sh
+pm install-existing --user 0 com.rosan.installer.x.revived
+```
+
+Put the name of your app's package there; for Shizuku it is `moe.shizuku.privileged.api`. This does not help an app whose helper sends its
+answer as a broadcast, because that does not cross from user 0 to user 10. InstallerX's own root mode is one of those, and only its
+developers can change that.
+
+Your files are in `/data/media/10`. To see USB drives in a root terminal, set the terminal's mount namespace to Global in KernelSU (App
+Profile).
+
 ## Tested laptops
 
 What people have reported, on the build they had at the time. Much has been added since, so "no sound" in an old report may be over.

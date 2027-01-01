@@ -1,0 +1,97 @@
+Subject: [PATCH] power: supply: limit a storm of changes
+
+The firmware of an ASUS Chromebook C302 with a battery that reads 0 announced more than a hundred battery changes a minute, for as long as
+the laptop was on. Android reads the battery and tells every app for each of them. Let ten in a row through at once, then one in two
+seconds. The last change always arrives.
+
+Written for Dessert, tested with tools/qemu_power_storm_test.py.
+---
+diff --git a/drivers/power/supply/power_supply_core.c b/drivers/power/supply/power_supply_core.c
+--- a/drivers/power/supply/power_supply_core.c
++++ b/drivers/power/supply/power_supply_core.c
+@@ -154,6 +154,38 @@
+ }
+ EXPORT_SYMBOL_GPL(power_supply_for_each_psy);
+ 
++/*
++ * Dessert: some laptops (ASUS Chromebook C302 with a worn battery) report a change several times a second, without end, and for each one
++ * Android reads the whole battery again and tells every app. Ten changes in a row go out at once. After that it is one in two seconds, and
++ * the last one is never lost. Called with changed_lock held; true: the change is reported later.
++ */
++#define POWER_SUPPLY_STORM_BURST	10
++#define POWER_SUPPLY_STORM_INTERVAL	(2 * HZ)
++
++static bool power_supply_storm(struct power_supply *psy)
++{
++	unsigned long n = (jiffies - psy->storm_time) / POWER_SUPPLY_STORM_INTERVAL;
++
++	if (n) {
++		psy->storm_left = min_t(unsigned long, psy->storm_left + n, POWER_SUPPLY_STORM_BURST);
++		psy->storm_time += n * POWER_SUPPLY_STORM_INTERVAL;
++	}
++	if (psy->storm_left) {
++		psy->storm_left--;
++		return false;
++	}
++	if (!psy->removing)
++		schedule_delayed_work(&psy->storm_work, POWER_SUPPLY_STORM_INTERVAL);	/* nothing if it already waits */
++	return true;
++}
++
++static void power_supply_storm_work(struct work_struct *work)
++{
++	struct power_supply *psy = container_of(work, struct power_supply, storm_work.work);
++
++	power_supply_changed(psy);
++}
++
+ void power_supply_changed(struct power_supply *psy)
+ {
+ 	unsigned long flags;
+@@ -161,6 +193,10 @@
+ 	dev_dbg(&psy->dev, "%s\n", __func__);
+ 
+ 	spin_lock_irqsave(&psy->changed_lock, flags);
++	if (power_supply_storm(psy)) {
++		spin_unlock_irqrestore(&psy->changed_lock, flags);
++		return;
++	}
+ 	psy->changed = true;
+ 	pm_stay_awake(&psy->dev);
+ 	spin_unlock_irqrestore(&psy->changed_lock, flags);
+@@ -1831,6 +1867,9 @@
+ 		goto dev_set_name_failed;
+ 
+ 	INIT_WORK(&psy->changed_work, power_supply_changed_work);
++	INIT_DELAYED_WORK(&psy->storm_work, power_supply_storm_work);
++	psy->storm_time = jiffies;
++	psy->storm_left = POWER_SUPPLY_STORM_BURST;
+ 	INIT_DELAYED_WORK(&psy->deferred_register_work,
+ 			  power_supply_deferred_register_work);
+ 
+@@ -1984,7 +2023,9 @@
+ void power_supply_unregister(struct power_supply *psy)
+ {
+ 	WARN_ON(atomic_dec_return(&psy->use_cnt));
+-	psy->removing = true;
++	scoped_guard(spinlock_irq, &psy->changed_lock)
++		psy->removing = true;
++	cancel_delayed_work_sync(&psy->storm_work);
+ 	cancel_work_sync(&psy->changed_work);
+ 	cancel_delayed_work_sync(&psy->deferred_register_work);
+ 	sysfs_remove_link(&psy->dev.kobj, "powers");
+diff --git a/include/linux/power_supply.h b/include/linux/power_supply.h
+--- a/include/linux/power_supply.h
++++ b/include/linux/power_supply.h
+@@ -364,6 +364,11 @@
+ 	struct led_trigger *charging_orange_full_green_trig;
+ #endif
+ 
++	/* Dessert: see power_supply_storm() */
++	struct delayed_work storm_work;
++	unsigned long storm_time;
++	unsigned int storm_left;
++
+ 	ANDROID_KABI_RESERVE(1);
+ };
+ 

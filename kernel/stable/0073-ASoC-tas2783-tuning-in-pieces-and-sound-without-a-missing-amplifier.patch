@@ -1,0 +1,220 @@
+Subject: [PATCH] ASoC: tas2783: tuning in small pieces, and sound without a missing amplifier
+
+On an HP OmniBook Ultra 14 (103c:8eb4) one transfer of 32 KB with the tuning was refused, twice, and the second amplifier of each link was
+gone from the bus when the first had its tuning. Each start of a sound then waited five seconds for it and failed, and Android restarted its
+sound service again and again: no sound at all, and programs that play something stood still.
+
+Write 1 KB at a time and repeat only the piece that was refused. Wait once for an amplifier that does not answer, and let the others play
+without it. It is used again as soon as it starts.
+
+Written for Dessert, tested with tools/qemu_amp_test.py on a simulated bus. Why the second amplifier leaves the bus is not known.
+---
+diff --git a/sound/soc/codecs/tas2783-sdw.c b/sound/soc/codecs/tas2783-sdw.c
+--- a/sound/soc/codecs/tas2783-sdw.c
++++ b/sound/soc/codecs/tas2783-sdw.c
+@@ -43,7 +43,9 @@
+ #define TIMEOUT_FW_DL_MS (3000)
+ #define FW_DL_OFFSET	84 /* binary file information */
+ #define FW_FL_HDR	20 /* minimum number of bytes in one chunk */
+-#define TAS2783_PROBE_TIMEOUT 5000
++#define TAS2783_PROBE_TIMEOUT 4000	/* dessert: was 5000, as long as Android waits for its sound service */
++#define TAS2783_FW_PIECE 1024	/* dessert: bytes of tuning in one transfer */
++#define TAS2783_FW_TRIES 4
+ #define TAS2783_FW_DIR "ti/audio/tas2783/"	/* dessert: where linux-firmware has the files */
+ #define TAS2783_MAX_FAILS 10	/* dessert: starts in a row that failed */
+ #define TAS2783_CALI_GUID EFI_GUID(0x1f52d2a1, 0xbb3a, 0x457d, 0xbc, \
+@@ -102,6 +104,8 @@
+ 	u8 dev_name[32];
+ 	bool hw_init;
+ 	unsigned int fails;	/* dessert */
++	bool absent;		/* dessert: did not answer or start, do not wait for it again */
++	bool streaming;		/* dessert: part of the SoundWire stream */
+ 	unsigned int fw_version;
+ 	/* wq for firmware download */
+ 	wait_queue_head_t fw_wait;
+@@ -755,6 +759,35 @@
+ 	return file->length + sizeof(u32) * 5;
+ }
+ 
++/*
++ * dessert: in small pieces, each tried again by itself. As one transfer of 32 KB, a single refused byte threw all of it away, and nothing
++ * else could use the link for half a second: on the OmniBook Ultra 14 the second amplifier of each link was gone after that.
++ */
++static s32 tas_fw_write(struct tas2783_prv *tas_dev, const struct tas_fw_file *file)
++{
++	u32 done = 0, size;
++	s32 ret, tries;
++
++	while (done < file->length) {
++		size = min_t(u32, file->length - done, TAS2783_FW_PIECE);
++		for (tries = 1; ; tries++) {
++			ret = sdw_nwrite_no_pm(tas_dev->sdw_peripheral, file->dest_addr + done,
++					       size, file->fw_data + done);
++			if (!ret)
++				break;
++			if (tries == TAS2783_FW_TRIES) {
++				dev_err(tas_dev->dev, "FW download failed at %u of %u bytes for %x: %d\n",
++					done, file->length, file->dest_addr, ret);
++				return ret;
++			}
++			usleep_range(1000, 1200);
++		}
++		done += size;
++	}
++
++	return 0;
++}
++
+ static void tas2783_fw_ready(const struct firmware *fmw, void *context)
+ {
+ 	struct tas2783_prv *tas_dev =
+@@ -826,27 +859,9 @@
+ 			dev_dbg(tas_dev->dev, "Ignore PRAM block");
+ 			continue;
+ 		}
+-		ret = sdw_nwrite_no_pm(tas_dev->sdw_peripheral,
+-				       file->dest_addr,
+-				       file->length,
+-				       file->fw_data);
+-		if (ret < 0) {
+-			dev_err(tas_dev->dev,
+-				"FW download failed: %d", ret);
+-			/*
+-			 * We do retry here for some special case of download
+-			 * failed after Power-On.
+-			 */
+-			ret = sdw_nwrite_no_pm(tas_dev->sdw_peripheral,
+-					       file->dest_addr,
+-					       file->length,
+-					       file->fw_data);
+-			if (ret < 0) {
+-				dev_err(tas_dev->dev,
+-					"FW download failed again: %d", ret);
+-				break;
+-			}
+-		}
++		ret = tas_fw_write(tas_dev, file);
++		if (ret < 0)
++			break;
+ 		cur_file++;
+ 	}
+ 	mutex_unlock(&tas_dev->pde_lock);
+@@ -882,6 +897,12 @@
+ 				  0x04, 0x04);
+ }
+ 
++/* dessert: an amplifier that is not there or has no tuning stays silent, the others play without it */
++static bool tas_usable(struct tas2783_prv *tas_dev)
++{
++	return !tas_dev->absent && tas_dev->hw_init && tas_dev->fw_dl_success;
++}
++
+ static s32 tas_fu21_event(struct snd_soc_dapm_widget *w,
+ 			  struct snd_kcontrol *k, s32 event)
+ {
+@@ -889,6 +910,9 @@
+ 	struct tas2783_prv *tas_dev = snd_soc_component_get_drvdata(component);
+ 	s32 mute;
+ 
++	if (!tas_usable(tas_dev))
++		return 0;
++
+ 	switch (event) {
+ 	case SND_SOC_DAPM_POST_PMU:
+ 		mute = 0;
+@@ -911,6 +935,9 @@
+ 	struct tas2783_prv *tas_dev = snd_soc_component_get_drvdata(component);
+ 	s32 mute;
+ 
++	if (!tas_usable(tas_dev))
++		return 0;
++
+ 	switch (event) {
+ 	case SND_SOC_DAPM_POST_PMU:
+ 		mute = 0;
+@@ -976,9 +1003,10 @@
+ 	struct sdw_slave *sdw_peripheral = tas_dev->sdw_peripheral;
+ 	s32 ret, retry = 3;
+ 
+-	if (!tas_dev->fw_dl_success) {
+-		dev_err(tas_dev->dev, "error playback without fw download");
+-		return -EINVAL;
++	/* dessert: not an error, that would silence every speaker and the sound service keeps trying */
++	if (!tas_usable(tas_dev)) {
++		dev_warn_ratelimited(tas_dev->dev, "dessert: playing without this amplifier\n");
++		return 0;
+ 	}
+ 
+ 	sdw_stream = snd_soc_dai_get_dma_data(dai, substream);
+@@ -1051,6 +1079,8 @@
+ 				   &stream_config, &port_config, 1, sdw_stream);
+ 	if (ret)
+ 		dev_err(dai->dev, "Unable to configure port\n");
++	else
++		tas_dev->streaming = true;
+ 
+ 	return ret;
+ }
+@@ -1064,6 +1094,10 @@
+ 	struct sdw_stream_runtime *sdw_stream =
+ 		snd_soc_dai_get_dma_data(dai, substream);
+ 
++	if (!tas_dev->streaming)
++		return 0;
++	tas_dev->streaming = false;
++
+ 	sdw_stream_remove_slave(tas_dev->sdw_peripheral, sdw_stream);
+ 
+ 	guard(mutex)(&tas_dev->pde_lock);
+@@ -1181,11 +1215,22 @@
+ 	struct tas2783_prv *tas_dev = dev_get_drvdata(dev);
+ 	int ret;
+ 
+-	ret = sdw_slave_wait_for_init(slave, TAS2783_PROBE_TIMEOUT);
+-	if (ret) {
++	/*
++	 * dessert: wait once, not at every sound: four seconds each time made Android restart its sound service over and over. Failing
++	 * here would also silence the other amplifiers. tas_update_status() takes this one back when it starts after all.
++	 */
++	if (!tas_dev->absent &&
++	    !wait_for_completion_timeout(&slave->initialization_complete,
++					 msecs_to_jiffies(TAS2783_PROBE_TIMEOUT))) {
++		dev_err(dev, "dessert: the amplifier does not answer, going on without it\n");
+ 		sdw_show_ping_status(slave->bus, true);
+-		return ret;
++		tas_dev->absent = true;
++	}
++	if (tas_dev->absent || !tas_dev->hw_init) {
++		regcache_cache_only(tas_dev->regmap, true);
++		return 0;
+ 	}
++	slave->unattach_request = 0;
+ 
+ 	regcache_cache_only(tas_dev->regmap, false);
+ 	ret = regcache_sync(tas_dev->regmap);
+@@ -1393,15 +1438,21 @@
+ 	 * dessert: the reset in tas_io_init() can make the amplifier leave the bus and come back, and that starts this again. Give up on
+ 	 * one that never gets through, or it goes on for as long as the PC is on.
+ 	 */
+-	if (tas_dev->fails >= TAS2783_MAX_FAILS)
++	if (tas_dev->fails >= TAS2783_MAX_FAILS) {
++		regcache_cache_only(tas_dev->regmap, true);
+ 		return 0;
++	}
+ 
+ 	/* perform I/O transfers required for Slave initialization */
+ 	ret = tas_io_init(&slave->dev, slave);
+-	if (!ret)
++	tas_dev->absent = !!ret;
++	if (!ret) {
+ 		tas_dev->fails = 0;
+-	else if (++tas_dev->fails == TAS2783_MAX_FAILS)
+-		dev_err(dev, "dessert: the amplifier does not start, giving up\n");
++	} else {
++		regcache_cache_only(tas_dev->regmap, true);	/* the mixer then does not ask it either */
++		if (++tas_dev->fails == TAS2783_MAX_FAILS)
++			dev_err(dev, "dessert: the amplifier does not start, giving up\n");
++	}
+ 
+ 	return ret;
+ }

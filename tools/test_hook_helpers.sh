@@ -57,6 +57,12 @@ is "touchpad settings: Dragonfly Chromebook" "$(dessert_touchpad_lines 04f3:323b
 is "touchpad settings: Dragonfly Chromebook, no quick flicks" "$(TOUCHPAD_FLICK=0 dessert_touchpad_lines 04f3:323b | wc -l)" 8
 is "touchpad settings: Elantech on PS/2" "$(TOUCHPAD_FLICK=0 dessert_touchpad_lines 0002:000e | tr '\n' ' ')" \
   "gestureProp.Tap_Minimum_Pressure = 10.0 gestureProp.Palm_Width = 29.0 "
+is "touchpad settings: no pressure setting for a touchpad without pressure" "$(dessert_touchpad_lines 27c6:0d43 | grep -c Pressure)" 0
+eval "$(fn dessert_touchpad_event)"
+printf '%s\n' 'I: Bus=0018 Vendor=27c6 Product=0d43 Version=0100' 'N: Name="VEN_27C6:00 27C6:0D43 Mouse"' 'H: Handlers=mouse0 event5 ' '' \
+  'I: Bus=0018 Vendor=27c6 Product=0d43 Version=0100' 'N: Name="VEN_27C6:00 27C6:0D43 Touchpad"' 'H: Handlers=mouse1 event6 ' > "$T/inputs-3520"
+is "touchpad: the one to record, not its mouse" "$(INPUTS=$T/inputs-3520 dessert_touchpad_event 27c6:0d43)" /dev/input/event6
+is "touchpad: nothing to record" "$(INPUTS=$T/inputs-3520 dessert_touchpad_event 27c6:0d53)" ""
 is "touchpad settings: Elantech on PS/2, with quick flicks" "$(dessert_touchpad_lines 0002:000e | wc -l)" 4
 
 # the part of hook.sh that writes the files, with the switch on and off

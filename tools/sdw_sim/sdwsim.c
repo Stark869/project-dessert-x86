@@ -6,9 +6,13 @@
  * with a table of first settings, the way ACPI gives it. Orders are written to /sys/module/sdwsim/parameters/do:
  *   attach      both answer on the bus          power     both lose their power (and all they were told) and come back
  *   cycle N     both leave and come back N times          fail 0|1  the amplifiers refuse the driver's first settings
+ *   nack N      every Nth byte of program memory is refused once, with the whole transfer it is in (0: none)
+ *   dead a|d|0  this amplifier is gone from now on (0: none), the other one comes back alone
+ *   open        what starting a sound does: wakes each amplifier, and sets up the one that is gone. Prints how long it took
  *   crc A LEN   prints the CRC32 of a part of their memory, and of register A alone with LEN 1 the value
  */
 #include <linux/acpi.h>
+#include <linux/pm_runtime.h>
 #include <linux/crc32.h>
 #include <linux/module.h>
 #include <linux/pci.h>
@@ -17,6 +21,7 @@
 #include <linux/soundwire/sdw_registers.h>
 #include <linux/xarray.h>
 #include <sound/sdca_function.h>
+#include <sound/soc.h>
 #include "bus.h"	/* the bus driver's own, copied here */
 
 #define N 2
@@ -25,6 +30,8 @@ static struct amp { struct xarray mem; int num, resets, ram; } amps[N];
 static struct sdw_bus bus;
 static struct pci_dev *pci;
 static bool fail;
+static unsigned int nack, nack_left;
+static int dead = -1;
 
 static u32 full(struct sdw_msg *m)
 {
@@ -53,7 +60,7 @@ static enum sdw_command_response xfer(struct sdw_bus *b, struct sdw_msg *m)
 	int i, n;
 
 	for (n = 0; n < N; n++)		/* number 0: the first one without a number wins */
-		if (amps[n].num == m->dev_num) {
+		if (n != dead && amps[n].num == m->dev_num) {
 			a = &amps[n];
 			break;
 		}
@@ -73,6 +80,14 @@ static enum sdw_command_response xfer(struct sdw_bus *b, struct sdw_msg *m)
 	/* the first lines of tas2783_init_seq and of the table below */
 	if (fail && m->flags == SDW_MSG_FLAG_WRITE && (addr == 0x800418 || addr == 0x800419))
 		return SDW_CMD_IGNORED;
+
+	if (nack && m->flags == SDW_MSG_FLAG_WRITE && addr >= 0xc60088 && addr < 0xc80000) {
+		if (nack_left <= m->len) {
+			nack_left = nack;
+			return SDW_CMD_FAIL;
+		}
+		nack_left -= m->len;
+	}
 
 	for (i = 0; i < m->len; i++) {
 		if (m->flags == SDW_MSG_FLAG_READ) {
@@ -116,6 +131,32 @@ static void status(bool there)
 	sdw_handle_slave_status(&bus, st);
 }
 
+static void start_sound(void)
+{
+	static struct snd_pcm_substream sound = { .stream = SNDRV_PCM_STREAM_PLAYBACK };
+	struct sdw_slave *s;
+
+	list_for_each_entry(s, &bus.slaves, node) {
+		struct snd_soc_component *component = snd_soc_lookup_component(&s->dev, NULL);
+		ktime_t begin = ktime_get();
+		struct snd_soc_dai *dai;
+		int woken, params = 0, freed = 0;
+
+		woken = pm_runtime_resume_and_get(&s->dev);
+		if (dead >= 0 && s->id.unique_id == uid[dead] && component)
+			for_each_component_dais(component, dai) {
+				/* an amplifier that is left out never looks at the sound itself */
+				params = dai->driver->ops->hw_params(&sound, NULL, dai);
+				if (!params)
+					freed = dai->driver->ops->hw_free(&sound, dai);
+			}
+		pr_info("sdwsim: %x: open %s, result %d %d %d\n", s->id.unique_id,
+			ktime_ms_delta(ktime_get(), begin) < 1000 ? "quick" : "slow", woken, params, freed);
+		if (!woken)
+			pm_runtime_put_sync_suspend(&s->dev);
+	}
+}
+
 static int order(const char *val, const struct kernel_param *kp)
 {
 	unsigned int a, len, i, n;
@@ -134,6 +175,18 @@ static int order(const char *val, const struct kernel_param *kp)
 		}
 	} else if (sscanf(val, "fail %u", &n) == 1) {
 		fail = n;
+	} else if (sscanf(val, "nack %u", &n) == 1) {
+		nack = nack_left = n;
+	} else if (sscanf(val, "dead %x", &a) == 1) {
+		dead = a == uid[0] ? 0 : a == uid[1] ? 1 : -1;
+		sdw_clear_slave_status(&bus, SDW_UNATTACH_REQUEST_MASTER_RESET);
+		for (n = 0; n < N; n++) {
+			amps[n].num = 0;
+			forget(&amps[n], true);
+		}
+		status(true);
+	} else if (sysfs_streq(val, "open")) {
+		start_sound();
 	} else if (sscanf(val, "crc %x %u", &a, &len) == 2) {
 		for (n = 0; n < N; n++) {
 			u32 crc = ~0;

@@ -82,3 +82,5 @@
 0070-HID-intel-ish-hid-firmware-by-product-family.patch
 0071-mwifiex-pcie-skip-the-card-work-without-an-adapter.patch
 0072-usb-storage-Super-Top-microSD-reader-short-transfers.patch
+0073-ASoC-tas2783-tuning-in-pieces-and-sound-without-a-missing-amplifier.patch
+0074-power-supply-limit-a-storm-of-changes.patch
