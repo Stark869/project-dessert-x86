@@ -1,33 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PC Cast foreground: a doughnut shaped like a gear (option 4). 108dp adaptive canvas, centred on (54,54), everything inside
-     the 33dp safe-zone circle so no launcher mask clips it. Dough gear body + 8 teeth, pink frosting on top, a hole in the
-     middle (filled with the background colour), and four sprinkles. Colours: values(-night)/ic_launcher_colors.xml. -->
+<!-- PC Cast: a doughnut shaped like a gear. Everything is centred on (54,54) and inside the 33dp circle that no launcher cuts off.
+     Dough with 8 teeth, frosting, a hole (the background colour) and sprinkles. Colours: values(-night)/ic_launcher_colors.xml. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- 8 gear teeth (dough), rotated about the centre -->
-    <group android:pivotX="54" android:pivotY="54" android:rotation="0"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="45"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="90"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="135"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="180"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="225"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="270"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-    <group android:pivotX="54" android:pivotY="54" android:rotation="315"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M47,18 h14 v14 h-14 z" /></group>
-
-    <!-- dough body -->
-    <path android:fillColor="@color/ic_launcher_dough" android:pathData="M54,22 m-32,0 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
-    <!-- pink frosting -->
-    <path android:fillColor="@color/ic_launcher_frosting" android:pathData="M54,28 m-26,0 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
-    <!-- doughnut hole (shows the background) -->
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M54,54 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
-
-    <!-- sprinkles on the frosting -->
-    <group android:pivotX="54" android:pivotY="36" android:rotation="25"><path android:fillColor="@color/sprinkle_a" android:pathData="M52.5,32 h3 v8 h-3 z" /></group>
-    <group android:pivotX="72" android:pivotY="54" android:rotation="70"><path android:fillColor="@color/sprinkle_b" android:pathData="M70.5,50 h3 v8 h-3 z" /></group>
-    <group android:pivotX="54" android:pivotY="72" android:rotation="-30"><path android:fillColor="@color/sprinkle_c" android:pathData="M52.5,68 h3 v8 h-3 z" /></group>
-    <group android:pivotX="36" android:pivotY="54" android:rotation="50"><path android:fillColor="@color/sprinkle_d" android:pathData="M34.5,50 h3 v8 h-3 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="0"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="45"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="90"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="135"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="180"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="225"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="270"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="315"><path android:fillColor="@color/ic_launcher_dough" android:pathData="M48.5,21 h11 v12 h-11 z" /></group>
+    <path android:fillColor="@color/ic_launcher_dough" android:pathData="M54,54 m-28,0 a28,28 0 1,0 56,0 a28,28 0 1,0 -56,0" />
+    <path android:fillColor="@color/ic_launcher_frosting" android:pathData="M54,54 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M54,54 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <group android:pivotX="54.0" android:pivotY="38.5" android:rotation="25"><path android:fillColor="@color/sprinkle_a" android:pathData="M52.5,35.0 h3 v7 h-3 z" /></group>
+    <group android:pivotX="67.4" android:pivotY="46.2" android:rotation="80"><path android:fillColor="@color/sprinkle_b" android:pathData="M65.9,42.8 h3 v7 h-3 z" /></group>
+    <group android:pivotX="67.4" android:pivotY="61.8" android:rotation="10"><path android:fillColor="@color/sprinkle_c" android:pathData="M65.9,58.2 h3 v7 h-3 z" /></group>
+    <group android:pivotX="54.0" android:pivotY="69.5" android:rotation="-40"><path android:fillColor="@color/sprinkle_d" android:pathData="M52.5,66.0 h3 v7 h-3 z" /></group>
+    <group android:pivotX="40.6" android:pivotY="61.8" android:rotation="65"><path android:fillColor="@color/sprinkle_a" android:pathData="M39.1,58.3 h3 v7 h-3 z" /></group>
+    <group android:pivotX="40.6" android:pivotY="46.2" android:rotation="-15"><path android:fillColor="@color/sprinkle_b" android:pathData="M39.1,42.8 h3 v7 h-3 z" /></group>
 </vector>

@@ -28,6 +28,7 @@ mkdir -p "$OUT"
 echo "== clang ($ABI, API $API)"
 "$CC" -static -O2 -s -Wall -Wextra -o "$OUT/uinput_helper" "$HERE/uinput_helper.c"
 cp "$OUT/uinput_helper" "$ROOT/usb/pc-cast-uinput-helper"
+"$CC" -O2 -s -Wall -Wextra -o "$OUT/test_client" "$HERE/test_client.c"   # (tools/qemu_pccast_test.py)
 file "$OUT/uinput_helper" 2>/dev/null || true
 ls -l "$ROOT/usb/pc-cast-uinput-helper"
 echo "built $OUT/uinput_helper -> usb/pc-cast-uinput-helper"

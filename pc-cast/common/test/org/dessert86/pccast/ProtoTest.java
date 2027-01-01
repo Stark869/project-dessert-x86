@@ -25,27 +25,33 @@ public class ProtoTest {
 
     public static void main(String[] a) {
         // hello round-trip
-        Hello h = Proto.decodeHello(Proto.encodeHello(123456));
-        check("hello version", h.version == 1);
+        Hello h = Proto.decodeHello(Proto.encodeHello(123456, "Pixel 9 Pro"));
+        check("hello version", h.version == 2);
         check("hello code", h.code == 123456);
+        check("hello name", h.name.equals("Pixel 9 Pro"));
+        String umlauts = new String(new char[50]).replace("\0", "\u00e4") + "x";
+        check("a long name is cut between two letters", Proto.decodeHello(Proto.encodeHello(1, umlauts)).name.equals(umlauts.substring(0, 32)));
+        check("line breaks in a name do not reach the laptop's screen", Proto.decodeHello(Proto.encodeHello(1, "a\nb")).name.equals("a b"));
+        byte[] cut = java.util.Arrays.copyOf(Proto.encodeHello(1, "Pixel"), 14);
+        throwsWith("hello with half a name rejected", "short", () -> Proto.decodeHello(cut));
 
         // magic prefix
-        byte[] hello = Proto.encodeHello(1);
+        byte[] hello = Proto.encodeHello(1, "");
         byte[] magic = "DCAST1".getBytes();
         boolean pre = true;
         for (int i = 0; i < magic.length; i++) if (hello[i] != magic[i]) pre = false;
         check("hello starts with magic", pre);
 
         // bad magic / short / bad version
-        byte[] flipped = Proto.encodeHello(7); flipped[0] ^= 0x5A;
+        byte[] flipped = Proto.encodeHello(7, "x"); flipped[0] ^= 0x5A;
         throwsWith("hello bad magic rejected", "bad magic", () -> Proto.decodeHello(flipped));
         throwsWith("hello short rejected", "short", () -> Proto.decodeHello(new byte[]{1, 2, 3}));
-        byte[] badVer = Proto.encodeHello(7); badVer[6] = 2;
+        byte[] badVer = Proto.encodeHello(7, "x"); badVer[6] = 1;
         throwsWith("hello bad version rejected", "bad version", () -> Proto.decodeHello(badVer));
 
         // hello reply
-        Proto.HelloReply r = Proto.decodeHelloReply(Proto.encodeHelloReply(true, 2256, 1504));
-        check("reply ok", r.ok);
+        Proto.HelloReply r = Proto.decodeHelloReply(Proto.encodeHelloReply(Proto.REPLY_OK, 2256, 1504));
+        check("reply ok", r.answer == Proto.REPLY_OK);
         check("reply width", r.width == 2256);
         check("reply height", r.height == 1504);
 
@@ -53,6 +59,14 @@ public class ProtoTest {
         FrameHeader fh = Proto.decodeFrameHeader(Proto.encodeFrameHeader(Proto.TYPE_FRAME, 40000));
         check("frame header type", fh.type == Proto.TYPE_FRAME);
         check("frame header len", fh.len == 40000);
+
+        throwsWith("a message of 2 GB is refused", "bad length", () -> Proto.decodeFrameHeader(new byte[] {2, -1, -1, -1, 127}));
+        throwsWith("a negative length is refused", "bad length", () -> Proto.decodeFrameHeader(new byte[] {2, -1, -1, -1, -1}));
+
+        // upstream sizes agree with what is sent
+        check("touch size", Proto.encodeTouch(0, 0, 1, 1).length == 1 + Proto.upstreamRest(Proto.TYPE_TOUCH));
+        check("ping size", Proto.encodePing(5).length == 1 + Proto.upstreamRest(Proto.TYPE_PING));
+        check("unknown type has no size", Proto.upstreamRest(99) == -1);
 
         // frame payload
         Proto.Frame f = Proto.decodeFramePayload(Proto.encodeFramePayload(1234567L, true, new byte[]{1, 2, 3}));
