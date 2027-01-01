@@ -4,7 +4,7 @@
 Before: sh pc-cast/build.sh --test-key; sh pc-cast/helper/build.sh. Needs what tools/qemu_encryption_test.py needs. DESSERT_TEST_CFG='SELINUX_ENFORCE=1' tests with
 SELinux blocking. HOLD=1 leaves it running at the end. Pictures in build/qemu-pccast. What it cannot show: a camera, Wi-Fi, hardware
 video, the delay. Prints PCCAST_QEMU_TEST_PASS."""
-import os, re, shutil, struct, subprocess, sys, time, zlib
+import base64, os, re, shutil, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu_boot_test as q
 import qemu_encryption_test as t
@@ -69,7 +69,11 @@ def steps(g):
     dev = g.sh('dumpsys input | grep -A 40 "PC Cast virtual pointer"')
     check('Android takes it for a touchscreen', re.search(r'Sources:.*TOUCHSCREEN', dev), dev)
     print('  SELinux: ' + g.sh('getenforce'), flush=True)
-    g.sh('cp /postinstall/dessert/test_client /data/local/tmp/; chmod 755 /data/local/tmp/test_client')
+    b = base64.b64encode(open(os.path.join(ROOT, 'build/pc-cast/test_client'), 'rb').read()).decode()
+    g.sh('rm -f /data/local/tmp/c.b64')
+    for i in range(0, len(b), 3000):
+        g.sh('echo %s >> /data/local/tmp/c.b64' % b[i:i + 3000])
+    g.sh('base64 -d /data/local/tmp/c.b64 > /data/local/tmp/test_client; chmod 755 /data/local/tmp/test_client')
     for who in (0, 2000, 1010099):
         x = g.sh('/data/local/tmp/test_client %d' % who)
         check('the helper refuses another program (uid %d)' % who, 'refused' in x, x)
@@ -194,7 +198,6 @@ def main():
             if os.path.exists(os.path.join(tree, name)):
                 os.unlink(os.path.join(tree, name))
             shutil.copy(os.path.join(ROOT, 'usb', name), os.path.join(tree, name))
-        shutil.copy(os.path.join(ROOT, 'build/pc-cast/test_client'), tree)
         cert = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'apk_cert.py'), os.path.join(tree, 'pc-cast.apk')], check=True, capture_output=True, text=True).stdout.strip()
         f = os.path.join(tree, 'selinux_enforce.sh')
         text, n = re.subn(r'(?m)^DESSERT_SELINUX_CERT_CAST=.*$', 'DESSERT_SELINUX_CERT_CAST=' + cert, open(f).read())     # (the test key's)

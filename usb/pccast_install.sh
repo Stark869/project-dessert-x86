@@ -17,7 +17,7 @@ PKG=org.dessert86.pccast
 HELPER_SRC=$G/pc-cast-uinput-helper
 HELPER=/data/local/tmp/pc-cast-uinput-helper
 sum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-installed() { _p=$(pm path --user all $PKG 2>/dev/null | sed -n 's/^package://p' | head -1); [ -n "$_p" ] && sum "$_p"; }
+installed() { _p=$({ pm path $PKG || pm path --user 10 $PKG; } 2>/dev/null | sed -n 's/^package://p' | head -1); [ -n "$_p" ] && sum "$_p"; }
 
 # 1. app
 new=$(sum "$APK")
