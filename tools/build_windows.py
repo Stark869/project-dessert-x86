@@ -621,6 +621,7 @@ def main():
     for opt in ('--auto', '--host', '--dualboot', '--dual-boot'):
         ap.add_argument(opt, action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--target', help=argparse.SUPPRESS)
+    ap.add_argument('--text', action='store_true', help=argparse.SUPPRESS)   # build.cmd: no window
     args = ap.parse_args()
     if args.auto or args.host or args.dualboot or args.dual_boot or args.target:
         die('--auto and --dualboot need Linux tools; run ./build.sh on Linux for them (this builds --standard or --looper)')
