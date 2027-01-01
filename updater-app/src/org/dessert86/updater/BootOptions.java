@@ -91,7 +91,7 @@ final class BootOptions {
         return c;
     }
 
-    private String label() { return dev ? "Development options" : "Laptop options"; }
+    private String label() { return a.getString(dev ? R.string.boot_development_options : R.string.boot_laptop_options); }
 
     // ---------------------------------------------------------------- loading and drawing
     /** Reads the options again, unless there are changes that are not saved yet. */
@@ -104,13 +104,13 @@ final class BootOptions {
         refreshButtons();
         if (parsed == null) {
             clear();
-            LinearLayout body = card(label(), "On this laptop");
+            LinearLayout body = card(label(), a.getString(R.string.boot_on_this_laptop));
             android.widget.ProgressBar pb = M3.progressBar(a);
             pb.setIndeterminate(true);
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, M3.dp(a, 4));
             plp.setMargins(0, M3.dp(a, 8), 0, M3.dp(a, 8));
             body.addView(pb, plp);
-            body.addView(M3.bodySmall(a, "Reading the options …"));
+            body.addView(M3.bodySmall(a, a.getString(R.string.boot_reading_options)));
         }
         new Thread(() -> {
             String error = null;
@@ -122,7 +122,7 @@ final class BootOptions {
             } catch (Root.NoService e) {
                 error = notInstalled();
             } catch (Exception e) {
-                error = "Could not read the options: " + e.getMessage();
+                error = a.getString(R.string.boot_could_not_read_options, e.getMessage());
             }
             final String err = error;
             final CfgOptions.Parsed res = p;
@@ -137,13 +137,13 @@ final class BootOptions {
         }).start();
     }
 
-    private static String needUpdate() { return "Update Project Dessert x86 to change these options here."; }
-    private static String notInstalled() { return "These options can be changed only on Project Dessert x86 installed on the laptop's disk."; }
+    private String needUpdate() { return a.getString(R.string.boot_need_update); }
+    private String notInstalled() { return a.getString(R.string.boot_not_installed); }
 
     /** A message instead of the controls (live USB, an older system, an error). */
     private void showOnly(String text) {
         clear();
-        card(label(), "On this laptop").addView(M3.body(a, text));
+        card(label(), a.getString(R.string.boot_on_this_laptop)).addView(M3.body(a, text));
         parsed = null;
         loaded.clear();
         edits.clear();
@@ -161,12 +161,12 @@ final class BootOptions {
         Map<String, List<CfgOptions.Option>> groups = new LinkedHashMap<>();
         for (CfgOptions.Option o : parsed.options) {
             if (!CfgOptions.shown(o, parsed.dmi) || CfgOptions.isDevelopment(o) != dev) continue;
-            String g = o.group.isEmpty() ? "Other" : o.group;
+            String g = o.group.isEmpty() ? a.getString(R.string.boot_other_group) : o.group;
             if (!groups.containsKey(g)) groups.put(g, new ArrayList<>());
             groups.get(g).add(o);
         }
         if (!dev) addRestore();   // (it restores all of them)
-        if (groups.isEmpty()) card(label(), "On this laptop").addView(M3.body(a, "There are no such options for this laptop."));
+        if (groups.isEmpty()) card(label(), a.getString(R.string.boot_on_this_laptop)).addView(M3.body(a, a.getString(R.string.boot_no_options)));
         for (Map.Entry<String, List<CfgOptions.Option>> g : groups.entrySet()) {
             LinearLayout body = card(label(), g.getKey());
             for (CfgOptions.Option o : g.getValue()) {
@@ -186,27 +186,26 @@ final class BootOptions {
         if (rs.isEmpty()) return;
         LinearLayout c = M3.card(a, 16);
         c.setBackground(M3.roundRectBorder(M3Theme.warningContainer(a), M3Theme.warning(a), M3.dp(a, 1), M3.dp(a, 16)));
-        TextView t = M3.titleMedium(a, "Restore your boot options?");
+        TextView t = M3.titleMedium(a, a.getString(R.string.boot_restore_title));
         t.setTextColor(M3Theme.onWarningContainer(a));
         c.addView(t);
-        StringBuilder sb = new StringBuilder("The last Update from the USB stick replaced them. Your previous values:");
+        StringBuilder sb = new StringBuilder(a.getString(R.string.boot_restore_intro));
         for (Map.Entry<String, String> e : rs.entrySet()) {
             CfgOptions.Option o = option(e.getKey());
-            sb.append("\n• ").append(o.label).append(": ").append(CfgOptions.display(o, e.getValue()))
-              .append("  (now ").append(CfgOptions.display(o, CfgOptions.value(parsed, o))).append(")");
+            sb.append(a.getString(R.string.boot_restore_entry, o.label, display(o, e.getValue()), display(o, CfgOptions.value(parsed, o))));
         }
         List<String> bad = new ArrayList<>();
         for (String k : parsed.savedBad) { CfgOptions.Option o = option(k); bad.add(o != null ? o.label : k); }
-        if (!bad.isEmpty()) sb.append("\nNot restored (no longer a valid value): ").append(String.join(", ", bad)).append(".");
+        if (!bad.isEmpty()) sb.append(a.getString(R.string.boot_not_restored, String.join(", ", bad)));
         TextView b = M3.bodySmall(a, sb.toString());
         b.setTextColor(M3Theme.onWarningContainer(a));
         b.setPadding(0, M3.dp(a, 4), 0, M3.dp(a, 4));
         c.addView(b);
         ViewGroup row = M3.buttonRow(a);
-        Button restore = M3.filledButton(a, "Restore", v -> run("cfg-restore", null, true));
+        Button restore = M3.filledButton(a, a.getString(R.string.boot_restore), v -> run("cfg-restore", null, true));
         restore.setEnabled(!busy);
         row.addView(restore);
-        Button keep = M3.outlinedButton(a, "Keep current", v -> run("cfg-restore-dismiss", null, false));
+        Button keep = M3.outlinedButton(a, a.getString(R.string.boot_keep_current), v -> run("cfg-restore-dismiss", null, false));
         keep.setEnabled(!busy);
         row.addView(keep);
         c.addView(row);
@@ -254,15 +253,15 @@ final class BootOptions {
         // a choice, or a switch whose value in dessert.cfg is neither on nor off (set by hand)
         final List<String[]> entries = new ArrayList<>();
         if (o.type.equals("switch")) {
-            entries.add(new String[] {o.on, "On"});
-            entries.add(new String[] {o.off, "Off"});
+            entries.add(new String[] {o.on, a.getString(R.string.boot_on)});
+            entries.add(new String[] {o.off, a.getString(R.string.boot_off)});
         } else {
             entries.addAll(o.values);
         }
         int sel = -1;
         for (int i = 0; i < entries.size(); i++) if (entries.get(i)[0].equals(value)) sel = i;
         if (sel < 0) {
-            entries.add(new String[] {value, "Custom: " + (value.isEmpty() ? "(empty)" : value)});
+            entries.add(new String[] {value, a.getString(R.string.boot_custom_value, value.isEmpty() ? a.getString(R.string.boot_empty_value) : value)});
             sel = entries.size() - 1;
         }
         List<String> labels = new ArrayList<>();
@@ -303,7 +302,7 @@ final class BootOptions {
             String why = null;
             if (edits.containsKey(key)) for (CfgOptions.Option o : parsed.options) if (o.key.equals(key)) why = CfgOptions.check(o, value);
             if (why != null) invalid.add(key);
-            err.setText(why == null ? "" : "This value " + why + ".");
+            err.setText(why == null ? "" : a.getString(R.string.boot_invalid_value, checkText(why)));
             err.setVisibility(why == null ? View.GONE : View.VISIBLE);
         }
         refreshButtons();
@@ -338,7 +337,7 @@ final class BootOptions {
                         o.write(text.getBytes(StandardCharsets.US_ASCII));
                         o.getFD().sync();
                     }
-                    if (!part.renameTo(f)) throw new Exception("cannot write the changes file");
+                    if (!part.renameTo(f)) throw new Exception(a.getString(R.string.boot_cannot_write_changes));
                 }
                 Root.Result r = Root.call(a, action, null, null);
                 if (r.ok) p = CfgOptions.parse(r.body);
@@ -346,7 +345,7 @@ final class BootOptions {
             } catch (Root.NoService e) {
                 error = notInstalled();
             } catch (Exception e) {
-                error = "Failed: " + e.getMessage();
+                error = a.getString(R.string.boot_failed, e.getMessage());
             }
             final String err = error;
             final CfgOptions.Parsed res = p;
@@ -362,5 +361,27 @@ final class BootOptions {
                 if (restart) bar.saved();
             });
         }).start();
+    }
+
+    /** CfgOptions.display, with its own words (On/Off/(empty)) in the app's language; choice labels come from dessert.cfg. */
+    private String display(CfgOptions.Option o, String v) {
+        String d = CfgOptions.display(o, v);
+        if (d.equals("On")) return a.getString(R.string.boot_on);
+        if (d.equals("Off")) return a.getString(R.string.boot_off);
+        if (d.equals("(empty)")) return a.getString(R.string.boot_empty_value);
+        return d;
+    }
+
+    /** CfgOptions.check's reason (core, English) in the app's language, as the predicate of boot_invalid_value. */
+    private String checkText(String why) {
+        switch (why) {
+            case "has characters that are not allowed": return a.getString(R.string.boot_check_characters);
+            case "is longer than 100 characters": return a.getString(R.string.boot_check_too_long_100);
+            case "is not one of its choices": return a.getString(R.string.boot_check_not_a_choice);
+            case "is too long": return a.getString(R.string.boot_check_too_long);
+            case "is not in the expected form": return a.getString(R.string.boot_check_form);
+            case "has an unknown type": return a.getString(R.string.boot_check_unknown_type);
+            default: return why;
+        }
     }
 }

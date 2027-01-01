@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
 
         // ---------------------------------------------------------------- Top app bar (fixed, M3.screen)
         ApplyBar apply = new ApplyBar(this);
-        View appBar = M3.topAppBar(this, "Dessert Toolbox", apply.status, 0, null, null, apply.undo, apply.apply, apply.restart);
+        View appBar = M3.topAppBar(this, getString(R.string.app_name), apply.status, 0, null, null, apply.undo, apply.apply, apply.restart);
 
         boolean wide = M3.wide(this);
         columnsShown = M3.columns(this);
@@ -99,28 +99,24 @@ public class MainActivity extends Activity {
         // ---------------------------------------------------------------- Card: may we send error reports? (once, until answered)
         if (Prefs.autoReports(this) == null && !BuildInfo.DEFAULT_REPORT_URL.isEmpty()) {
             final LinearLayout askCard = M3.card(this, 24);
-            askCard.addView(M3.eyebrow(this, "Error reports"));
-            TextView askTitle = M3.titleLarge(this, "Send error reports automatically?");
+            askCard.addView(M3.eyebrow(this, getString(R.string.main_error_reports_eyebrow)));
+            TextView askTitle = M3.titleLarge(this, getString(R.string.main_send_error_reports_title));
             askTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
             askCard.addView(askTitle);
-            askCard.addView(M3.body(this, "When something in Project Dessert x86 crashes, Dessert Toolbox can send a report to the maintainer "
-                    + "by itself. The report holds this laptop's recent logs, with serial numbers, Wi-Fi names, accounts and e-mail addresses "
-                    + "removed, and is encrypted so only the maintainer can read it. Sent with it, not encrypted: what crashed, the update "
-                    + "number, the Googlebook OS build and the laptop model. Crashes of apps you installed never cause a report. You can change "
-                    + "this in Settings."));
+            askCard.addView(M3.body(this, getString(R.string.main_send_error_reports_body)));
             final TextView askStatus = M3.bodySmall(this, "");
             askCard.addView(askStatus);
             ViewGroup askActions = M3.buttonRow(this);
             askActions.setPadding(0, M3.dp(this, 12), 0, 0);
-            askActions.addView(M3.filledButton(this, "Send reports", v -> new Thread(() -> {
+            askActions.addView(M3.filledButton(this, getString(R.string.main_send_reports), v -> new Thread(() -> {
                 try {
                     AutoReport.enable(this);
                     runOnUiThread(() -> askCard.setVisibility(View.GONE));
                 } catch (Exception e) {
-                    runOnUiThread(() -> askStatus.setText("Could not turn it on: " + e.getMessage()));
+                    runOnUiThread(() -> askStatus.setText(getString(R.string.main_could_not_turn_on, e.getMessage())));
                 }
             }).start()));
-            askActions.addView(M3.textButton(this, "Don't send", v -> {
+            askActions.addView(M3.textButton(this, getString(R.string.main_dont_send), v -> {
                 AutoReport.disable(this);
                 askCard.setVisibility(View.GONE);
             }));
@@ -135,12 +131,12 @@ public class MainActivity extends Activity {
         LinearLayout updateHeader = new LinearLayout(this);
         updateHeader.setOrientation(LinearLayout.HORIZONTAL);
         updateHeader.setGravity(Gravity.CENTER_VERTICAL);
-        updateHeader.addView(M3.eyebrow(this, "Project Dessert x86 updates"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
-        updateBadge = M3.badge(this, "Checking", M3.BADGE_NEUTRAL);
+        updateHeader.addView(M3.eyebrow(this, getString(R.string.main_updates_eyebrow)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        updateBadge = M3.badge(this, getString(R.string.main_checking), M3.BADGE_NEUTRAL);
         updateHeader.addView(updateBadge);
         updateCard.addView(updateHeader);
 
-        updateStatusTitle = M3.titleLarge(this, "Checking for updates ...");
+        updateStatusTitle = M3.titleLarge(this, getString(R.string.main_checking_for_updates));
         updateStatusTitle.setPadding(0, M3.dp(this, 8), 0, M3.dp(this, 4));
         updateStatusTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         updateCard.addView(updateStatusTitle);
@@ -158,7 +154,7 @@ public class MainActivity extends Activity {
         nclp.setMargins(0, M3.dp(this, 12), 0, M3.dp(this, 4));
         notesContainer.setLayoutParams(nclp);
 
-        TextView notesHeader = M3.titleSmall(this, "What's new");
+        TextView notesHeader = M3.titleSmall(this, getString(R.string.main_whats_new));
         notesHeader.setPadding(0, 0, 0, M3.dp(this, 4));
         notesContainer.addView(notesHeader);
 
@@ -185,10 +181,10 @@ public class MainActivity extends Activity {
         ViewGroup updateActions = M3.buttonRow(this);
         updateActions.setPadding(0, M3.dp(this, 12), 0, 0);
 
-        checkButton = M3.tonalButton(this, "Check for updates", v -> refresh(true));
-        installButton = M3.filledButton(this, "Download and install", v -> confirmInstall());
-        stopButton = M3.outlinedButton(this, "Stop download", v -> UpdateService.stop());
-        rebootButton = M3.filledButton(this, "Restart now", v -> confirmReboot());
+        checkButton = M3.tonalButton(this, getString(R.string.main_check_for_updates), v -> refresh(true));
+        installButton = M3.filledButton(this, getString(R.string.main_download_and_install), v -> confirmInstall());
+        stopButton = M3.outlinedButton(this, getString(R.string.main_stop_download), v -> UpdateService.stop());
+        rebootButton = M3.filledButton(this, getString(R.string.main_restart_now), v -> confirmReboot());
 
         installButton.setVisibility(View.GONE);
         stopButton.setVisibility(View.GONE);
@@ -203,13 +199,13 @@ public class MainActivity extends Activity {
 
         // ---------------------------------------------------------------- Card 2: This Laptop & Integrity
         LinearLayout deviceCard = M3.card(this, 24);
-        deviceCard.addView(M3.eyebrow(this, "This laptop"));
+        deviceCard.addView(M3.eyebrow(this, getString(R.string.main_this_laptop)));
 
-        TextView deviceTitle = M3.titleLarge(this, "Installed system");
+        TextView deviceTitle = M3.titleLarge(this, getString(R.string.main_installed_system));
         deviceTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
         deviceCard.addView(deviceTitle);
 
-        laptopView = M3.body(this, "Asking the system ...");
+        laptopView = M3.body(this, getString(R.string.main_asking_system));
         laptopView.setTextIsSelectable(true);
         deviceCard.addView(laptopView);
 
@@ -219,9 +215,9 @@ public class MainActivity extends Activity {
         LinearLayout intHeader = new LinearLayout(this);
         intHeader.setOrientation(LinearLayout.HORIZONTAL);
         intHeader.setGravity(Gravity.CENTER_VERTICAL);
-        intHeader.addView(M3.titleMedium(this, "System integrity"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        intHeader.addView(M3.titleMedium(this, getString(R.string.main_system_integrity)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
-        integrityBadge = M3.badge(this, "Not checked", M3.BADGE_NEUTRAL);
+        integrityBadge = M3.badge(this, getString(R.string.main_not_checked), M3.BADGE_NEUTRAL);
         intHeader.addView(integrityBadge);
         deviceCard.addView(intHeader);
 
@@ -231,19 +227,19 @@ public class MainActivity extends Activity {
         deviceCard.addView(integrityView);
 
         ViewGroup auditRow = M3.buttonRow(this);
-        auditButton = M3.outlinedButton(this, "Check for changes", v -> runAudit(false));
-        deepButton = M3.outlinedButton(this, "Full check (slower)", v -> runAudit(true));
+        auditButton = M3.outlinedButton(this, getString(R.string.main_check_for_changes), v -> runAudit(false));
+        deepButton = M3.outlinedButton(this, getString(R.string.main_full_check), v -> runAudit(true));
         auditRow.addView(auditButton);
         auditRow.addView(deepButton);
         deviceCard.addView(auditRow);
 
         // ---------------------------------------------------------------- Card: Googlebook OS (Google's system image)
         LinearLayout googleCard = M3.card(this, 24);
-        googleCard.addView(M3.eyebrow(this, "Googlebook OS update"));
+        googleCard.addView(M3.eyebrow(this, getString(R.string.main_googlebook_update_eyebrow)));
         googleTitle = M3.titleLarge(this, "Googlebook OS");
         googleTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
         googleCard.addView(googleTitle);
-        googleDetail = M3.bodySmall(this, "Asking the system ...");
+        googleDetail = M3.bodySmall(this, getString(R.string.main_asking_system));
         googleCard.addView(googleDetail);
         googleStatus = M3.body(this, "");
         googleStatus.setTextIsSelectable(true);
@@ -264,13 +260,13 @@ public class MainActivity extends Activity {
         googleCard.addView(googleDirectView);
         ViewGroup googleActions = M3.buttonRow(this);
         googleActions.setPadding(0, M3.dp(this, 12), 0, 0);
-        googleCheckButton = M3.tonalButton(this, "Check for updates", v -> refresh(true));
-        googleInstallButton = M3.filledButton(this, "Download and install", v -> confirmInstall());
+        googleCheckButton = M3.tonalButton(this, getString(R.string.main_check_for_updates), v -> refresh(true));
+        googleInstallButton = M3.filledButton(this, getString(R.string.main_download_and_install), v -> confirmInstall());
         googleInstallButton.setVisibility(View.GONE);
         googleActions.addView(googleCheckButton);
         googleActions.addView(googleInstallButton);
         googleCard.addView(googleActions);
-        googleDirectButton = M3.tonalButton(this, "Install from Google", v -> confirmDirect());
+        googleDirectButton = M3.tonalButton(this, getString(R.string.main_install_from_google), v -> confirmDirect());
         googleDirectButton.setVisibility(View.GONE);
         LinearLayout directActions = new LinearLayout(this);
         directActions.setPadding(0, M3.dp(this, 10), 0, 0);
@@ -279,25 +275,21 @@ public class MainActivity extends Activity {
 
         // ---------------------------------------------------------------- Card: Bug report (docs/bug-report-plan.md)
         LinearLayout reportCard = M3.card(this, 24);
-        reportCard.addView(M3.eyebrow(this, "Bug report"));
-        TextView reportTitle = M3.titleLarge(this, "Report a problem");
+        reportCard.addView(M3.eyebrow(this, getString(R.string.main_bug_report_eyebrow)));
+        TextView reportTitle = M3.titleLarge(this, getString(R.string.main_report_a_problem));
         reportTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
         reportCard.addView(reportTitle);
-        reportCard.addView(M3.bodySmall(this, "Describe what goes wrong and when. The report holds your text, this laptop's model and specs, "
-                + "and the logs of this start and the one before (serial numbers, network names and accounts removed). It is "
-                + "encrypted so only the Project Dessert x86 maintainer can read it. Send report uploads it straight to them; only the laptop "
-                + "model, the update number, the Googlebook OS build and the report's id can be read on the way. Save as file makes a file "
-                + "you can attach to a GitHub issue or share."));
+        reportCard.addView(M3.bodySmall(this, getString(R.string.main_report_body)));
         reportText = new android.widget.EditText(this);
         reportText.setId(R.id.report_text);
-        reportText.setHint("What happens, what you expected, and since when");
+        reportText.setHint(getString(R.string.main_report_hint));
         reportText.setMinLines(4);
         reportText.setMaxLines(10);
         reportText.setGravity(Gravity.TOP | Gravity.START);
         reportText.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         reportText.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(4000)});
-        LinearLayout reportField = M3.textField(this, "Problem description", reportText);
+        LinearLayout reportField = M3.textField(this, getString(R.string.main_problem_description), reportText);
         LinearLayout.LayoutParams rtlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rtlp.setMargins(0, M3.dp(this, 16), 0, M3.dp(this, 8));
         reportCard.addView(reportField, rtlp);
@@ -316,18 +308,18 @@ public class MainActivity extends Activity {
         reportCard.addView(reportStatus);
         ViewGroup reportActions = M3.buttonRow(this);
         reportActions.setPadding(0, M3.dp(this, 8), 0, 0);
-        reportSendButton = M3.filledButton(this, "Send report", v -> sendReport());
-        reportSaveButton = M3.tonalButton(this, "Save as file", v -> saveReport());
-        reportCopyButton = M3.tonalButton(this, "Copy report id", v -> copyReportId(ReportJob.sentId));
+        reportSendButton = M3.filledButton(this, getString(R.string.main_send_report), v -> sendReport());
+        reportSaveButton = M3.tonalButton(this, getString(R.string.main_save_as_file), v -> saveReport());
+        reportCopyButton = M3.tonalButton(this, getString(R.string.main_copy_report_id), v -> copyReportId(ReportJob.sentId));
         reportCopyButton.setVisibility(View.GONE);
-        reportIssueButton = M3.tonalButton(this, "Open GitHub issue", v -> {
+        reportIssueButton = M3.tonalButton(this, getString(R.string.main_open_github_issue), v -> {
             Report.Made made = ReportJob.made;
             if (made != null && made.issueUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(made.issueUrl)));
         });
         reportIssueButton.setVisibility(View.GONE);
-        reportShareButton = M3.tonalButton(this, "Share", v -> {
+        reportShareButton = M3.tonalButton(this, getString(R.string.main_share), v -> {
             Report.Made made = ReportJob.made;
-            if (made != null && made.uri != null) startActivity(Report.shareIntent(made));
+            if (made != null && made.uri != null) startActivity(Report.shareIntent(this, made));
         });
         reportShareButton.setVisibility(View.GONE);
         reportActions.addView(reportSendButton);
@@ -339,13 +331,13 @@ public class MainActivity extends Activity {
 
         // ---------------------------------------------------------------- Card 3: Install from Folder
         LinearLayout localCard = M3.card(this, 24);
-        localCard.addView(M3.eyebrow(this, "Local update"));
+        localCard.addView(M3.eyebrow(this, getString(R.string.main_local_update_eyebrow)));
 
-        TextView localTitle = M3.titleLarge(this, "Install from a folder");
+        TextView localTitle = M3.titleLarge(this, getString(R.string.main_install_from_folder));
         localTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
         localCard.addView(localTitle);
 
-        TextView localDesc = M3.body(this, "Install an update folder (dessert86-update-...) copied to this laptop, for example in Downloads.");
+        TextView localDesc = M3.body(this, getString(R.string.main_install_from_folder_desc));
         localCard.addView(localDesc);
 
         folderContainer = new LinearLayout(this);
@@ -356,7 +348,7 @@ public class MainActivity extends Activity {
         fclp.setMargins(0, M3.dp(this, 12), 0, M3.dp(this, 4));
         folderContainer.setLayoutParams(fclp);
 
-        folderView = M3.titleSmall(this, "No folder selected");
+        folderView = M3.titleSmall(this, getString(R.string.main_no_folder_selected));
         folderContainer.addView(folderView);
 
         folderSummaryView = M3.bodySmall(this, "");
@@ -367,9 +359,9 @@ public class MainActivity extends Activity {
         ViewGroup folderActions = M3.buttonRow(this);
         folderActions.setPadding(0, M3.dp(this, 12), 0, 0);
 
-        pickButton = M3.tonalButton(this, "Choose update folder", v ->
+        pickButton = M3.tonalButton(this, getString(R.string.main_choose_update_folder), v ->
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
-        stageFolderButton = M3.filledButton(this, "Copy to system", v -> confirmStageFolder());
+        stageFolderButton = M3.filledButton(this, getString(R.string.main_copy_to_system), v -> confirmStageFolder());
         M3.setButtonEnabled(stageFolderButton, false);
 
         folderActions.addView(pickButton);
@@ -378,18 +370,18 @@ public class MainActivity extends Activity {
 
         // ---------------------------------------------------------------- Card 4: Maintenance
         actionCard = M3.card(this, 24);
-        actionCard.addView(M3.eyebrow(this, "Maintenance"));
+        actionCard.addView(M3.eyebrow(this, getString(R.string.main_maintenance_eyebrow)));
 
-        TextView actionTitle = M3.titleLarge(this, "Remove waiting updates");
+        TextView actionTitle = M3.titleLarge(this, getString(R.string.main_remove_waiting_updates));
         actionTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 4));
         actionCard.addView(actionTitle);
 
-        actionDesc = M3.body(this, "Discard staged or waiting update files from DESSERTSYS's update.inbox.");
+        actionDesc = M3.body(this, getString(R.string.main_remove_waiting_desc));
         actionCard.addView(actionDesc);
 
         ViewGroup cancelRow = M3.buttonRow(this);
         cancelRow.setPadding(0, M3.dp(this, 12), 0, 0);
-        cancelButton = M3.dangerButton(this, "Remove waiting updates", v -> confirmCancel());
+        cancelButton = M3.dangerButton(this, getString(R.string.main_remove_waiting_updates), v -> confirmCancel());
         cancelRow.addView(cancelButton);
         actionCard.addView(cancelRow);
 
@@ -418,7 +410,7 @@ public class MainActivity extends Activity {
         // Content up to 1440dp wide on a laptop (two columns), 840dp on a medium window
         settings = new SettingsPage(this, set, apply, saved == null ? null : saved.getBundle(CHANGES));
         pager = new Pager(this, first, this::turned);
-        pageBar = new FloatingBar(this, pager, new String[] {"Dashboard", "Updates", "Settings"}, new int[] {R.drawable.ic_dashboard, R.drawable.ic_updates, R.drawable.ic_settings});
+        pageBar = new FloatingBar(this, pager, new String[] {getString(R.string.main_tab_dashboard), getString(R.string.main_tab_updates), getString(R.string.main_tab_settings)}, new int[] {R.drawable.ic_dashboard, R.drawable.ic_updates, R.drawable.ic_settings});
         setContentView(M3.pagedScreen(this, appBar, pageBar, pager, wide ? 1440 : (M3.medium(this) ? 840 : 600), home, root, set));
         if (saved == null) StartScreen.play(this, pageBar, appBar, first == UPDATES ? root : home);
 
@@ -510,7 +502,7 @@ public class MainActivity extends Activity {
             long t = UpdateService.State.total, d = UpdateService.State.progress;
             bar.setIndeterminate(run && t <= 0);
             bar.setProgress(t > 0 ? (int) (d * 1000 / t) : (run ? 0 : 1000));
-            String s = run ? UpdateService.State.phase + (t > 0 ? "\n" + Util.size(d) + " of " + Util.size(t) : "") : UpdateService.State.message;
+            String s = run ? UpdateService.State.phase + (t > 0 ? getString(R.string.main_progress_of, Util.size(d), Util.size(t)) : "") : UpdateService.State.message;
             if (!s.equals(progressView.getText().toString())) progressView.setText(s);
         }
         stopButton.setVisibility(run ? View.VISIBLE : View.GONE);
@@ -536,12 +528,12 @@ public class MainActivity extends Activity {
         } else {
             actionCard.setVisibility(View.VISIBLE);
             if (info != null && !info.pending.isEmpty() && !"none".equals(info.pending)) {
-                actionDesc.setText("Waiting in DESSERTSYS update.inbox (" + info.pending + "). Discard staged files if you want to cancel this update.");
+                actionDesc.setText(getString(R.string.main_waiting_in_inbox, info.pending));
             }
         }
 
-        pageBar.dot(UPDATES, waiting ? "restart to finish the update" : direct != null
-                || (decision != null && decision.kind == Updater.Kind.AVAILABLE) ? "an update is ready" : null);
+        pageBar.dot(UPDATES, waiting ? getString(R.string.main_dot_restart_to_finish) : direct != null
+                || (decision != null && decision.kind == Updater.Kind.AVAILABLE) ? getString(R.string.main_dot_update_ready) : null);
         if (pager.page() == DASHBOARD && System.currentTimeMillis() - statsAt >= 2000) {
             statsAt = System.currentTimeMillis();
             dash.update();
@@ -556,10 +548,10 @@ public class MainActivity extends Activity {
         if (busy) return;
         busy = true;
         if (userAsked) {
-            M3.setBadge(this, updateBadge, "Checking", M3.BADGE_NEUTRAL);
-            updateStatusTitle.setText("Checking for updates ...");
+            M3.setBadge(this, updateBadge, getString(R.string.main_checking), M3.BADGE_NEUTRAL);
+            updateStatusTitle.setText(getString(R.string.main_checking_for_updates));
             updateStatusSubtitle.setText("");
-            googleStatus.setText("Checking for a newer version ...");
+            googleStatus.setText(getString(R.string.main_checking_newer_version));
         }
         new Thread(() -> {
             try {
@@ -576,20 +568,20 @@ public class MainActivity extends Activity {
                     Prefs.get(this).edit().putString("last_check", d.message).putLong("last_check_time", System.currentTimeMillis()).apply();
                     ui.post(() -> {
                         if (d.kind == Updater.Kind.UP_TO_DATE) {
-                            updateStatusTitle.setText("System is up to date");
-                            M3.setBadge(this, updateBadge, "Up to date", M3.BADGE_SUCCESS);
+                            updateStatusTitle.setText(getString(R.string.main_system_up_to_date));
+                            M3.setBadge(this, updateBadge, getString(R.string.main_up_to_date), M3.BADGE_SUCCESS);
                         } else if (d.kind == Updater.Kind.AVAILABLE) {
-                            updateStatusTitle.setText("Update available: " + (f.number() > 0 ? f.label() : "seq " + f.seq));
-                            M3.setBadge(this, updateBadge, "Available", M3.BADGE_PRIMARY);
+                            updateStatusTitle.setText(getString(R.string.main_update_available, f.number() > 0 ? f.label() : getString(R.string.main_seq_label, f.seq)));
+                            M3.setBadge(this, updateBadge, getString(R.string.main_available), M3.BADGE_PRIMARY);
                         } else if (d.kind == Updater.Kind.WAITING) {
-                            updateStatusTitle.setText("Update ready to install");
-                            M3.setBadge(this, updateBadge, "Ready to restart", M3.BADGE_PRIMARY);
+                            updateStatusTitle.setText(getString(R.string.main_update_ready_to_install));
+                            M3.setBadge(this, updateBadge, getString(R.string.main_ready_to_restart), M3.BADGE_PRIMARY);
                         } else if (d.kind == Updater.Kind.FINISHING) {
-                            updateStatusTitle.setText("Finishing the update ...");
-                            M3.setBadge(this, updateBadge, "Confirming", M3.BADGE_NEUTRAL);
+                            updateStatusTitle.setText(getString(R.string.main_finishing_update));
+                            M3.setBadge(this, updateBadge, getString(R.string.main_confirming), M3.BADGE_NEUTRAL);
                         } else {
-                            updateStatusTitle.setText("System status");
-                            M3.setBadge(this, updateBadge, "Status", M3.BADGE_NEUTRAL);
+                            updateStatusTitle.setText(getString(R.string.main_system_status));
+                            M3.setBadge(this, updateBadge, getString(R.string.main_status), M3.BADGE_NEUTRAL);
                         }
                         updateStatusSubtitle.setText(d.message);
                         showGoogle(i, f, d);
@@ -603,15 +595,15 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     decision = null;
                     ui.post(() -> {
-                        googleStatus.setText("Could not check for a newer version: " + e.getMessage());
-                        updateStatusTitle.setText("Unable to check updates");
-                        M3.setBadge(this, updateBadge, "Check failed", M3.BADGE_WARNING);
+                        googleStatus.setText(getString(R.string.main_could_not_check_newer, e.getMessage()));
+                        updateStatusTitle.setText(getString(R.string.main_unable_to_check_updates));
+                        M3.setBadge(this, updateBadge, getString(R.string.main_check_failed), M3.BADGE_WARNING);
                         updateStatusSubtitle.setText(e.getMessage());
                         notesContainer.setVisibility(View.GONE);
                     });
                 }
                 if (GoogleCheck.enabled(this) && (userAsked || System.currentTimeMillis() - GoogleCheck.lastTime(this) > 6 * 3600 * 1000L)) {
-                    ui.post(() -> googleWatch.setText("Asking Google whether it released a newer build ..."));
+                    ui.post(() -> googleWatch.setText(getString(R.string.main_asking_google_new_build)));
                     Updater.Decision d = decision;
                     GoogleCheck.run(this, d != null && d.feed != null ? d.feed.googleBuild : 0, true);
                     ui.post(this::showGoogleWatch);
@@ -624,16 +616,16 @@ public class MainActivity extends Activity {
             } catch (Root.NoService e) {
                 ui.post(() -> {
                     laptopView.setText(e.getMessage());
-                    dash.noSystemPartition("Only on Project Dessert x86 installed on the laptop's disk.");
-                    updateStatusTitle.setText("Service unavailable");
-                    M3.setBadge(this, updateBadge, "Unavailable", M3.BADGE_ERROR);
+                    dash.noSystemPartition(getString(R.string.main_only_on_installed_disk));
+                    updateStatusTitle.setText(getString(R.string.main_service_unavailable));
+                    M3.setBadge(this, updateBadge, getString(R.string.main_unavailable), M3.BADGE_ERROR);
                 });
             } catch (Exception e) {
                 ui.post(() -> {
-                    laptopView.setText("Failed: " + e.getMessage());
-                    if (info == null) dash.noSystemPartition("Unknown");
-                    updateStatusTitle.setText("Error");
-                    M3.setBadge(this, updateBadge, "Error", M3.BADGE_ERROR);
+                    laptopView.setText(getString(R.string.main_failed, e.getMessage()));
+                    if (info == null) dash.noSystemPartition(getString(R.string.main_unknown));
+                    updateStatusTitle.setText(getString(R.string.main_error));
+                    M3.setBadge(this, updateBadge, getString(R.string.main_error), M3.BADGE_ERROR);
                 });
             } finally {
                 busy = false;
@@ -645,17 +637,17 @@ public class MainActivity extends Activity {
         Updater.Info i = info;
         if (i == null) return;
         StringBuilder sb = new StringBuilder();
-        sb.append(i.seq > 0 ? Feed.name(i.seq, Prefs.numberOf(this, i.seq)) : "Project Dessert x86 (installed from the USB stick)");
-        sb.append(" • Google build ").append(i.googleBuild > 0 ? i.googleBuild : "unknown");
-        if (i.freeKb >= 0) sb.append("\nFree space on system partition: ").append(Util.size(i.freeKb * 1024));
-        if (!i.hasKey()) sb.append("\n⚠ No update key installed: updates are refused. Update once with the USB stick.");
-        if (!"ok".equals(i.hook)) sb.append("\n⚠ Boot hook missing: update once with the USB stick (menu 1).");
-        if (!i.last.isEmpty()) sb.append("\nLast result: ").append(i.last);
+        sb.append(i.seq > 0 ? Feed.name(i.seq, Prefs.numberOf(this, i.seq)) : getString(R.string.main_installed_from_usb));
+        sb.append(getString(R.string.main_google_build_suffix, i.googleBuild > 0 ? i.googleBuild : getString(R.string.main_unknown_lower)));
+        if (i.freeKb >= 0) sb.append(getString(R.string.main_free_space, Util.size(i.freeKb * 1024)));
+        if (!i.hasKey()) sb.append(getString(R.string.main_no_update_key_warning));
+        if (!"ok".equals(i.hook)) sb.append(getString(R.string.main_boot_hook_missing));
+        if (!i.last.isEmpty()) sb.append(getString(R.string.main_last_result, i.last));
         M3.symbols(laptopView, sb.toString());
         dash.showSystemPartition(info);
         String v = Updater.installedGoogleVersion(i);
         googleTitle.setText("Googlebook OS " + Feed.googleName(v, i.googleBuild));
-        googleDetail.setText(v != null ? "Version " + v : "Version unknown");
+        googleDetail.setText(v != null ? getString(R.string.main_version, v) : getString(R.string.main_version_unknown));
     }
 
     /** Lab: GoogleCheck's last answer under the Googlebook OS card, with its time. */
@@ -664,18 +656,19 @@ public class MainActivity extends Activity {
         googleWatch.setVisibility(View.VISIBLE);
         String t = GoogleCheck.lastText(this);
         long when = GoogleCheck.lastTime(this);
-        googleWatch.setText(t.isEmpty() ? "Google's new builds: not checked yet."
-                : "Google's new builds (" + android.text.format.DateUtils.getRelativeTimeSpanString(when) + "): " + t);
+        googleWatch.setText(t.isEmpty() ? getString(R.string.main_google_builds_not_checked)
+                : getString(R.string.main_google_builds_checked, android.text.format.DateUtils.getRelativeTimeSpanString(when), t));
     }
 
     /** Lab: the direct install's line on the Googlebook OS card. */
     private void showDirect(Updater.Direct o, String why) {
         if (o == null && why == null) { googleDirectView.setVisibility(View.GONE); return; }
         googleDirectView.setVisibility(View.VISIBLE);
-        if (o == null) { googleDirectView.setText("Lab: Google's newer build cannot be installed from Google here: " + why); return; }
-        googleDirectView.setText("Lab: build " + o.to + (o.version.isEmpty() ? "" : " (" + o.version + ")") + (o.patch.isEmpty() ? "" : ", security patch " + o.patch)
-                + " can be installed straight from Google (" + Util.size(o.size) + "), before Project Dessert x86 publishes it. Experimental.");
-        googleDirectButton.setText("Install build " + o.to + " from Google");
+        if (o == null) { googleDirectView.setText(getString(R.string.main_lab_cannot_install_from_google, why)); return; }
+        googleDirectView.setText(getString(R.string.main_lab_direct_available, o.to,
+                o.version.isEmpty() ? "" : getString(R.string.main_paren, o.version),
+                o.patch.isEmpty() ? "" : getString(R.string.main_security_patch_suffix, o.patch), Util.size(o.size)));
+        googleDirectButton.setText(getString(R.string.main_install_build_from_google, o.to));
     }
 
     private void confirmDirect() {
@@ -685,29 +678,19 @@ public class MainActivity extends Activity {
         afterAudit(() -> {
             Updater.Audit a = audit;
             if (a == null || !a.known() || !"no".equals(a.modified)) {
-                M3.dialog(this, R.drawable.ic_warning, "Cannot install from Google",
-                        "A direct install keeps every other file of the installed Project Dessert x86 set exactly as it is, and the laptop "
-                                + "checks that at the restart. This laptop's files " + (a == null ? "could not be checked" : !a.known()
-                                ? "have no usable record" : "differ from their record") + ", so it would be refused. Wait for Project Dessert x86's "
-                                + "update with this build, or update with the USB stick.",
-                        "OK", null, null);
+                M3.dialog(this, R.drawable.ic_warning, getString(R.string.main_cannot_install_from_google_title),
+                        getString(R.string.main_cannot_install_from_google_body, a == null ? getString(R.string.main_files_could_not_be_checked)
+                                : !a.known() ? getString(R.string.main_files_no_record) : getString(R.string.main_files_differ)),
+                        getString(R.string.main_ok), null, null);
                 return;
             }
             android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
             boolean metered = cm != null && cm.isActiveNetworkMetered();
-            String msg = "Lab, experimental. Google released Googlebook OS build " + o.to + (o.version.isEmpty() ? "" : " (" + o.version + ")")
-                    + "; Project Dessert x86 has not published an update with it yet.\n\n"
-                    + "• Download: " + Util.size(o.size) + " from Google (its update for exactly this build, " + o.from + ").\n"
-                    + "• The app applies it to this laptop's system: about 4 GB free on the data partition while it works, about 4 GB "
-                    + "on DESSERTSYS, 10 to 30 minutes. Keep the laptop plugged in and awake.\n"
-                    + "• Google's signature is checked for every partition, here and again at the restart. Project Dessert x86's own files stay as "
-                    + "they are.\n"
-                    + "• If Google changed something Project Dessert x86 patches, it stops and nothing is installed: wait for Project Dessert x86's update then.\n"
-                    + "• Project Dessert x86 has not tested this build. If it does not finish starting, the previous system comes back by itself "
-                    + "(with your data as it was, when the data checkpoint is on).\n"
-                    + (metered ? "\n⚠ This network is metered.\n" : "");
-            M3.dialog(this, "Install build " + o.to + " from Google?", msg,
-                    "Download and install", () -> { UpdateService.startDirect(this, o, i); progressView.setText("Starting ..."); }, "Cancel");
+            String msg = getString(R.string.main_direct_install_dialog_body, o.to,
+                    o.version.isEmpty() ? "" : getString(R.string.main_paren, o.version), Util.size(o.size), o.from,
+                    metered ? getString(R.string.main_network_metered) : "");
+            M3.dialog(this, getString(R.string.main_install_build_from_google_title, o.to), msg,
+                    getString(R.string.main_download_and_install), () -> { UpdateService.startDirect(this, o, i); progressView.setText(getString(R.string.main_starting)); }, getString(R.string.main_cancel));
         });
     }
 
@@ -716,34 +699,34 @@ public class MainActivity extends Activity {
         String have = Feed.googleName(Updater.installedGoogleVersion(i), i.googleBuild);
         if (f.googleBuild <= i.googleBuild || i.googleBuild <= 0) {
             googleStatus.setText(d.kind == Updater.Kind.FINISHING || d.kind == Updater.Kind.WAITING ? d.message
-                    : "Googlebook OS " + have + " is the newest version Project Dessert x86 supports.");
+                    : getString(R.string.main_googlebook_newest, have));
             return;
         }
         String name = Feed.googleName(f.googleVersion, f.googleBuild);
         if (d.kind == Updater.Kind.AVAILABLE && d.needsSuper) {
             long git = d.asset == null ? 0 : d.asset.size, google = f.googleSuper.bytes * 2;
-            googleStatus.setText("Googlebook OS " + name + " is available" + (f.googleVersion != null ? " (version " + f.googleVersion + ")" : "")
-                    + ", with " + f.name() + ". Download: about " + Util.size(google)
-                    + " from Google and " + Util.size(git) + " from GitHub. It is installed at the next restart; apps and data are kept.");
-            googleInstallButton.setText("Download " + name + " and install");
+            googleStatus.setText(getString(R.string.main_googlebook_available, name,
+                    f.googleVersion != null ? getString(R.string.main_version_paren, f.googleVersion) : "",
+                    f.name(), Util.size(google), Util.size(git)));
+            googleInstallButton.setText(getString(R.string.main_download_name_and_install, name));
         } else {
-            googleStatus.setText("Googlebook OS " + name + " is published. " + d.message);
+            googleStatus.setText(getString(R.string.main_googlebook_published, name, d.message));
         }
     }
 
     private void showIntegrity() {
         Updater.Audit a = audit;
         if (a == null || info == null) return;
-        String w = Updater.warning(a);
-        String s = Updater.describe(a, info) + (w != null ? "\n\n⚠ " + w : "");
+        String w = Updater.warning(this, a);
+        String s = Updater.describe(this, a, info) + (w != null ? getString(R.string.main_warning_suffix, w) : "");
         M3.symbols(integrityView, s);
 
         if (w != null) {
-            M3.setBadge(this, integrityBadge, "Modified", M3.BADGE_WARNING);
+            M3.setBadge(this, integrityBadge, getString(R.string.main_modified), M3.BADGE_WARNING);
         } else if ("ok".equals(a.manifest)) {
-            M3.setBadge(this, integrityBadge, "Verified", M3.BADGE_SUCCESS);
+            M3.setBadge(this, integrityBadge, getString(R.string.main_verified), M3.BADGE_SUCCESS);
         } else {
-            M3.setBadge(this, integrityBadge, "Unknown", M3.BADGE_NEUTRAL);
+            M3.setBadge(this, integrityBadge, getString(R.string.main_unknown), M3.BADGE_NEUTRAL);
         }
     }
 
@@ -753,9 +736,8 @@ public class MainActivity extends Activity {
     }
 
     private void showUnchecked() {
-        integrityView.setText("Not checked since the app started. \"Check for changes\" reads every system file; it also runs before an "
-                + "update is installed.");
-        M3.setBadge(this, integrityBadge, "Not checked", M3.BADGE_NEUTRAL);
+        integrityView.setText(getString(R.string.main_not_checked_body));
+        M3.setBadge(this, integrityBadge, getString(R.string.main_not_checked), M3.BADGE_NEUTRAL);
     }
 
     /** Runs the modification check first when there is no recent one, then next (on the UI thread), so the install warning is real. */
@@ -763,15 +745,15 @@ public class MainActivity extends Activity {
         if (auditFresh(info)) { next.run(); return; }
         if (busy || ReportJob.running) return;
         busy = true;
-        M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
-        integrityView.setText("Checking for modifications before the update ...");
-        progressView.setText("Checking this laptop's files before the update ...");
+        M3.setBadge(this, integrityBadge, getString(R.string.main_checking), M3.BADGE_NEUTRAL);
+        integrityView.setText(getString(R.string.main_checking_modifications_before_update));
+        progressView.setText(getString(R.string.main_checking_files_before_update));
         new Thread(() -> {
             try {
                 audit = Updater.audit(this, false);
             } catch (Exception e) {
                 audit = null;   // warning(null) says the files could not be checked, and asks before going on
-                ui.post(() -> integrityView.setText("The modification check failed: " + e.getMessage()));
+                ui.post(() -> integrityView.setText(getString(R.string.main_modification_check_failed, e.getMessage())));
             } finally {
                 busy = false;
             }
@@ -786,16 +768,16 @@ public class MainActivity extends Activity {
     private void runAudit(boolean deep) {
         if (busy || ReportJob.running) return;
         busy = true;
-        M3.setBadge(this, integrityBadge, "Checking", M3.BADGE_NEUTRAL);
-        integrityView.setText(deep ? "Checking every file, including super.img (a minute or two) ..." : "Checking for modifications ...");
+        M3.setBadge(this, integrityBadge, getString(R.string.main_checking), M3.BADGE_NEUTRAL);
+        integrityView.setText(deep ? getString(R.string.main_checking_every_file) : getString(R.string.main_checking_modifications));
         new Thread(() -> {
             try {
                 audit = Updater.audit(this, deep);
                 ui.post(this::showIntegrity);
             } catch (Exception e) {
                 ui.post(() -> {
-                    M3.setBadge(this, integrityBadge, "Check failed", M3.BADGE_ERROR);
-                    integrityView.setText("The check failed: " + e.getMessage());
+                    M3.setBadge(this, integrityBadge, getString(R.string.main_check_failed), M3.BADGE_ERROR);
+                    integrityView.setText(getString(R.string.main_check_failed_detail, e.getMessage()));
                 });
             } finally {
                 busy = false;
@@ -809,7 +791,7 @@ public class MainActivity extends Activity {
         String text = reportText.getText().toString().trim();
         if (text.length() >= 10) return text;
         reportStatus.setTextColor(M3Theme.error(this));
-        reportStatus.setText("Describe the problem first (a sentence or two).");
+        reportStatus.setText(getString(R.string.main_describe_problem_first));
         return null;
     }
 
@@ -831,7 +813,7 @@ public class MainActivity extends Activity {
 
     private void copyReportId(String id) {
         android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
-        if (cm != null && id != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Report id", id));
+        if (cm != null && id != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.main_report_id_label), id));
     }
 
     /** Shows the report's progress or result (ReportJob), also in a window made after the report was started. */
@@ -844,7 +826,7 @@ public class MainActivity extends Activity {
         reportBar.setVisibility(running ? View.VISIBLE : View.GONE);
         reportStatus.setTextColor(running || ok ? M3Theme.onSurfaceVariant(this) : M3Theme.error(this));
         reportStatus.setText(ReportJob.message);
-        reportSendButton.setText(ReportJob.prepared == null ? "Send report" : "Try again");
+        reportSendButton.setText(ReportJob.prepared == null ? getString(R.string.main_send_report) : getString(R.string.main_try_again));
         reportCopyButton.setVisibility(!running && ReportJob.sentId != null ? View.VISIBLE : View.GONE);
         reportIssueButton.setVisibility(!running && made != null && made.issueUrl != null ? View.VISIBLE : View.GONE);
         reportShareButton.setVisibility(!running && made != null && made.uri != null ? View.VISIBLE : View.GONE);
@@ -852,9 +834,9 @@ public class MainActivity extends Activity {
         // Only what was sent is cleared, and the dialog says so: an emptied field alone looks like a failure.
         if (reportText.getText().toString().trim().equals(ReportJob.sentText)) reportText.setText("");
         final String id = ReportJob.sentId;
-        reportDialog = M3.dialog(this, R.drawable.ic_check_circle, "Report sent", "The maintainer has your report, so you don't need to send it again. The text field "
-                + "is empty for your next one.\n\nYour report is " + id + ". Mention it if you also ask on Discord or GitHub.",
-                "Copy report id", () -> copyReportId(id), "Close");
+        reportDialog = M3.dialog(this, R.drawable.ic_check_circle, getString(R.string.main_report_sent_title),
+                getString(R.string.main_report_sent_body, id),
+                getString(R.string.main_copy_report_id), () -> copyReportId(id), getString(R.string.main_close));
         reportDialog.setOnDismissListener(d -> ReportJob.announce = false);
     }
 
@@ -878,11 +860,11 @@ public class MainActivity extends Activity {
 
     private void confirmInstallChecked(final Updater.Decision d) {
         final Updater.Audit a = audit;
-        String w = Updater.warning(a);
+        String w = Updater.warning(this, a);
         if (w != null) {
-            M3.dialog(this, R.drawable.ic_warning, "Modified system", w + "\n\nInstall the update anyway?",
-                    "Install anyway", () -> { Prefs.setAcceptedWarning(this, Updater.warningCodes(a)); confirmDownload(d); },
-                    "Cancel");
+            M3.dialog(this, R.drawable.ic_warning, getString(R.string.main_modified_system), getString(R.string.main_install_anyway_body, w),
+                    getString(R.string.main_install_anyway), () -> { Prefs.setAcceptedWarning(this, Updater.warningCodes(a)); confirmDownload(d); },
+                    getString(R.string.main_cancel));
         } else {
             Prefs.setAcceptedWarning(this, null);
             confirmDownload(d);
@@ -900,51 +882,42 @@ public class MainActivity extends Activity {
         long sup = f.googleSuper.bytes, git = d.asset == null ? 0 : d.asset.size;
         android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
         boolean metered = cm != null && cm.isActiveNetworkMetered();
-        String msg = f.title() + " brings a new Google build (" + f.googleBuild + "). Its system image is Google's, so the app downloads "
-                + "it from Google (dl.google.com) and rebuilds super.img on this laptop.\n\n"
-                + "• Download: " + Util.size(git) + " from GitHub, plus about " + Util.size(sup * 2) + " from Google (at most Google's "
-                + "whole file, about 7.7 GB).\n"
-                + "• Free space needed: about " + Util.size(sup + git * 2 + (64L << 20)) + " on this laptop's data partition while it works, "
-                + "and " + Util.size(sup + (128L << 20)) + " on DESSERTSYS.\n"
-                + "• Time: often an hour or more. Keep the laptop plugged in and awake. If the app is closed or the laptop sleeps, Google's "
-                + "part starts over.\n"
-                + (metered ? "\n⚠ This network is metered (mobile data or a data limit). Several GB will count against it: use Wi-Fi without a limit.\n" : "")
-                + "\nNothing from Google is trusted: every partition and the rebuilt image must match the signed update before it is installed.";
-        M3.dialog(this, "Large download: about " + Util.size(sup * 2 + git), msg,
-                metered ? "Download anyway" : "Continue", () -> confirmDownloadNow(d), "Cancel");
+        String msg = getString(R.string.main_google_download_dialog_body, f.title(), f.googleBuild, Util.size(git),
+                Util.size(sup * 2), Util.size(sup + git * 2 + (64L << 20)), Util.size(sup + (128L << 20)),
+                metered ? getString(R.string.main_network_metered_long) : "");
+        M3.dialog(this, getString(R.string.main_large_download_title, Util.size(sup * 2 + git)), msg,
+                metered ? getString(R.string.main_download_anyway) : getString(R.string.main_continue), () -> confirmDownloadNow(d), getString(R.string.main_cancel));
     }
 
     private void confirmDownloadNow(Updater.Decision d) {
-        String msg = d.message + "\n\nIt is downloaded now and installed at the next restart, after its signature and every file are checked "
-                + "again. Your apps and data are kept. If the new system does not finish starting, the previous one comes back by itself.";
+        String msg = getString(R.string.main_download_now_body, d.message);
         if (d.needsSuper)
-            msg += "\n\nThe new Google build is downloaded from Google and super.img is rebuilt here. Use Wi-Fi; this can take "
-                    + "a long time. Keep the laptop plugged in and awake.";
-        M3.dialog(this, "Download " + d.feed.label() + "?", msg,
-                "Download", () -> { UpdateService.start(this, d); progressView.setText("Starting ..."); }, "Cancel");
+            msg += getString(R.string.main_download_google_extra);
+        M3.dialog(this, getString(R.string.main_download_title, d.feed.label()), msg,
+                getString(R.string.main_download), () -> { UpdateService.start(this, d); progressView.setText(getString(R.string.main_starting)); }, getString(R.string.main_cancel));
     }
 
     private void confirmReboot() {
-        M3.dialog(this, "Restart now?", "The waiting update is checked and installed while the laptop starts. Save your work first.",
-                "Restart", () -> simple("reboot"), "Cancel");
+        M3.dialog(this, getString(R.string.main_restart_now_title), getString(R.string.main_restart_dialog_body),
+                getString(R.string.main_restart), () -> simple("reboot"), getString(R.string.main_cancel));
     }
 
     private void confirmCancel() {
-        M3.dialog(this, "Remove waiting updates?", "This discards any staged update files waiting in DESSERTSYS's update.inbox.",
-                "Remove", () -> simple("cancel"), "Keep");
+        M3.dialog(this, getString(R.string.main_remove_waiting_title), getString(R.string.main_remove_waiting_dialog_body),
+                getString(R.string.main_remove), () -> simple("cancel"), getString(R.string.main_keep));
     }
 
     private void simple(String action) {
         if (busy || ReportJob.running) return;
         busy = true;
-        progressView.setText("Asking the system ...");
+        progressView.setText(getString(R.string.main_asking_system));
         new Thread(() -> {
             String r;
             try {
                 Root.Result res = Root.call(this, action, null, null);
-                r = (res.ok ? "" : "Failed: ") + res.body;
+                r = res.ok ? res.body : getString(R.string.main_failed, res.body);
             } catch (Exception e) {
-                r = "Failed: " + e.getMessage();
+                r = getString(R.string.main_failed, e.getMessage());
             }
             final String s = r;
             ui.post(() -> progressView.setText(s));
@@ -964,36 +937,35 @@ public class MainActivity extends Activity {
         try {
             docId = DocumentsContract.getTreeDocumentId(tree);
         } catch (Exception e) {
-            showFolderError("This folder cannot be used: " + e.getMessage());
+            showFolderError(getString(R.string.main_folder_cannot_be_used, e.getMessage()));
             return;
         }
         if (!"com.android.externalstorage.documents".equals(tree.getAuthority()) || !docId.startsWith("primary:")) {
-            showFolderError("Choose a folder in this device's own storage (for example Downloads). USB drives and SD cards "
-                    + "are not supported here: copy the folder to Downloads first, or from Windows into update.inbox on DESSERTSYS.");
+            showFolderError(getString(R.string.main_choose_own_storage_folder));
             return;
         }
         String rel = docId.substring("primary:".length());
         if (rel.isEmpty() || !rel.matches(Root.ALLOWED) || ("/" + rel + "/").contains("/../") || ("/" + rel + "/").contains("/./")) {
-            showFolderError("The folder's name or path has characters the updater does not accept: " + rel);
+            showFolderError(getString(R.string.main_folder_name_not_accepted, rel));
             return;
         }
         String summary;
         try {
             summary = readManifestSummary(DocumentsContract.buildDocumentUriUsingTree(tree, docId + "/manifest"));
         } catch (Exception e) {
-            showFolderError("No update manifest in \"" + rel + "\". Choose the dessert86-update-... folder itself.");
+            showFolderError(getString(R.string.main_no_manifest_in_folder, rel));
             return;
         }
         relPath = rel;
         folderContainer.setVisibility(View.VISIBLE);
         folderView.setText(rel);
-        folderSummaryView.setText(summary + "\n(Signature and files will be verified before staging and switch)");
+        folderSummaryView.setText(getString(R.string.main_folder_summary, summary));
         M3.setButtonEnabled(stageFolderButton, true);
     }
 
     private void showFolderError(String error) {
         folderContainer.setVisibility(View.VISIBLE);
-        folderView.setText("Invalid update folder");
+        folderView.setText(getString(R.string.main_invalid_update_folder));
         folderSummaryView.setText(error);
         M3.setButtonEnabled(stageFolderButton, false);
     }
@@ -1006,10 +978,10 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 5; i++) {
                 String l = r.readLine();
                 if (l == null) break;
-                if (l.startsWith("seq ")) sb.append("Update ").append(l.substring(4)).append(" • ");
-                else if (l.startsWith("google_build ")) sb.append("Google build ").append(l.substring(13)).append(" • ");
-                else if (l.startsWith("commit ")) sb.append("Commit ").append(l.substring(7, Math.min(l.length(), 19))).append(" • ");
-                else if (l.startsWith("created ")) sb.append("Made ").append(l.substring(8));
+                if (l.startsWith("seq ")) sb.append(getString(R.string.main_manifest_update, l.substring(4)));
+                else if (l.startsWith("google_build ")) sb.append(getString(R.string.main_google_build, l.substring(13)));
+                else if (l.startsWith("commit ")) sb.append(getString(R.string.main_manifest_commit, l.substring(7, Math.min(l.length(), 19))));
+                else if (l.startsWith("created ")) sb.append(getString(R.string.main_manifest_made, l.substring(8)));
             }
         }
         return sb.toString();
@@ -1023,33 +995,32 @@ public class MainActivity extends Activity {
     private void confirmStageFolderChecked() {
         if (relPath == null) return;
         final List<String> codes = Updater.warningCodes(audit);
-        String w = Updater.warning(audit);
-        M3.dialog(this, w != null ? R.drawable.ic_warning : 0, w != null ? "Modified system" : "Copy this update?",
-                (w != null ? w + "\n\n" : "") + "It is copied to the system partition now and installed at the next restart. "
-                        + "Your apps and data are kept.",
-                w != null ? "Copy anyway" : "Copy",
+        String w = Updater.warning(this, audit);
+        M3.dialog(this, w != null ? R.drawable.ic_warning : 0, w != null ? getString(R.string.main_modified_system) : getString(R.string.main_copy_update_title),
+                w != null ? getString(R.string.main_copy_update_body_warning, w) : getString(R.string.main_copy_update_body),
+                w != null ? getString(R.string.main_copy_anyway) : getString(R.string.main_copy),
                 () -> stageFolder(codes.isEmpty() ? null : String.join(",", codes)),
-                "Cancel");
+                getString(R.string.main_cancel));
     }
 
     private void stageFolder(final String accepted) {
         if (busy || ReportJob.running) return;
         busy = true;
         final String rel = relPath;
-        progressView.setText("Asking the system ...");
+        progressView.setText(getString(R.string.main_asking_system));
         new Thread(() -> {
             String r;
             try {
                 Root.Result res = Root.call(this, "stage", Root.extra("path", rel, "where", "shared", "prune_logs", Prefs.pruneLogs(this) ? "1" : null,
                         "accepted_warning", accepted),
                         body -> ui.post(() -> progressView.setText(body)));
-                r = (res.ok ? "" : "Failed:\n") + res.body;
+                r = res.ok ? res.body : getString(R.string.main_failed_newline, res.body);
                 if (res.ok) {   // CheckJob deletes the folder once this set is installed (Updater.cleanupAfterCommit)
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile("dessert86-update-([0-9]{1,14})-[0-9a-f]+$").matcher(rel);
                     if (m.find()) Prefs.get(this).edit().putLong("staged_seq", Long.parseLong(m.group(1))).apply();
                 }
             } catch (Exception e) {
-                r = "Failed: " + e.getMessage();
+                r = getString(R.string.main_failed, e.getMessage());
             }
             final String s = r;
             ui.post(() -> progressView.setText(s));

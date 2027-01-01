@@ -48,7 +48,7 @@ final class DiskCard {
     DiskCard(Activity a) {
         this.a = a;
         int c = M3Theme.accent(a, M3Theme.GREEN), t = M3Theme.accentContainer(a, M3Theme.GREEN);
-        card = M3.card(a, M3Theme.GREEN, R.drawable.ic_disk, "Disk usage", model());
+        card = M3.card(a, M3Theme.GREEN, R.drawable.ic_disk, a.getString(R.string.disk_title), model());
 
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -86,15 +86,15 @@ final class DiskCard {
 
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        apps = figure(row, "Apps, files");
-        system = figure(row, "System");
-        logs = figure(row, "Logs");
+        apps = figure(row, a.getString(R.string.disk_apps_files));
+        system = figure(row, a.getString(R.string.disk_system));
+        logs = figure(row, a.getString(R.string.disk_logs));
         systemBox = (View) system.getParent();
         logsBox = (View) logs.getParent();
         systemBox.setVisibility(View.GONE);
         logsBox.setVisibility(View.GONE);
         row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        clean = M3.cardButton(a, M3Theme.GREEN, "Clean up", true, v -> ask());
+        clean = M3.cardButton(a, M3Theme.GREEN, a.getString(R.string.disk_clean_up), true, v -> ask());
         clean.setSingleLine(true);
         row.addView(clean);
         card.addView(row);
@@ -120,11 +120,11 @@ final class DiskCard {
     }
 
     /** The disk's own name when there is one disk and the system lets an app read it. */
-    private static String model() {
+    private String model() {
         Set<String> d = DiskStats.internal(BLOCK);
         String m = "";
         if (d.size() == 1) for (String f : new String[] {"device/model", "device/name"}) if (m.isEmpty()) m = SysInfo.firstLine(Dashboard.readText(BLOCK + "/" + d.iterator().next() + "/" + f));
-        return m.isEmpty() ? "Built-in storage" : m;
+        return m.isEmpty() ? a.getString(R.string.disk_builtin_storage) : m;
     }
 
     /** The space for apps and files. */
@@ -133,14 +133,14 @@ final class DiskCard {
             StatFs st = new StatFs(Environment.getDataDirectory().getPath());
             long total = st.getTotalBytes(), free = st.getAvailableBytes(), used = Math.max(0, total - free);
             float f = total > 0 ? used / (float) total : 0f;
-            ring.setLabel(Util.size(free) + " free");
+            ring.setLabel(a.getString(R.string.disk_free, Util.size(free)));
             ring.setValue(f);
-            ring.setContentDescription("Disk " + SysInfo.percent(used, total) + "% used, " + Util.size(free) + " free");
+            ring.setContentDescription(a.getString(R.string.disk_cd, SysInfo.percent(used, total), Util.size(free)));
             bar.setValue(f);
-            Dashboard.text(space, Util.size(used) + " of " + Util.size(total) + " used");
+            Dashboard.text(space, a.getString(R.string.disk_space_used, Util.size(used), Util.size(total)));
             Dashboard.text(apps, Util.size(used));
         } catch (Exception e) {
-            Dashboard.text(space, "Unknown");
+            Dashboard.text(space, a.getString(R.string.disk_unknown));
         }
     }
 
@@ -171,7 +171,7 @@ final class DiskCard {
         float[] v = new float[past.length];
         for (int i = 0; i < v.length; i++) v[i] = past[i] < 0 ? -1f : past[i] / top;
         line.set(v);
-        Dashboard.text(speed, "Read " + DiskStats.speed(read) + "\nWrite " + DiskStats.speed(written));
+        Dashboard.text(speed, a.getString(R.string.disk_speed, DiskStats.speed(read), DiskStats.speed(written)));
         speedRow.setVisibility(View.VISIBLE);
     }
 
@@ -184,7 +184,7 @@ final class DiskCard {
             long used = i.totalKb - i.freeKb;
             system.setText(Util.size(used * 1024));
             system.setTextColor(used > i.totalKb * 0.9 ? M3Theme.error(a) : M3Theme.onSurface(a));
-            systemBox.setContentDescription("System " + Util.size(used * 1024) + " of " + Util.size(i.totalKb * 1024));
+            systemBox.setContentDescription(a.getString(R.string.disk_system_cd, Util.size(used * 1024), Util.size(i.totalKb * 1024)));
         }
         logsBox.setVisibility(i.logsKb > 0 ? View.VISIBLE : View.GONE);
         if (i.logsKb > 0) logs.setText(Util.size(i.logsKb * 1024));
@@ -204,13 +204,13 @@ final class DiskCard {
     }
 
     private void ask() {
-        M3.dialog(a, "Clear the apps' caches?", "Apps keep copies of pictures and pages there and load them again when needed. Your files, accounts and settings stay.",
-                "Clean up", this::clean, "Cancel");
+        M3.dialog(a, a.getString(R.string.disk_clear_title), a.getString(R.string.disk_clear_body),
+                a.getString(R.string.disk_clean_up), this::clean, a.getString(R.string.disk_cancel));
     }
 
     private void clean() {
         M3.setButtonEnabled(clean, false);
-        say("Clearing …", M3Theme.onSurfaceVariant(a));
+        say(a.getString(R.string.disk_clearing), M3Theme.onSurfaceVariant(a));
         new Thread(() -> {
             String text;
             boolean ok = false;
@@ -218,9 +218,9 @@ final class DiskCard {
                 Root.Result r = Root.call(a, "clear-cache", null, null);
                 ok = r.ok;
                 String mb = r.body.trim();
-                text = !ok ? "Not cleared: " + mb : mb.matches("[1-9][0-9]*") ? mb + " MB freed." : "Done, there was next to nothing to clear.";
+                text = !ok ? a.getString(R.string.disk_not_cleared, mb) : mb.matches("[1-9][0-9]*") ? a.getString(R.string.disk_freed, mb) : a.getString(R.string.disk_nothing_to_clear);
             } catch (Exception e) {
-                text = "Not cleared: " + e.getMessage();
+                text = a.getString(R.string.disk_not_cleared, e.getMessage());
             }
             final String s = text;
             final boolean good = ok;

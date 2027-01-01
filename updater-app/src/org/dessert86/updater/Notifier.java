@@ -20,12 +20,12 @@ final class Notifier {
 
     static void channels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel a = new NotificationChannel(CH_UPDATES, "Updates available", NotificationManager.IMPORTANCE_DEFAULT);
-        a.setDescription("A new Project Dessert x86 system update was published");
-        NotificationChannel b = new NotificationChannel(CH_PROGRESS, "Download progress", NotificationManager.IMPORTANCE_LOW);
-        b.setDescription("While an update downloads and is copied to the system partition");
-        NotificationChannel g = new NotificationChannel(CH_GOOGLE, "Google releases", NotificationManager.IMPORTANCE_DEFAULT);
-        g.setDescription("Google released a newer Googlebook OS build than this laptop runs");
+        NotificationChannel a = new NotificationChannel(CH_UPDATES, c.getString(R.string.notify_channel_updates), NotificationManager.IMPORTANCE_DEFAULT);
+        a.setDescription(c.getString(R.string.notify_channel_updates_desc));
+        NotificationChannel b = new NotificationChannel(CH_PROGRESS, c.getString(R.string.notify_channel_progress), NotificationManager.IMPORTANCE_LOW);
+        b.setDescription(c.getString(R.string.notify_channel_progress_desc));
+        NotificationChannel g = new NotificationChannel(CH_GOOGLE, c.getString(R.string.notify_channel_google), NotificationManager.IMPORTANCE_DEFAULT);
+        g.setDescription(c.getString(R.string.notify_channel_google_desc));
         nm.createNotificationChannel(a);
         nm.createNotificationChannel(b);
         nm.createNotificationChannel(g);
@@ -62,7 +62,7 @@ final class Notifier {
                 if (s.getId() != id && (s.getId() == ID_AVAILABLE || s.getId() == ID_DONE || s.getId() == ID_GOOGLE)) others++;
             if (others > 0) nm.notify(ID_ALL, new Notification.Builder(c, channel)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("Dessert updates")
+                    .setContentTitle(c.getString(R.string.notify_dessert_updates))
                     .setContentIntent(openApp(c))
                     .setAutoCancel(true)
                     .setGroup(GROUP)

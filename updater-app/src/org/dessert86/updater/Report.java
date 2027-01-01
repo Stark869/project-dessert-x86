@@ -35,7 +35,7 @@ final class Report {
     }
 
     /** The system share sheet with the encrypted .zip (e-mail, chat, Drive ...): only the maintainer's key opens it. */
-    static android.content.Intent shareIntent(Made m) {
+    static android.content.Intent shareIntent(android.content.Context c, Made m) {
         android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
         i.setType("application/zip");
         i.putExtra(android.content.Intent.EXTRA_STREAM, m.uri);
@@ -44,7 +44,7 @@ final class Report {
                 + "tools/open_report.sh open " + m.fileName + " --key report-private.pem).");
         i.setClipData(android.content.ClipData.newRawUri(m.fileName, m.uri));
         i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        return android.content.Intent.createChooser(i, "Share the bug report");
+        return android.content.Intent.createChooser(i, c.getString(R.string.report_share_title));
     }
 
     /** The logs the root service collected and redacted (sysupdate.sh report): the unencrypted .tar.gz in the app's own folder. */
@@ -105,7 +105,7 @@ final class Report {
         synchronized (AutoReport.class) {
             for (int boots = 2; ; boots = 1) {
                 Collected k = collect(c, description, boots, 0, l);
-                if (l != null) l.running("Encrypting the report ...");
+                if (l != null) l.running(c.getString(R.string.report_encrypting));
                 try (InputStream in = new FileInputStream(k.tgz); OutputStream o = new FileOutputStream(p.enc)) {
                     ReportCrypto.encrypt(in, o, info.reportPub);
                 } finally {
@@ -132,7 +132,8 @@ final class Report {
         h[h.length - 1] = "application/octet-stream";
         try {
             int issue = ErrorReports.issueOf(new String(Http.post(p.url, body, 4096, h), StandardCharsets.UTF_8));
-            Prefs.addReportHistory(c, issue > 0 ? "sent (#" + issue + ")" : "sent", "Problem report " + p.id);
+            Prefs.addReportHistory(c, issue > 0 ? c.getString(R.string.report_history_sent_issue, issue)
+                    : c.getString(R.string.report_history_sent), c.getString(R.string.report_history_problem, p.id));
             p.enc.delete();
             return 200;
         } catch (Http.StatusException e) {
@@ -151,7 +152,7 @@ final class Report {
         made.id = k.id;
         String base = k.baseName;
         made.fileName = base + ".zip";
-        if (l != null) l.running("Encrypting the report ...");
+        if (l != null) l.running(c.getString(R.string.report_encrypting));
         ContentResolver cr = c.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, made.fileName);

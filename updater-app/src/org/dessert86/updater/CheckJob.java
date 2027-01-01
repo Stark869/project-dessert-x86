@@ -64,7 +64,7 @@ public class CheckJob extends JobService {
                     String r = Updater.cleanupAfterCommit(this);
                     if (r != null) Prefs.get(this).edit().putString("last_cleanup", r).apply();
                 } catch (Exception e) {
-                    Prefs.get(this).edit().putString("last_cleanup", "Cleanup failed: " + e.getMessage()).apply();
+                    Prefs.get(this).edit().putString("last_cleanup", getString(R.string.updater_cleanup_failed, e.getMessage())).apply();
                 }
                 jobFinished(params, false);
                 return;
@@ -81,7 +81,7 @@ public class CheckJob extends JobService {
             try {
                 check(this);
             } catch (Exception e) {
-                Prefs.get(this).edit().putString("last_check", "Automatic check failed: " + e.getMessage()).apply();
+                Prefs.get(this).edit().putString("last_check", getString(R.string.updater_automatic_check_failed, e.getMessage())).apply();
             }
             jobFinished(params, false);
         });
@@ -109,8 +109,9 @@ public class CheckJob extends JobService {
             Prefs.get(c).edit().putString("last_check", d.message).putLong("last_check_time", System.currentTimeMillis()).apply();
             long told = Prefs.get(c).getLong("notified_seq", 0);
             if ((d.kind == Updater.Kind.AVAILABLE || d.kind == Updater.Kind.BLOCKED) && f.seq > told) {
-                String text = d.message + (f.notes().isEmpty() ? "" : "\n\nWhat's new: " + String.join("; ", f.notes()));
-                Notifier.show(c, Notifier.ID_AVAILABLE, Notifier.CH_UPDATES, f.name() + " available", text);
+                String text = f.notes().isEmpty() ? d.message
+                        : c.getString(R.string.notify_whats_new, d.message, String.join("; ", f.notes()));
+                Notifier.show(c, Notifier.ID_AVAILABLE, Notifier.CH_UPDATES, c.getString(R.string.notify_available_title, f.name()), text);
                 Prefs.get(c).edit().putLong("notified_seq", f.seq).apply();
             }
         } catch (Exception e) {

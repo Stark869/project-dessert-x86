@@ -129,38 +129,37 @@ final class Updater {
     }
 
     /** One paragraph for the screen, and whether it is a warning. */
-    static String describe(Audit a, Info i) {
+    static String describe(Context c, Audit a, Info i) {
         StringBuilder sb = new StringBuilder();
         if (!a.known()) {
             if ("none".equals(a.manifest))
-                return "Cannot check for modifications: the laptop has no record of its files (it was installed or updated from the USB "
-                        + "stick without one). The first update from this app installs every file and makes that record.";
-            return "Cannot check for modifications: the laptop's record of its files is unreadable.";
+                return c.getString(R.string.updater_describe_no_record);
+            return c.getString(R.string.updater_describe_unreadable);
         }
         String c7 = a.commit.length() >= 7 ? a.commit.substring(0, 7) : a.commit;
-        if ("dirty".equals(a.source)) sb.append("Built from modified sources (commit ").append(c7).append(" with local changes).");
-        else if ("official".equals(a.published)) sb.append("Built from the project's published sources (commit ").append(c7).append(").");
-        else if ("unpublished".equals(a.published)) sb.append("Built from commit ").append(c7).append(", which is not in the project's published sources (a local or forked build).");
-        else if ("git".equals(a.source)) sb.append("Built from commit ").append(c7).append(" (not checked against GitHub: no connection).");
-        else sb.append("Unknown origin (the record names no commit).");
+        if ("dirty".equals(a.source)) sb.append(c.getString(R.string.updater_describe_dirty, c7));
+        else if ("official".equals(a.published)) sb.append(c.getString(R.string.updater_describe_official, c7));
+        else if ("unpublished".equals(a.published)) sb.append(c.getString(R.string.updater_describe_unpublished, c7));
+        else if ("git".equals(a.source)) sb.append(c.getString(R.string.updater_describe_git, c7));
+        else sb.append(c.getString(R.string.updater_describe_unknown_origin));
         if (a.local) {
-            sb.append(" Its Google build (").append(a.googleBuild).append(") was installed directly from Google.");
-            sb.append("ok".equals(a.localRecord) ? " Apart from it, the files are a Project Dessert x86 set" : " ⚠ Its record differs from the Project Dessert x86 set it was made from")
-                    .append("signed".equals(a.localBase) ? " signed by Project Dessert x86." : "bad".equals(a.localBase) ? ", but that set's signature does not check out."
-                            : " (its signature was not kept: it was installed by an older updater).");
-            sb.append("ok".equals(a.localGoogle) ? " Every partition of the Google build matches Google's signature."
-                    : "signed".equals(a.localGoogle) ? " Google's signature checks out (\"Full check\" also compares every partition with it)."
-                    : " ⚠ The Google build does not match Google's signature.");
-        } else if ("yes".equals(a.signed)) sb.append(" Its record carries Project Dessert x86's signature.");
-        else if ("bad".equals(a.signed)) sb.append(" ⚠ Its record does not match Project Dessert x86's signature.");
-        if ("no".equals(a.modified)) sb.append(" No local changes to its files.");
+            sb.append(c.getString(R.string.updater_describe_local_google, a.googleBuild));
+            sb.append("ok".equals(a.localRecord) ? c.getString(R.string.updater_describe_local_ok) : c.getString(R.string.updater_describe_local_differs))
+                    .append("signed".equals(a.localBase) ? c.getString(R.string.updater_describe_local_signed) : "bad".equals(a.localBase) ? c.getString(R.string.updater_describe_local_bad_signature)
+                            : c.getString(R.string.updater_describe_local_no_signature));
+            sb.append("ok".equals(a.localGoogle) ? c.getString(R.string.updater_describe_google_partitions_ok)
+                    : "signed".equals(a.localGoogle) ? c.getString(R.string.updater_describe_google_signature_ok)
+                    : c.getString(R.string.updater_describe_google_signature_bad));
+        } else if ("yes".equals(a.signed)) sb.append(c.getString(R.string.updater_describe_record_signed));
+        else if ("bad".equals(a.signed)) sb.append(c.getString(R.string.updater_describe_record_bad));
+        if ("no".equals(a.modified)) sb.append(c.getString(R.string.updater_describe_no_changes));
         else if ("yes".equals(a.modified)) {
-            sb.append(" Local changes: ");
+            sb.append(c.getString(R.string.updater_describe_local_changes));
             List<String> parts = new ArrayList<>();
-            if (a.changed > 0) parts.add(a.changed + " changed");
-            if (a.missing > 0) parts.add(a.missing + " missing");
-            if (a.added > 0) parts.add(a.added + " added");
-            sb.append(String.join(", ", parts)).append(" file(s)");
+            if (a.changed > 0) parts.add(c.getString(R.string.updater_describe_changed, a.changed));
+            if (a.missing > 0) parts.add(c.getString(R.string.updater_describe_missing, a.missing));
+            if (a.added > 0) parts.add(c.getString(R.string.updater_describe_added, a.added));
+            sb.append(String.join(c.getString(R.string.updater_describe_list_separator), parts)).append(c.getString(R.string.updater_describe_files));
             int n = 0;
             for (String f : a.files) { if (n++ == 8) { sb.append("\n  ..."); break; } sb.append("\n  ").append(f); }
         }
@@ -182,26 +181,23 @@ final class Updater {
         return w;
     }
 
-    static String warning(Audit a) {
+    static String warning(Context c, Audit a) {
         List<String> codes = warningCodes(a);
         if (codes.isEmpty()) return null;
         List<String> why = new ArrayList<>();
         for (String k : codes) {
             switch (k) {
-                case "unchecked": why.add("its files could not be checked"); break;
-                case "norecord": why.add("the laptop has no record of its files (it was installed from a USB stick with changes), so changes cannot be ruled out"); break;
-                case "unreadable": why.add("the laptop's record of its files is unreadable"); break;
-                case "dirty": why.add("it was built from changed sources"); break;
-                case "changed": why.add("some of its files were changed, removed or added"); break;
-                case "unpublished": why.add("it was built from a version that is not in Project Dessert x86's published sources (a local or forked build)"); break;
-                case "noorigin": why.add("its origin is unknown"); break;
+                case "unchecked": why.add(c.getString(R.string.updater_warning_unchecked)); break;
+                case "norecord": why.add(c.getString(R.string.updater_warning_norecord)); break;
+                case "unreadable": why.add(c.getString(R.string.updater_warning_unreadable)); break;
+                case "dirty": why.add(c.getString(R.string.updater_warning_dirty)); break;
+                case "changed": why.add(c.getString(R.string.updater_warning_changed)); break;
+                case "unpublished": why.add(c.getString(R.string.updater_warning_unpublished)); break;
+                case "noorigin": why.add(c.getString(R.string.updater_warning_noorigin)); break;
                 default: why.add(k);
             }
         }
-        return "This system may not be the one Project Dessert x86 published: " + String.join("; ", why) + ".\n\n"
-                + "The update replaces every system file with the published version, so any changes on this laptop are lost, and files added "
-                + "to its folders are deleted. It was tested only with the published version and could break things here. "
-                + "If you continue, the laptop's update history records that you were warned.";
+        return c.getString(R.string.updater_warning_body, String.join(c.getString(R.string.updater_warning_separator), why));
     }
 
     // ------------------------------------------------------------------------------------------------ the feed
@@ -251,23 +247,22 @@ final class Updater {
         d.pub = i.pub;
         if ("trying".equals(i.pending)) {   // this start runs the new set: sysupdate.sh boot-ok commits it a minute after boot_completed
             d.kind = Kind.FINISHING;
-            d.message = "Finishing the update: it is confirmed about a minute after the laptop has started. If this stays for more "
-                    + "than a few minutes, restart the laptop.";
+            d.message = c.getString(R.string.updater_finishing);
             return d;
         }
         if (!"none".equals(i.pending)) {
             d.kind = Kind.WAITING;
-            d.message = "An update is being installed (" + i.pending + "). Restart the laptop to finish it.";
+            d.message = c.getString(R.string.updater_installing_restart, i.pending);
             return d;
         }
         if (!i.inbox.isEmpty()) {
             d.kind = Kind.WAITING;
-            d.message = "An update is ready. Restart the laptop to install it.";
+            d.message = c.getString(R.string.updater_ready_restart);
             return d;
         }
         if (f.seq <= i.seq) {
             d.kind = Kind.UP_TO_DATE;
-            d.message = "Project Dessert x86 is up to date (" + Feed.label(i.seq, Prefs.numberOf(c, i.seq)) + ").";
+            d.message = c.getString(R.string.updater_up_to_date, Feed.label(i.seq, Prefs.numberOf(c, i.seq)));
             return d;
         }
         d.needsSuper = f.googleBuild != i.googleBuild
@@ -280,21 +275,17 @@ final class Updater {
         }
         if (d.needsSuper && f.googleBuild < i.googleBuild) {
             d.kind = Kind.BLOCKED;
-            d.message = f.title() + " has an older Google build (" + f.googleBuild + ") than this laptop (" + i.googleBuild
-                    + "). Going back needs the USB stick (Reinstall).";
+            d.message = c.getString(R.string.updater_older_google_build, f.title(), f.googleBuild, i.googleBuild);
             return d;
         }
         if (d.needsSuper && !f.canRebuildSuper()) {
             d.kind = Kind.BLOCKED;
-            d.message = f.title() + " brings a new Google build (" + f.googleBuild + "). It cannot be downloaded from Google for "
-                    + "this build: update with the USB stick (menu 1).";
+            d.message = c.getString(R.string.updater_new_google_build_no_download, f.title(), f.googleBuild);
             return d;
         }
         if (d.needsSuper && !Prefs.googleDirect(c)) {
             d.kind = Kind.BLOCKED;
-            d.message = f.title() + " brings a new Google build (" + f.googleBuild + ", you have " + i.googleBuild + "). Update with "
-                    + "the USB stick (menu 1), or turn on Settings > General > Google builds > \"Download new Google builds from "
-                    + "Google\" (several GB).";
+            d.message = c.getString(R.string.updater_new_google_build_direct_off, f.title(), f.googleBuild, i.googleBuild);
             return d;
         }
         if (d.needsSuper && i.freeKb >= 0) {
@@ -302,9 +293,9 @@ final class Updater {
             long need = f.googleSuper.bytes + (128L << 20), have = i.freeKb * 1024 + (Prefs.pruneLogs(c) ? Math.max(0, i.logsKb - 50 * 1024) * 1024 : 0);
             if (have < need) {
                 d.kind = Kind.BLOCKED;
-                d.message = f.title() + " brings a new Google build, which needs " + Util.size(need) + " free on the system partition "
-                        + "(DESSERTSYS); it has " + Util.size(i.freeKb * 1024) + ". Old boot logs use " + Util.size(i.logsKb * 1024)
-                        + (Prefs.pruneLogs(c) ? "." : ": turn on Settings > General > \"delete old boot logs\", or") + " update with the USB stick.";
+                d.message = c.getString(Prefs.pruneLogs(c) ? R.string.updater_new_google_build_no_space_prune
+                        : R.string.updater_new_google_build_no_space, f.title(), Util.size(need), Util.size(i.freeKb * 1024),
+                        Util.size(i.logsKb * 1024));
                 return d;
             }
         }
@@ -312,10 +303,9 @@ final class Updater {
                 && (a == null || !a.known() || !a.set.equals(i.set) || !a.modified());
         d.asset = d.delta ? f.asset("delta") : f.asset("full");
         d.kind = Kind.AVAILABLE;
-        d.message = f.title() + " is available (" + Util.size(d.asset.size) + " from GitHub"
-                + (d.needsSuper ? ", plus Google build " + f.googleBuild + " from Google: about " + Util.size(f.googleSuper.bytes * 2)
-                        + " of data" : "") + ")."
-                + (d.keepGoogle ? " This laptop keeps its Google build " + i.googleBuild + " (installed from Google); the update brings Project Dessert x86's own files." : "");
+        d.message = c.getString(R.string.updater_available, f.title(), Util.size(d.asset.size),
+                d.needsSuper ? c.getString(R.string.updater_available_google_part, f.googleBuild, Util.size(f.googleSuper.bytes * 2)) : "")
+                + (d.keepGoogle ? c.getString(R.string.updater_available_keep_google, i.googleBuild) : "");
         return d;
     }
 
@@ -338,10 +328,10 @@ final class Updater {
                 throw new Exception("Not enough free space on this laptop's data partition: the update needs " + Util.size(need) + ", "
                         + Util.size(work.getUsableSpace()) + " are free.");
             File tar = new File(work, asset.file);
-            Http.download(f.assetUrl(asset), tar, asset.size, asset.sha256, prefixed(p, "Downloading the update: "), cancel);
+            Http.download(f.assetUrl(asset), tar, asset.size, asset.sha256, prefixed(p, c.getString(R.string.updater_downloading)), cancel);
             File superImg = new File(work, "super.img");
             if (d.needsSuper && !(superImg.isFile() && superImg.length() == f.googleSuper.bytes)) {
-                Util.Progress gp = prefixed(p, "Google build " + f.googleBuild + ": ");
+                Util.Progress gp = prefixed(p, c.getString(R.string.updater_google_build_prefix, f.googleBuild));
                 if (!googleDelta(c, d, work, superImg, gp, cancel)) {
                     try {
                         GoogleImage.buildSuper(new GoogleImage.HttpSource(f.googleZip, cancel), f, superImg, gp, cancel);
@@ -357,13 +347,13 @@ final class Updater {
             File unpack = new File(work, "bundle");
             deleteTree(unpack);
             unpack.mkdirs();
-            File bundle = Tar.extract(tar, unpack, prefixed(p, "Unpacking: "), cancel);
+            File bundle = Tar.extract(tar, unpack, prefixed(p, c.getString(R.string.updater_unpacking)), cancel);
             if (!bundle.getName().equals(f.name)) throw new Exception("the download holds " + bundle.getName() + ", not " + f.name);
             if (d.needsSuper) {
                 File dst = new File(bundle, "files/super.img");
                 if (!superImg.renameTo(dst)) throw new Exception("cannot move super.img into the bundle");
             }
-            if (p != null) p.update("Copying the update to the system partition ...", 0, -1);
+            if (p != null) p.update(c.getString(R.string.updater_copying), 0, -1);
             Root.Result r = Root.call(c, "stage", Root.extra("where", "app", "path", "updates/" + f.seq + "/bundle/" + f.name,
                     "prune_logs", Prefs.pruneLogs(c) ? "1" : null, "keep_google", d.keepGoogle ? "1" : null,
                     "accepted_warning", Prefs.acceptedWarning(c)), body -> { if (p != null) p.update(body, 0, -1); });
@@ -412,7 +402,7 @@ final class Updater {
             // update: the root service takes those lines out for this download only and puts them back after (also on failure)
             boolean lifted = otaHosts(c, true);
             try {
-                Http.download(o.url, pkg, o.size, o.sha256, prefixed(p, "downloading Google's changes: "), cancel);
+                Http.download(o.url, pkg, o.size, o.sha256, prefixed(p, c.getString(R.string.updater_downloading_google_changes)), cancel);
             } finally {
                 if (lifted) otaHosts(c, false);
             }
@@ -463,11 +453,11 @@ final class Updater {
         d.patch = p.getString(OFFER_PATCH, "");
         if (d.url.isEmpty() || d.to <= i.googleBuild || i.googleBuild <= 0) return null;
         if (f != null && f.googleBuild >= d.to) return null;   // Project Dessert x86's own update brings it: that path is the tested one
-        if (d.from != i.googleBuild) { why[0] = "Google's update is for build " + d.from + ", this laptop has " + i.googleBuild + "."; return null; }
-        if (d.size <= 0 || d.size > (2L << 30)) { why[0] = "Google's update has no usable size."; return null; }
-        if (i.googlePub.isEmpty()) { why[0] = "This laptop's Project Dessert x86 set has no Google update key (google-ota.pub): it comes with the next Project Dessert x86 update."; return null; }
-        if (i.layout.isEmpty()) { why[0] = "This laptop has no super.layout."; return null; }
-        if (!"none".equals(i.pending) || !i.inbox.isEmpty()) { why[0] = "An update is already waiting for a restart."; return null; }
+        if (d.from != i.googleBuild) { why[0] = c.getString(R.string.updater_direct_wrong_build, d.from, i.googleBuild); return null; }
+        if (d.size <= 0 || d.size > (2L << 30)) { why[0] = c.getString(R.string.updater_direct_no_size); return null; }
+        if (i.googlePub.isEmpty()) { why[0] = c.getString(R.string.updater_direct_no_key); return null; }
+        if (i.layout.isEmpty()) { why[0] = c.getString(R.string.updater_direct_no_layout); return null; }
+        if (!"none".equals(i.pending) || !i.inbox.isEmpty()) { why[0] = c.getString(R.string.updater_direct_waiting); return null; }
         return d;
     }
 
@@ -488,7 +478,7 @@ final class Updater {
         File pkg = new File(work, "google-" + o.from + "-" + o.to + ".zip");
         boolean lifted = otaHosts(c, true);
         try {
-            Http.download(o.url, pkg, o.size, null, prefixed(p, "Downloading Google's update: "), cancel);
+            Http.download(o.url, pkg, o.size, null, prefixed(p, c.getString(R.string.updater_downloading_google_update)), cancel);
         } finally {
             if (lifted) otaHosts(c, false);
         }
@@ -500,12 +490,12 @@ final class Updater {
         try {
             GoogleDelta.buildSuperDirect(pkg, key, i.layout, partSource(c, "google-direct/" + o.to + "/build/in", rt),
                     new GoogleDelta.Extractor(rt), dir, superImg, new File(out, "super.layout"), new File(out, "google.proof"),
-                    prefixed(p, "Google build " + o.to + ": "), cancel);
+                    prefixed(p, c.getString(R.string.updater_google_build_prefix, o.to)), cancel);
         } finally {
             deleteTree(dir);
         }
         pkg.delete();
-        if (p != null) p.update("Checking it on the laptop and copying it to the system partition ...", 0, -1);
+        if (p != null) p.update(c.getString(R.string.updater_checking_copying), 0, -1);
         Root.Result r = Root.call(c, "google-stage", Root.extra("path", "google-direct/" + o.to + "/out"), body -> { if (p != null) p.update(body, 0, -1); });
         if (!r.ok) {
             if (r.body.contains("NEEDS-PORT")) {

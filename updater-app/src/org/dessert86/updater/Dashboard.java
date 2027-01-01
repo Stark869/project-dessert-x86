@@ -100,7 +100,7 @@ final class Dashboard {
         else view.addView(sideBySide(column(pc, disk.card), column(cpu, ram), column(sound.card, iconSlot)));
         new Thread(() -> {
             final String gpu = SysInfo.gpuName(renderer());
-            a.runOnUiThread(() -> { pcGpu.setText(gpu != null ? gpu : "Unknown"); });
+            a.runOnUiThread(() -> { pcGpu.setText(gpu != null ? gpu : a.getString(R.string.dash_unknown)); });
         }, "gpu-name").start();
     }
 
@@ -148,26 +148,28 @@ final class Dashboard {
 
     // ---------------------------------------------------------------- the cards
     private View pcCard(String product) {
-        LinearLayout card = M3.card(a, M3Theme.BLUE, R.drawable.ic_laptop, "PC information", "Device specifications");
-        TextView[] v = pair(card, "Laptop", "System");
+        LinearLayout card = M3.card(a, M3Theme.BLUE, R.drawable.ic_laptop, a.getString(R.string.dash_pc_info), a.getString(R.string.dash_device_specs));
+        TextView[] v = pair(card, a.getString(R.string.dash_laptop), a.getString(R.string.dash_system));
         v[0].setText(model(product));
         v[1].setText("Android " + android.os.Build.VERSION.RELEASE);
         card.addView(batteryPanel());
-        v = pair(card, "Graphics", "Memory");
+        v = pair(card, a.getString(R.string.dash_graphics), a.getString(R.string.dash_memory));
         pcGpu = v[0];
         pcMemory = v[1];
-        v = pair(card, "Processor", "BIOS");
+        v = pair(card, a.getString(R.string.dash_processor), "BIOS");
         String cpu = SysInfo.cpuName(readText("/proc/cpuinfo")), bios = SysInfo.firstLine(readText("/sys/class/dmi/id/bios_version")), k = System.getProperty("os.version", "");
         long max = Math.max(0, CpuStats.number(new File(CPU, "cpu0/cpufreq/cpuinfo_max_freq")));
-        v[0].setText((cpu != null ? cpu : "Unknown") + ", " + Runtime.getRuntime().availableProcessors() + " threads" + (max > 0 ? ", up to " + SysInfo.clock(max) : ""));
-        v[1].setText(bios.isEmpty() ? "Unknown" : bios);
-        v = pair(card, "Display", "Kernel");
+        String cpuName = cpu != null ? cpu : a.getString(R.string.dash_unknown);
+        v[0].setText(max > 0 ? a.getString(R.string.dash_cpu_threads_up_to, cpuName, Runtime.getRuntime().availableProcessors(), SysInfo.clock(max))
+                : a.getString(R.string.dash_cpu_threads, cpuName, Runtime.getRuntime().availableProcessors()));
+        v[1].setText(bios.isEmpty() ? a.getString(R.string.dash_unknown) : bios);
+        v = pair(card, a.getString(R.string.dash_display), a.getString(R.string.dash_kernel));
         android.view.Display d = a.getDisplay();
         if (d != null) {
             android.view.Display.Mode m = d.getMode();
             v[0].setText(m.getPhysicalWidth() + " × " + m.getPhysicalHeight() + ", " + Math.round(m.getRefreshRate()) + " Hz");
         }
-        v[1].setText(k.isEmpty() ? "Unknown" : k);
+        v[1].setText(k.isEmpty() ? a.getString(R.string.dash_unknown) : k);
         ViewGroup row = M3.buttonRow(a);
         row.setPadding(0, M3.dp(a, 8), 0, 0);
         secureBoot = M3.pill(a, R.drawable.ic_shield, M3Theme.BLUE, "");
@@ -194,7 +196,7 @@ final class Dashboard {
         LinearLayout words = new LinearLayout(a);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(0, M3.dp(a, 10), 0, M3.dp(a, 10));
-        words.addView(M3.bodySmall(a, "Battery"));
+        words.addView(M3.bodySmall(a, a.getString(R.string.dash_battery)));
         pcBattery = M3.titleSmall(a, "");
         words.addView(pcBattery);
         pcBatteryMore = M3.bodySmall(a, "");
@@ -221,22 +223,22 @@ final class Dashboard {
         } catch (Exception e) {
             // not told
         }
-        feature(secureBoot, sb, "Secure Boot");
+        feature(secureBoot, sb, a.getString(R.string.dash_secure_boot));
         String no = SysInfo.firstLine(readText(CPU + "/intel_pstate/no_turbo")), boost = SysInfo.firstLine(readText(CPU + "/cpufreq/boost"));
         feature(turbo, !no.isEmpty() ? Boolean.valueOf(no.equals("0")) : !boost.isEmpty() ? Boolean.valueOf(boost.equals("1")) : null, "Turbo");
         boolean has = a.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH);
-        feature(bluetooth, has ? Boolean.valueOf(android.provider.Settings.Global.getInt(a.getContentResolver(), "bluetooth_on", 0) != 0) : null, "Bluetooth");
+        feature(bluetooth, has ? Boolean.valueOf(android.provider.Settings.Global.getInt(a.getContentResolver(), "bluetooth_on", 0) != 0) : null, a.getString(R.string.dash_bluetooth));
     }
 
-    private static void feature(TextView v, Boolean on, String name) {
+    private void feature(TextView v, Boolean on, String name) {
         v.setVisibility(on == null ? View.GONE : View.VISIBLE);
         if (on == null) return;
-        text(v, name + (on ? " on" : " off"));
+        text(v, a.getString(on ? R.string.dash_feature_on : R.string.dash_feature_off, name));
         v.setAlpha(on ? 1f : 0.6f);
     }
 
     private View cpuCard() {
-        LinearLayout card = M3.card(a, M3Theme.TEAL, R.drawable.ic_chip, "Processor", "The last minute");
+        LinearLayout card = M3.card(a, M3Theme.TEAL, R.drawable.ic_chip, a.getString(R.string.dash_processor), a.getString(R.string.dash_last_minute));
         cpuBox = new LinearLayout(a);
         cpuBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout top = new LinearLayout(a);
@@ -251,13 +253,13 @@ final class Dashboard {
         cpuLine = new Charts.Line(a, M3Theme.accent(a, M3Theme.TEAL), 104);
         ((LinearLayout.LayoutParams) cpuLine.getLayoutParams()).setMargins(0, M3.dp(a, 8), 0, M3.dp(a, 16));
         cpuBox.addView(cpuLine);
-        TextView each = M3.bodySmall(a, "Each core");
+        TextView each = M3.bodySmall(a, a.getString(R.string.dash_each_core));
         each.setPadding(0, 0, 0, M3.dp(a, 8));
         cpuBox.addView(each);
         coreBars = new Charts.Cores(a, M3Theme.accent(a, M3Theme.TEAL), M3Theme.accentContainer(a, M3Theme.TEAL));
         cpuBox.addView(coreBars);
         card.addView(cpuBox);
-        cpuNone = M3.body(a, "This laptop does not show its processor load to apps.");
+        cpuNone = M3.body(a, a.getString(R.string.dash_cpu_hidden));
         cpuNone.setVisibility(View.GONE);
         card.addView(cpuNone);
         return card;
@@ -265,18 +267,18 @@ final class Dashboard {
 
     private View ramCard() {
         int c = M3Theme.accent(a, M3Theme.PURPLE), t = M3Theme.accentContainer(a, M3Theme.PURPLE);
-        LinearLayout card = M3.card(a, M3Theme.PURPLE, R.drawable.ic_memory, "RAM", "Memory in use");
+        LinearLayout card = M3.card(a, M3Theme.PURPLE, R.drawable.ic_memory, "RAM", a.getString(R.string.dash_memory_in_use));
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        ramRing = new Charts.Ring(a, "in use", c, t);
+        ramRing = new Charts.Ring(a, a.getString(R.string.dash_in_use), c, t);
         LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) ramRing.getLayoutParams();
         rlp.setMarginEnd(M3.dp(a, 24));
         row.addView(ramRing, rlp);
         LinearLayout side = new LinearLayout(a);
         side.setOrientation(LinearLayout.VERTICAL);
-        ramUsed = new Charts.Legend(a, c, "Used");
-        ramFree = new Charts.Legend(a, t, "Available");
-        ramTotal = new Charts.Legend(a, 0, "Total");
+        ramUsed = new Charts.Legend(a, c, a.getString(R.string.dash_used));
+        ramFree = new Charts.Legend(a, t, a.getString(R.string.dash_available));
+        ramTotal = new Charts.Legend(a, 0, a.getString(R.string.dash_total));
         side.addView(ramUsed.view);
         side.addView(ramFree.view);
         side.addView(ramTotal.view);
@@ -292,7 +294,7 @@ final class Dashboard {
         swapBox = new LinearLayout(a);
         swapBox.setOrientation(LinearLayout.VERTICAL);
         swapBox.setPadding(0, M3.dp(a, 16), 0, 0);
-        swapBox.addView(M3.titleSmall(a, "Compressed swap (zram)"));
+        swapBox.addView(M3.titleSmall(a, a.getString(R.string.dash_swap_title)));
         swapBar = new Charts.Bar(a, c, t);
         ((LinearLayout.LayoutParams) swapBar.getLayoutParams()).topMargin = M3.dp(a, 8);
         swapBox.addView(swapBar);
@@ -329,7 +331,7 @@ final class Dashboard {
         long now = SystemClock.elapsedRealtime();
         if (now - pastAt > 10000) { Arrays.fill(cpuPast, -1f); Arrays.fill(ramPast, -1f); }   // the app was away: do not join the two times
         pastAt = now;
-        text(uptime, "Up " + SysInfo.duration(now));
+        text(uptime, a.getString(R.string.dash_uptime, SysInfo.duration(now)));
         showBattery();
         showNetwork();
         showMemory();
@@ -339,23 +341,23 @@ final class Dashboard {
 
     private void showMemory() {
         SysInfo.Memory m = SysInfo.memory(readText("/proc/meminfo"));
-        if (m.total <= 0) { ramSummary.setText("This system does not show its memory to apps."); return; }
+        if (m.total <= 0) { ramSummary.setText(a.getString(R.string.dash_memory_hidden)); return; }
         float f = m.usedFraction();
         ramRing.setValue(f);
-        ramRing.setContentDescription("Memory " + SysInfo.percent(m.used(), m.total) + "% in use");
+        ramRing.setContentDescription(a.getString(R.string.dash_memory_cd, SysInfo.percent(m.used(), m.total)));
         push(ramPast, f);
         ramLine.set(ramPast);
         text(ramUsed.value, Util.size(m.used()));
         text(ramFree.value, Util.size(m.available));
         text(ramTotal.value, Util.size(m.total));
-        text(ramSummary, f >= Charts.HIGH ? "Almost full: close apps you are not using." : "The last minute");
+        text(ramSummary, f >= Charts.HIGH ? a.getString(R.string.dash_memory_almost_full) : a.getString(R.string.dash_last_minute));
         ramSummary.setTextColor(f >= Charts.HIGH ? M3Theme.error(a) : M3Theme.onSurfaceVariant(a));
-        text(pcMemory, Util.size(m.total) + " usable");
+        text(pcMemory, a.getString(R.string.dash_memory_usable, Util.size(m.total)));
         swapBox.setVisibility(m.swapTotal > 0 ? View.VISIBLE : View.GONE);
         if (m.swapTotal > 0) {
             swapBar.setValue(m.swapUsed() / (float) m.swapTotal);
-            swapBar.setContentDescription("Swap " + SysInfo.percent(m.swapUsed(), m.swapTotal) + "% used");
-            text(swapText, Util.size(m.swapUsed()) + " used of " + Util.size(m.swapTotal));
+            swapBar.setContentDescription(a.getString(R.string.dash_swap_cd, SysInfo.percent(m.swapUsed(), m.swapTotal)));
+            text(swapText, a.getString(R.string.dash_swap_used, Util.size(m.swapUsed()), Util.size(m.swapTotal)));
         }
     }
 
@@ -367,10 +369,15 @@ final class Dashboard {
         batteryPanel.setVisibility(battery.getVisibility());
         if (!there) return;
         int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, 0);
-        String s = level * 100 / scale + "%" + (st == BatteryManager.BATTERY_STATUS_CHARGING ? ", charging" : st == BatteryManager.BATTERY_STATUS_FULL ? ", full"
-                : b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 ? ", plugged in" : "");
-        text(battery, "Battery " + s);
-        text(pcBattery, s.replace(", c", " • C").replace(", f", " • F").replace(", p", " • P"));
+        int pct = level * 100 / scale;
+        int pill = st == BatteryManager.BATTERY_STATUS_CHARGING ? R.string.dash_battery_pill_charging
+                : st == BatteryManager.BATTERY_STATUS_FULL ? R.string.dash_battery_pill_full
+                : b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 ? R.string.dash_battery_pill_plugged : R.string.dash_battery_pill;
+        int state = st == BatteryManager.BATTERY_STATUS_CHARGING ? R.string.dash_battery_state_charging
+                : st == BatteryManager.BATTERY_STATUS_FULL ? R.string.dash_battery_state_full
+                : b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 ? R.string.dash_battery_state_plugged : R.string.dash_battery_state;
+        text(battery, a.getString(pill, pct));
+        text(pcBattery, a.getString(state, pct));
         batteryArt.set(level / (float) scale);
         BatteryManager m = a.getSystemService(BatteryManager.class);
         long left = st == BatteryManager.BATTERY_STATUS_CHARGING ? m.computeChargeTimeRemaining() : -1;
@@ -382,10 +389,12 @@ final class Dashboard {
         int turns = android.os.Build.VERSION.SDK_INT >= 34 ? b.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, 0) : 0;
         String watts = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_DISCHARGING
                 ? SysInfo.watts(m.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)) : "";
-        String more = (left > 0 ? (full ? "Full in " : "About ") + SysInfo.duration(left) + (full ? "" : " left") : "") + (watts.isEmpty() ? "" : " • " + watts)
-                + (turns > 0 ? " • " + turns + " cycles" : "");
-        text(pcBatteryMore, more.startsWith(" • ") ? more.substring(3) : more);
-        pcBatteryMore.setVisibility(more.isEmpty() ? View.GONE : View.VISIBLE);
+        StringBuilder more = new StringBuilder();
+        if (left > 0) more.append(a.getString(full ? R.string.dash_battery_full_in : R.string.dash_battery_time_left, SysInfo.duration(left)));
+        if (!watts.isEmpty()) { if (more.length() > 0) more.append(" • "); more.append(watts); }
+        if (turns > 0) { if (more.length() > 0) more.append(" • "); more.append(a.getString(R.string.dash_battery_cycles, turns)); }
+        text(pcBatteryMore, more.toString());
+        pcBatteryMore.setVisibility(more.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void showNetwork() {
@@ -393,15 +402,15 @@ final class Dashboard {
         try {
             ConnectivityManager cm = a.getSystemService(ConnectivityManager.class);
             NetworkCapabilities n = cm.getNetworkCapabilities(cm.getActiveNetwork());
-            if (n == null) s = "Offline";
+            if (n == null) s = a.getString(R.string.dash_offline);
             else if (n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 WifiInfo w = n.getTransportInfo() instanceof WifiInfo ? (WifiInfo) n.getTransportInfo() : null;
                 int std = w == null ? 0 : w.getWifiStandard();
                 s = "Wi-Fi" + (std >= 4 && std <= 6 ? " " + std : std == 8 ? " 7" : "") + (w != null && w.getLinkSpeed() > 0 ? ", " + w.getLinkSpeed() + " Mbps" : "");
             }
-            else if (n.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) s = "Network cable";
-            else if (n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) s = "Mobile network";
-            else s = "Online";
+            else if (n.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) s = a.getString(R.string.dash_network_cable);
+            else if (n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) s = a.getString(R.string.dash_mobile_network);
+            else s = a.getString(R.string.dash_online);
         } catch (Exception e) {
             // no answer: no pill
         }
@@ -446,7 +455,7 @@ final class Dashboard {
 
     private void showCpu(float[] load, int[] c, long khz, int degrees) {
         reading = false;
-        text(cpuClock, (khz > 0 ? "Fastest core " + SysInfo.clock(khz) : "") + (khz > 0 && degrees > 0 ? "\n" : "") + (degrees > 0 ? degrees + " °C" : ""));
+        text(cpuClock, (khz > 0 ? a.getString(R.string.dash_fastest_core, SysInfo.clock(khz)) : "") + (khz > 0 && degrees > 0 ? "\n" : "") + (degrees > 0 ? degrees + " °C" : ""));
         if (load == null) {
             if (++misses == 4) { cpuBox.setVisibility(View.GONE); cpuNone.setVisibility(View.VISIBLE); }
             return;
@@ -456,10 +465,10 @@ final class Dashboard {
         float all = CpuStats.average(load);
         push(cpuPast, all);
         cpuLine.set(cpuPast);
-        text(cpuNow, Math.round(all * 100) + "% busy");
+        text(cpuNow, a.getString(R.string.dash_cpu_busy, Math.round(all * 100)));
         float[] each = c == null ? load : CpuStats.byCore(load, c);
         coreBars.set(each);
-        StringBuilder say = new StringBuilder("Busy cores:");
+        StringBuilder say = new StringBuilder(a.getString(R.string.dash_busy_cores));
         for (int i = 0; i < each.length; i++) say.append(' ').append(i + 1).append(": ").append(Math.round(each[i] * 100)).append("%.");
         coreBars.setContentDescription(say);
     }

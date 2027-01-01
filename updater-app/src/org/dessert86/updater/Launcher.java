@@ -40,19 +40,18 @@ final class Launcher {
 
     /** Hides or shows the icon. Refuses to hide while Settings has no entry. Returns a message for the user. */
     static String setHidden(Context c, boolean hide) {
-        if (hide && !settingsEntry(c)) return "Not hidden: Settings has no \"Project Dessert x86 updates\" entry on this system, so the app would be unreachable.";
+        if (hide && !settingsEntry(c)) return c.getString(R.string.launcher_not_hidden);
         c.getPackageManager().setComponentEnabledSetting(alias(c),
                 hide ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
                 PackageManager.DONT_KILL_APP);
         String extra = "";
         try {
             Root.Result r = Root.call(c, "launcher", Root.extra("hide", hide ? "1" : "0"), null);
-            if (!r.ok) extra = " (the app list may show an \"App info\" placeholder: " + r.body.trim() + ")";
+            if (!r.ok) extra = c.getString(R.string.launcher_placeholder, r.body.trim());
         } catch (Exception e) {
-            extra = " (the app list may show an \"App info\" placeholder: " + e.getMessage() + ")";
+            extra = c.getString(R.string.launcher_placeholder, e.getMessage());
         }
-        return (hide ? "Hidden from the app list. Open it from Settings > System > Software update > Project Dessert x86 updates."
-                : "Shown in the app list again.") + extra;
+        return c.getString(hide ? R.string.launcher_hidden : R.string.launcher_shown) + extra;
     }
 
     /** At boot: an icon hidden while Settings no longer has the entry comes back. */

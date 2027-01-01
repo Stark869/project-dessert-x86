@@ -31,9 +31,9 @@ final class ApplyBar {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        undo = M3.textButton(a, "Undo", v -> { if (onUndo != null) onUndo.run(); });
-        apply = M3.filledButton(a, "Apply", v -> { if (onApply != null) onApply.run(); });
-        restart = M3.filledButton(a, "Restart now", v -> confirmRestart());
+        undo = M3.textButton(a, a.getString(R.string.apply_undo), v -> { if (onUndo != null) onUndo.run(); });
+        apply = M3.filledButton(a, a.getString(R.string.apply_apply), v -> { if (onApply != null) onApply.run(); });
+        restart = M3.filledButton(a, a.getString(R.string.boot_restart_now), v -> confirmRestart());
         show();
     }
 
@@ -66,20 +66,23 @@ final class ApplyBar {
         M3.setButtonEnabled(undo, !working);
         M3.setButtonEnabled(apply, !working && !invalid);
         M3.setButtonEnabled(restart, !working);
-        String s = error != null ? error : working && changes > 0 ? "Saving …" : invalid ? "One value cannot be used"
-                : changes > 0 ? (changes == 1 ? "1 change" : changes + " changes") + " not applied yet" : waits ? "Saved. Restart to use the new settings" : "";
+        String s = error != null ? error : working && changes > 0 ? a.getString(R.string.boot_saving)
+                : invalid ? a.getString(R.string.apply_one_value_invalid)
+                : changes > 0 ? (changes == 1 ? a.getString(R.string.apply_one_change_not_applied)
+                        : a.getString(R.string.apply_changes_not_applied, changes))
+                : waits ? a.getString(R.string.apply_saved_restart) : "";
         status.setTextColor(error != null || invalid ? M3Theme.error(a) : M3Theme.onSurfaceVariant(a));
         if (!s.contentEquals(status.getText())) status.setText(s);
         status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void confirmRestart() {
-        M3.dialog(a, "Restart the laptop now?", "Save your work in other apps first.", "Restart", () -> new Thread(() -> {
+        M3.dialog(a, a.getString(R.string.boot_restart_dialog_title), a.getString(R.string.boot_restart_dialog_body), a.getString(R.string.boot_restart), () -> new Thread(() -> {
             try {
                 Root.call(a, "reboot", null, null);
             } catch (Exception e) {
-                a.runOnUiThread(() -> failed("Restart failed: " + e.getMessage()));
+                a.runOnUiThread(() -> failed(a.getString(R.string.boot_restart_failed, e.getMessage())));
             }
-        }).start(), "Cancel");
+        }).start(), a.getString(R.string.boot_cancel));
     }
 }

@@ -54,7 +54,7 @@ final class ReportJob {
         final Context c = context.getApplicationContext();
         final Report.Prepared old = prepared;
         final Report.Prepared again = old != null && text.equals(preparedText) && old.enc.isFile() ? old : null;
-        if (!start(again != null ? "Sending the report ..." : "Collecting the logs (up to a minute) ...")) return;
+        if (!start(c.getString(again != null ? R.string.report_sending : R.string.report_collecting))) return;
         new Thread(() -> {
             String msg;
             int status = 0;
@@ -62,13 +62,13 @@ final class ReportJob {
             try {
                 if (p == null) {
                     p = Report.prepare(c, Updater.info(c), text, ReportJob::say);
-                    say("Sending the report ...");
+                    say(c.getString(R.string.report_sending));
                 }
                 status = Report.send(c, p);
-                msg = status == 200 ? "Sent. Your report is " + p.id + ". Mention it if you also ask on Discord or GitHub."
-                        : "Not sent. " + ErrorReports.sendFailure(status);
+                msg = status == 200 ? c.getString(R.string.report_sent, p.id)
+                        : c.getString(R.string.report_not_sent, ErrorReports.sendFailure(status));
             } catch (Exception e) {
-                msg = "Not sent. " + e.getMessage();
+                msg = c.getString(R.string.report_not_sent, e.getMessage());
             }
             prepared = p != null && ErrorReports.outcome(status) == ErrorReports.Outcome.RETRY ? p : null;   // refused for good: no Try again
             preparedText = text;
@@ -84,19 +84,17 @@ final class ReportJob {
     /** The old way: an encrypted zip in Downloads, for a GitHub issue or the share sheet. */
     static void save(Context context, String text) {
         final Context c = context.getApplicationContext();
-        if (!start("Collecting the logs (up to a minute) ...")) return;
+        if (!start(c.getString(R.string.report_collecting))) return;
         new Thread(() -> {
             String msg;
             Report.Made m = null;
             try {
                 m = Report.make(c, Updater.info(c), text, ReportJob::say);
-                msg = "Saved Download/Dessert86/" + m.fileName + " (" + Util.size(m.size) + ", encrypted).\n"
-                        + (m.issueUrl != null ? "Tap Open GitHub issue, sign in, and attach this file before you submit, or Share it "
-                                + "with any app (e-mail, chat, Drive)." : "No update source is set (Settings), so there is no issue page: "
-                                + "Share it with the maintainer.");
+                msg = c.getString(m.issueUrl != null ? R.string.report_saved_issue : R.string.report_saved_no_source,
+                        m.fileName, Util.size(m.size));
             } catch (Exception e) {
                 m = null;
-                msg = "The report failed: " + e.getMessage();
+                msg = c.getString(R.string.report_failed, e.getMessage());
             }
             made = m;
             end(m != null, msg);

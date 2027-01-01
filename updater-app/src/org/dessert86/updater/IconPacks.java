@@ -31,7 +31,6 @@ final class IconPacks {
     private static final String[] MARKS = {"org.adw.launcher.THEMES", "com.gau.go.launcherex.theme", "com.novalauncher.THEME", "com.anddoes.launcher.THEME"};
 
     private static final int PREVIEW = 6;
-    private static final String UNREADABLE = "This pack's pictures cannot be read.";
 
     /** Android redraws this screen while icons change (our own icon is one of them): what runs and what it said outlives the activity. */
     private static boolean running;
@@ -56,12 +55,12 @@ final class IconPacks {
 
     private IconPacks(Activity a) {
         this.a = a;
-        card = M3.card(a, M3Theme.AMBER, R.drawable.ic_palette, "Icons", "Icon pack");
-        TextView intro = M3.body(a, "Install an icon pack from the Play Store, then choose it here. Apps the pack does not know keep their own icon.");
+        card = M3.card(a, M3Theme.AMBER, R.drawable.ic_palette, a.getString(R.string.icons_title), a.getString(R.string.icons_pack));
+        TextView intro = M3.body(a, a.getString(R.string.icons_intro));
         intro.setPadding(0, 0, 0, M3.dp(a, 12));
         card.addView(intro);
 
-        names.add("Each app's own icon");
+        names.add(a.getString(R.string.icons_own_icon));
         pkgs.add("none");
         PackageManager pm = a.getPackageManager();
         for (Map.Entry<String, String> e : installed(pm).entrySet()) { names.add(e.getKey()); pkgs.add(e.getValue()); }
@@ -70,7 +69,7 @@ final class IconPacks {
         ArrayAdapter<String> ad = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, names);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         list.setAdapter(ad);
-        list.setContentDescription("Icon pack");
+        list.setContentDescription(a.getString(R.string.icons_pack));
         card.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, M3.dp(a, 56)));
 
         preview = new LinearLayout(a);
@@ -89,9 +88,9 @@ final class IconPacks {
 
         ViewGroup row = M3.buttonRow(a);
         row.setPadding(0, M3.dp(a, 12), 0, 0);
-        use = M3.cardButton(a, M3Theme.AMBER, "Use these icons", true, v -> apply());
+        use = M3.cardButton(a, M3Theme.AMBER, a.getString(R.string.icons_use), true, v -> apply());
         row.addView(use);
-        row.addView(M3.cardButton(a, M3Theme.AMBER, "Find icon packs", false, v -> store()));
+        row.addView(M3.cardButton(a, M3Theme.AMBER, a.getString(R.string.icons_find), false, v -> store()));
         card.addView(row);
         msg = M3.bodySmall(a, "");
         msg.setPadding(0, M3.dp(a, 8), 0, 0);
@@ -117,9 +116,9 @@ final class IconPacks {
             a.runOnUiThread(() -> {
                 if (no != previewNo) return;   // another one was chosen meanwhile
                 preview.setVisibility(icons == null || icons.isEmpty() ? View.GONE : View.VISIBLE);
-                if (icons == null) { say(UNREADABLE, false, false); return; }
-                if (UNREADABLE.contentEquals(msg.getText())) msg.setText("");
-                preview.setContentDescription("Preview of " + name);
+                if (icons == null) { say(a.getString(R.string.icons_unreadable), false, false); return; }
+                if (a.getString(R.string.icons_unreadable).contentEquals(msg.getText())) msg.setText("");
+                preview.setContentDescription(a.getString(R.string.icons_preview_cd, name));
                 for (int k = 0; k < PREVIEW; k++) {
                     ImageView v = (ImageView) preview.getChildAt(k);
                     v.setImageBitmap(k < icons.size() ? icons.get(k) : null);
@@ -147,9 +146,9 @@ final class IconPacks {
     private void refresh() {
         M3.setButtonEnabled(use, !running);
         list.setEnabled(!running);
-        if (running) { say("Changing the icons …", true, false); return; }
+        if (running) { say(a.getString(R.string.icons_changing), true, false); return; }
         if (said != null) say(said, saidOk, true);
-        else if (pkgs.size() == 1) say("No icon pack is installed yet.", true, false);
+        else if (pkgs.size() == 1) say(a.getString(R.string.icons_none_installed), true, false);
     }
 
     private void say(String s, boolean ok, boolean result) {
@@ -171,7 +170,7 @@ final class IconPacks {
             } catch (Exception e) {
                 onScreen(() -> {
                     M3.setButtonEnabled(use, false);
-                    say(e instanceof Root.NoService ? "Icon packs need Project Dessert x86 on the internal disk." : "Could not read the setting: " + e.getMessage(), false, false);
+                    say(e instanceof Root.NoService ? a.getString(R.string.icons_need_internal) : a.getString(R.string.icons_read_failed, e.getMessage()), false, false);
                 });
             }
         }, "icons-read").start();
@@ -190,12 +189,12 @@ final class IconPacks {
                 Root.Result r = Root.call(app, "icons", Root.extra("pack", pkg), null);
                 ok = r.ok;
                 Map<String, String> v = Root.keyValues(r.body);
-                if (!ok) text = r.body.contains("not unlocked") ? r.body : "Not changed: " + (v.containsKey("error") ? v.get("error") : r.body);
-                else if (pkg.equals("none")) text = "Every app has its own icon again.";
-                else text = v.get("icons") + " apps have an icon from " + name + "."
-                            + ("0".equals(v.get("kept")) ? "" : " " + v.get("kept") + " more are in the pack, but their icon cannot be changed.");
+                if (!ok) text = r.body.contains("not unlocked") ? r.body : app.getString(R.string.icons_not_changed, v.containsKey("error") ? v.get("error") : r.body);
+                else if (pkg.equals("none")) text = app.getString(R.string.icons_restored);
+                else text = "0".equals(v.get("kept")) ? app.getString(R.string.icons_applied, v.get("icons"), name)
+                            : app.getString(R.string.icons_applied_kept, v.get("icons"), name, v.get("kept"));
             } catch (Exception e) {
-                text = "Not changed: " + e.getMessage();
+                text = app.getString(R.string.icons_not_changed, e.getMessage());
             }
             said = text;
             saidOk = ok;
@@ -208,7 +207,7 @@ final class IconPacks {
         try {
             a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=icon%20pack&c=apps")));
         } catch (ActivityNotFoundException e) {
-            say("The Play Store is not available.", false, false);
+            say(a.getString(R.string.icons_store_unavailable), false, false);
         }
     }
 }

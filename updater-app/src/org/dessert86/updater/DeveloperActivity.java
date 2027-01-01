@@ -27,32 +27,30 @@ public class DeveloperActivity extends Activity {
         contentCol.setOrientation(LinearLayout.VERTICAL);
         contentCol.setPadding(0, M3.dp(this, 16), 0, M3.dp(this, 24));
         ApplyBar apply = new ApplyBar(this);
-        View appBar = M3.topAppBar(this, "Developer settings", apply.status, R.drawable.ic_arrow_back, "Back", v -> finish(), apply.undo, apply.apply, apply.restart);
+        View appBar = M3.topAppBar(this, getString(R.string.settings_developer_settings), apply.status, R.drawable.ic_arrow_back, getString(R.string.dev_back), v -> finish(), apply.undo, apply.apply, apply.restart);
 
         // What this page is
         LinearLayout warnCard = M3.card(this, 24);
         warnCard.setBackground(M3.roundRectBorder(M3Theme.warningContainer(this), M3Theme.warning(this), M3.dp(this, 1), M3.dp(this, 20)));
 
-        TextView warnEyebrow = M3.eyebrow(this, "For development");
+        TextView warnEyebrow = M3.eyebrow(this, getString(R.string.dev_for_development));
         warnEyebrow.setTextColor(M3Theme.onWarningContainer(this));
         warnCard.addView(warnEyebrow);
 
-        TextView warnTitle = M3.titleLarge(this, "Proceed with caution");
+        TextView warnTitle = M3.titleLarge(this, getString(R.string.dev_proceed_with_caution));
         warnTitle.setTextColor(M3Theme.onWarningContainer(this));
         warnTitle.setPadding(0, M3.dp(this, 4), 0, M3.dp(this, 8));
         warnCard.addView(warnTitle);
 
-        TextView warn = M3.body(this, "These options are for development and testing. Some are unfinished and can keep a laptop from working well. "
-                + "Leave them as they are unless you know what they do.");
+        TextView warn = M3.body(this, getString(R.string.dev_warning));
         warn.setTextColor(M3Theme.onWarningContainer(this));
         warnCard.addView(warn);
         contentCol.addView(warnCard);
         addMarginBottom(warnCard, 16);
 
         // Where updates come from
-        LinearLayout sourceCard = card("Update source", "Release repository");
-        TextView srcDesc = M3.body(this, "The GitHub repository whose releases hold Project Dessert x86's updates (OWNER/NAME). Whatever the source, this laptop "
-                + "installs only updates signed with the key in its dessert/sysupdate.pub.");
+        LinearLayout sourceCard = card(getString(R.string.dev_update_source), getString(R.string.dev_release_repository));
+        TextView srcDesc = M3.body(this, getString(R.string.dev_source_description));
         srcDesc.setPadding(0, 0, 0, M3.dp(this, 16));
         sourceCard.addView(srcDesc);
 
@@ -60,8 +58,8 @@ public class DeveloperActivity extends Activity {
         src.setSingleLine(true);
         src.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         src.setText(Prefs.source(this));
-        src.setHint("OWNER/NAME");
-        sourceCard.addView(M3.textField(this, "Repository", src));
+        src.setHint(getString(R.string.dev_repository_hint));
+        sourceCard.addView(M3.textField(this, getString(R.string.dev_repository), src));
 
         final TextView srcMsg = M3.bodySmall(this, "");
         srcMsg.setPadding(0, M3.dp(this, 8), 0, 0);
@@ -70,22 +68,22 @@ public class DeveloperActivity extends Activity {
         ViewGroup btnRow = M3.buttonRow(this);
         btnRow.setPadding(0, M3.dp(this, 12), 0, 0);
 
-        Button saveBtn = M3.filledButton(this, "Save source", v -> {
+        Button saveBtn = M3.filledButton(this, getString(R.string.dev_save_source), v -> {
             String s = src.getText().toString().trim();
             if (!Prefs.validSource(s)) {
-                srcMsg.setText("Enter as OWNER/NAME, for example the project's own repository.");
+                srcMsg.setText(getString(R.string.dev_enter_owner_name));
                 srcMsg.setTextColor(M3Theme.error(this));
                 return;
             }
             Prefs.get(this).edit().putString(Prefs.SOURCE, s.equals(BuildInfo.DEFAULT_REPO) ? "" : s).apply();
-            M3.symbols(srcMsg, "✓ Saved.");
+            M3.symbols(srcMsg, getString(R.string.dev_saved));
             srcMsg.setTextColor(M3Theme.success(this));
         });
 
-        Button defBtn = M3.outlinedButton(this, "Restore default", v -> {
+        Button defBtn = M3.outlinedButton(this, getString(R.string.dev_restore_default), v -> {
             Prefs.get(this).edit().remove(Prefs.SOURCE).apply();
             src.setText(Prefs.source(this));
-            srcMsg.setText(BuildInfo.DEFAULT_REPO.isEmpty() ? "This app was built without a default source." : "Restored to default source.");
+            srcMsg.setText(BuildInfo.DEFAULT_REPO.isEmpty() ? getString(R.string.dev_no_default_source) : getString(R.string.dev_restored_default_source));
             srcMsg.setTextColor(M3Theme.onSurfaceVariant(this));
         });
 

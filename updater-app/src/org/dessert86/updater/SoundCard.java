@@ -27,14 +27,8 @@ import java.util.Collections;
  */
 final class SoundCard {
     private static final String KEY = "SPEAKER_PROFILE";
-    private static final String[][] PRESETS = {
-            {"auto", "Automatic", ""},
-            {"balanced", "Balanced", "Fuller sound for small speakers, and less sharpness."},
-            {"bass", "More bass", "The most bass of these presets."},
-            {"vocal", "Voices and calls", "Speech in front, less rumble."},
-            {"movie", "Movies", "Voices in front. Quiet scenes get louder and loud ones softer."},
-            {"music", "Music", "More bass and treble."},
-            {"flat", "Flat", "No tuning: the speakers as they are."}};
+    /** Preset ids (the SPEAKER_PROFILE values) with their names and descriptions, in the current language. */
+    private final String[][] presets;
 
     private final Activity a;
     final LinearLayout card;
@@ -47,7 +41,15 @@ final class SoundCard {
     SoundCard(Activity a, String product) {
         this.a = a;
         this.product = product;
-        card = M3.card(a, M3Theme.CORAL, R.drawable.ic_sound, "Sound equalizer", "Built-in speakers");
+        presets = new String[][] {
+                {"auto", a.getString(R.string.sound_preset_auto), ""},
+                {"balanced", a.getString(R.string.sound_preset_balanced), a.getString(R.string.sound_preset_balanced_desc)},
+                {"bass", a.getString(R.string.sound_preset_bass), a.getString(R.string.sound_preset_bass_desc)},
+                {"vocal", a.getString(R.string.sound_preset_vocal), a.getString(R.string.sound_preset_vocal_desc)},
+                {"movie", a.getString(R.string.sound_preset_movie), a.getString(R.string.sound_preset_movie_desc)},
+                {"music", a.getString(R.string.sound_preset_music), a.getString(R.string.sound_preset_music_desc)},
+                {"flat", a.getString(R.string.sound_preset_flat), a.getString(R.string.sound_preset_flat_desc)}};
+        card = M3.card(a, M3Theme.CORAL, R.drawable.ic_sound, a.getString(R.string.sound_equalizer), a.getString(R.string.sound_built_in_speakers));
         pill = M3.chip(a, "", M3Theme.CORAL, v -> choose());
         M3.setChip(pill, true);
         pill.setSelected(false);
@@ -65,8 +67,8 @@ final class SoundCard {
         card.addView(about);
         ViewGroup acts = M3.buttonRow(a);
         acts.setPadding(0, M3.dp(a, 8), 0, 0);
-        use = M3.cardButton(a, M3Theme.CORAL, "Use this sound", true, v -> save());
-        restart = M3.cardButton(a, M3Theme.CORAL, "Restart now", true, v -> confirmRestart());
+        use = M3.cardButton(a, M3Theme.CORAL, a.getString(R.string.sound_use_this_sound), true, v -> save());
+        restart = M3.cardButton(a, M3Theme.CORAL, a.getString(R.string.boot_restart_now), true, v -> confirmRestart());
         restart.setVisibility(View.GONE);
         acts.addView(use);
         acts.addView(restart);
@@ -85,9 +87,9 @@ final class SoundCard {
 
     private void choose() {
         PopupMenu m = new PopupMenu(a, pill, Gravity.END);
-        for (int i = 0; i < PRESETS.length; i++) m.getMenu().add(1, i, i, PRESETS[i][1]).setChecked(PRESETS[i][0].equals(choice));
+        for (int i = 0; i < presets.length; i++) m.getMenu().add(1, i, i, presets[i][1]).setChecked(presets[i][0].equals(choice));
         m.getMenu().setGroupCheckable(1, true, true);
-        m.setOnMenuItemClickListener(it -> { pick(PRESETS[it.getItemId()][0]); return true; });
+        m.setOnMenuItemClickListener(it -> { pick(presets[it.getItemId()][0]); return true; });
         m.show();
     }
 
@@ -98,14 +100,14 @@ final class SoundCard {
     }
 
     private void show(boolean move) {
-        String file = SoundCurve.file(choice, product), name = choice, text = "Set by hand: " + choice + ".";
-        for (String[] p : PRESETS) if (p[0].equals(choice)) { name = p[1]; text = p[2]; }
-        pill.setText("Preset: " + name);
-        pill.setContentDescription("Preset: " + name + ". Choose another");
-        if (choice.equals("auto")) text = file == null ? "Dessert has no tuning of its own for this laptop, so nothing is changed." : "On this laptop: Balanced.";
+        String file = SoundCurve.file(choice, product), name = choice, text = a.getString(R.string.sound_set_by_hand, choice);
+        for (String[] p : presets) if (p[0].equals(choice)) { name = p[1]; text = p[2]; }
+        pill.setText(a.getString(R.string.sound_preset_pill, name));
+        pill.setContentDescription(a.getString(R.string.sound_preset_content_description, name));
+        if (choice.equals("auto")) text = file == null ? a.getString(R.string.sound_auto_no_tuning) : a.getString(R.string.sound_auto_balanced);
         about.setText(text);
         graph.set(SoundCurve.bands(file), move);
-        graph.setContentDescription(file == null ? "Graph: a flat line" : "Graph: what the preset does to low, middle and high sounds");
+        graph.setContentDescription(file == null ? a.getString(R.string.sound_graph_flat) : a.getString(R.string.sound_graph_preset));
         boolean news = saved != null && !choice.equals(saved);
         use.setVisibility(news ? View.VISIBLE : View.GONE);
         M3.setButtonEnabled(use, !busy);
@@ -113,7 +115,7 @@ final class SoundCard {
 
     private void save() {
         msg.setTextColor(M3Theme.onSurfaceVariant(a));
-        msg.setText("Saving …");
+        msg.setText(a.getString(R.string.boot_saving));
         call("cfg-write", CfgOptions.changesText(Collections.singletonMap(KEY, choice)));
     }
 
@@ -130,7 +132,7 @@ final class SoundCard {
                         o.write(changes.getBytes(StandardCharsets.US_ASCII));
                         o.getFD().sync();
                     }
-                    if (!part.renameTo(f)) throw new Exception("cannot write the changes file");
+                    if (!part.renameTo(f)) throw new Exception(a.getString(R.string.boot_cannot_write_changes));
                 }
                 Root.Result r = Root.call(a, action, null, null);
                 if (!r.ok) error = r.body.contains("unknown action") ? null : r.body;
@@ -139,11 +141,11 @@ final class SoundCard {
                     dmi = p.dmi;
                     for (CfgOptions.Option o : p.options) if (o.key.equals(KEY)) now = CfgOptions.value(p, o);
                 }
-                if (now == null && error == null) error = "Update Project Dessert x86 to change the sound here.";
+                if (now == null && error == null) error = a.getString(R.string.sound_need_update);
             } catch (Root.NoService e) {
-                error = "The sound can be changed only on Project Dessert x86 installed on the laptop's disk.";
+                error = a.getString(R.string.sound_not_installed);
             } catch (Exception e) {
-                error = "Failed: " + e.getMessage();
+                error = a.getString(R.string.boot_failed, e.getMessage());
             }
             final String err = error, value = now, model = dmi;
             a.runOnUiThread(() -> {
@@ -158,7 +160,7 @@ final class SoundCard {
                     if (changes != null || untouched) choice = value;
                     if (changes != null) {
                         msg.setTextColor(M3Theme.success(a));
-                        M3.symbols(msg, "✓ Saved. You hear it after the next start.");
+                        M3.symbols(msg, a.getString(R.string.sound_saved));
                         restart.setVisibility(View.VISIBLE);
                     }
                 }
@@ -168,12 +170,12 @@ final class SoundCard {
     }
 
     private void confirmRestart() {
-        M3.dialog(a, "Restart the laptop now?", "Save your work in other apps first.", "Restart", () -> new Thread(() -> {
+        M3.dialog(a, a.getString(R.string.boot_restart_dialog_title), a.getString(R.string.boot_restart_dialog_body), a.getString(R.string.boot_restart), () -> new Thread(() -> {
             try {
                 Root.call(a, "reboot", null, null);
             } catch (Exception e) {
-                a.runOnUiThread(() -> { msg.setTextColor(M3Theme.error(a)); msg.setText("Restart failed: " + e.getMessage()); });
+                a.runOnUiThread(() -> { msg.setTextColor(M3Theme.error(a)); msg.setText(a.getString(R.string.boot_restart_failed, e.getMessage())); });
             }
-        }).start(), "Cancel");
+        }).start(), a.getString(R.string.boot_cancel));
     }
 }

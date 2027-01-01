@@ -67,7 +67,7 @@ final class GoogleCheck {
             try {
                 text = check(c, feedBuild, notify);
             } catch (Exception e) {
-                text = "Could not ask Google about new builds: " + e.getMessage();
+                text = c.getString(R.string.google_could_not_ask, e.getMessage());
             }
             Prefs.get(c).edit().putString(TEXT, text).putLong(TIME, System.currentTimeMillis()).apply();
             return text;
@@ -76,7 +76,7 @@ final class GoogleCheck {
 
     private static String check(Context c, long feedBuild, boolean notify) throws Exception {
         GoogleWatch.Fingerprint fp = running();
-        if (fp == null) return "Cannot tell which Google build this is (no build fingerprint), so new builds are not checked.";
+        if (fp == null) return c.getString(R.string.google_unknown_build);
         long have = fp.build;
         List<String> found = new ArrayList<>(), errors = new ArrayList<>();
         long newest = 0;
@@ -88,12 +88,13 @@ final class GoogleCheck {
             List<GoogleWatch.Image> cat = GoogleWatch.catalog(fp.device);
             if (!cat.isEmpty() && cat.get(0).build > have) img = cat.get(0);
         } catch (Exception e) {
-            errors.add("recovery catalog: " + e.getMessage());
+            errors.add(c.getString(R.string.google_error_recovery_catalog, e.getMessage()));
         }
         if (img != null) {
-            found.add("a full recovery image of build " + img.build + (img.version.isEmpty() ? "" : " (" + img.version + ")")
-                    + (img.channel.isEmpty() ? "" : ", " + img.channel.toLowerCase(java.util.Locale.ROOT) + " channel")
-                    + (img.date.isEmpty() ? "" : ", listed " + img.date));
+            found.add(c.getString(R.string.google_full_recovery_image, img.build,
+                    img.version.isEmpty() ? "" : c.getString(R.string.google_version_suffix, img.version),
+                    img.channel.isEmpty() ? "" : c.getString(R.string.google_channel_suffix, img.channel.toLowerCase(java.util.Locale.ROOT)),
+                    img.date.isEmpty() ? "" : c.getString(R.string.google_listed_suffix, img.date)));
             newest = img.build;
             newestVersion = img.version;
         }
@@ -105,13 +106,13 @@ final class GoogleCheck {
             o = GoogleWatch.askUpdateServer(fp, runningTime());
             answered = true;
         } catch (Exception e) {
-            errors.add("update server: " + e.getMessage());
+            errors.add(c.getString(R.string.google_error_update_server, e.getMessage()));
         }
         String metaError = null;
         if (o != null) {
             // the package is on Google's OTA server, which BLOCK_OTA (hook.sh) sends to nothing: lifted for these few KB only, and
             // not while a download runs (its own lift must stay until it ends)
-            if (UpdateService.State.running) metaError = "an update download is running";
+            if (UpdateService.State.running) metaError = c.getString(R.string.google_download_running);
             else {
                 boolean lifted = Updater.otaHosts(c, true);
                 try {
@@ -123,14 +124,20 @@ final class GoogleCheck {
                 }
             }
             long to = o.postBuild();
-            String size = o.size > 0 ? Util.size(o.size) + " " : "";
+            String size = o.size > 0 ? Util.size(o.size) : "";
+            String version = o.postVersion().isEmpty() ? "" : c.getString(R.string.google_version_suffix, o.postVersion());
+            String patch = o.patch.isEmpty() ? "" : c.getString(R.string.google_patch_suffix, o.patch);
             if (to > have) {
-                found.add("a " + size + (o.delta() ? "delta update from this build" : "full update") + " to build " + to
-                        + (o.postVersion().isEmpty() ? "" : " (" + o.postVersion() + ")")
-                        + (o.patch.isEmpty() ? "" : ", security patch " + o.patch));
+                if (o.delta())
+                    found.add(size.isEmpty() ? c.getString(R.string.google_delta_update, to, version, patch)
+                            : c.getString(R.string.google_delta_update_size, size, to, version, patch));
+                else
+                    found.add(size.isEmpty() ? c.getString(R.string.google_full_update, to, version, patch)
+                            : c.getString(R.string.google_full_update_size, size, to, version, patch));
                 if (to > newest) { newest = to; newestVersion = o.postVersion(); }
             } else if (to == 0) {
-                found.add("an " + size + "update for this build (its target build could not be read: " + metaError + ")");
+                found.add(size.isEmpty() ? c.getString(R.string.google_update_unknown, metaError)
+                        : c.getString(R.string.google_update_unknown_size, size, metaError));
             }
         }
 
@@ -152,14 +159,14 @@ final class GoogleCheck {
 
         StringBuilder sb = new StringBuilder();
         if (found.isEmpty()) {
-            if (errors.size() == 2) return "Could not ask Google about new builds (" + String.join("; ", errors) + ").";
-            sb.append("Google has released nothing newer than this build (").append(have).append(").");
+            if (errors.size() == 2) return c.getString(R.string.google_could_not_ask_details, String.join("; ", errors));
+            sb.append(c.getString(R.string.google_nothing_newer, have));
         } else {
-            sb.append("Google has released: ").append(String.join("; ", found)).append(".");
-            if (feedBuild > 0 && newest > 0 && feedBuild >= newest) sb.append(" A Project Dessert x86 update brings it.");
-            else sb.append(" Project Dessert x86 has not published an update with it yet.");
+            sb.append(c.getString(R.string.google_released, String.join("; ", found)));
+            if (feedBuild > 0 && newest > 0 && feedBuild >= newest) sb.append(c.getString(R.string.google_feed_brings));
+            else sb.append(c.getString(R.string.google_feed_not_yet));
         }
-        if (!errors.isEmpty()) sb.append(" (Not checked: ").append(String.join("; ", errors)).append(".)");
+        if (!errors.isEmpty()) sb.append(c.getString(R.string.google_not_checked, String.join("; ", errors)));
         String text = sb.toString();
 
         if (notify && !found.isEmpty()) {
@@ -168,11 +175,12 @@ final class GoogleCheck {
                 if (newest > told) {
                     if (feedBuild < newest)
                         Notifier.show(c, Notifier.ID_GOOGLE, Notifier.CH_GOOGLE,
-                                "Google released Googlebook OS build " + newest + (newestVersion.isEmpty() ? "" : " (" + newestVersion + ")"), text);
+                                c.getString(R.string.google_notify_title, newest,
+                                        newestVersion.isEmpty() ? "" : c.getString(R.string.google_version_suffix, newestVersion)), text);
                     Prefs.get(c).edit().putLong(NOTIFIED, newest).apply();
                 }
             } else if (o != null && !o.url.equals(Prefs.get(c).getString(NOTIFIED_URL, ""))) {
-                Notifier.show(c, Notifier.ID_GOOGLE, Notifier.CH_GOOGLE, "Google offers a Googlebook OS update", text);
+                Notifier.show(c, Notifier.ID_GOOGLE, Notifier.CH_GOOGLE, c.getString(R.string.google_notify_title_offer), text);
                 Prefs.get(c).edit().putString(NOTIFIED_URL, o.url).apply();
             }
         }

@@ -58,7 +58,7 @@ final class AutoReport {
             if (sb.length() > 0) sb.append('\n');
             sb.append(df.format(new java.util.Date(t))).append(" · ").append(p[2]).append(" · ").append(p[1]);
         }
-        return sb.length() == 0 ? "None yet" : sb.toString();
+        return sb.length() == 0 ? c.getString(R.string.report_none_yet) : sb.toString();
     }
 
     /** synchronized: the boot job and the 6-hour job can overlap, and both use pending.enc and the sent log. */
@@ -72,7 +72,7 @@ final class AutoReport {
             Map<String, String> m = readMeta(meta);
             long created = parseLong(m.get("created"));
             if (ErrorReports.pendingExpired(created, now)) {
-                Prefs.addReportHistory(c, "not sent: no connection for 7 days", m.getOrDefault("X-Dessert-Title", "?"));
+                Prefs.addReportHistory(c, c.getString(R.string.report_history_no_connection), m.getOrDefault("X-Dessert-Title", "?"));
                 enc.delete(); meta.delete();
             } else {
                 upload(c, enc, meta, m);
@@ -108,7 +108,7 @@ final class AutoReport {
             int fit = ErrorReports.bootsFor(enc.length(), boots);
             if (fit == 0) break;
             enc.delete();
-            if (fit < 0) { Prefs.addReportHistory(c, "not sent: too big", f.title); return; }
+            if (fit < 0) { Prefs.addReportHistory(c, c.getString(R.string.report_history_too_big), f.title); return; }
         }
         String[] h = ErrorReports.headers(f, info.seq, Long.toString(info.googleBuild), scan.model, reportId);
         StringBuilder mb = new StringBuilder("url ").append(url).append("\ncreated ").append(now).append('\n');
@@ -136,16 +136,17 @@ final class AutoReport {
         switch (ErrorReports.outcome(status)) {
             case SENT:
                 int issue = ErrorReports.issueOf(answer);
-                Prefs.addReportHistory(c, issue > 0 ? "sent (#" + issue + ")" : "sent", title);
+                Prefs.addReportHistory(c, issue > 0 ? c.getString(R.string.report_history_sent_issue, issue)
+                        : c.getString(R.string.report_history_sent), title);
                 enc.delete(); meta.delete();
                 break;
             case DROP:
-                Prefs.addReportHistory(c, "not sent: refused (HTTP " + status + ")", title);
+                Prefs.addReportHistory(c, c.getString(R.string.report_history_refused, status), title);
                 enc.delete(); meta.delete();
                 break;
             default:
                 if (!"waiting".equals(m.get("state"))) {
-                    Prefs.addReportHistory(c, "waiting to send", title);
+                    Prefs.addReportHistory(c, c.getString(R.string.report_history_waiting), title);
                     try (OutputStream o = new FileOutputStream(meta, true)) { o.write("state waiting\n".getBytes(StandardCharsets.UTF_8)); }
                 }
         }

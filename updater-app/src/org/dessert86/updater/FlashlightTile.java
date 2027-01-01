@@ -65,7 +65,7 @@ public class FlashlightTile extends TileService {
         if (t == null) return;
         int b = brightness();
         t.setIcon(Icon.createWithResource(this, R.drawable.ic_flashlight));
-        t.setLabel("Flashlight");
+        t.setLabel(getString(R.string.flashlight_label));
         t.setState(b < 0 ? Tile.STATE_UNAVAILABLE : b > 0 ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         t.updateTile();
     }
