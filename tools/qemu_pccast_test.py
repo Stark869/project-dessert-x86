@@ -211,6 +211,15 @@ def main():
         g.wait('dumpsys window | grep mCurrentFocus', 'nexuslauncher', 120)
         time.sleep(40)      # Android is still busy with its first start
         g.sh('settings put global hide_error_dialogs 1')
+        # A disk that has started before (IMAGE) waits at the choice of users.
+        for _ in range(3):
+            x = g.sh('uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml')
+            b = re.search(r'(?:text|content-desc)="User"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+            if 'Use as guest' not in x:
+                break
+            g.sh('input tap %d %d' % (((int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2) if b else (640, 365)))
+            g.wait('dumpsys window | grep mCurrentFocus', 'nexuslauncher', 40)
+            time.sleep(10)
         # A slow computer makes Google's own programs "not respond" in the first start, and that question stays on top of everything.
         # Close it and say so; what our apps do is checked at the end, from the log.
         for _ in range(4):
