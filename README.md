@@ -268,6 +268,7 @@ Also used, with thanks:
 - [SELinux blocking](docs/selinux-enforce.md) (beta): how to turn it on, when it turns itself off, and its limits
 - [System updates](docs/system-update.md): how the Dessert Toolbox finds, checks and installs updates
 - [Icon packs](docs/icon-packs.md): how they work with Google's launcher
+- [PC Cast](docs/pc-cast.md): see and control the laptop from your phone, a guide with pictures
 - [`porting.md`](porting.md): moving to a new Googlebook OS build
 - [`HANDOFF.md`](HANDOFF.md): rules, traps and open questions for people who change the code
 - Community: [Discord](https://discord.gg/GzF5mC4rzY)
