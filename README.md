@@ -45,9 +45,9 @@ can't be shared.
 1. Download the repository (**Code → Download ZIP**, then extract it) or `git clone` it.
 2. Double-click **`build.cmd`**. No admin rights needed. If the PC has no Python, it offers to install it from python.org for
    your user only (about 30 MB, signature checked).
-3. Pick the **standard image**. The result is `dist\Dessert86-YYYYMMDD.img`.
+3. In the window, keep **USB installer** and press **Next**, then **Build**. The result is `dist\Dessert86-YYYYMMDD.img`.
 
-Or from a Command Prompt, without the menu:
+Or from a Command Prompt, without the window (`build.cmd --text` asks in text):
 
 ```bat
 build.cmd --standard

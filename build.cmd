@@ -2,6 +2,8 @@
 rem Project Dessert x86: build the USB image on Windows. Python 3.8+ is all it needs; when it is missing, this offers to
 rem download and install it (python.org's installer, signature checked, for this user only: no administrator rights).
 rem   build.cmd                 menu      build.cmd --standard      build.cmd --looper --data-size 8      build.cmd --help
+rem   build.cmd --text          the menu without the window
+rem With no options it opens a window (tools\build_window.ps1); that calls this file again with options.
 rem Runs tools\build_windows.py, which does what ./build.sh does on Linux/macOS.
 setlocal
 cd /d "%~dp0"
@@ -10,6 +12,18 @@ rem Started by a double-click in Explorer: keep the window open at the end, so t
 set "PAUSE_AT_END="
 echo %cmdcmdline% | find /i "%~nx0" >nul && set "PAUSE_AT_END=1"
 
+if defined DESSERT_BUILD_WINDOW set "PAUSE_AT_END="
+
+if "%~1"=="--has-python" call :find_python & goto :has_python
+if "%~1"=="--setup-python" goto :setup_python
+if not "%~1"=="" goto :text
+if defined PAUSE_AT_END set "DESSERT_HIDE_CONSOLE=1"
+powershell -NoProfile -ExecutionPolicy Bypass -STA -File tools\build_window.ps1
+rem 3: no window here (an old or cut-down Windows). Anything else that is not 0 went wrong before a window was there.
+if errorlevel 1 goto :text
+exit /b 0
+
+:text
 call :find_python
 if defined PY goto :run
 
@@ -57,6 +71,18 @@ if defined PAUSE_AT_END (
   pause
 )
 exit /b %RC%
+
+
+:has_python
+if defined PY exit /b 0
+exit /b 1
+
+:setup_python
+call :install_python || exit /b 1
+call :find_python
+if defined PY exit /b 0
+echo ERROR: Python was installed, but it cannot be found yet. Close this window and open build.cmd again.
+exit /b 1
 
 
 :find_python
