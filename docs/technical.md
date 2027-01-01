@@ -45,6 +45,7 @@ What works for users is in the README's [table](../README.md#-what-works). This 
 | Graphics, Intel 4th and 5th gen | Mesa's hasvk, [below](#4th-and-5th-gen-intel-haswell-broadwell-experimental) |
 | Colours | The kernel ignores the colour curves Google's composer sends: they are made for another driver and turn black into grey |
 | Colour depth | `COLOR_DEPTH=8` or `10`: Google's composer never asks a screen for fewer bits per colour, so the kernel limits it (`color_depth` in `kernel/small_changes.py`) |
+| Ultrawide monitor | `ULTRAWIDE_HDMI=1`: 3440x1440 at 50 Hz on Intel's HDMI output, which up to the 9th generation is too slow for 60 Hz (`ultrawide` in `kernel/small_changes.py`) |
 | Night Light | Tinted while drawing, as the kernel ignores the display's own way. `NIGHTLIGHT_FIX`, after [gbos86-nightlight-fix](https://github.com/VigneshVijayK/gbos86-nightlight-fix) |
 | Sound | Intel HDA and SOF/SoundWire, AMD ACP. `hook.sh` writes Google's sound configuration for the card that is there |
 | Wi-Fi, Bluetooth | Linux drivers and firmware: Intel, Realtek, MediaTek, Qualcomm, Broadcom, Marvell |

@@ -82,5 +82,15 @@ is "colour depth: 8" "$(depth 8)" "8/1"
 is "colour depth: 10" "$(depth 10)" "10/1"
 is "colour depth: nonsense is refused" "$(depth 7)" "/1"
 is "colour depth: old kernel" "$(depth 8 "$T/none/x")" "/1"
+
+eval "$(fn dessert_ultrawide)"
+wide() { rm -rf "$T/mod"; for m in $2; do mkdir -p "$T/mod/$m/parameters"; echo N > "$T/mod/$m/parameters/dessert_ultrawide"; done; : > "$T/log"
+  (log() { echo "$*" >> "$T/log"; }; ULTRAWIDE_MODULES=$T/mod; ULTRAWIDE_HDMI=$1; dessert_ultrawide); echo "$(cat "$T"/mod/*/parameters/* 2>/dev/null | tr -d '\n')/$(grep -c offered "$T/log")/$(wc -l < "$T/log")"; }
+is "ultrawide: off" "$(wide 0 i915)" "N/0/0"
+is "ultrawide: not set" "$(wide '' i915)" "N/0/0"
+is "ultrawide: i915" "$(wide 1 i915)" "1/1/1"
+is "ultrawide: xe" "$(wide 1 xe)" "1/1/1"
+is "ultrawide: both" "$(wide 1 'i915 xe')" "11/1/1"
+is "ultrawide: no switch" "$(wide 1 '')" "/0/1"
 echo "$n checks, $fail failed"
 [ $fail = 0 ] && echo HOOK_HELPERS_PASS

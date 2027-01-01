@@ -83,7 +83,7 @@ public class CfgOptionsTest {
         check("check refuses 2 for a switch", CfgOptions.check(c, "2") != null);
 
         CfgOptions.Parsed r = CfgOptions.parse(read(a[1]));
-        check("usb/dessert.cfg: 65 options, none skipped", r.options.size() == 65 && r.skipped.isEmpty());
+        check("usb/dessert.cfg: 66 options, none skipped", r.options.size() == 66 && r.skipped.isEmpty());
         CfgOptions.Option depth = find(r, "COLOR_DEPTH");
         check("usb/dessert.cfg: COLOR_DEPTH takes auto, 8 and 10 only", CfgOptions.check(depth, "auto") == null && CfgOptions.check(depth, "8") == null
                 && CfgOptions.check(depth, "10") == null && CfgOptions.check(depth, "12") != null);

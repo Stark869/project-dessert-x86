@@ -1365,12 +1365,28 @@ dessert_color_depth() {
     log "hook: colour depth: this kernel has no switch for it"
   fi
 }
+
+# ULTRAWIDE_HDMI=1: 3440x1440 at 50 Hz on Intel's HDMI output (kernel/small_changes.py, ultrawide). Android asks for a monitor's modes after this.
+# The switch is in the module that drives the screen, i915 or xe. ULTRAWIDE_MODULES is for tests.
+dessert_ultrawide() {
+  [ "${ULTRAWIDE_HDMI:-0}" = 1 ] || return 0
+  _uw=0
+  for _um in ${ULTRAWIDE_MODULES:-/sys/module}/i915 ${ULTRAWIDE_MODULES:-/sys/module}/xe; do
+    [ -e "$_um/parameters/dessert_ultrawide" ] && echo 1 2>/dev/null > "$_um/parameters/dessert_ultrawide" && _uw=1
+  done
+  if [ $_uw = 1 ]; then
+    log "hook: ultrawide: 3440x1440 at 50 Hz is offered over HDMI"
+  else
+    log "hook: ultrawide: no Intel graphics module with a switch for it"
+  fi
+}
 dessert_charge_limit "${CHARGE_LIMIT:-}"
 
 dessert_configure_boot_debug
 dessert_configure_appcast_debug
 dessert_configure_dock_login
 dessert_color_depth
+dessert_ultrawide
 dessert_ntfs ${NEWROOT:-/new}/system/bin/vold
 dessert_hwc ${NEWROOT:-/new}/vendor/bin/hw/android.hardware.composer.hwc3-service.drm
 dessert_login_on_monitor ${NEWROOT:-/new}/system_ext/priv-app/SystemUITitan/SystemUITitan.apk
