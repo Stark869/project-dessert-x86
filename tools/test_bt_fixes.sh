@@ -16,12 +16,15 @@ W=/tmp/k; mkdir -p $W/net/bluetooth $W/drivers/bluetooth $W/include/net/bluetoot
 cp /build/src/net/bluetooth/hci_core.c /build/src/net/bluetooth/hci_sysfs.c /build/src/net/bluetooth/hci_sock.c net/bluetooth/; cp /build/src/drivers/bluetooth/btusb.c drivers/bluetooth/
 cp /build/src/include/net/bluetooth/hci.h /build/src/include/net/bluetooth/hci_core.h include/net/bluetooth/
 python3 /host/kernel/isa_emu_patch/bt_fixes.py $W
-sha256sum net/bluetooth/hci_core.c net/bluetooth/hci_sysfs.c net/bluetooth/hci_sock.c drivers/bluetooth/btusb.c include/net/bluetooth/hci.h include/net/bluetooth/hci_core.h > 1; python3 /host/kernel/isa_emu_patch/bt_fixes.py $W | grep -c 'already applied' | grep -qx 17; sha256sum -c --quiet 1
+sha256sum net/bluetooth/hci_core.c net/bluetooth/hci_sysfs.c net/bluetooth/hci_sock.c drivers/bluetooth/btusb.c include/net/bluetooth/hci.h include/net/bluetooth/hci_core.h > 1; python3 /host/kernel/isa_emu_patch/bt_fixes.py $W | grep -c 'already applied' | grep -qx 18; sha256sum -c --quiet 1
 [ "$(grep -c 'hci_user_channel_no_iso' net/bluetooth/hci_core.c)" = 2 ]
 grep -q 'idVendor) != 0x33fa' drivers/bluetooth/btusb.c
 [ "$(grep -c 'hci_user_channel_csr_clone' net/bluetooth/hci_core.c)" = 2 ]
 grep -A3 'dessert: AX201 without USB persist' drivers/bluetooth/btusb.c | tr -d '\n' | grep -q '0x8087 &&.*0x0026)[[:space:]]*data->udev->persist_enabled = 0;'
 [ "$(grep -c 'hci_user_channel_ll_privacy' net/bluetooth/hci_core.c)" = 2 ]
+# awake from the start of the first setup until hci_power_on() is through, whichever way it ends (tools/qemu_bt_setup_sleep_test.py)
+grep -A1 'pm_wakeup_dev_event(&hdev->dev, 10000, false)' net/bluetooth/hci_core.c | grep -q 'queue_work(hdev->req_workqueue, &hdev->power_on)'
+grep -A1 '^	hci_power_on(work);' net/bluetooth/hci_core.c | grep -q 'pm_relax(&hdev->dev)'; grep -q 'INIT_WORK(&hdev->power_on, hci_power_on_awake)' net/bluetooth/hci_core.c
 [ "$(grep -c 'hci_user_channel_sent(\|hci_user_channel_unasked(' net/bluetooth/hci_core.c)" = 5 ]	# two functions, two calls, one comment
 [ "$(grep -c 'hci_reset_put_off(' net/bluetooth/hci_sysfs.c)" = 2 ]; ! grep -q 'hci_reset_not_needed\|msleep' net/bluetooth/hci_sysfs.c
 grep -B1 'hdev->reset(hdev)' net/bluetooth/hci_sysfs.c | grep -q 'atomic_set(&hci_missed_index, hdev->id)'

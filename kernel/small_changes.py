@@ -109,6 +109,56 @@ static void dessert_limit_bpc(struct drm_connector *connector, struct drm_connec
 '''))
 
 
+def ultrawide():
+    """ULTRAWIDE_HDMI of dessert.cfg: 3440x1440 at 50 Hz for an ultrawide monitor on a slow HDMI output of Intel graphics.
+
+    Until the 9th generation that output carries at most 300 MHz. 3440x1440 at 60 Hz needs 320, so the driver drops it, and monitors seldom
+    offer a slower one: what is left is a 16:9 picture, stretched or with black bars. At 50 Hz it is 266 MHz. usb/hook.sh switches it on
+    (/sys/module/i915 or xe/parameters/dessert_ultrawide) before Android asks for the modes. The new mode becomes the preferred one, which
+    Android takes by itself. Nothing changes where the monitor's own 3440x1440 fits. tools/qemu_ultrawide_test.py tests ULTRAWIDE.
+    """
+    replace('drivers/gpu/drm/i915/display/intel_hdmi.c',
+            ('after', '#include <linux/iopoll.h>\n', '#include <linux/moduleparam.h>\n'),
+            ('before', 'static int intel_hdmi_get_modes(struct drm_connector *_connector)\n', ULTRAWIDE),
+            ('''	return drm_edid_connector_add_modes(&connector->base);
+''', '''	return drm_edid_connector_add_modes(&connector->base) +
+		dessert_add_ultrawide(&connector->base,
+				      hdmi_port_clock_limit(intel_attached_hdmi(connector), true, true));
+'''))
+
+
+ULTRAWIDE = '''/* dessert: kernel/small_changes.py, ultrawide() */
+static bool dessert_ultrawide;
+module_param(dessert_ultrawide, bool, 0600);
+MODULE_PARM_DESC(dessert_ultrawide, "Offer 3440x1440 at 50 Hz to HDMI monitors when their own 3440x1440 is too fast for the output");
+
+static int dessert_add_ultrawide(struct drm_connector *connector, int max_clock)
+{
+	struct drm_display_mode *mode, *wide;
+
+	if (!READ_ONCE(dessert_ultrawide) || list_empty(&connector->probed_modes))
+		return 0;
+	list_for_each_entry(mode, &connector->probed_modes, head)
+		if (mode->hdisplay == 3440 && mode->vdisplay == 1440 && mode->clock <= max_clock)
+			return 0;
+
+	wide = drm_cvt_mode(connector->dev, 3440, 1440, 50, true, false, false);
+	if (!wide)
+		return 0;
+	if (wide->clock > max_clock) {
+		drm_mode_destroy(connector->dev, wide);
+		return 0;
+	}
+	list_for_each_entry(mode, &connector->probed_modes, head)
+		mode->type &= ~DRM_MODE_TYPE_PREFERRED;
+	wide->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
+	drm_mode_probed_add(connector, wide);
+	return 1;
+}
+
+'''
+
+
 def amdgpu():
     """The same BT.2020 announcement on AMD (issue 39, Lenovo 83KG). Here the property stays and the built-in screen ignores it."""
     replace('drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c',
@@ -407,7 +457,7 @@ def kernelsu():
 def main():
     global TREE
     TREE = pathlib.Path(sys.argv[1]).resolve()
-    for change in (i915, color_depth, amdgpu, realtek, samsung_max98390, soundwire, surface, intel_vbtn, speakup, selinux, ashmem, kernelsu):
+    for change in (i915, color_depth, ultrawide, amdgpu, realtek, samsung_max98390, soundwire, surface, intel_vbtn, speakup, selinux, ashmem, kernelsu):
         change()
         print('small_changes:', change.__name__)
 
