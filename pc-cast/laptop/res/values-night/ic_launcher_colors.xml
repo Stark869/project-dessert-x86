@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- PC Cast launcher icon colours (dark). -->
 <resources>
-    <color name="ic_launcher_background">#2A2340</color> <!-- deep lilac -->
-    <color name="ic_launcher_dough">#C98A3B</color>
-    <color name="ic_launcher_frosting">#F3A6C4</color>
+    <color name="ic_launcher_background">#262A33</color> 
+    <color name="ic_launcher_dough">#F4A261</color>
+    <color name="ic_launcher_frosting">#D9763F</color>
     <color name="ic_launcher_mono">#D6C9FF</color>
     <color name="sprinkle_a">#7FB685</color>
     <color name="sprinkle_b">#F4D35E</color>

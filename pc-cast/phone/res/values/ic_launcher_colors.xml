@@ -2,10 +2,10 @@
 <!-- Dessert Cast launcher icon colours (light; values-night/ has the dark set). A laptop (option 3) with a donut gear on its
      screen. -->
 <resources>
-    <color name="ic_launcher_background">#D3E7FD</color> <!-- light blue container -->
-    <color name="ic_launcher_body">#1F2A37</color>       <!-- laptop lid and base -->
-    <color name="ic_launcher_display">#2B4B7E</color>    <!-- screen -->
-    <color name="ic_launcher_dough">#C98A3B</color>      <!-- gear doughnut -->
-    <color name="ic_launcher_frosting">#F3A6C4</color>   <!-- pink frosting -->
+    <color name="ic_launcher_background">#4A2511</color>
+    <color name="ic_launcher_body">#FFDCC2</color>
+    <color name="ic_launcher_display">#1E1E24</color>
+    <color name="ic_launcher_dough">#F4A261</color>
+    <color name="ic_launcher_frosting">#D9763F</color>
     <color name="ic_launcher_mono">#2B4B7E</color>
 </resources>

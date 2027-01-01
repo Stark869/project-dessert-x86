@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- PC Cast (laptop side, Dessert / Android x86): captures the screen with MediaProjection, H.264-encodes it, serves it over
-     the LAN, shows a connect code, and injects the phone's touches via the root uinput helper (usb/pc-cast-uinput-helper).
+     the LAN, shows a QR code and a connect code, and injects the phone's touches via the root uinput helper (usb/pc-cast-uinput-helper).
      Permissions: INTERNET + ACCESS_NETWORK_STATE (the LAN socket and showing the device's address), POST_NOTIFICATIONS (the
-     capture foreground notice), FOREGROUND_SERVICE(_MEDIA_PROJECTION) (capture continues with the window closed). Injection is
+     capture foreground notice), FOREGROUND_SERVICE(_MEDIA_PROJECTION) (capture continues with the window closed), WAKE_LOCK (the screen stays on while a phone watches). Injection is
      NOT an Android permission here: it goes through the root helper, not this app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.dessert86.pccast">
@@ -11,17 +11,19 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:label="PC Cast"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.Cast">
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|uiMode"
             android:label="PC Cast">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -42,6 +42,9 @@ public final class InjectClient {
         }
     }
 
+    /** Whether the helper answers. Takes its only place, so close() afterwards unless a cast is running. */
+    public synchronized boolean ready() { return ensureConnected(); }
+
     /** Scale and forward one touch to the helper. Drops the event (and resets the link) on any I/O error. */
     public synchronized void send(Touch t) {
         if (!ensureConnected()) return;

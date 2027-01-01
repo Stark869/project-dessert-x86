@@ -7,17 +7,20 @@
 //   events:  UinputEvents.gesture                                                   (pc-cast/common/.../UinputEvents.java)
 // Keep this file in step with those.
 //
-// Runs as root from the boot service wired in usb/hook.sh. It only ever moves/clicks the pointer; it accepts no other
-// commands, so a compromised unprivileged app can do no more than the phone already can.
+// Runs as root from the boot service wired in usb/hook.sh (usb/pccast_install.sh becomes it):  pc-cast-uinput-helper APPID
+// APPID is PC Cast's app id. Only that app is listened to, in every user of the laptop: a tap can answer any question Android asks, so
+// no other app may have this socket. It only ever moves/clicks the pointer and accepts no other commands.
 //
-// Socket path: /dev/socket/pccast (created 0666 so the app's uid can connect); if that directory is not writable it
+// Socket path: /dev/socket/pccast (created 0666, the check above decides); if that directory is not writable (SELinux blocking) it
 // falls back to the abstract name "\0pccast".
 
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/uinput.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -71,7 +74,9 @@ static int setup_uinput(void) {
         ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0 ||
         ioctl(fd, UI_SET_ABSBIT, ABS_X) < 0 ||
         ioctl(fd, UI_SET_ABSBIT, ABS_Y) < 0 ||
-        ioctl(fd, UI_SET_EVBIT, EV_SYN) < 0) {
+        ioctl(fd, UI_SET_EVBIT, EV_SYN) < 0 ||
+        // Without this Android takes the device for a touchpad and a tap does not land where the phone was touched.
+        ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT) < 0) {
         perror("UI_SET_*");
         close(fd);
         return -1;
@@ -127,7 +132,20 @@ static int bind_socket(void) {
     return s;
 }
 
-int main(void) {
+// Android gives an app the uid user * 100000 + app id.
+static int from_app(int c, unsigned appid) {
+    struct ucred who;
+    socklen_t len = sizeof(who);
+    if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &who, &len) < 0) return 0;
+    if (who.uid % 100000 == appid) return 1;
+    fprintf(stderr, "pccast: refused uid %u\n", who.uid);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    unsigned appid = argc == 2 ? (unsigned)strtoul(argv[1], NULL, 10) % 100000 : 0;
+    if (appid < 10000) { fprintf(stderr, "usage: pc-cast-uinput-helper APPID (10000 or more)\n"); return 2; }
+
     int ufd = setup_uinput();
     if (ufd < 0) return 1;
 
@@ -143,7 +161,9 @@ int main(void) {
             perror("accept");
             break;
         }
+        if (!from_app(c, appid)) { close(c); continue; }
         uint8_t buf[64];
+        int down = 0;
         for (;;) {
             ssize_t n = recv(c, buf, sizeof(buf), 0);
             if (n <= 0) break;           // peer closed or error: wait for the next connection
@@ -153,8 +173,9 @@ int main(void) {
             int y = buf[4] | (buf[5] << 8);
             if (x < 0) x = 0; if (x > ABS_MAX_VAL) x = ABS_MAX_VAL;
             if (y < 0) y = 0; if (y > ABS_MAX_VAL) y = ABS_MAX_VAL;
-            do_gesture(ufd, action, x, y);
+            if (do_gesture(ufd, action, x, y) == 0 && action != ACTION_MOVE) down = action == ACTION_DOWN;
         }
+        if (down) do_gesture(ufd, ACTION_UP, 0, 0);   // the phone went away with its finger on the screen
         close(c);
     }
 
