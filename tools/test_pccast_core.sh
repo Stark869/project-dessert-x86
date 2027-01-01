@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests of the PC Cast shared core (pc-cast/common/src/org/gbos86/pccast): the LAN wire protocol (Proto), coordinate scaling
+# Tests of the PC Cast shared core (pc-cast/common/src/org/dessert86/pccast): the LAN wire protocol (Proto), coordinate scaling
 # (Coord) and the uinput event sequence (UinputEvents). The core is pure Java with no android.* imports, so this runs on a
 # plain JDK with no Android SDK and no network.
 #   sh tools/test_pccast_core.sh      prints PCCAST_CORE_TEST_PASS

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dessert Cast launcher icon colours (dark). -->
 <resources>
-    <color name="ic_launcher_background">#15233A</color>
-    <color name="ic_launcher_body">#C7D0DA</color>
-    <color name="ic_launcher_display">#9CC2F0</color>
-    <color name="ic_launcher_dough">#C98A3B</color>
-    <color name="ic_launcher_frosting">#F3A6C4</color>
+    <color name="ic_launcher_background">#4A2511</color>
+    <color name="ic_launcher_body">#FFDCC2</color>
+    <color name="ic_launcher_display">#1E1E24</color>
+    <color name="ic_launcher_dough">#F4A261</color>
+    <color name="ic_launcher_frosting">#D9763F</color>
     <color name="ic_launcher_mono">#9CC2F0</color>
 </resources>

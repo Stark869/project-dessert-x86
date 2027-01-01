@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Both cast apps are dark at any time of day: a screen held in the hand while watching another one. Colours in code: Ui.java. -->
+<resources>
+    <style name="Theme.Cast" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/cast_bg</item>
+        <item name="android:statusBarColor">@color/cast_bg</item>
+        <item name="android:navigationBarColor">@color/cast_bg</item>
+        <item name="android:colorAccent">@color/cast_accent</item>
+    </style>
+    <color name="cast_bg">#0F1115</color>
+    <color name="cast_accent">#F4A261</color>
+</resources>

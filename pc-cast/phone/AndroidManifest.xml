@@ -1,27 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dessert Cast (phone side): a standalone, unprivileged sideloaded app. Connects to a PC Cast laptop over the LAN, decodes
-     and shows its screen, and sends taps/swipes back. The only permission is INTERNET; no root, no camera (the connect code is
-     typed in v1; a QR scan is a later addition). -->
+     and shows its screen, and sends taps and swipes back. No root. INTERNET: the connection. CAMERA: only while scanning the QR code,
+     and the six digits can be typed instead. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.dessert86.dessertcast">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="Dessert Cast"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.Cast">
         <activity
-            android:name=".ConnectActivity"
+            android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|uiMode"
             android:label="Dessert Cast">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Future: a QR scan opens dessertcast://host:port?c=code -->
+            <!-- The phone's own camera app opens the QR code, dessertcast://host:port?c=code, here -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
