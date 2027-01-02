@@ -4,15 +4,20 @@
  * (0x0c) and a front OV5670 (0x36). The OV8858 answers only while the PMIC registers say it has every rail at the right voltage, its clock, and
  * reset and powerdown released, so the real drivers must do the whole power-up. silent=1: it never answers.
  * run_torch_qemu.py: ledf=1 makes WLEDSTAT (0x29) report an LED fault (LEDF) while WLEDCTL (0x36) drives LED1; state counts WLEDCTL writes.
+ * run_tps68470_sleep_qemu.py: forget=1 makes the PMIC lose its registers in S3, as the real one does.
  */
 #include <linux/acpi.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/syscore_ops.h>
 
 static bool silent;
 module_param(silent, bool, 0444);
 static bool ledf;
 module_param(ledf, bool, 0444);
+
+static bool forget;
+module_param(forget, bool, 0444);
 
 static struct i2c_adapter adap;
 static u8 pmic[256];
@@ -31,6 +36,7 @@ static bool rear_powered(void)
 static int pmic_xfer(struct i2c_msg *m, int n)
 {
 	u8 reg = m[0].buf[0];
+	bool was = rear_powered();
 
 	if (m[0].len > 1) {
 		if (reg == 0x50)
@@ -38,6 +44,8 @@ static int pmic_xfer(struct i2c_msg *m, int n)
 		else if (pmic[reg] != m[0].buf[1])
 			pr_info("camtest: pmic %02x=%02x\n", reg, m[0].buf[1]);
 		pmic[reg] = m[0].buf[1];
+		if (rear_powered() != was)
+			pr_info("camtest: rear sensor %s\n", was ? "off" : "has all it needs");
 		wledctl_writes += reg == 0x36;
 	}
 	if (n > 1)
@@ -90,6 +98,13 @@ static int state_get(char *buf, const struct kernel_param *kp)
 static const struct kernel_param_ops state_ops = { .get = state_get };
 module_param_cb(state, &state_ops, NULL, 0444);
 
+static void woken(void)
+{
+	memset(pmic, 0, sizeof(pmic));
+	pr_info("camtest: pmic lost its registers\n");
+}
+static struct syscore_ops sleep_ops = { .resume = woken };
+
 static int __init camtest_init(void)
 {
 	struct acpi_device *adev = acpi_dev_get_first_match_dev("DSRT0001", NULL, -1);
@@ -101,6 +116,8 @@ static int __init camtest_init(void)
 	strscpy(adap.name, "camtest");
 	adap.dev.parent = acpi_get_first_physical_node(adev);
 	ACPI_COMPANION_SET(&adap.dev, adev);
+	if (forget)
+		register_syscore_ops(&sleep_ops);
 	return i2c_add_adapter(&adap);
 }
 module_init(camtest_init);

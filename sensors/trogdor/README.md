@@ -1,5 +1,12 @@
 # Experimental HID IIO Sensors sub-HAL
 
+**2027-01-02: motion sensor chips without a sensor hub.** Many 2-in-1s and handheld PCs have a plain chip (BMI323, KXCJ9, LSM6DS and others)
+instead of an Intel sensor hub. If no hub accelerometer is found, the library reads the chip that
+`/vendor/etc/sensors/dessert-polled-motion` names (`iio:deviceN X,Y,Z`, the axes as Android wants them), 5 to 50 times a second, and the
+same chip's gyroscope if it has one. `usb/hook.sh` writes that file: the direction comes from the kernel's mount matrix or from
+`usb/installer/hwdb/60-sensor.hwdb` (systemd's list). A tablet or 2-in-1 that neither of them knows gets the usual direction, any other PC
+none. Tried with a pretend chip in a virtual computer, not on a real one. Tests: `tools/test_motion_axes.sh`, `test_hid_iio_support.cpp`.
+
 **2026-12-18: magnetometer (compass) added.** HID `magn_3d` becomes Android `MAGNETIC_FIELD`
 through the same buffered path as the gyroscope, so Android's sensor service adds the rotation
 vector, geomagnetic rotation vector and orientation sensors on its own. Only `in_magn_x/y/z` and
