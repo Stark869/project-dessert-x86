@@ -1966,6 +1966,8 @@ dessert_touchpads() { # vendor:product, as in the names of Android's IDC files, 
 dessert_touchpad_lines() {
   # Without this a flick of 40 to 160 ms is lost, see dessert_idc
   [ "${TOUCHPAD_FLICK:-1}" = 0 ] || printf '%s\n' 'gestureProp.Change_Timeout = 0.02' 'gestureProp.Drumroll_Suppression_Enable = 0'
+  # A resting finger never lies quite still, and the pointer trembled with it: the pointer moves only when the finger leaves a box of 1 mm.
+  [ "${TOUCHPAD_STEADY:-1}" = 0 ] || printf '%s\n' 'gestureProp.Box_Width = 1.0' 'gestureProp.Box_Height = 1.0'
   case $1 in
     04f3:323b)
       # HP Elite Dragonfly Chromebook (redrix), an Elan touchpad that measures force: taps were not taken. The first two are from ChromeOS'
@@ -2312,6 +2314,15 @@ $(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
     DESSERT_SMARTSPACE_REBIND_START="    start dessert_smartspace_rebind"
     log "hook: lock-screen weather rebind queued (smartspace.txt)"
   fi
+  # usb/deep_doze.sh, log logs/boot-N/doze.txt: deep Doze while the computer sleeps, also on a charger. DEEP_DOZE=0 = off.
+  DESSERT_DEEP_DOZE_START=
+  if [ "${DEEP_DOZE:-1}" != 0 ] && [ -f "$G/deep_doze.sh" ]; then
+    DESSERT_DEEP_DOZE_START="    start dessert_deep_doze"
+    log "hook: deep Doze in sleep queued (doze.txt)"
+  fi
+  # usb/user_defaults.sh, log logs/boot-N/user-defaults.txt: notification sounds and the Batteries widget's permission for each new user.
+  DESSERT_USER_DEFAULTS_START=
+  [ ! -f "$G/user_defaults.sh" ] || DESSERT_USER_DEFAULTS_START="    start dessert_user_defaults"
   # Button key log (dessert_keylog in hwdetect.sh, logs/boot-N/keys.txt): button devices and power/volume/mute keys only. KEY_LOG=0 = off.
   DESSERT_KEYLOG_START=
   if [ "${KEY_LOG:-1}" != 0 ] && [ -f "$G/hwdetect.sh" ]; then
@@ -2641,6 +2652,8 @@ $SKIPSETUP_START
 $DESSERT_SLEEPDIAG_START
 $DESSERT_LOCKSCREEN_DIAG_START
 $DESSERT_SMARTSPACE_REBIND_START
+$DESSERT_DEEP_DOZE_START
+$DESSERT_USER_DEFAULTS_START
 $DESSERT_KEYLOG_START
 $DESSERT_PENLOG_START
 $DESSERT_TAPLOG_START
@@ -2951,6 +2964,20 @@ service dessert_flags_early /system/bin/sh /postinstall/dessert/system_flags.sh 
     oneshot
     disabled
 service dessert_flags_late /system/bin/sh /postinstall/dessert/system_flags.sh late /postinstall/dessert/logs/boot-$N/system-flags.txt$DESSERT_FLAGS_ARGS
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Not oneshot: a forced Doze must not outlive the script that ends it (usb/deep_doze.sh).
+service dessert_deep_doze /system/bin/sh /postinstall/dessert/deep_doze.sh /postinstall/dessert/logs/boot-$N/doze.txt
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+
+service dessert_user_defaults /system/bin/sh /postinstall/dessert/user_defaults.sh /data/local/tmp/dessert-user-defaults /postinstall/dessert/logs/boot-$N/user-defaults.txt
     user root
     group root
     seclabel u:r:shell:s0
