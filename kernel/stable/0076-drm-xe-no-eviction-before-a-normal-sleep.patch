@@ -1,0 +1,136 @@
+Subject: [PATCH] drm/xe: graphics inside the processor do not save their memory before a normal sleep
+
+An HP OmniBook X Flip (Lunar Lake) stopped while it woke up: NULL pointer in xe_ggtt_map_bo(), from xe_bo_restore_and_map_ggtt(). Before
+every sleep the driver evicts all graphics memory and puts all of it into its tables again afterwards; one pinned buffer had no pages then.
+
+These graphics use the PC's memory, which keeps its contents in s2idle and S3. So none of that is needed, except before hibernation:
+without the eviction the lists that the crash came from stay empty. Sleep and wake get shorter, too.
+
+After Linux be082ef8157b (Matthew Auld) and 9e429adc48ba (Lukasz Sobala, virtual functions), both in 7.4; fitted to 6.18. The driver already sleeps
+without the eviction when the screen is off and the graphics are idle (runtime PM), so nothing else is needed for it here.
+---
+--- a/drivers/gpu/drm/xe/xe_pci.c
++++ b/drivers/gpu/drm/xe/xe_pci.c
+@@ -975,7 +975,7 @@
+ 	}
+ }
+ 
+-static int xe_pci_suspend(struct device *dev)
++static int __xe_pci_suspend(struct device *dev, bool hibernate)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+ 	struct xe_device *xe = pdev_to_xe_device(pdev);
+@@ -984,7 +984,7 @@
+ 	if (xe_survivability_mode_is_boot_enabled(xe))
+ 		return -EBUSY;
+ 
+-	err = xe_pm_suspend(xe);
++	err = xe_pm_suspend(xe, hibernate);
+ 	if (err)
+ 		return err;
+ 
+@@ -1002,6 +1002,16 @@
+ 	return 0;
+ }
+ 
++static int xe_pci_suspend(struct device *dev)
++{
++	return __xe_pci_suspend(dev, false);
++}
++
++static int xe_pci_freeze(struct device *dev)
++{
++	return __xe_pci_suspend(dev, true);
++}
++
+ static int xe_pci_resume(struct device *dev)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+@@ -1091,7 +1101,12 @@
+ }
+ 
+ static const struct dev_pm_ops xe_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(xe_pci_suspend, xe_pci_resume)
++	.suspend = pm_sleep_ptr(xe_pci_suspend),
++	.resume = pm_sleep_ptr(xe_pci_resume),
++	.freeze = pm_sleep_ptr(xe_pci_freeze),
++	.thaw = pm_sleep_ptr(xe_pci_resume),
++	.poweroff = pm_sleep_ptr(xe_pci_suspend),
++	.restore = pm_sleep_ptr(xe_pci_resume),
+ 	SET_RUNTIME_PM_OPS(xe_pci_runtime_suspend, xe_pci_runtime_resume, xe_pci_runtime_idle)
+ };
+ #endif
+--- a/drivers/gpu/drm/xe/xe_pm.c
++++ b/drivers/gpu/drm/xe/xe_pm.c
+@@ -112,13 +112,23 @@
+ 			 &xe_pm_runtime_d3cold_map);
+ }
+ 
++/*
++ * Graphics inside the processor use the PC's memory, which keeps its contents in s2idle and S3. A virtual function has to save them
++ * all the same: it loses its contexts for the compression data in every sleep.
++ */
++static bool xe_pm_needs_bo_evict(struct xe_device *xe, bool hibernate)
++{
++	return IS_DGFX(xe) || hibernate || IS_SRIOV_VF(xe);
++}
++
+ /**
+- * xe_pm_suspend - Helper for System suspend, i.e. S0->S3 / S0->S2idle
++ * xe_pm_suspend - Helper for System suspend, i.e. S0->S3 / S0->S2idle / S0->S4
+  * @xe: xe device instance
++ * @hibernate: true before hibernation, when all memory is lost
+  *
+  * Return: 0 on success
+  */
+-int xe_pm_suspend(struct xe_device *xe)
++int xe_pm_suspend(struct xe_device *xe, bool hibernate)
+ {
+ 	struct xe_gt *gt;
+ 	u8 id;
+@@ -138,10 +148,12 @@
+ 
+ 	xe_display_pm_suspend(xe);
+ 
+-	/* FIXME: Super racey... */
+-	err = xe_bo_evict_all(xe);
+-	if (err)
+-		goto err_display;
++	if (xe_pm_needs_bo_evict(xe, hibernate)) {
++		/* FIXME: Super racey... */
++		err = xe_bo_evict_all(xe);
++		if (err)
++			goto err_display;
++	}
+ 
+ 	for_each_gt(gt, xe, id) {
+ 		err = xe_gt_suspend(gt);
+@@ -337,6 +349,8 @@
+ 	case PM_HIBERNATION_PREPARE:
+ 	case PM_SUSPEND_PREPARE:
+ 		reinit_completion(&xe->pm_block);
++		if (!xe_pm_needs_bo_evict(xe, action == PM_HIBERNATION_PREPARE))
++			break;
+ 		xe_pm_runtime_get(xe);
+ 		err = xe_bo_evict_all_user(xe);
+ 		if (err)
+@@ -355,6 +369,8 @@
+ 	case PM_POST_SUSPEND:
+ 		complete_all(&xe->pm_block);
+ 		xe_pm_wake_rebind_workers(xe);
++		if (!xe_pm_needs_bo_evict(xe, action == PM_POST_HIBERNATION))
++			break;
+ 		xe_bo_notifier_unprepare_all_pinned(xe);
+ 		xe_pm_runtime_put(xe);
+ 		break;
+--- a/drivers/gpu/drm/xe/xe_pm.h
++++ b/drivers/gpu/drm/xe/xe_pm.h
+@@ -13,7 +13,7 @@
+ 
+ struct xe_device;
+ 
+-int xe_pm_suspend(struct xe_device *xe);
++int xe_pm_suspend(struct xe_device *xe, bool hibernate);
+ int xe_pm_resume(struct xe_device *xe);
+ 
+ int xe_pm_init_early(struct xe_device *xe);

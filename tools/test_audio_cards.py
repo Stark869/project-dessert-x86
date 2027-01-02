@@ -157,6 +157,21 @@ def soundwire(folder):
     assert not [k for place in none.values() for k in place if k.startswith('rt')]
 
 
+def microphone_level(folder):
+    """A Realtek microphone chip on SoundWire already amplifies by 18 dB and more (soundwire.txt): the sound service adds nothing there.
+    Its own gain is (-600 - IntrinsicSensitivity) / 100 dB. Everything else keeps the template's 20 dB."""
+    folder.mkdir()
+    def gain(name, ident, microphone, chips):
+        out, _ = make(folder / name, [(0, ident, 'a card')], 0, [sof(0, 'Jack Out', P), sof(1, 'Jack In', C), sof(4, microphone, C)], [], chips)
+        text = ET.parse(out / 'dessert-gen/audio_config.xml').getroot().findtext('HiFi/InternalMic/IntrinsicSensitivity')
+        return (-600 - int(text)) / 100
+    for chip in '0712', '1712', '0713', '0714', '0715', '0721', '0722':
+        assert gain(chip, 'sofsoundwire', 'Microphone', [chip]) == 0, chip
+    assert gain('pc', 'sofsoundwire', 'DMIC Raw', ['0712']) == 20, 'microphones at the PC itself, beside such a chip'
+    assert gain('other', 'sofsoundwire', 'Microphone', ['0711', '1316']) == 20, 'a microphone chip of another maker'
+    assert gain('hda', 'sofhdadsp', 'DMIC', []) == 20, 'an HD audio card'
+
+
 def the_template(folder):
     """a card called PCH, for which hook.sh does not even ask, gets the template itself"""
     out, _ = make(folder, [(0, 'PCH', 'HDA Intel PCH')], 0,
@@ -215,7 +230,7 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         tests = {title: (check, *card) for title, card in CARDS.items()}
         tests |= {'the template is right for a card called PCH': (the_template,), 'the settings for single laptops': (single_laptops,),
-                  'the switches of SoundWire chips': (soundwire,)}
+                  'the switches of SoundWire chips': (soundwire,), 'how loud microphones are': (microphone_level,)}
         for number, (title, (test, *args)) in enumerate(tests.items()):
             try:
                 test(pathlib.Path(work) / str(number), *args)

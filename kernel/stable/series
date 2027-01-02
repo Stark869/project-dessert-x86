@@ -24,6 +24,8 @@
 #              0058 touchpad and keys of the AMD Laptop 4; 0059 it stayed on after "switch off"; 0060 the cover folded back is a tablet, its light
 #              goes out in sleep; 0061 buttons of AMD models; 0062 the fan stops in sleep; 0063 Book 3; 0064 crash of Marvell Wi-Fi at switch-off;
 #              0065 crash of the touch driver; 0066 touch of Lunar Lake and newer; 0067 the Go 2's rear camera; 0068 a stuck Fn key; 0069 cameras.
+#   0075       OmniBook Ultra 14: the speaker amplifiers on SoundWire links 1 and 2 did not understand the PC with the BIOS's output timing.
+#   0076       Intel Xe graphics (Lunar Lake and newer): no eviction of graphics memory before a normal sleep; it crashed at waking. Upstream, 7.4.
 0012-thunderbolt-Prevent-XDomain-delayed-work-use-after-free-on.patch
 0013-drm-i915-display-vcpi-is-always-greater-than-zero.patch
 0014-drm-i915-hdcp-Use-new-MST-topology-state.patch
@@ -84,3 +86,5 @@
 0072-usb-storage-Super-Top-microSD-reader-short-transfers.patch
 0073-ASoC-tas2783-tuning-in-pieces-and-sound-without-a-missing-amplifier.patch
 0074-power-supply-limit-a-storm-of-changes.patch
+0075-soundwire-intel-OmniBook-Ultra-14-no-output-timing.patch
+0076-drm-xe-no-eviction-before-a-normal-sleep.patch
