@@ -6,6 +6,7 @@
 # a reset from user space during the first setup is noted, the controller announced at once, and done only when that setup fails;
 # a controller's number is given back when it is removed, once.
 # an answer to a command nobody waits for (QCA6174 answers twice) becomes an empty one; every other answer stays as it is.
+# on Intel's oldest chips an LE scan gets half of its interval at most, and no other command or chip is touched.
 # Needs the dessert-kbuild image and a kernel source volume (DESSERT_KERNEL_VOLUME). Prints BT_FIXES_TEST_PASS.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,11 +14,13 @@ VOL=${DESSERT_KERNEL_VOLUME:-dessert-ksrc}
 docker run --rm -i -v "$VOL":/build:ro -v "$ROOT":/host:ro dessert-kbuild bash -s <<'EOF'
 set -e
 W=/tmp/k; mkdir -p $W/net/bluetooth $W/drivers/bluetooth $W/include/net/bluetooth; cd $W
-cp /build/src/net/bluetooth/hci_core.c /build/src/net/bluetooth/hci_sysfs.c /build/src/net/bluetooth/hci_sock.c net/bluetooth/; cp /build/src/drivers/bluetooth/btusb.c drivers/bluetooth/
+cp /build/src/net/bluetooth/hci_core.c /build/src/net/bluetooth/hci_sysfs.c /build/src/net/bluetooth/hci_sock.c net/bluetooth/; cp /build/src/drivers/bluetooth/btusb.c /build/src/drivers/bluetooth/btintel.c drivers/bluetooth/
 cp /build/src/include/net/bluetooth/hci.h /build/src/include/net/bluetooth/hci_core.h include/net/bluetooth/
 python3 /host/kernel/isa_emu_patch/bt_fixes.py $W
-sha256sum net/bluetooth/hci_core.c net/bluetooth/hci_sysfs.c net/bluetooth/hci_sock.c drivers/bluetooth/btusb.c include/net/bluetooth/hci.h include/net/bluetooth/hci_core.h > 1; python3 /host/kernel/isa_emu_patch/bt_fixes.py $W | grep -c 'already applied' | grep -qx 18; sha256sum -c --quiet 1
+sha256sum drivers/bluetooth/btintel.c net/bluetooth/hci_core.c net/bluetooth/hci_sysfs.c net/bluetooth/hci_sock.c drivers/bluetooth/btusb.c include/net/bluetooth/hci.h include/net/bluetooth/hci_core.h > 1; python3 /host/kernel/isa_emu_patch/bt_fixes.py $W | grep -c 'already applied' | grep -qx 21; sha256sum -c --quiet 1
 [ "$(grep -c 'hci_user_channel_no_iso' net/bluetooth/hci_core.c)" = 2 ]
+[ "$(grep -c 'hci_user_channel_scan_half(' net/bluetooth/hci_core.c)" = 2 ]
+sed -n '/^static int btintel_legacy_rom_setup/,/^}/p' drivers/bluetooth/btintel.c | grep -q 'hci_set_quirk(hdev, HCI_QUIRK_LE_SCAN_HALF)'; [ "$(grep -c LE_SCAN_HALF drivers/bluetooth/btintel.c)" = 1 ]
 grep -q 'idVendor) != 0x33fa' drivers/bluetooth/btusb.c
 [ "$(grep -c 'hci_user_channel_csr_clone' net/bluetooth/hci_core.c)" = 2 ]
 grep -A3 'dessert: AX201 without USB persist' drivers/bluetooth/btusb.c | tr -d '\n' | grep -q '0x8087 &&.*0x0026)[[:space:]]*data->udev->persist_enabled = 0;'
@@ -57,10 +60,15 @@ struct hci_ev_cmd_complete { u8 ncmd; uint16_t opcode; } __attribute__((packed))
 #define HCI_OP_NOP 0
 #define HCI_OP_RESET 0x0c03
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-struct hci_dev { int iso, clone, jfp; u16 user_sent[8]; u8 user_sent_count; };
+struct hci_dev { int iso, clone, jfp, old; u16 user_sent[8]; u8 user_sent_count; };
 #define HCI_QUIRK_BROKEN_READ_VOICE_SETTING 0
 #define HCI_QUIRK_BROKEN_LL_PRIVACY 1
-#define hci_test_quirk(d, q) ((q) ? (d)->jfp : (d)->clone)
+#define HCI_QUIRK_LE_SCAN_HALF 2
+#define hci_test_quirk(d, q) ((q) == 2 ? (d)->old : (q) ? (d)->jfp : (d)->clone)
+#define HCI_OP_LE_SET_SCAN_PARAM 0x200b
+#define le16_to_cpu(v) (v)
+#define cpu_to_le16(v) (v)
+struct hci_cp_le_set_scan_param { u8 type; u16 interval, window; u8 own_address_type, filter_policy; } __attribute__((packed));
 struct sk_buff { u8 *data; unsigned len; int type; };
 #define hci_skb_pkt_type(s) ((s)->type)
 #define iso_capable(d) ((d)->iso)
@@ -74,6 +82,7 @@ awk '/^static u8 \*hci_user_channel_answer/{on=1} on; on&&/^}/{exit}' net/blueto
 awk '/^static void hci_user_channel_no_iso/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^static void hci_user_channel_csr_clone/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^static void hci_user_channel_ll_privacy/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
+awk '/^static void hci_user_channel_scan_half/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^#define HCI_OP_HOST_NUM_COMP_PKTS/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 awk '/^static void hci_user_channel_unasked/{on=1} on; on&&/^}/{exit}' net/bluetooth/hci_core.c
 cat <<'C'
@@ -158,6 +167,18 @@ static int priv(int jfp, int type, u8 ev, unsigned op, u8 status, u8 first, unsi
 	o[6] = first & 0xbf;
 	return memcmp(o, b, sizeof(b)) ? -1 : 1;
 }
+/* the window that a scan with this interval and window gets, in units of 0.625 ms; -1: something else changed */
+static int scan(int old, unsigned op, unsigned interval, unsigned window, unsigned len)
+{
+	u8 b[10] = { op, op >> 8, 7, 1, interval, interval >> 8, window, window >> 8, 1, 2 }, o[10];
+	struct hci_dev d = { .old = old };
+	struct sk_buff s = { b, len, 1 };
+
+	memcpy(o, b, sizeof(b));
+	hci_user_channel_scan_half(&d, &s);
+	o[6] = b[6]; o[7] = b[7];
+	return memcmp(o, b, sizeof(b)) ? -1 : b[6] | b[7] << 8;
+}
 static struct hci_dev ud;
 static void sent(unsigned op) { u8 b[3] = { op, op >> 8, 0 }; struct sk_buff s = { b, 3, 1 }; hci_user_channel_sent(&ud, &s); }
 /* an answer to op, 0x0e complete or 0x0f status, with 5 free slots: 0 = untouched, 1 = the empty answer with the same free slots, -1 = anything else */
@@ -201,6 +222,13 @@ int main(void)
 	t("LL Privacy filter, ACL data: untouched", priv(1, 2, 0x0e, 0x2003, 0, 0xff, 14), 0);
 	t("LL Privacy filter, shortest reply that has the byte", priv(1, 4, 0x0e, 0x2003, 0, 0xff, 7), 1);
 	t("LL Privacy filter, one byte too short: untouched", priv(1, 4, 0x0e, 0x2003, 0, 0xff, 6), 0);
+	t("LE scan, old Intel chip: a scan without a pause gets half", scan(1, 0x200b, 0x60, 0x60, 10), 0x30);
+	t("LE scan, old Intel chip: one with pauses stays", scan(1, 0x200b, 0x140, 0x11, 10), 0x11);
+	t("LE scan, old Intel chip: long interval", scan(1, 0x200b, 0x2000, 0x2000, 10), 0x1000);
+	t("LE scan, old Intel chip: the shortest interval stays, its window cannot be halved", scan(1, 0x200b, 4, 4, 10), 4);
+	t("LE scan, any other chip: untouched", scan(0, 0x200b, 0x60, 0x60, 10), 0x60);
+	t("LE scan, another command: untouched", scan(1, 0x200d, 0x60, 0x60, 10), 0x60);
+	t("LE scan, one byte too short: untouched", scan(1, 0x200b, 0x60, 0x60, 9), 0x60);
 	t("reset: a controller in use is reset", rst(0, 0, 0), 0);
 	t("reset during the first setup: put off, announced, noted", rst(1, 1, 0), 121);
 	t("reset: done when an earlier setup had failed", rst(1, 0, 0), 0);

@@ -26,6 +26,7 @@ rotation() {
   esac
   for n in "$SYS"/bus/iio/devices/*/name; do
     case "$(cat "$n" 2>/dev/null)" in *accel*) echo "accelerometer $(cat "$n"): tile kept"; return 0 ;; esac
+    [ -e "${n%/name}/in_accel_x_raw" ] && { echo "accelerometer $(cat "$n"): tile kept"; return 0; }
   done
   for u in $(users); do
     grep -qx "$u" "$MARK" 2>/dev/null && continue

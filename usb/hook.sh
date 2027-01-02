@@ -297,7 +297,7 @@ dessert_enable_latitude7320_sensors() {
     if [ -s "$_sensor_vendor/lib64/$_sensor_hal_name" ] && [ -s "$_sensor_policy_target" ]; then
       DESSERT_SENSOR_HAL_SELECTED=1
       DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
-      dessert_sensor_axes "$_sensor_vendor"
+      dessert_sensor_axes "$_sensor_vendor" "$_sensor_sysfs"
       dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
       log "hook: experimental Latitude 7320 Sensors HAL and rotation policy already selected"
       return 0
@@ -334,21 +334,39 @@ dessert_enable_latitude7320_sensors() {
   fi
   DESSERT_SENSOR_HAL_SELECTED=1
   DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
-  dessert_sensor_axes "$_sensor_vendor"
+  dessert_sensor_axes "$_sensor_vendor" "$_sensor_sysfs"
   dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
   log "hook: experimental Latitude 7320 Sensors HAL and auto-rotation resource overlay selected; range and axis mapping remain provisional"
 }
 
 # SENSOR_AXES in dessert.cfg (e.g. "y,-x,-z"; default "-x,-y,-z", the Latitude 7320's): Android's X, Y, Z from the HID
 # accelerometer's axes, for a convertible whose screen rotates the wrong way. Read by the sensor HAL from the vendor overlay.
+# Without it, the direction dessert_motion_find found (sensor_vendor_overlay.sh). For an accelerometer chip without a sensor hub the
+# file is dessert-polled-motion and says which one too: "iio:device0 -x,-y,z". The two models proven by hand keep their axes.
+# $1 = vendor, $2 = sysfs.
 dessert_sensor_axes() {
-  _sa_file=$1/etc/sensors/dessert-accel-axes
-  if [ -z "${SENSOR_AXES:-}" ]; then rm -f "$_sa_file" 2>/dev/null; return 0; fi
-  case "$SENSOR_AXES" in *[!xyz,\ +-]*) log "hook: SENSOR_AXES=$SENSOR_AXES ignored (use e.g. y,-x,-z)"; return 0 ;; esac
-  if printf '%s\n' "$SENSOR_AXES" > "$_sa_file" && chmod 0644 "$_sa_file"; then
-    log "hook: accelerometer axes from SENSOR_AXES: $SENSOR_AXES"
+  _sa_file=$1/etc/sensors/dessert-accel-axes; _sa_axes=; _sa_from=SENSOR_AXES
+  rm -f "$1/etc/sensors/dessert-polled-motion" 2>/dev/null
+  case "${SENSOR_AXES:-}" in
+    *[!xyz,\ +-]*) log "hook: SENSOR_AXES=$SENSOR_AXES ignored (use e.g. y,-x,-z)"; return 0 ;;
+    ?*) _sa_axes=$SENSOR_AXES ;;
+    *) rm -f "$_sa_file" 2>/dev/null ;;
+  esac
+  dessert_motion_find "${2:-/sys}" || :
+  case "${DESSERT_SENSOR_HAL_REASON:-}" in "Latitude 7320 Detachable"|"Surface Pro 8") DESSERT_MOTION_AXES= ;; esac
+  if [ -z "$_sa_axes" ]; then _sa_axes=$DESSERT_MOTION_AXES; _sa_from=$DESSERT_MOTION_WHY; fi
+  if [ "$DESSERT_MOTION_KIND" = chip ]; then
+    _sa_file=$1/etc/sensors/dessert-polled-motion
+    [ -n "$_sa_axes" ] || { _sa_axes=-x,-y,z; _sa_from="the usual mounting (nothing known)"; }
+    _sa_text="$DESSERT_MOTION_DEVICE $_sa_axes"
   else
-    log "hook: SENSOR_AXES NOT applied (cannot write $_sa_file)"
+    [ -n "$_sa_axes" ] || return 0
+    _sa_text=$_sa_axes
+  fi
+  if printf '%s\n' "$_sa_text" > "$_sa_file" && chmod 0644 "$_sa_file"; then
+    log "hook: accelerometer axes from $_sa_from: $_sa_text"
+  else
+    log "hook: accelerometer axes NOT applied (cannot write $_sa_file)"
   fi
 }
 # Google's image declares no sensor features, so PackageManager reports no accelerometer: Settings hides the Auto-rotate
@@ -364,6 +382,7 @@ dessert_sensor_features() {
     rm -f "$_sf_file" 2>/dev/null; log "hook: sensor features not declared (SENSOR_FEATURES=0)"; return 0
   fi
   _sf_list=android.hardware.sensor.accelerometer
+  [ "${DESSERT_MOTION_GYRO:-0}" = 1 ] && _sf_list="$_sf_list android.hardware.sensor.gyroscope"
   for _sf_n in "${2:-/sys}"/bus/iio/devices/*/name; do
     case "$(cat "$_sf_n" 2>/dev/null)" in
       gyro_3d|cros-ec-gyro) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;
@@ -1947,6 +1966,8 @@ dessert_touchpads() { # vendor:product, as in the names of Android's IDC files, 
 dessert_touchpad_lines() {
   # Without this a flick of 40 to 160 ms is lost, see dessert_idc
   [ "${TOUCHPAD_FLICK:-1}" = 0 ] || printf '%s\n' 'gestureProp.Change_Timeout = 0.02' 'gestureProp.Drumroll_Suppression_Enable = 0'
+  # A resting finger never lies quite still, and the pointer trembled with it: the pointer moves only when the finger leaves a box of 1 mm.
+  [ "${TOUCHPAD_STEADY:-1}" = 0 ] || printf '%s\n' 'gestureProp.Box_Width = 1.0' 'gestureProp.Box_Height = 1.0'
   case $1 in
     04f3:323b)
       # HP Elite Dragonfly Chromebook (redrix), an Elan touchpad that measures force: taps were not taken. The first two are from ChromeOS'
@@ -2293,6 +2314,15 @@ $(dessert_init_write_rc $1 /data/system/devices/idc/Vendor_$2_Product_$3.idc)
     DESSERT_SMARTSPACE_REBIND_START="    start dessert_smartspace_rebind"
     log "hook: lock-screen weather rebind queued (smartspace.txt)"
   fi
+  # usb/deep_doze.sh, log logs/boot-N/doze.txt: deep Doze while the computer sleeps, also on a charger. DEEP_DOZE=0 = off.
+  DESSERT_DEEP_DOZE_START=
+  if [ "${DEEP_DOZE:-1}" != 0 ] && [ -f "$G/deep_doze.sh" ]; then
+    DESSERT_DEEP_DOZE_START="    start dessert_deep_doze"
+    log "hook: deep Doze in sleep queued (doze.txt)"
+  fi
+  # usb/user_defaults.sh, log logs/boot-N/user-defaults.txt: notification sounds and the Batteries widget's permission for each new user.
+  DESSERT_USER_DEFAULTS_START=
+  [ ! -f "$G/user_defaults.sh" ] || DESSERT_USER_DEFAULTS_START="    start dessert_user_defaults"
   # Button key log (dessert_keylog in hwdetect.sh, logs/boot-N/keys.txt): button devices and power/volume/mute keys only. KEY_LOG=0 = off.
   DESSERT_KEYLOG_START=
   if [ "${KEY_LOG:-1}" != 0 ] && [ -f "$G/hwdetect.sh" ]; then
@@ -2622,6 +2652,8 @@ $SKIPSETUP_START
 $DESSERT_SLEEPDIAG_START
 $DESSERT_LOCKSCREEN_DIAG_START
 $DESSERT_SMARTSPACE_REBIND_START
+$DESSERT_DEEP_DOZE_START
+$DESSERT_USER_DEFAULTS_START
 $DESSERT_KEYLOG_START
 $DESSERT_PENLOG_START
 $DESSERT_TAPLOG_START
@@ -2932,6 +2964,20 @@ service dessert_flags_early /system/bin/sh /postinstall/dessert/system_flags.sh 
     oneshot
     disabled
 service dessert_flags_late /system/bin/sh /postinstall/dessert/system_flags.sh late /postinstall/dessert/logs/boot-$N/system-flags.txt$DESSERT_FLAGS_ARGS
+    user root
+    group root
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+# Not oneshot: a forced Doze must not outlive the script that ends it (usb/deep_doze.sh).
+service dessert_deep_doze /system/bin/sh /postinstall/dessert/deep_doze.sh /postinstall/dessert/logs/boot-$N/doze.txt
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+
+service dessert_user_defaults /system/bin/sh /postinstall/dessert/user_defaults.sh /data/local/tmp/dessert-user-defaults /postinstall/dessert/logs/boot-$N/user-defaults.txt
     user root
     group root
     seclabel u:r:shell:s0

@@ -17,6 +17,7 @@
 
 #include "Sensor.h"
 #include "hid_iio_support.h"
+#include <fcntl.h>
 #include <hardware/sensors.h>
 #include <log/log.h>
 #include <utils/SystemClock.h>
@@ -25,7 +26,10 @@
 #include <cmath>
 #include <thread>
 #include <limits>
+#include <algorithm>
+#include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 
 namespace android {
 namespace hardware {
@@ -723,6 +727,105 @@ void LightSensor::pollSensor() {
         }
     }
     std::this_thread::sleep_for(std::chrono::nanoseconds(kPollPeriodNs));
+}
+
+PolledMotionSensor::PolledMotionSensor(int32_t sensorHandle, ISensorsEventCallback* callback,
+                                       const struct polled_motion_data& data)
+    : SensorBase(sensorHandle, callback, data.type), mData(data) {
+    mSensorInfo.name = data.name + (data.type == SensorType::GYROSCOPE ? " gyroscope" : " accelerometer");
+    mSensorInfo.vendor = "dessert (I2C)";
+    mSensorInfo.flags |= SensorFlagBits::CONTINUOUS_MODE;
+    mSensorInfo.resolution = static_cast<float>(data.scale);
+    mSensorInfo.maxRange = static_cast<float>(data.scale * 32768);
+    mSensorInfo.power = 0;
+    mSensorInfo.minDelay = static_cast<int32_t>(kFastestNs / 1000);
+    mSensorInfo.maxDelay = static_cast<int32_t>(kSlowestNs / 1000);
+    mSamplingPeriodNs = kSlowestNs;
+    mSensorThread.start();
+}
+
+PolledMotionSensor::~PolledMotionSensor() {
+    {
+        std::unique_lock<std::mutex> lock(mSensorThread.lock());
+        mSensorThread.stop();
+        mSensorThread.notifyAll();
+    }
+    mSensorThread.join();
+    closeFiles();
+}
+
+void PolledMotionSensor::closeFiles() {
+    for (int& file : mFiles) {
+        if (file >= 0) close(file);
+        file = -1;
+    }
+}
+
+Result PolledMotionSensor::batch(int64_t samplingPeriodNs) {
+    if (samplingPeriodNs <= 0) return Result::BAD_VALUE;
+    mSamplingPeriodNs = std::clamp(samplingPeriodNs, int64_t{kFastestNs}, int64_t{kSlowestNs});
+    return Result::OK;
+}
+
+Result PolledMotionSensor::activate(bool enable) {
+    std::unique_lock<std::mutex> lock(mSensorThread.lock());
+    if (mIsEnabled != enable) {
+        mIsEnabled = enable;
+        mSensorThread.notifyAll();
+    }
+    return Result::OK;
+}
+
+bool PolledMotionSensor::readRaw(double raw[3]) {
+    static constexpr const char* kAxes[] = {"x_raw", "y_raw", "z_raw"};
+    for (int i = 0; i < 3; i++) {
+        char text[32];
+        char* end = nullptr;
+        if (mFiles[i] < 0) {
+            const std::string path = mData.sysfspath + "/" + mData.prefix + kAxes[i];
+            mFiles[i] = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        }
+        const ssize_t size = mFiles[i] < 0 ? -1 : pread(mFiles[i], text, sizeof(text) - 1, 0);
+        if (size > 0) {
+            text[size] = '\0';
+            raw[i] = strtod(text, &end);
+        }
+        if (size <= 0 || end == text) {
+            closeFiles(); /* the driver may have been bound anew: open them again next time */
+            return false;
+        }
+    }
+    return true;
+}
+
+void PolledMotionSensor::pollSensor() {
+    if (!mIsEnabled || mMode == OperationMode::DATA_INJECTION) {
+        mSensorThread.wait([this] {
+            return (mIsEnabled && mMode == OperationMode::NORMAL) || mSensorThread.isStopped();
+        });
+        return;
+    }
+    const auto started = std::chrono::steady_clock::now();
+    double raw[3];
+    const bool good = readRaw(raw);
+    if (good == mFailing) {
+        mFailing = !good;
+        ALOGW("%s %s", mSensorInfo.name.c_str(), good ? "answers again" : "does not answer");
+    }
+    if (good) {
+        float values[3];
+        polled_motion_values(mData, raw, values);
+        Event event{};
+        event.sensorHandle = mSensorInfo.sensorHandle;
+        event.sensorType = mSensorInfo.type;
+        event.timestamp = android::elapsedRealtimeNano();
+        event.u.vec3.x = values[0];
+        event.u.vec3.y = values[1];
+        event.u.vec3.z = values[2];
+        event.u.vec3.status = SensorStatus::ACCURACY_HIGH;
+        mCallback->postEvents({event}, mCallback->createScopedWakelock(isWakeUpSensor()));
+    }
+    std::this_thread::sleep_until(started + std::chrono::nanoseconds(good ? mSamplingPeriodNs.load() : kSlowestNs));
 }
 
 }  // namespace implementation

@@ -15,6 +15,8 @@ awk '/^SBDIR=\$G\/secureboot$/ { on = 1 } on { print } on && /^efi_check_boot\(\
   | sed -e "s#/mnt/nefi#$T/nefi#g" -e "s#/sys/firmware/efi#$T/fw#g" > "$T/sb.sh"
 grep -q '^efi_put_boot() {' "$T/sb.sh" && grep -q '^efi_check_boot() {' "$T/sb.sh" || { echo "FAIL: the Secure Boot block was not found in usb/install.sh"; exit 1; }
 # the stick's kernel lookup (KERNEL="" ... done)
+mk_kernel() { { head -c 514 /dev/zero; printf 'HdrS %s' "$2"; } > "$1"; }
+eval "$(grep '^is_kernel() {' "$ROOT/usb/install.sh")"
 awk '/^KERNEL=""$/ { on = 1 } on { print } on && /^done$/ { exit }' "$ROOT/usb/install.sh" | sed -e "s#/mnt/stickefi#$T/stickefi#g" -e "s#/dessert/EFI#$T/nodessert/EFI#g" > "$T/kl.sh"
 grep -q 'grubx64.efi' "$T/kl.sh" || { echo "FAIL: the stick kernel lookup was not found in usb/install.sh"; exit 1; }
 echo shim > "$G/secureboot/shimx64.efi"; echo mokmanager > "$G/secureboot/mmx64.efi"; echo cert > "$G/secureboot/DESSERT_MOK.cer"
@@ -56,9 +58,12 @@ mv "$G/secureboot" "$G/secureboot.off"
 run auto 1 'echo SB_CHAIN=$SB_CHAIN' >/dev/null; [ $? = 3 ] && grep -q "no shim" "$T/said" \
   && ok "Secure Boot on without dessert/secureboot/ on the stick: stops" || bad "missing shim"
 mv "$G/secureboot.off" "$G/secureboot"
-mkdir -p "$T/stickefi/EFI/BOOT"; cp "$G/secureboot/shimx64.efi" "$T/stickefi/EFI/BOOT/BOOTX64.EFI"; echo stick-kernel > "$T/stickefi/EFI/BOOT/grubx64.efi"
+mkdir -p "$T/stickefi/EFI/BOOT"; cp "$G/secureboot/shimx64.efi" "$T/stickefi/EFI/BOOT/BOOTX64.EFI"; mk_kernel "$T/stickefi/EFI/BOOT/grubx64.efi" stick
 ( . "$T/kl.sh"; [ "$KERNEL" = "$T/stickefi/EFI/BOOT/grubx64.efi" ] ) && ok "the stick's kernel is grubx64.efi next to shim" || bad "stick kernel lookup (chain)"
-rm "$T/stickefi/EFI/BOOT/grubx64.efi"; mkdir -p "$T/stick/EFI/BOOT"; echo dessert-copy > "$T/stick/EFI/BOOT/BOOTX64.EFI"
+echo "a boot menu" > "$T/stickefi/EFI/BOOT/BOOTX64.EFI"; mkdir -p "$T/stickefi/EFI/dessert"; cp "$T/stickefi/EFI/BOOT/BOOTX64.EFI" "$T/stickefi/EFI/dessert/"
+( . "$T/kl.sh"; [ "$KERNEL" = "$T/stickefi/EFI/BOOT/grubx64.efi" ] ) && ok "a boot menu is never taken for the kernel" || bad "stick kernel lookup (boot menu)"
+rm "$T/stickefi/EFI/dessert/BOOTX64.EFI"; cp "$G/secureboot/shimx64.efi" "$T/stickefi/EFI/BOOT/BOOTX64.EFI"
+rm "$T/stickefi/EFI/BOOT/grubx64.efi"; mkdir -p "$T/stick/EFI/BOOT"; mk_kernel "$T/stick/EFI/BOOT/BOOTX64.EFI" copy
 ( . "$T/kl.sh"; [ "$KERNEL" = "$G/../EFI/BOOT/BOOTX64.EFI" ] ) && ok "shim alone on the stick's EFI partition is never taken for the kernel" || bad "stick kernel lookup (shim skipped)"
 [ $fail = 0 ] && echo "test_secureboot_install: PASS"
 exit $fail

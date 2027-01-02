@@ -415,30 +415,52 @@ su_reject() { # DIR REASON: keep the manifest and the reason, delete the files (
 }
 
 # ---------------------------------------------------------------------------------------------------------------- EFI partition
-# The internal disk's EFI system partition (same disk as DESSERTSYS, GPT type, as install.sh finds it) and the kernel's path in it:
-# EFI/dessert86/BOOTX64.EFI on a shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own DESSERT_EFI (grubx64.efi with shim, su_kfile).
-su_efi_mount() {
-  KREL=; _ours=0
-  if [ -n "${SU_EFI_DIR:-}" ]; then EFIMNT=$SU_EFI_DIR; [ "${SU_EFI_LABEL:-DESSERT_EFI}" = DESSERT_EFI ] && _ours=1
-  else
-    _sd=/dev/$(basename "$(readlink -f /sys/class/block/$(basename "$SU_DEV")/.. 2>/dev/null)")
-    _ins=$G/installer
-    _e=$("$_ins/lib/ld-musl-x86_64.so.1" --library-path "$_ins/lib" "$_ins/bin/sfdisk" -d "$_sd" 2>/dev/null \
-      | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ { print $1; exit }')
-    [ -n "$_e" ] || _e=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
-    [ -b "$_e" ] || { SU_ERR="cannot find this disk's EFI partition"; return 1; }
-    [ "$(findfs LABEL=DESSERT_EFI 2>/dev/null)" = "$_e" ] && _ours=1
-    EFIMNT=/mnt/su-efi; mkdir -p "$EFIMNT"
-    awk -v m="$EFIMNT" '$2 == m { f = 1 } END { exit !f }' /proc/mounts 2>/dev/null || mount -t vfat -o rw,flush "$_e" "$EFIMNT" 2>/dev/null || { SU_ERR="cannot mount the EFI partition $_e"; return 1; }
-    SU_EFI_MOUNTED=1
-  fi
-  if [ -f "$EFIMNT/EFI/dessert86/BOOTX64.EFI" ]; then KREL=EFI/dessert86
+# The internal disk's EFI system partition (same disk as DESSERTSYS, GPT type) and the kernel's path in it: EFI/dessert86/BOOTX64.EFI on a
+# shared (dual-boot) ESP, EFI/BOOT/BOOTX64.EFI on our own DESSERT_EFI (grubx64.efi with shim, su_kfile). A disk can have several (Linux
+# beside Windows, a maker's own): the one that has our kernel counts, wherever it stands in the table.
+su_esps() { # the disk's EFI partitions, in the table's order
+  _sd=/dev/$(basename "$(readlink -f /sys/class/block/$(basename "$SU_DEV")/.. 2>/dev/null)")
+  _ins=$G/installer
+  "$_ins/lib/ld-musl-x86_64.so.1" --library-path "$_ins/lib" "$_ins/bin/sfdisk" -d "$_sd" 2>/dev/null \
+    | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ { print $1 }'
+}
+su_fat_label() { dd if="$1" bs=1 skip=71 count=11 2>/dev/null | tr -d '\000' | sed 's/ *$//'; }
+# Sets KREL for the partition mounted at $EFIMNT. $1 = now: there is a kernel; cut: there was one when an update was cut short
+su_efi_krel() {
+  KREL=
   # EFI/BOOT/BOOTX64.EFI is ours only on our own DESSERT_EFI partition: on a shared (dual-boot) one it is the other OS's fallback loader
-  elif [ -f "$EFIMNT/EFI/BOOT/BOOTX64.EFI" ] && [ $_ours = 1 ]; then KREL=EFI/BOOT
+  if [ "$1" = now ]; then
+    if [ -f "$EFIMNT/EFI/dessert86/BOOTX64.EFI" ]; then KREL=EFI/dessert86
+    elif [ -f "$EFIMNT/EFI/BOOT/BOOTX64.EFI" ] && [ $_ours = 1 ]; then KREL=EFI/BOOT; fi
   # a kernel replaced in place (su_kernel_put) and cut short: no kernel there, the update's state names the folder, kernel.prev restores it
   elif [ -f "${U:-/nonexistent}/kernel.prev" ] && _k=$(su_st efi) && { [ "$_k" = EFI/dessert86 ] || { [ "$_k" = EFI/BOOT ] && [ $_ours = 1 ]; }; } \
     && [ -d "$EFIMNT/$_k" ]; then KREL=$_k
-  else SU_ERR="no Project Dessert x86 kernel on the EFI partition (EFI/dessert86/BOOTX64.EFI, or EFI/BOOT on a DESSERT_EFI partition)"; return 1; fi
+  fi
+  [ -n "$KREL" ]
+}
+su_efi_mount() {
+  KREL=; _ours=0
+  if [ -n "${SU_EFI_DIR:-}" ]; then
+    EFIMNT=$SU_EFI_DIR; [ "${SU_EFI_LABEL:-DESSERT_EFI}" = DESSERT_EFI ] && _ours=1
+    su_efi_krel now || su_efi_krel cut || :
+  else
+    EFIMNT=${SU_EFI_MNT:-/mnt/su-efi}; mkdir -p "$EFIMNT"
+    awk -v m="$EFIMNT" '$2 == m { f = 1 } END { exit !f }' /proc/mounts 2>/dev/null && umount "$EFIMNT" 2>/dev/null
+    _es=$(su_esps); [ -n "$_es" ] || _es=$(findfs LABEL=DESSERT_EFI 2>/dev/null)
+    _seen=0
+    for _how in now cut; do
+      for _e in $_es; do
+        [ -b "$_e" ] || continue
+        _seen=1; _ours=0; [ "$(su_fat_label "$_e")" = DESSERT_EFI ] && _ours=1
+        mount -t vfat -o rw,flush "$_e" "$EFIMNT" 2>/dev/null || { su_log "cannot mount the EFI partition $_e"; continue; }
+        SU_EFI_MOUNTED=1
+        su_efi_krel $_how && break 2
+        umount "$EFIMNT" 2>/dev/null; SU_EFI_MOUNTED=0
+      done
+    done
+    [ $_seen = 1 ] || { SU_ERR="cannot find this disk's EFI partition"; return 1; }
+  fi
+  [ -n "$KREL" ] || { SU_ERR="no Project Dessert x86 kernel on the EFI partition (EFI/dessert86/BOOTX64.EFI, or EFI/BOOT on a DESSERT_EFI partition)"; return 1; }
   su_kfile "$EFIMNT/$KREL"
   return 0
 }

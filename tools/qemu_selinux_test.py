@@ -76,6 +76,11 @@ def main():
         if n == 1:
             ck('the desktop user is running', g.wait('dumpsys activity users | grep "User #10"; ls -d ' + d, 'RUNNING_UNLOCKED', 180) and g.wait('ls -d %s/. 2>/dev/null' % d, d, 120))
             ck('a file can be written and read', t.SECRET in g.sh('echo %s > %s/%s.txt; %s' % (t.SECRET, d, t.NAME_, cat)))
+            # usb/user_defaults.sh and usb/deep_doze.sh
+            ck('notifications have a sound', g.wait('dumpsys audio 2>/dev/null | grep "mode (internal)"', 'NORMAL', 60), g.sh('cat /postinstall/dessert/logs/boot-*/user-defaults.txt'))
+            c = g.sh('dumpsys package com.google.android.settings.intelligence | grep "BLUETOOTH_CONNECT: "'); ck('the Batteries widget may see Bluetooth devices', 'granted=true' in c, c)
+            c = g.sh('echo test > /sys/power/wake_lock; input keyevent 223; sleep 4; cmd deviceidle get deep; input keyevent 224; sleep 1; cmd deviceidle get deep; echo test > /sys/power/wake_unlock')
+            ck('deep Doze in sleep, and not after it', c.split()[:2] == ['IDLE', 'ACTIVE'], c)
             push(g, open(os.path.join(q.W, 'as'), 'rb').read(), '/data/local/tmp/as.bin')
             push(g, open(os.path.join(HERE, 'selinux_test', 'rootchk.sh'), 'rb').read(), '/data/local/tmp/rootchk.sh')
             c = g.sh('cp /data/local/tmp/as.bin /data/local/tmp/as; chmod 755 /data/local/tmp/as; /data/local/tmp/as 10235 %s /system/bin/toybox head -3 /system/etc/hosts 2>&1' % APP)
