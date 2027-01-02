@@ -82,6 +82,16 @@ Headphone.PlaybackPCM=hw:$ID,$play"
 InternalMic.CapturePCM=hw:$mic_card,$mic"
   [ -z "$record" ] || FIELDS="$FIELDS
 Mic.CapturePCM=hw:$ID,$record"
+  # Google's sound service makes the lid's microphones louder by (-600 - IntrinsicSensitivity) / 100 dB, 20 dB with the template. Realtek's
+  # microphone chips on SoundWire amplify themselves, by 18 dB and more (soundwire.txt): both together were far too loud.
+  if [ "$ID" = sofsoundwire ] && [ -n "$dmic" ] && grep -qi "^0*$number-0*$dmic: *microphone" "$ASOUND/pcm"; then
+    for chip in "${SOUNDWIRE:-/sys/bus/soundwire/devices}"/sdw:*:025d:[01]71[2-5]:*/driver "${SOUNDWIRE:-/sys/bus/soundwire/devices}"/sdw:*:025d:072[12]:*/driver; do
+      [ -e "$chip" ] || continue
+      FIELDS="$FIELDS
+InternalMic.IntrinsicSensitivity=-600"
+      break
+    done
+  fi
   set -- $hdmi
   for section in HDMI1 HDMI2 HDMI3; do
     if [ $# = 0 ]; then FIELDS="$FIELDS

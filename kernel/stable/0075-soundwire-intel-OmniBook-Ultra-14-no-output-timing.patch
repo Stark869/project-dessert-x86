@@ -1,0 +1,81 @@
+Subject: [PATCH] soundwire: intel: HP OmniBook Ultra 14: leave the output timing off for the speaker amplifiers
+
+The four TAS2783 amplifiers of this laptop (board 8EB4, links 1 and 2) lost commands all the time: parity errors, "Program SCP Ack not
+received", downloads refused at the first byte. Two of them never started, so only one side played.
+
+The driver always sets DACTQE, which puts the output timings of the BIOS into force, and these amplifiers do not understand the PC with
+them. Without that bit they work. Only on this board and on these two links; the headset chip on link 3 keeps its timing. The newest BIOS
+(F.10) has the same values.
+
+Cause and cure found by jonnyjonjon (github.com/thesofproject/linux, issue 5732 and pull request 6056, open), confirmed there on two of
+these laptops. Written anew for 6.18.
+---
+--- a/drivers/soundwire/intel.h
++++ b/drivers/soundwire/intel.h
+@@ -93,6 +93,7 @@
+ 	u16 doais;
+ 	u16 dodse;
+ 	u16 dods;
++	bool no_dactqe;	/* dessert: leave the output timing of this link as it is after a reset */
+ };
+ 
+ enum intel_pdi_type {
+--- a/drivers/soundwire/intel_ace2x.c
++++ b/drivers/soundwire/intel_ace2x.c
+@@ -377,7 +377,8 @@
+ 	u16p_replace_bits(&act, doais, SDW_SHIM2_INTEL_VS_ACTMCTL_DOAIS);
+ 	u16p_replace_bits(&act, dodse, SDW_SHIM2_INTEL_VS_ACTMCTL_DODSE);
+ 	u16p_replace_bits(&act, dods, SDW_SHIM2_INTEL_VS_ACTMCTL_DODS);
+-	act |= SDW_SHIM2_INTEL_VS_ACTMCTL_DACTQE;
++	if (!intel_prop->no_dactqe)
++		act |= SDW_SHIM2_INTEL_VS_ACTMCTL_DACTQE;
+ 	intel_writew(shim_vs, SDW_SHIM2_INTEL_VS_ACTMCTL, act);
+ 	usleep_range(10, 15);
+ }
+--- a/drivers/soundwire/intel_auxdevice.c
++++ b/drivers/soundwire/intel_auxdevice.c
+@@ -8,6 +8,7 @@
+ #include <linux/acpi.h>
+ #include <linux/debugfs.h>
+ #include <linux/delay.h>
++#include <linux/dmi.h>
+ #include <linux/module.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+@@ -155,9 +156,25 @@
+ 		sdw->link_res->hw_ops->program_sdi(sdw, dev_num);
+ }
+ 
++/*
++ * dessert: laptops whose BIOS gives output timings that the chips on a link do not understand. DACTQE puts those timings into force, so it
++ * stays off there. driver_data: the links, one bit each.
++ */
++static const struct dmi_system_id intel_no_dactqe[] = {
++	{	/* HP OmniBook Ultra 14: two TAS2783 amplifiers each on links 1 and 2 */
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "HP"),
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "8EB4"),
++		},
++		.driver_data = (void *)(BIT(1) | BIT(2)),
++	},
++	{ }
++};
++
+ static int sdw_master_read_intel_prop(struct sdw_bus *bus)
+ {
+ 	struct sdw_master_prop *prop = &bus->prop;
++	const struct dmi_system_id *board = dmi_first_match(intel_no_dactqe);
+ 	struct sdw_intel_prop *intel_prop;
+ 	struct fwnode_handle *link;
+ 	char name[32];
+@@ -244,6 +261,10 @@
+ 	fwnode_property_read_u16(link,
+ 				 "intel-sdw-dods",
+ 				 &intel_prop->dods);
++	if (board && (unsigned long)board->driver_data & BIT(bus->link_id)) {
++		dev_info(bus->dev, "dessert: the BIOS's output timing is left off on this link\n");
++		intel_prop->no_dactqe = true;
++	}
+ 	bus->vendor_specific_prop = intel_prop;
+ 
+ 	dev_dbg(bus->dev, "doaise %#x doais %#x dodse %#x dods %#x\n",
