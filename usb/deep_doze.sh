@@ -20,6 +20,11 @@ doze_on() {
 }
 doze_off() {
   [ "$forced" = 1 ] || return 0
+  # The Doze service hears of the screen a little later than the log. Ended before that, Doze would go on until somebody unlocks the screen.
+  i=0
+  while [ "$1" = woken ] && [ "$(cmd deviceidle get screen 2>/dev/null)" = false ] && [ "$i" -lt 50 ]; do
+    i=$((i + 1)); sleep "${DESSERT_DOZE_LOOK:-0.2}"
+  done
   i=0
   until cmd deviceidle unforce > /dev/null 2>&1; do
     i=$((i + 1))
@@ -38,7 +43,7 @@ while :; do
     while read -r line; do
       case "$line" in
         '[0,2,'*) doze_on ;;
-        1|'[1,'*) doze_off ;;
+        1|'[1,'*) doze_off woken ;;
       esac
     done
   }

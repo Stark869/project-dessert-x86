@@ -79,8 +79,10 @@ def main():
             # usb/user_defaults.sh and usb/deep_doze.sh
             ck('notifications have a sound', g.wait('dumpsys audio 2>/dev/null | grep "mode (internal)"', 'NORMAL', 60), g.sh('cat /postinstall/dessert/logs/boot-*/user-defaults.txt'))
             c = g.sh('dumpsys package com.google.android.settings.intelligence | grep "BLUETOOTH_CONNECT: "'); ck('the Batteries widget may see Bluetooth devices', 'granted=true' in c, c)
-            c = g.sh('echo test > /sys/power/wake_lock; input keyevent 223; sleep 4; cmd deviceidle get deep; input keyevent 224; sleep 1; cmd deviceidle get deep; echo test > /sys/power/wake_unlock')
-            ck('deep Doze in sleep, and not after it', c.split()[:2] == ['IDLE', 'ACTIVE'], c)
+            g.sh('echo test > /sys/power/wake_lock; input keyevent 223')   # the first start is busy: both can take some seconds
+            ck('deep Doze in sleep', g.wait('cmd deviceidle get deep', 'IDLE', 20) and g.sh('sleep 5; cmd deviceidle get deep') == 'IDLE')
+            g.sh('input keyevent 224'); ck('no Doze after it', g.wait('cmd deviceidle get deep', 'ACTIVE', 15), g.sh('dumpsys deviceidle | grep -E "^  m[SFL][a-zA-Z]*="'))
+            g.sh('echo test > /sys/power/wake_unlock')
             push(g, open(os.path.join(q.W, 'as'), 'rb').read(), '/data/local/tmp/as.bin')
             push(g, open(os.path.join(HERE, 'selinux_test', 'rootchk.sh'), 'rb').read(), '/data/local/tmp/rootchk.sh')
             c = g.sh('cp /data/local/tmp/as.bin /data/local/tmp/as; chmod 755 /data/local/tmp/as; /data/local/tmp/as 10235 %s /system/bin/toybox head -3 /system/etc/hosts 2>&1' % APP)
