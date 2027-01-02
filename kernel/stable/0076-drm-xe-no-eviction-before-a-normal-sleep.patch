@@ -6,7 +6,8 @@ every sleep the driver evicts all graphics memory and puts all of it into its ta
 These graphics use the PC's memory, which keeps its contents in s2idle and S3. So none of that is needed, except before hibernation:
 without the eviction the lists that the crash came from stay empty. Sleep and wake get shorter, too.
 
-After Linux be082ef8157b (Matthew Auld) and 9e429adc48ba (Lukasz Sobala, virtual functions), both in 7.4; fitted to 6.18.
+After Linux be082ef8157b (Matthew Auld) and 9e429adc48ba (Lukasz Sobala, virtual functions), both in 7.4; fitted to 6.18. The driver already sleeps
+without the eviction when the screen is off and the graphics are idle (runtime PM), so nothing else is needed for it here.
 ---
 --- a/drivers/gpu/drm/xe/xe_pci.c
 +++ b/drivers/gpu/drm/xe/xe_pci.c
