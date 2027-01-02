@@ -98,8 +98,8 @@ fi
   printf '\nWARNING: Google'"'"'s system cannot start on this computer: its processor (%s) has no AVX2.\n' "$DETECTED_CPU_NAME"
 
 # ---- where it comes from. tools/build_windows.py and tools/publish_system_update.sh read these lines too
-REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k143   # r49 = usb/modules of kernel #143 (6.18.70-dessert-whl)
-MODS=dessert86-modules-6.18.70-dessert-whl-r49.tar.xz;            MODS_SHA=1b6eb164eb5b31bd7eac3be54577e326df9d864cf708c63b1fbf061ba55b70bc
+REL=https://github.com/Stark869/project-dessert-x86/releases/download/modules-k144   # r50 = usb/modules of kernel #144 (6.18.70-dessert-whl)
+MODS=dessert86-modules-6.18.70-dessert-whl-r50.tar.xz;            MODS_SHA=57741059fc782873c4901c9f545186548c20045eb881e5438492405059a5799a
 # Firmware r8 = r7 + the sensor hub firmware of Dell, HP and Lenovo laptops with Lunar and Panther Lake (usb/firmware/intel/ish).
 REL_FW=https://github.com/Stark869/project-dessert-x86/releases/download/firmware-r8
 FW=dessert86-firmware-9a2a3333-sof2026.09.2-r8.tar.xz;      FW_SHA=3143401b43f9117e204b7da33c0eb71e5c9214f39623f3c32ff85a667778d71e
