@@ -37,6 +37,7 @@ python3 "$K/surface/surface_battery_android.py" drivers/power/supply/surface_bat
 python3 "$K/ipu_bridge_skip.py" .       # these three after every other camera change
 python3 "$K/hp1012_rear_camera.py" .
 python3 "$K/int3472_gpio_log.py" .
+python3 "$K/tps68470_sleep.py" .        # after hp1012_rear_camera.py
 series max98390
 series ov02c10
 series capiva                           # after upstream_fixes.py, both change intel-hid

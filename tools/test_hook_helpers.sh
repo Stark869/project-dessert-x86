@@ -51,6 +51,9 @@ N: Name="GXTP7936:00 27C6:0D53 Mouse"
 I
 is "touchpads: not on USB, once, small letters" "$(INPUTS=$T/inputs dessert_touchpads | tr '\n' ' ')" "0002:000e 27c6:0d53 "
 eval "$(fn dessert_touchpad_lines)"
+is "touchpad settings: any, steady pointer" "$(dessert_touchpad_lines 27c6:0d53 | grep -c '^gestureProp.Box_[WH][a-z]* = 1.0$')" 2
+is "touchpad settings: any, no steady pointer" "$(TOUCHPAD_STEADY=0 dessert_touchpad_lines 27c6:0d53 | grep -c Box)" 0
+TOUCHPAD_STEADY=0      # the rest is about the other settings
 is "touchpad settings: any" "$(dessert_touchpad_lines 27c6:0d53 | wc -l)" 2
 is "touchpad settings: any, switched off" "$(TOUCHPAD_FLICK=0 dessert_touchpad_lines 27c6:0d53)" ""
 is "touchpad settings: Dragonfly Chromebook" "$(dessert_touchpad_lines 04f3:323b | grep -c '^gestureProp\.[A-Za-z_]* = [0-9.]*$')" 10

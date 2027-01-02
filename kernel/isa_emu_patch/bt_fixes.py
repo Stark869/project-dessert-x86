@@ -50,7 +50,11 @@ Only bluetooth.ko and btusb.ko change (and a quirk number in hci.h, two fields i
 9. bluetooth: a laptop that wakes for an alarm sleeps again after 0.1 to 0.3 s. kernel/capiva/0004 keeps it awake while the chip loads its
    firmware, but the first setup goes on after that, with some dozens of commands: a Pavilion x360 (Realtek 8852BU) slept 1 ms after the
    firmware was in. At the next wake the chip has forgotten the question, every further command waits 2 s for its answer, the wake waits
-   for all of them (14 s), and it all begins anew. Now awake until the whole first setup is done, 10 s at most."""
+   for all of them (14 s), and it all begins anew. Now awake until the whole first setup is done, 10 s at most.
+10. bluetooth, btintel: Intel's oldest chips (3160, 7260, 7265: "Legacy ROM") have one radio path for everything. Android scans for LE devices
+   without a pause while its Bluetooth page is open, and the search for classic devices (headsets, speakers, old keyboards) beside it then
+   finds nothing. Their LE scan window is cut to half of its interval, which leaves the other half for the search. Seen by CapivaOS, which
+   does it in its own Bluetooth stack; ours is Google's, closed."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -518,5 +522,52 @@ static void hci_power_off(struct work_struct *work)
 	device_init_wakeup(&hdev->dev, true);
 	pm_wakeup_dev_event(&hdev->dev, 10000, false);	/* until hci_power_on_awake() */
 	queue_work(hdev->req_workqueue, &hdev->power_on);
+'''),
+]))
+
+edit('include/net/bluetooth/hci.h', ('quirk for a radio that LE scans starve', [
+    ('\n\t__HCI_NUM_QUIRKS,\n', '''
+	/* dessert: quirk for a radio that LE scans starve: the user channel gets half of every scan interval at most.
+	 * Can be set in the driver's setup.
+	 */
+	HCI_QUIRK_LE_SCAN_HALF,
+
+	__HCI_NUM_QUIRKS,
+'''),
+]))
+
+edit('drivers/bluetooth/btintel.c', ('LE scans leave room for the classic search', [
+    ('	BT_DBG("%s", hdev->name);\n\n	/* fw_patch_num indicates', '''	BT_DBG("%s", hdev->name);
+
+	/* dessert: LE scans leave room for the classic search (net/bluetooth/hci_core.c) */
+	hci_set_quirk(hdev, HCI_QUIRK_LE_SCAN_HALF);
+
+	/* fw_patch_num indicates'''),
+]))
+
+edit('net/bluetooth/hci_core.c', ('half of every LE scan interval', [
+    ('static void hci_tx_work(struct work_struct *work)\n{', '''/* dessert: half of every LE scan interval at most where the quirk says so: a search for classic devices needs the radio too */
+static void hci_user_channel_scan_half(struct hci_dev *hdev, struct sk_buff *skb)
+{
+	struct hci_cp_le_set_scan_param *cp;
+	u16 interval;
+
+	if (hci_skb_pkt_type(skb) != HCI_COMMAND_PKT || skb->len < HCI_COMMAND_HDR_SIZE + sizeof(*cp) ||
+	    get_unaligned_le16(skb->data) != HCI_OP_LE_SET_SCAN_PARAM || !hci_test_quirk(hdev, HCI_QUIRK_LE_SCAN_HALF))
+		return;
+	cp = (void *)(skb->data + HCI_COMMAND_HDR_SIZE);
+	interval = le16_to_cpu(cp->interval);
+	if (interval >= 8 && le16_to_cpu(cp->window) > interval / 2)	/* 4 is the smallest window */
+		cp->window = cpu_to_le16(interval / 2);
+}
+
+static void hci_tx_work(struct work_struct *work)
+{'''),
+    ('''		if (hci_dev_test_flag(hdev, HCI_USER_CHANNEL))
+			hci_user_channel_sent(hdev, skb);
+''', '''		if (hci_dev_test_flag(hdev, HCI_USER_CHANNEL)) {
+			hci_user_channel_scan_half(hdev, skb);
+			hci_user_channel_sent(hdev, skb);
+		}
 '''),
 ]))

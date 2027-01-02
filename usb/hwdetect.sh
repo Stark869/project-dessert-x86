@@ -1143,7 +1143,7 @@ dessert_report_computer() {
 dessert_report_sensors() {
   dessert_list "iio devices" "/sys/bus/iio/devices/iio:device*" name
   for _rd in /sys/bus/iio/devices/iio:device*; do
-    [ -e "$_rd" ] && echo "${_rd##*/} channels: $(ls "$_rd" | grep -E '_(raw|scale)$' | tr '\n' ' ')"
+    [ -e "$_rd" ] && echo "${_rd##*/} channels: $(ls "$_rd" | grep -E '_(raw|scale)$' | tr '\n' ' ')$(dessert_attrs "$_rd" label in_accel_mount_matrix in_mount_matrix mount_matrix) parent=$(cat "$_rd/../modalias" 2>/dev/null)"
   done
   dessert_list "HID sensor platform devices" "/sys/bus/platform/devices/HID-SENSOR-*" modalias
 }

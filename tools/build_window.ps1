@@ -224,7 +224,7 @@ $Win.Add_Closing({ param($w, $e)
   Stop-Work })
 
 if ($Render) {
-  $S.Need = @("Google's recovery image: https://dl.google.com/device/recovery/recovery.zip (7.7 GB, from dl.google.com)", 'busybox-static from Debian (package index ~10 MB + ~1 MB, from deb.debian.org)', "modules-k143.tar.gz (14 MB, from this project's GitHub release)")
+  $S.Need = @("Google's recovery image: https://dl.google.com/device/recovery/recovery.zip (7.7 GB, from dl.google.com)", 'busybox-static from Debian (package index ~10 MB + ~1 MB, from deb.debian.org)', "modules-k144.tar.gz (14 MB, from this project's GitHub release)")
   $S.Step = 1; $S.Pct = 42; $S.Detail = 'firmware.tar.gz: 42% 37 MB, 11.3 MB/s'; $S.Image = 'C:\project-dessert-x86\dist\Dessert86-20270101.img'
   switch ($Render) { 'choose' { Show-Choose } 'looper' { Show-Choose; $ui.Looper.IsChecked = $true } 'python' { Show-Python } 'plan' { $S.Warn = 'only 21 GB free here; about 35 GB are needed.'; Show-Plan } 'steps' { Show-Steps } 'done' { Show-Done } 'failed' { Show-Failed 'download failed: the connection was closed' } default { exit 2 } }
   $c = $Win.Content; $Win.Content = $null

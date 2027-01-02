@@ -79,6 +79,7 @@ class SensorBase {
     virtual Result batch(int64_t samplingPeriodNs) = 0;
     virtual Result activate(bool enable) = 0;
     virtual Result flush();
+    virtual std::string devicePath() const = 0;
     void setOperationMode(OperationMode mode);
     bool supportsDataInjection() const;
     Result injectEvent(const Event& event);
@@ -112,6 +113,7 @@ class HWSensorBase : public SensorBase {
     Result batch(int64_t samplingPeriodNs) override;
     Result activate(bool enable) override;
     Result flush() override;
+    std::string devicePath() const override { return mIioData.sysfspath; }
     struct iio_device_data mIioData;
 
   protected:
@@ -162,6 +164,7 @@ class LightSensor : public SensorBase {
     ~LightSensor();
     Result batch(int64_t samplingPeriodNs) override;
     Result activate(bool enable) override;
+    std::string devicePath() const override { return mData.sysfspath; }
 
   protected:
     void pollSensor() override;
@@ -171,6 +174,29 @@ class LightSensor : public SensorBase {
     struct light_sensor_data mData;
     double mLastLux = 0;
     bool mHaveLast = false;
+};
+
+/* An accelerometer or gyroscope chip on the I2C bus, read from sysfs up to 50 times a second while an app listens. */
+class PolledMotionSensor : public SensorBase {
+  public:
+    PolledMotionSensor(int32_t sensorHandle, ISensorsEventCallback* callback, const struct polled_motion_data& data);
+    ~PolledMotionSensor();
+    Result batch(int64_t samplingPeriodNs) override;
+    Result activate(bool enable) override;
+    std::string devicePath() const override { return mData.sysfspath; }
+
+  protected:
+    void pollSensor() override;
+
+  private:
+    static constexpr int64_t kFastestNs = 20000000;
+    static constexpr int64_t kSlowestNs = 200000000;
+    bool readRaw(double raw[3]);
+    void closeFiles();
+
+    struct polled_motion_data mData;
+    int mFiles[3] = {-1, -1, -1}; /* used by the sensor thread only */
+    bool mFailing = false;
 };
 
 }  // namespace implementation
