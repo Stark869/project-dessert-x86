@@ -247,11 +247,51 @@ ui_steps "Getting" "ready" "" "Look at the stick and the disks"
 # --- partitions ---
 ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B     # "EFI system partition" in a GPT
 parts_of() { ls /sys/block/$1 | grep "^$1p\{0,1\}[0-9]"; }      # DISK (sda, nvme0n1): the names of its partitions
-esp_of() { tool sfdisk -d /dev/$1 2>/dev/null | grep -i "type=$ESP_TYPE" | head -n 1 | cut -d' ' -f1; }
+esps_of() { tool sfdisk -d /dev/$1 2>/dev/null | grep -i "type=$ESP_TYPE" | cut -d' ' -f1; }
+# The EFI partition of a disk. Of several (Linux beside Windows, a maker's own), the one with our kernel; if none has it, the first that
+# has room for one ($2 = the KB needed), and else the first.
+esp_of() { # DISK [KB]
+  _eo_all=$(esps_of $1); _eo_first=${_eo_all%%[!/a-zA-Z0-9]*}; _eo_room=
+  [ "$_eo_all" != "$_eo_first" ] || { echo "$_eo_all"; return; }
+  mkdir -p /mnt/esp
+  for _eo in $_eo_all; do
+    mount -t vfat -o ro $_eo /mnt/esp 2>/dev/null || continue
+    _eo_ours=0; [ ! -f /mnt/esp/EFI/dessert86/BOOTX64.EFI ] || _eo_ours=1
+    [ -n "$_eo_room" ] || [ "$(df -k /mnt/esp | awk 'NR == 2 { print $4 }')" -lt ${2:-0} ] || _eo_room=$_eo
+    umount /mnt/esp
+    [ $_eo_ours = 0 ] && [ "$(label_of $_eo)" != DESSERT_EFI ] || { echo $_eo; return; }
+  done
+  echo ${_eo_room:-$_eo_first}
+}
 # /dev/PARTITION [TYPE, UUID]. The stick's blkid (busybox) knows no options: it always prints DEVICE: LABEL="..." UUID="..." TYPE="...".
 label_of() { tool blkid $1 2>/dev/null | sed -n "s/.* ${2:-LABEL}=\"\([^\"]*\)\".*/\1/p"; }
 
 # --- the stick: the kernel and all files have to be there before anything is written ---
+# disk_kind NAME: NVMe, eMMC or SATA; nothing for a disk that is no target. What is plugged into USB never is, whatever it calls itself, and
+# an sdX only when the kernel's SATA driver has it (there is an ataN in its path). A card in a reader is an mmcblkN as well, but of type SD.
+# nvme0c0n1 is a second way to nvme0n1, and mmcblk0boot0 and mmcblk0rpmb are small special parts of the chip.
+disk_kind() {
+  _where=$(readlink -f /sys/block/$1)
+  case $_where in */usb[0-9]*) return ;; esac
+  case $1 in
+    nvme*c*|mmcblk*boot*|mmcblk*rpmb) ;;
+    nvme*) echo NVMe ;;
+    mmcblk*) [ "$(cat /sys/block/$1/device/type 2>/dev/null)" != MMC ] || echo eMMC ;;
+    sd*) case $_where in */ata[0-9]*/host*) echo SATA ;; esac ;;
+  esac
+}
+# All of them, the best first: ls has eMMC and NVMe before SATA (mmcblk, nvme, sd). The disk that this installer was started from comes last. It
+# is only there when it is a disk inside the computer: a USB stick used to be in this list, and when the real disk could not be seen (RAID mode)
+# or not yet, the installation went onto the stick without a question (Discord, 2026-12-24).
+internal_disks() {
+  _started_from=
+  for n in $(ls /sys/block); do
+    [ -n "$(disk_kind $n)" ] || continue
+    if [ $n = "$STICKDISK" ]; then _started_from=$n; else printf '%s ' $n; fi
+  done
+  echo $_started_from
+}
+is_kernel() { [ "$(dd if="$1" bs=1 skip=514 count=4 2>/dev/null)" = HdrS ]; }     # Linux's mark; a boot menu or shim has none
 STICKDISK=$(readlink -f /sys/class/block/${DEV##*/}/..); STICKDISK=${STICKDISK##*/}
 # Only the stick's own partitions: a label lookup over every disk found the laptop's DESSERT_EFI on a stick without a GPT (MBR), and an Update
 # then copied the laptop's own kernel back instead of the stick's (QEMU, 2026-12-20). GPT type first, then the MBR type ef, then the FAT
@@ -272,7 +312,7 @@ KERNEL=""
 for k in /mnt/stickefi/EFI/dessert/BOOTX64.EFI /mnt/stickefi/EFI/dessert86/grubx64.efi /mnt/stickefi/EFI/dessert86/BOOTX64.EFI \
          /mnt/stickefi/EFI/BOOT/grubx64.efi /mnt/stickefi/EFI/BOOT/BOOTX64.EFI /dessert/EFI/BOOT/BOOTX64.EFI $G/../EFI/BOOT/BOOTX64.EFI; do
   [ -f "$k" ] || continue
-  [ -f "$G/secureboot/shimx64.efi" ] && cmp -s "$k" "$G/secureboot/shimx64.efi" && continue   # shim, not the kernel
+  is_kernel "$k" || continue        # shim, or a boot menu somebody put there
   KERNEL="$k" && break
 done
 [ -f "$KERNEL" ] || die "no kernel (EFI/BOOT/BOOTX64.EFI) on the stick's EFI partition"
@@ -499,9 +539,16 @@ grow_dessertsys() {
 }
 # <<< grow_dessertsys
 grow_resume
-NSYS=$(findfs LABEL=DESSERTSYS 2>/dev/null)
+# A label on this stick or on another one is not "installed here": the built-in disks are asked first, and this stick never.
+installed_part() { # LABEL [DISK to ask first]
+  for _ip_d in ${2:-} $(internal_disks) $(ls /sys/block); do
+    [ "$_ip_d" != "$STICKDISK" ] || continue
+    for _ip in $(parts_of $_ip_d 2>/dev/null); do [ "$(label_of /dev/$_ip)" != $1 ] || { echo /dev/$_ip; return; }; done
+  done
+}
+NSYS=$(installed_part DESSERTSYS)
 NEFI=$(internal_efi $NSYS)
-NDATA=$(findfs LABEL=DESSERT_DATA 2>/dev/null)
+NDATA=$(installed_part DESSERT_DATA ${NSYS:+$(basename $(gp_disk $NSYS))})
 if [ -n "$NSYS" ] && [ -n "$NDATA" ] && [ -z "$ACTION" ]; then
   say "This computer has Project Dessert x86 already. What do you want to do?"
   say "  1) Update it: apps, accounts and settings stay, and its logs come to this stick"
@@ -616,30 +663,6 @@ if [ -z "$(ls -d /sys/block/mmcblk* 2>/dev/null)" ]; then
   if [ -f "$MODULES/$(uname -r)/modules.dep" ] && ! grep -q ' /lib/modules ' /proc/mounts; then mount --bind "$MODULES" /lib/modules; fi
   modprobe -q sdhci-pci && log "install: looking for eMMC (sdhci-pci loaded)"
 fi
-# disk_kind NAME: NVMe, eMMC or SATA; nothing for a disk that is no target. What is plugged into USB never is, whatever it calls itself, and
-# an sdX only when the kernel's SATA driver has it (there is an ataN in its path). A card in a reader is an mmcblkN as well, but of type SD.
-# nvme0c0n1 is a second way to nvme0n1, and mmcblk0boot0 and mmcblk0rpmb are small special parts of the chip.
-disk_kind() {
-  _where=$(readlink -f /sys/block/$1)
-  case $_where in */usb[0-9]*) return ;; esac
-  case $1 in
-    nvme*c*|mmcblk*boot*|mmcblk*rpmb) ;;
-    nvme*) echo NVMe ;;
-    mmcblk*) [ "$(cat /sys/block/$1/device/type 2>/dev/null)" != MMC ] || echo eMMC ;;
-    sd*) case $_where in */ata[0-9]*/host*) echo SATA ;; esac ;;
-  esac
-}
-# All of them, the best first: ls has eMMC and NVMe before SATA (mmcblk, nvme, sd). The disk that this installer was started from comes last. It
-# is only there when it is a disk inside the computer: a USB stick used to be in this list, and when the real disk could not be seen (RAID mode)
-# or not yet, the installation went onto the stick without a question (Discord, 2026-12-24).
-internal_disks() {
-  _started_from=
-  for n in $(ls /sys/block); do
-    [ -n "$(disk_kind $n)" ] || continue
-    if [ $n = "$STICKDISK" ]; then _started_from=$n; else printf '%s ' $n; fi
-  done
-  echo $_started_from
-}
 # no_internal_disk: say why there is nothing to install to, instead of taking the stick. A PCI storage controller of class RAID (0104) is
 # Intel RST/VMD or another RAID mode set in the BIOS.
 no_internal_disk() {
@@ -826,7 +849,7 @@ else
   say ""; say "Dual-boot on $TD (existing partitions are kept) ..."
   [ -z "$NSYS$NDATA" ] || die "never a second dual-boot: Project Dessert x86 is here already. Choose Update, which keeps your data, or a full clean install"
   tool sfdisk -d $TD 2>/dev/null | grep -q '^label: gpt' || die "dual-boot needs a disk with a GPT; $TD has none"
-  TARGET_EFI=$(esp_of $T)
+  TARGET_EFI=$(esp_of $T 45000)
   [ -b "$TARGET_EFI" ] || for p in $(parts_of $T); do case $(label_of /dev/$p) in EFI|SYSTEM|ESP|SYSTEM_DRV) TARGET_EFI=/dev/$p; break ;; esac; done
   [ -b "$TARGET_EFI" ] || die "no EFI system partition found on $TD"
   mount -t vfat -o ro $TARGET_EFI /mnt/nefi || die "the EFI system partition $TARGET_EFI cannot be read"
