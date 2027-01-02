@@ -359,5 +359,52 @@ int main() {
     fs::create_directory(noLight);
     assert(find_light_sensor(noLight.string(), &light) == -ENOENT);
 
+    // Chips on the I2C bus: the screen's accelerometer, the gyroscope of the same chip, axes from the boot hook.
+    using android::hardware::sensors::V2_1::subhal::implementation::find_polled_motion;
+    using android::hardware::sensors::V2_1::subhal::implementation::polled_motion_data;
+    using android::hardware::sensors::V2_1::subhal::implementation::polled_motion_values;
+    using android::hardware::sensors::V2_1::SensorType;
+    const auto i2c = root / "i2c", bus = root / "i2cbus";
+    fs::create_directories(bus);
+    auto chip = [&](int number, const char* parent, const char* name, const char* label, bool accel, bool gyro) {
+        const auto real = i2c / parent / ("iio:device" + std::to_string(number));
+        fs::create_directories(real);
+        std::ofstream(real / "name") << name << '\n';
+        if (label) std::ofstream(real / "label") << label << '\n';
+        for (const char* prefix : {"in_accel_", "in_anglvel_"}) {
+            if (!(prefix[3] == 'a' && prefix[4] == 'c' ? accel : gyro)) continue;
+            for (const char* axis : {"x_raw", "y_raw", "z_raw"}) std::ofstream(real / (std::string(prefix) + axis)) << "1\n";
+            std::ofstream(real / (std::string(prefix) + "scale")) << "0.5\n";
+        }
+        fs::create_directory_symlink(real, bus / real.filename());
+    };
+    std::vector<polled_motion_data> chips;
+    chip(0, "hub", "accel_3d", nullptr, true, false);
+    chip(1, "ec", "cros-ec-accel", nullptr, true, false);
+    assert(find_polled_motion(bus.string(), "", &chips) == -ENOENT && chips.empty());
+    chip(2, "a", "bmc150_accel", "accel-base", true, false);
+    assert(find_polled_motion(bus.string(), "", &chips) == -ENOENT && chips.empty());
+    chip(3, "b", "inv-icm42600-gyro", nullptr, false, true);
+    chip(4, "b", "inv-icm42600-accel", nullptr, true, false);
+    chip(10, "c", "bmi323-imu", nullptr, true, true);
+    assert(find_polled_motion(bus.string(), "", &chips) == 0 && chips.size() == 2);
+    assert(chips[0].name == "inv-icm42600-accel" && chips[0].type == SensorType::ACCELEROMETER);
+    assert(chips[1].name == "inv-icm42600-gyro" && chips[1].type == SensorType::GYROSCOPE);
+    const double raw[3] = {2, 4, 6};
+    float out[3];
+    polled_motion_values(chips[0], raw, out);
+    assert(out[0] == -1 && out[1] == -2 && out[2] == 3);
+    chips.clear();
+    assert(find_polled_motion(bus.string(), "iio:device10 y,-x,z", &chips) == 0 && chips.size() == 2);
+    assert(chips[0].name == "bmi323-imu" && chips[1].prefix == "in_anglvel_");
+    polled_motion_values(chips[1], raw, out);
+    assert(out[0] == 2 && out[1] == -1 && out[2] == 3);
+    chips.clear();   // the hook may choose the one in the base; a device that is gone or nonsense falls back
+    assert(find_polled_motion(bus.string(), "iio:device2 x,y,z", &chips) == 0 && chips.size() == 1 && !chips[0].negate[0]);
+    chips.clear();
+    assert(find_polled_motion(bus.string(), "iio:device7 x,y,z", &chips) == 0 && chips[0].name == "inv-icm42600-accel" && chips[0].negate[0]);
+    chips.clear();
+    assert(find_polled_motion(bus.string(), "iio:device10 x,x,z", &chips) == 0 && chips[0].name == "bmi323-imu" && chips[0].negate[1]);
+
     fs::remove_all(root);
 }

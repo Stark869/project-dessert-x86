@@ -297,7 +297,7 @@ dessert_enable_latitude7320_sensors() {
     if [ -s "$_sensor_vendor/lib64/$_sensor_hal_name" ] && [ -s "$_sensor_policy_target" ]; then
       DESSERT_SENSOR_HAL_SELECTED=1
       DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
-      dessert_sensor_axes "$_sensor_vendor"
+      dessert_sensor_axes "$_sensor_vendor" "$_sensor_sysfs"
       dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
       log "hook: experimental Latitude 7320 Sensors HAL and rotation policy already selected"
       return 0
@@ -334,21 +334,39 @@ dessert_enable_latitude7320_sensors() {
   fi
   DESSERT_SENSOR_HAL_SELECTED=1
   DESSERT_SENSOR_ROTATION_POLICY_SELECTED=1
-  dessert_sensor_axes "$_sensor_vendor"
+  dessert_sensor_axes "$_sensor_vendor" "$_sensor_sysfs"
   dessert_sensor_features "$_sensor_vendor" "$_sensor_sysfs"
   log "hook: experimental Latitude 7320 Sensors HAL and auto-rotation resource overlay selected; range and axis mapping remain provisional"
 }
 
 # SENSOR_AXES in dessert.cfg (e.g. "y,-x,-z"; default "-x,-y,-z", the Latitude 7320's): Android's X, Y, Z from the HID
 # accelerometer's axes, for a convertible whose screen rotates the wrong way. Read by the sensor HAL from the vendor overlay.
+# Without it, the direction dessert_motion_find found (sensor_vendor_overlay.sh). For an accelerometer chip without a sensor hub the
+# file is dessert-polled-motion and says which one too: "iio:device0 -x,-y,z". The two models proven by hand keep their axes.
+# $1 = vendor, $2 = sysfs.
 dessert_sensor_axes() {
-  _sa_file=$1/etc/sensors/dessert-accel-axes
-  if [ -z "${SENSOR_AXES:-}" ]; then rm -f "$_sa_file" 2>/dev/null; return 0; fi
-  case "$SENSOR_AXES" in *[!xyz,\ +-]*) log "hook: SENSOR_AXES=$SENSOR_AXES ignored (use e.g. y,-x,-z)"; return 0 ;; esac
-  if printf '%s\n' "$SENSOR_AXES" > "$_sa_file" && chmod 0644 "$_sa_file"; then
-    log "hook: accelerometer axes from SENSOR_AXES: $SENSOR_AXES"
+  _sa_file=$1/etc/sensors/dessert-accel-axes; _sa_axes=; _sa_from=SENSOR_AXES
+  rm -f "$1/etc/sensors/dessert-polled-motion" 2>/dev/null
+  case "${SENSOR_AXES:-}" in
+    *[!xyz,\ +-]*) log "hook: SENSOR_AXES=$SENSOR_AXES ignored (use e.g. y,-x,-z)"; return 0 ;;
+    ?*) _sa_axes=$SENSOR_AXES ;;
+    *) rm -f "$_sa_file" 2>/dev/null ;;
+  esac
+  dessert_motion_find "${2:-/sys}" || :
+  case "${DESSERT_SENSOR_HAL_REASON:-}" in "Latitude 7320 Detachable"|"Surface Pro 8") DESSERT_MOTION_AXES= ;; esac
+  if [ -z "$_sa_axes" ]; then _sa_axes=$DESSERT_MOTION_AXES; _sa_from=$DESSERT_MOTION_WHY; fi
+  if [ "$DESSERT_MOTION_KIND" = chip ]; then
+    _sa_file=$1/etc/sensors/dessert-polled-motion
+    [ -n "$_sa_axes" ] || { _sa_axes=-x,-y,z; _sa_from="the usual mounting (nothing known)"; }
+    _sa_text="$DESSERT_MOTION_DEVICE $_sa_axes"
   else
-    log "hook: SENSOR_AXES NOT applied (cannot write $_sa_file)"
+    [ -n "$_sa_axes" ] || return 0
+    _sa_text=$_sa_axes
+  fi
+  if printf '%s\n' "$_sa_text" > "$_sa_file" && chmod 0644 "$_sa_file"; then
+    log "hook: accelerometer axes from $_sa_from: $_sa_text"
+  else
+    log "hook: accelerometer axes NOT applied (cannot write $_sa_file)"
   fi
 }
 # Google's image declares no sensor features, so PackageManager reports no accelerometer: Settings hides the Auto-rotate
@@ -364,6 +382,7 @@ dessert_sensor_features() {
     rm -f "$_sf_file" 2>/dev/null; log "hook: sensor features not declared (SENSOR_FEATURES=0)"; return 0
   fi
   _sf_list=android.hardware.sensor.accelerometer
+  [ "${DESSERT_MOTION_GYRO:-0}" = 1 ] && _sf_list="$_sf_list android.hardware.sensor.gyroscope"
   for _sf_n in "${2:-/sys}"/bus/iio/devices/*/name; do
     case "$(cat "$_sf_n" 2>/dev/null)" in
       gyro_3d|cros-ec-gyro) case " $_sf_list " in *" android.hardware.sensor.gyroscope "*) ;; *) _sf_list="$_sf_list android.hardware.sensor.gyroscope" ;; esac ;;

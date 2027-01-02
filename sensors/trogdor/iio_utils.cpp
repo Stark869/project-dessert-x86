@@ -255,6 +255,7 @@ bool isLatitude7320System() {
 
 bool isHidProfileSystem() {
     if (isLatitude7320System()) return true;
+    if (!check_file(kAccelAxesOverridePath)) return true; /* the boot hook knows this computer's axes */
     std::string chassis_type;
     if (sysfs_read_str("/sys/class/dmi/id/chassis_type", &chassis_type)) return false;
     return isConvertibleChassis(chassis_type);
@@ -288,6 +289,92 @@ int read_illuminance_lux(const light_sensor_data& light, double* lux) {
     if (!std::isfinite(raw)) return -EINVAL;
     *lux = illuminanceLux(raw, light.scale, light.offset);
     return 0;
+}
+
+static bool read_polled_motion(const std::string& dir, const std::string& name, const char* prefix, SensorType type,
+                               polled_motion_data* sensor) {
+    float value = 0;
+    for (const char* axis : {"x_raw", "y_raw", "z_raw"})
+        if (check_file(dir + "/" + prefix + axis)) return false;
+    if (sysfs_read_float(dir + "/" + prefix + "scale", &value) || !std::isfinite(value) || value <= 0) return false;
+    sensor->scale = value;
+    sensor->offset = sysfs_read_float(dir + "/" + prefix + "offset", &value) || !std::isfinite(value) ? 0 : value;
+    sensor->name = name;
+    sensor->sysfspath = dir;
+    sensor->prefix = prefix;
+    sensor->type = type;
+    return true;
+}
+
+static std::string parent_of(const std::string& dir) {
+    std::unique_ptr<char, decltype(&free)> real(realpath(dir.c_str(), nullptr), free);
+    const std::string path = real ? real.get() : dir;
+    return path.substr(0, path.rfind('/'));
+}
+
+int find_polled_motion(const std::string& iio_dir, const std::string& chosen, std::vector<polled_motion_data>* sensors) {
+    DirPtr dp(nullptr, closedir);
+    const struct dirent* ent;
+
+    if (!sensors) return -EINVAL;
+    int ret = sysfs_opendir(iio_dir, &dp);
+    if (ret) return ret;
+    std::vector<std::string> candidates;
+    while (ent = readdir(dp.get()), ent != nullptr)
+        if (str_has_prefix(ent->d_name, IIO_DEVICE_BASE)) candidates.push_back(ent->d_name);
+    std::sort(candidates.begin(), candidates.end(), [](const std::string& a, const std::string& b) {
+        return a.size() != b.size() ? a.size() < b.size() : a < b;
+    });
+
+    const size_t space = chosen.find(' ');
+    const std::string chosen_device = chosen.substr(0, space);
+    const std::string base = iio_dir + (iio_dir.empty() || iio_dir.back() == '/' ? "" : "/");
+    polled_motion_data accel, gyro;
+    bool have_accel = false, have_gyro = false, as_chosen = false;
+    std::vector<std::pair<std::string, std::string>> chips; /* folder, name */
+    for (const auto& device : candidates) {
+        std::string name, label;
+        if (get_sensor_name(base + device, &name) || isHidMotionSensor(name) || str_has_prefix(name.c_str(), "cros-ec"))
+            continue;
+        chips.emplace_back(base + device, name);
+        if (as_chosen) continue;
+        const bool wanted = !chosen_device.empty() && device == chosen_device;
+        sysfs_read_str(base + device + "/label", &label);
+        if (!wanted && (have_accel || label == "accel-base")) continue;
+        polled_motion_data found;
+        if (!read_polled_motion(base + device, name, "in_accel_", SensorType::ACCELEROMETER, &found)) continue;
+        accel = found;
+        have_accel = true;
+        as_chosen = wanted;
+    }
+    if (!have_accel) return -ENOENT;
+
+    ProvisionalAxisMapping axes{};
+    if (!as_chosen || space == std::string::npos || !parseAxisOverride(chosen.substr(space + 1), &axes))
+        parseAxisOverride(kPolledDefaultAxes, &axes);
+
+    /* the same device, or its neighbour on the same chip (icm42600 has one each) */
+    for (const auto& [dir, name] : chips) {
+        if (parent_of(dir) != parent_of(accel.sysfspath)) continue;
+        have_gyro = read_polled_motion(dir, name, "in_anglvel_", SensorType::GYROSCOPE, &gyro);
+        if (have_gyro) break;
+    }
+    for (polled_motion_data* sensor : {&accel, &gyro}) {
+        if (sensor == &gyro && !have_gyro) break;
+        const int64_t map[3] = {axes.xMap, axes.yMap, axes.zMap};
+        const bool negate[3] = {axes.xNegate, axes.yNegate, axes.zNegate};
+        std::copy(map, map + 3, sensor->map);
+        std::copy(negate, negate + 3, sensor->negate);
+        sensors->push_back(*sensor);
+    }
+    return 0;
+}
+
+void polled_motion_values(const polled_motion_data& sensor, const double raw[3], float values[3]) {
+    for (int i = 0; i < 3; i++) {
+        const double value = (raw[sensor.map[i]] + sensor.offset) * sensor.scale;
+        values[i] = static_cast<float>(sensor.negate[i] ? -value : value);
+    }
 }
 
 int find_light_sensor(const std::string& iio_dir, light_sensor_data* light) {

@@ -99,6 +99,11 @@ inline bool parseAxisOverride(std::string_view spec, ProvisionalAxisMapping* map
     return true;
 }
 
+/* Written by the boot hook for an I2C accelerometer: "iio:deviceN X,Y,Z", the axes as above. */
+constexpr const char* kPolledMotionPath = "/vendor/etc/sensors/dessert-polled-motion";
+/* A chip mounted the way Linux takes for granted: upright it reads -1 g on y, and face up +1 g on z. */
+constexpr const char* kPolledDefaultAxes = "-x,-y,z";
+
 /* DMI chassis types with a screen that turns: 30 tablet, 31 convertible, 32 detachable. */
 inline bool isConvertibleChassis(std::string_view chassis_type) {
     while (!chassis_type.empty() && (chassis_type.back() == '\n' || chassis_type.back() == ' '))

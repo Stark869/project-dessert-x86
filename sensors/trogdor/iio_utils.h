@@ -92,6 +92,28 @@ struct light_sensor_data {
 int find_light_sensor(const std::string& iio_dir, light_sensor_data* light);
 /* Current illuminance in lux (raw read from the sensor hub, then offset and scale). */
 int read_illuminance_lux(const light_sensor_data& light, double* lux);
+
+/* An accelerometer or gyroscope chip on the I2C bus (bmi160, bmi323, bmc150, kxcjk-1013, mxc4005, mpu6050, icm42600, ...),
+ * read by polling in_accel_x_raw / in_anglvel_x_raw and so on: the buffer would need a trigger these boards often lack. */
+struct polled_motion_data {
+    std::string name;
+    std::string sysfspath;
+    std::string prefix; /* "in_accel_" or "in_anglvel_" */
+    SensorType type;
+    double scale = 0; /* to m/s2 or rad/s */
+    double offset = 0;
+    int64_t map[3] = {0, 1, 2};
+    bool negate[3] = {false, false, false};
+};
+/*
+ * The accelerometer that belongs to the screen, and the gyroscope of the same chip if there is one. `chosen` is the boot hook's
+ * choice, "iio:deviceN X,Y,Z" (kPolledMotionPath); empty or stale: the first chip not labelled accel-base, with
+ * kPolledDefaultAxes. Sensor hub (HID) and ChromeOS EC devices are never taken. -ENOENT if there is none.
+ */
+int find_polled_motion(const std::string& iio_dir, const std::string& chosen, std::vector<polled_motion_data>* sensors);
+/* x, y, z on Android's axes and in its units, from three raw readings. */
+void polled_motion_values(const polled_motion_data& sensor, const double raw[3], float values[3]);
+
 bool applyProvisionalLatitude7320Range(iio_device_data* sensor);
 int scan_elements(const std::string& device_dir, struct iio_device_data* iio_data);
 int parse_scan_type(const std::string& type, iio_info_channel* channel);

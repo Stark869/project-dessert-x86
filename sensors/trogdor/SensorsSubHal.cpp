@@ -19,6 +19,8 @@
 #include "hid_iio_support.h"
 #include <android/hardware/sensors/2.1/types.h>
 #include <log/log.h>
+#include <algorithm>
+#include <fstream>
 
 using ::android::hardware::sensors::V2_1::implementation::ISensorsSubHal;
 
@@ -165,6 +167,22 @@ SensorsSubHal::SensorsSubHal() : mCallback(nullptr), mNextHandle(1) {
     } else {
         ALOGE("SensorsSubHal: load_iio_devices returned error %d", err);
     }
+    const bool have_accelerometer = std::any_of(mSensors.begin(), mSensors.end(), [](const auto& sensor) {
+        return sensor.second->getSensorInfo().type == SensorType::ACCELEROMETER;
+    });
+    if (!have_accelerometer) {
+        std::vector<polled_motion_data> chips;
+        std::string chosen;
+        std::ifstream chosen_file(kPolledMotionPath);
+        if (chosen_file) std::getline(chosen_file, chosen);
+        find_polled_motion(DEFAULT_IIO_DIR, chosen, &chips);
+        for (const auto& chip : chips) {
+            const int32_t handle = mNextHandle++;
+            mSensors[handle] = std::make_unique<PolledMotionSensor>(handle, this /* callback */, chip);
+            ALOGI("Added %s%s of %s (boot hook: %s)", chip.prefix.c_str(), "xyz", chip.name.c_str(),
+                  chosen.empty() ? "no choice" : chosen.c_str());
+        }
+    }
     if (latitude7320_profile) {
         light_sensor_data light;
         if (find_light_sensor(DEFAULT_IIO_DIR, &light) == 0) {
@@ -264,12 +282,11 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
     stream << "Available sensors:" << std::endl;
     for (auto& sensor : mSensors) {
         SensorInfo info = sensor.second->getSensorInfo();
-        HWSensorBase* hwSensor = static_cast<HWSensorBase*>(sensor.second.get());
         stream << "Name: " << info.name << std::endl;
         stream << "handle: " << info.sensorHandle << std::endl;
         stream << "resolution: " << info.resolution << " minDelay: " << info.minDelay
                << " maxDelay:" << info.maxDelay << std::endl;
-        stream << "iio path" << hwSensor->mIioData.sysfspath << std::endl;
+        stream << "iio path: " << sensor.second->devicePath() << std::endl;
     }
 
     stream << std::endl;
