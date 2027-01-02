@@ -485,6 +485,24 @@ dessert_fat_boot_check() { # DEV MP LOGDIR
   log "hook: FAT-CHECK $_bd: $_bs; $_bv${_bro:+; $_bm is READ-ONLY now (FAT error: $_bro)}"
 }
 
+# Repair a volume that takes no changes (usb/early_patch.sh, while an update is tried). Checked first, and only a volume with real damage is
+# touched: made read-only, then repaired from copies in memory. 0: repaired, the caller has to restart at once, because the kernel still has the
+# old file tables in memory. 1: no damage, or none that fsck.fat can repair.
+dessert_fat_repair() { # DEV MP LOGDIR
+  _rx=${DESSERT_FAT_TMP:-/tmp}/fat-repair; _rl=$G/installer/lib/ld-musl-x86_64.so.1
+  mkdir -p "$_rx" && cp "$_rl" "$G/installer/bin/fsck.fat" "$_rx/" || return 1
+  _ro=$(dessert_fat_state_offset "$1") || return 1
+  "$_rx/ld-musl-x86_64.so.1" "$_rx/fsck.fat" -n "$1" > "$_rx/found" 2>&1 && { log "fat repair: $1 has no damage"; return 1; }
+  dessert_fsck_only_dirty "$_rx/found" "$_ro" && { log "fat repair: $1 has no damage"; return 1; }
+  head -n 20 "$_rx/found" | while IFS= read -r _rz; do log "fat repair: $_rz"; done
+  dessert_fat_release "$1" "$2" "$3"
+  [ "$(dessert_fat_sb_state "$2" "$DESSERT_PROC")" = ro ] || { log "fat repair: $2 is still in use for writing, not repaired"; return 1; }
+  "$_rx/ld-musl-x86_64.so.1" "$_rx/fsck.fat" -a "$1" > "$_rx/done" 2>&1
+  sync; echo 3 2>/dev/null > /proc/sys/vm/drop_caches
+  "$_rx/ld-musl-x86_64.so.1" "$_rx/fsck.fat" -n "$1" > "$_rx/after" 2>&1 || dessert_fsck_only_dirty "$_rx/after" "$_ro" || { log "fat repair: $1 is still damaged"; return 1; }
+  log "fat repair: $1 is repaired"
+}
+
 # fd 3 = /dev/kmsg for reading, fd 4 = /dev/kmsg for writing (both opened before switch_root). The shutdown runs inside the pipeline as soon
 # as awk sees the marker (not after the pipeline, which would wait for cat's next kmsg record). cat ending (kmsg EPIPE) restarts the read.
 dessert_fat_watch() { # DEV MP LOGDIR CLEAR [COPIER_SUBSHELL COPIER_CAT]

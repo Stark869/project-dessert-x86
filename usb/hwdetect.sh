@@ -1271,6 +1271,20 @@ dessert_hda_pins() {
 }
 # ---- end HDA_PINS ----
 
+# A touchscreen or touchpad that was not ready when the kernel asked for its description ("Failed to fetch the HID Descriptor") is never asked
+# again and stays dead until a restart. Ask once more here, and again when hook.sh runs this, some seconds later.
+dessert_i2c_hid_again() {
+  _ib=${DESSERT_I2C:-/sys/bus/i2c}
+  [ -e "$_ib/drivers/i2c_hid_acpi/bind" ] || return 0
+  for _id in "$_ib"/devices/*; do
+    [ -e "$_id/modalias" ] && [ ! -e "$_id/driver" ] || continue
+    case $(cat "$_id/modalias") in acpi:*PNP0C50:*|acpi:*ACPI0C50:*) ;; *) continue ;; esac
+    echo "${_id##*/}" 2>/dev/null > "$_ib/drivers/i2c_hid_acpi/bind"
+    if [ -e "$_id/driver" ]; then log "hwdetect: ${_id##*/} did not answer at first and works now"; else log "hwdetect: ${_id##*/} does not answer"; fi
+  done
+  return 0
+}
+
 dessert_hwdetect() { # SECONDS to wait for devices (15)
   if [ "${HWDETECT:-1}" = 0 ]; then log "hwdetect: off (HWDETECT=0)"; return 0; fi
   if [ -d "$G/firmware" ]; then printf %s "$G/firmware" > $DESSERT_FWPATH; fi
@@ -1287,6 +1301,7 @@ dessert_hwdetect() { # SECONDS to wait for devices (15)
   # Without a driver of its own for the panel's light, the BIOS may offer one.
   [ -n "$(ls /sys/class/backlight 2>/dev/null)" ] || modprobe -q video
   dessert_hda_pins
+  dessert_i2c_hid_again
   # stage0 runs this, then hook.sh again in the same shell. The report takes ~1 s (NVMe boot 30: 10.04 -> 10.98 s and again 11.80 ->
   # 12.80 s), so the second call rewrites it only when the set of loaded modules changed since the first.
   _hwm=$(cut -d' ' -f1 ${DESSERT_PROC_MODULES:-/proc/modules} 2>/dev/null | sort | md5sum | cut -c1-32)

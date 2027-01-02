@@ -539,12 +539,14 @@ su_needs_efi() { grep -q '^K$' "$U/plan" 2>/dev/null; }
 su_undo_plan() {
   [ -f "$U/plan" ] || return 0
   if su_needs_efi; then su_efi_mount || { su_log "undo: $SU_ERR (kernel not restored)"; }; fi
+  # in memory: on a full volume the list came out empty, and then nothing was undone
+  _pr=${W:-$U}/plan.rev
   _ok=0; SU_PLANSET=$(sed -n 's/^set \([0-9a-f]\{64\}\)$/\1/p' "$U/plan" | head -n 1)
-  tac "$U/plan" 2>/dev/null > "$U/plan.rev" || awk '{ l[NR] = $0 } END { for (i = NR; i > 0; i--) print l[i] }' "$U/plan" > "$U/plan.rev"
+  tac "$U/plan" 2>/dev/null > "$_pr" || awk '{ l[NR] = $0 } END { for (i = NR; i > 0; i--) print l[i] }' "$U/plan" > "$_pr"
   while read -r _op _p; do
     case "$_op" in R|A|D|M) su_op_undo "$_op" "$_p" || _ok=1;; K) [ -n "${KREL:-}" ] && { su_op_undo K || _ok=1; };; esac
-  done < "$U/plan.rev"
-  rm -f "$U/plan.rev"
+  done < "$_pr"
+  rm -f "$_pr"
   # folders the update created and that are empty again
   awk '$1 == "A" { print $2 }' "$U/plan" | while read -r _p; do _d=$(dirname "$_p"); [ "$_d" = . ] || (cd "$G" && rmdir -p "$_d" 2>/dev/null); done
   su_efi_umount
@@ -730,7 +732,10 @@ su_trying() {
   if su_booted_ok; then su_commit; return 0; fi
   _tries=$(su_st tries); _tries=${_tries:-0}
   _go=$(su_st google_old); _gn=$(su_st google_new)
-  if [ -f "$U/rollback-request" ]; then su_rollback "rollback asked for (update/rollback-request)"; return 0; fi
+  if [ -f "$U/rollback-request" ]; then
+    # early_patch.sh writes its reason into the file, a person leaves it empty
+    _rr=$(head -n 1 "$U/rollback-request" 2>/dev/null); su_rollback "${_rr:-rollback asked for (update/rollback-request)}"; return 0
+  fi
   if [ "$_tries" -ge "$MAXTRIES" ]; then
     if [ "$_go" != "$_gn" ] && [ -f "$U/android-started" ] && ! su_data_protected; then
       [ "$(su_st held)" = 1 ] || su_status "the new set failed to finish booting $_tries times. Not rolled back on its own: it has a new Google build and Android already ran it, so /data may be upgraded and the old build may not start with it. Use the stick's menu 1, or create dessert/update/rollback-request to go back anyway."

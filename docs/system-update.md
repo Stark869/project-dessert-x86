@@ -45,7 +45,8 @@ with it. Then the laptop stays on the new set and `status.txt` says so. Use the 
 **Space.** DESSERTSYS is 12 GiB (installs and persistent images made from 2026-12; older ones have 8 GiB, too small for a second `super.img`) and holds one system set (about 4.5 GB) plus logs. A bundle carries only the files that changed, but a
 new Google build includes the 3.7 GB `super.img`, which needs about 3.8 GB free next to the current set. If it does not fit, the
 app (tick "delete old boot logs") or `stage --prune-logs` deletes the oldest `logs/boot-N` folders, never the newest three. Or copy
-the logs off and delete them yourself, or update with the stick's menu 1. Nothing deletes logs unless you ask.
+the logs off and delete them yourself, or update with the stick's menu 1. Otherwise logs are deleted only when an update is being tried and the
+volume is full: then the next start could neither count the try nor undo it.
 
 **Settings in `dessert.cfg`:** `SYSUPDATE=0` stops the laptop from looking at `update.inbox` (an update already in progress still finishes
 or rolls back); `SYSUPDATE_ATTEMPTS=N` (default 3).
@@ -430,6 +431,18 @@ when the engine exits; if it is missing or fails, the screen stays black and the
   safe way and the laptop restarts. With a new Google build that Android already ran (`hook.sh` writes `update/android-started`), it
   is held instead (see above) until the user asks with `update/rollback-request`, unless every tried start ran with a `/data`
   checkpoint (lab, see Limits): then it is rolled back, and `/data` with it.
+
+* **When a try goes wrong in other ways** (`early_patch.sh`, which is already the new set's file, while the engine is the previous one's):
+  * *The volume is full:* the oldest `logs/boot-N` go before the engine runs, the newest three stay.
+  * *The state cannot be saved:* the same start would repeat for ever as "boot 1 of 3". `fsck.fat` checks the volume. Real damage is
+    repaired (the volume is made read-only first) and the computer starts again. Without damage a message says to use the stick.
+  * *The computer starts another kernel than the update's*, for example an old copy elsewhere on the disk. The new modules do not fit it
+    (`modprobe: can't load module video ...: Invalid argument`) and the screen stays black. The running version is compared with
+    `kmod/intel-ipu6-psys.ko.kernel`; if they differ, the previous system comes back at once, `status.txt` says why, and
+    `logs/boot-N/boot-files.txt` lists the boot entries and every copy of the kernel. Not with a USB stick plugged in, whose menu starts
+    the installed system with the stick's kernel.
+
+  Test: `tools/qemu_update_rescue_test.py` (real kernel, stage0 and FAT disk in QEMU).
 
 ### The stick's menu 1
 
